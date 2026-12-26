@@ -5,7 +5,7 @@
 go = "1.27"
 node = "26"
 # Exact: the generated files name the version of sqlc, and `task generate:check` compares them.
-sqlc = "1.31.1"
+sqlc = "1.32.0"
 # Exact: the syntax of the allowlist in .gitleaks.toml depends on the version, and an older or newer gitleaks ignores
 # what it does not understand instead of refusing it. Same as in .pre-commit-config.yaml.
 gitleaks = "8.30.1"
