@@ -50,6 +50,10 @@
   "overrides": {
     "openapi-typescript": {
       "typescript": "$typescript"
+    },
+    "js-beautify": {
+      "editorconfig": "^4.0.3",
+      "glob": "^14.0.8"
     }
   }
 }
