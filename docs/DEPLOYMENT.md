@@ -1,0 +1,254 @@
+# Deployment
+
+How to run an instance of ToneSmith: what it needs, how to start, back up, stop and upgrade it.
+
+There are no accounts yet, so whoever reaches an instance reaches all of it. Keep it off the open internet until there
+are.
+
+## What you need
+
+- A container image of ToneSmith: a published release, or one you build with `task build:image`
+  (tag `tonesmith:local`). Releases are published as `ghcr.io/toshik1978/tonesmith:<version>`,
+  for `linux/amd64` and `linux/arm64`, where `<version>` is the release without the leading `v`,
+  for example `1.2.3`. Every release that is not a prerelease moves the tag `latest` to itself, in
+  the order the releases are published, so name a version in production. An image released from the public
+  repository carries a build provenance attestation, which you can check with
+  `gh attestation verify oci://ghcr.io/toshik1978/tonesmith:<version> --owner toshik1978`. The
+  notes of each release are on its GitHub release page and in `CHANGELOG.md`.
+- PostgreSQL 17 or newer, with a database and a role that owns it. ToneSmith creates its own tables and applies its
+  own schema changes; it needs no superuser rights and no extension. It refuses to start on an older server.
+- A public HTTPS URL for the instance, normally a reverse proxy that terminates TLS in front of
+  port 8080 and passes on the host the browser asked for ([Reverse proxy](#reverse-proxy)).
+- Settings, supplied as environment variables or files (see [Configuration](CONFIGURATION.md)).
+
+The image holds one static binary, `/tonesmith`, on a distroless base: no shell and no package
+manager. It runs as the non-root user `65532` and listens on 8080, and for metrics on
+the address `TONESMITH_METRICS_ADDR` when you set one. Its entrypoint is `/tonesmith` and the default command is
+`serve`, so `docker run <image>` starts the service, and any other command is given as the arguments. The image has a
+`HEALTHCHECK` (see [Observability](OBSERVABILITY.md#health)), so `docker ps` reports the container as `healthy`
+once the service is up.
+
+> `compose.dev.yaml` is a PostgreSQL for local development and tests only. Its settings (`fsync=off`,
+> `full_page_writes=off`, public credentials) trade safety for speed. Do not deploy it.
+
+## Install on one machine
+
+ToneSmith and PostgreSQL with Docker Compose. Run the commands as root, in one shell, and replace
+`tonesmith.example.com` with your own host.
+
+### Write the secrets
+
+Each secret is a file that only the user of its container can read: `65532` for ToneSmith, `70` for PostgreSQL in the
+image used here.
+
+```bash
+umask 077
+mkdir -p /opt/tonesmith/secrets
+cd /opt/tonesmith
+chmod 0755 . secrets
+DB_PASSWORD="$(openssl rand -hex 32)"
+openssl rand -hex 32 >secrets/postgres_password
+printf 'postgres://tonesmith:%s@postgres:5432/tonesmith?sslmode=disable\n' "$DB_PASSWORD" >secrets/database_url
+chown 70 secrets/postgres_password
+chown 65532 secrets/database_url
+chmod 0400 secrets/*
+```
+
+`sslmode=disable` is right here because the connection never leaves the private network of the containers. For a server
+on another machine use `sslmode=verify-full`, or at least `require`.
+
+### Write the Compose file
+
+Save this as `/opt/tonesmith/compose.yaml`:
+
+```yaml
+name: tonesmith
+
+services:
+  tonesmith:
+    image: ghcr.io/toshik1978/tonesmith:0.1.0 # the newest release
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TONESMITH_PUBLIC_URL: https://tonesmith.example.com
+      TONESMITH_DATABASE_URL_FILE: /run/secrets/database_url
+    volumes:
+      - ./secrets/database_url:/run/secrets/database_url:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks: [web, internal]
+    stop_grace_period: 40s
+
+  postgres:
+    image: postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    volumes:
+      - ./secrets/postgres_password:/run/secrets/postgres_password:ro
+      - postgres-data:/var/lib/postgresql
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=postgres", "--host=127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+networks:
+  web: {}
+  # No way out and no published port: only the containers of this file reach each other here.
+  internal:
+    internal: true
+
+volumes:
+  postgres-data:
+```
+
+Port 8080 is published on `127.0.0.1` alone, so only programs on this machine reach it.
+
+### Create the database
+
+Start PostgreSQL alone, then create the role and its database as the superuser:
+
+```bash
+docker compose up --detach --wait postgres
+docker compose exec -T postgres psql --username=postgres --set=ON_ERROR_STOP=1 <<SQL
+CREATE ROLE tonesmith LOGIN PASSWORD '$DB_PASSWORD';
+CREATE DATABASE tonesmith OWNER tonesmith ENCODING 'UTF8' TEMPLATE template0;
+SQL
+unset DB_PASSWORD
+```
+
+On a server that you already run, run the same two statements in `psql` as a superuser, with a password of your own, and
+put the address of that server into `secrets/database_url`. A password with characters such as `@`, `/` or `%` must be
+percent-encoded in the URL. ToneSmith creates its tables on the first start.
+
+### Start
+
+```bash
+docker compose up --detach --wait
+curl --fail --silent --show-error http://127.0.0.1:8080/healthz/ready && echo ready
+```
+
+Point your [reverse proxy](#reverse-proxy) at `127.0.0.1:8080`. For [Caddy](https://caddyserver.com), which also gets the
+certificate, this is the whole site in the `Caddyfile`:
+
+```text
+tonesmith.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+When something does not start, `docker compose logs tonesmith` says why; see [Troubleshooting](TROUBLESHOOTING.md).
+
+### Back up
+
+The database holds everything. Write a dump under another name until it is complete, so that one that broke off is never
+taken for a good one:
+
+```bash
+cd /opt/tonesmith
+docker compose exec -T postgres pg_dump --username=postgres --format=custom tonesmith >tonesmith.dump.part
+mv tonesmith.dump.part tonesmith.dump
+```
+
+Run it every day, and keep copies on another machine, where only you can read them.
+
+### Restore a backup
+
+This **replaces** the database with the backup. ToneSmith is stopped meanwhile. Try it once before you need it.
+
+```bash
+cd /opt/tonesmith
+docker compose stop tonesmith
+docker compose exec -T postgres psql --username=postgres --set=ON_ERROR_STOP=1 <<'SQL'
+DROP DATABASE tonesmith WITH (FORCE);
+CREATE DATABASE tonesmith OWNER tonesmith ENCODING 'UTF8' TEMPLATE template0;
+SQL
+docker compose exec -T postgres pg_restore --username=postgres --dbname=tonesmith --exit-on-error <tonesmith.dump
+docker compose up --detach --wait
+```
+
+## Running it in detail
+
+On start, the service does the following, in this order, and logs its progress as JSON on stdout:
+
+1. Validates the configuration (exit code 2 on any problem).
+2. Connects to the database and applies pending schema migrations.
+3. Starts the metrics listener when `METRICS_ADDR` is set.
+4. Opens the public listener, so readiness can never pass before the schema is current.
+
+Several instances may start at once against one database: they take turns under a PostgreSQL
+advisory lock, each migration is applied exactly once, and a waiting instance retries for up to
+five minutes. Migrations use up to two connections of their own, in addition to `DB_MAX_CONNS`.
+
+### Secrets from files
+
+The database address holds a password, so use `TONESMITH_DATABASE_URL_FILE` instead of putting it on a command line.
+The service runs as the user `65532`, so it can read a secret file only when that user owns it or the mode lets that
+user in. Otherwise the start fails with exit code 2 and
+`TONESMITH_DATABASE_URL_FILE: cannot read the file: permission denied`. With a bind mount, give the file on the host to
+that user (`chown 65532`) and keep it private (`chmod 0400`). In Kubernetes, mount the secret as a volume with
+`defaultMode: 0400` and run the pod with `runAsUser: 65532` and `fsGroup: 65532`.
+
+### Reverse proxy
+
+The service answers only requests for the host of `PUBLIC_URL`, and its port when the URL names one; any other `Host`
+gets `421` with the code `misdirected_request` and the log entry `request for another host refused`
+([SECURITY](SECURITY.md#cross-site-requests) says why). The reverse proxy must therefore pass on the `Host` the browser
+sent, not put the address of the container in its place:
+
+- Caddy passes it on unless told otherwise.
+- nginx puts the address of `proxy_pass` in its place; add `proxy_set_header Host $host;`, or
+  `proxy_set_header Host $http_host;` when `PUBLIC_URL` names a port.
+
+The health probes under `/healthz/` are answered at any host, so an orchestrator can ask the listener at its own
+address. The proxy must also pass `Origin` and `Sec-Fetch-Site` on as the browser sent them.
+
+### Migrations as a separate step
+
+`serve` applies pending migrations itself, so a separate step is never required. `tonesmith migrate` takes the same
+configuration, applies pending migrations and exits. Two cases call for it:
+
+- The database role of the service may not change the schema. Run `tonesmith migrate` with a role that may, then
+  start the service with a role that can only read and write the data. When a migration is pending, a service started
+  that way stops with exit code 1 and a `permission denied` from the database.
+- A rollout must stop before the first new instance starts. Run `tonesmith migrate` as a step of the rollout and go on
+  only when it exits with code 0.
+
+### Help
+
+`tonesmith help` lists the commands, and `tonesmith help <command>` (or `--help` after a command)
+describes one. Help reads no settings and prints to stdout. Without a command, `tonesmith` runs `serve`.
+
+### Exit codes
+
+Every command exits 0 on success, 1 on a runtime failure and 2 on a usage or configuration
+error; a usage error (an unknown command or flag, an extra argument) prints the reason and the usage
+to stderr. For `serve`, 1 means the service could not start (for example the database is unreachable),
+failed while running, or had to be stopped by force.
+
+### Stopping
+
+On `SIGTERM` or `SIGINT` the service stops accepting connections, lets running requests finish, and exits within
+`SHUTDOWN_TIMEOUT`. Whatever is still running at that point is abandoned. Give the container runtime a stop grace period
+longer than the timeout (Compose `stop_grace_period`, Kubernetes `terminationGracePeriodSeconds`).
+
+## Upgrades
+
+1. Back up the database ([Back up](#back-up)). Migrations change the schema in place.
+2. Pull the new image and restart the container. With Compose, change the version in
+   `compose.yaml`, then `docker compose pull tonesmith` and `docker compose up --detach --wait`.
+3. Check `/healthz/ready` and the log: the service logs each `migration applied`, or
+   `database schema is up to date`.
+
+During a rolling update, instances of the old version keep running against the migrated schema until they are replaced;
+to avoid that, stop all instances before you start the new version. A migration that fails stops the start with
+exit code 1; fix the cause and start again.
+
+There are no downgrades. The service only moves the schema forward, and an older image refuses a schema that a newer
+version has migrated: `serve` and `migrate` stop with exit code 1, change nothing and name the last migration of the
+database and the last one that they know. To return to an earlier version, restore the backup taken before the upgrade,
+then start the earlier image.

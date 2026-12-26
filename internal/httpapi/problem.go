@@ -1,0 +1,116 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
+	"github.com/Toshik1978/tonesmith/internal/observability"
+)
+
+// problemContentType is the media type of every error response (RFC 9457).
+const problemContentType = "application/problem+json"
+
+// problemType is the RFC 9457 type of every problem. "about:blank" means the problem has no meaning beyond its
+// HTTP status, so its title is the status text; clients tell problems apart by the stable code instead.
+const problemType = "about:blank"
+
+// Stable machine-readable problem codes. Clients branch on them, so a code never changes meaning once released.
+const (
+	codeInternalError        = "internal_error"
+	codeNotFound             = "not_found"
+	codeMethodNotAllowed     = "method_not_allowed"
+	codeInvalidRequest       = "invalid_request"
+	codeMisdirectedRequest   = "misdirected_request"
+	codeCrossSiteRequest     = "cross_site_request"
+	codeUnsupportedMediaType = "unsupported_media_type"
+	codeRequestTooLarge      = "request_too_large"
+	codeNotReady             = "not_ready"
+)
+
+// writeProblem sends an application/problem+json response with the given status, stable code and optional
+// detail, carrying the request's correlation ID. The detail is shown to the client, so it must never contain
+// secrets, personal data or internal error text.
+func writeProblem(w http.ResponseWriter, r *http.Request, status int, code, detail string) {
+	sendProblem(w, newProblem(r.Context(), status, code, detail))
+}
+
+// sendProblem sends problem as an application/problem+json response with its status.
+func sendProblem(w http.ResponseWriter, problem gen.Problem) {
+	encoded, err := json.Marshal(problem)
+	if err != nil {
+		// A Problem holds only strings and integers, so encoding cannot fail.
+		panic("encoding a problem: " + err.Error())
+	}
+
+	w.Header().Set("Content-Type", problemContentType)
+	w.WriteHeader(problem.Status)
+	_, _ = w.Write(encoded) // the client has gone if this fails; there is no one left to tell
+}
+
+// newProblem returns the problem with the given status, stable code and optional detail, carrying the correlation
+// ID of ctx, for an operation to return as its typed error response. The detail is shown to the client, so it must
+// never contain secrets, personal data or internal error text.
+func newProblem(ctx context.Context, status int, code, detail string) gen.Problem {
+	problem := gen.Problem{
+		Type:          problemType,
+		Title:         http.StatusText(status),
+		Status:        status,
+		Code:          gen.ProblemCode(code),
+		CorrelationId: observability.CorrelationID(ctx),
+	}
+
+	if detail != "" {
+		problem.Detail = &detail
+	}
+
+	return problem
+}
+
+// operationErrorHandler handles an error that an operation returned, or that sending its response raised. The
+// error is logged and answered with a 500 problem that reveals nothing about the failure. When the response has
+// already started, as when a streamed body fails half-way, a problem can no longer be sent: the error is logged
+// and the response aborted with [http.ErrAbortHandler], so the client sees an incomplete response instead of one
+// that looks whole. A request that the client abandoned (see [clientAbandoned]) is answered in the same way, but its
+// error is logged at debug level only.
+func operationErrorHandler(logger *slog.Logger) func(w http.ResponseWriter, r *http.Request, err error) {
+	return func(w http.ResponseWriter, r *http.Request, err error) {
+		if responseStarted(r) {
+			logRequestFailure(r.Context(), logger, err, "operation failed",
+				slog.String("error", err.Error()), slog.Bool("response_started", true))
+
+			panic(http.ErrAbortHandler)
+		}
+
+		logRequestFailure(r.Context(), logger, err, "operation failed", slog.String("error", err.Error()))
+		writeProblem(w, r, http.StatusInternalServerError, codeInternalError, "")
+	}
+}
+
+// requestErrorHandler handles a request that the generated server could not bind: a malformed path or query
+// parameter or an unreadable JSON body. A body cut off by the size limit becomes a 413 problem; anything else is
+// the client's mistake and becomes a 400 problem. A path or query parameter of the wrong type is reported against the
+// parameter.
+func requestErrorHandler(w http.ResponseWriter, r *http.Request, err error) {
+	if maxBytes := new(http.MaxBytesError); errors.As(err, &maxBytes) {
+		writeProblem(w, r, http.StatusRequestEntityTooLarge, codeRequestTooLarge, "")
+
+		return
+	}
+
+	if paramErr, ok := errors.AsType[*gen.InvalidParamFormatError](err); ok {
+		sendProblem(w, invalidRequest(r.Context(), []fieldError{{Field: paramErr.ParamName, Message: messageNotValid}}))
+
+		return
+	}
+
+	writeProblem(w, r, http.StatusBadRequest, codeInvalidRequest, "The request is malformed.")
+}
+
+// notFound answers API paths that no operation matches.
+func notFound(w http.ResponseWriter, r *http.Request) {
+	writeProblem(w, r, http.StatusNotFound, codeNotFound, "")
+}

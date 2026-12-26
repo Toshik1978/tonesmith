@@ -1,0 +1,23 @@
+openapi: 3.0.3
+info: { title: Sample, version: 1.0.0 }
+paths:
+  /api/v1/version:
+    get:
+      operationId: getVersion
+      responses:
+        "200": { description: The version }
+  /api/v1/sample:
+    post:
+      operationId: postSample
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, password]
+              properties:
+                name: { type: string }
+                password: { type: string }
+      responses:
+        "204": { description: Done }

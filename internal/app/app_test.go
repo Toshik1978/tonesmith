@@ -1,0 +1,525 @@
+package app_test
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Toshik1978/tonesmith/internal/app"
+	"github.com/Toshik1978/tonesmith/internal/buildinfo"
+	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/config"
+	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/testutil"
+)
+
+const (
+	// waitTimeout bounds every wait for something that happens; it is a limit, not a measure, so a test that
+	// meets its condition earlier does not wait for it. It is long because the first migration of a database
+	// took 13 s while the whole suite loaded the machine.
+	waitTimeout     = 60 * time.Second
+	shutdownTimeout = 2 * time.Second
+)
+
+// publicHost is the host of the public URL of testConfig. The public listener answers only requests for it, which a
+// reverse proxy passes on, so the requests of the tests name it.
+const publicHost = "tonesmith.example.com"
+
+// testConfig is a valid configuration for databaseURL with both listeners on free loopback ports.
+func testConfig(databaseURL string) config.Config {
+	return config.Config{
+		DatabaseURL:     config.Secret(databaseURL),
+		PublicURL:       "https://" + publicHost,
+		ListenAddr:      "127.0.0.1:0",
+		MetricsAddr:     "127.0.0.1:0",
+		ShutdownTimeout: shutdownTimeout,
+		DBMaxConns:      5,
+	}
+}
+
+// running is an App whose Run is in progress in the background.
+type running struct {
+	app    *app.App
+	cancel context.CancelFunc
+	done   chan error
+	logs   *testutil.LogCapture
+}
+
+// start creates the App and runs it in the background. The test ends it with stop; if it does not, the App is
+// stopped when the test ends.
+func start(t *testing.T, cfg config.Config) *running {
+	t.Helper()
+
+	logs := testutil.NewLogCapture(t, observability.WithCorrelation)
+
+	// Every test runs the App through here, so the secret of its configuration is registered by default.
+	testutil.RegisterSecret(t, cfg.DatabaseURL.Reveal())
+
+	a, err := app.New(cfg, app.Deps{
+		Logger: logs.Logger(),
+		Clock:  clock.RealClock{},
+		Random: clock.RealRandom{},
+		Build:  buildinfo.Info{Version: "1.2.3", Commit: "abc123", BuildTime: "2026-12-01T08:30:00Z"},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	return runInBackground(t, a, logs)
+}
+
+// runInBackground runs a, which logs to logs, until the test ends it or ends.
+func runInBackground(t *testing.T, a *app.App, logs *testutil.LogCapture) *running {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &running{app: a, cancel: cancel, done: make(chan error, 1), logs: logs}
+
+	go func() { r.done <- a.Run(ctx) }()
+
+	t.Cleanup(func() {
+		cancel()
+
+		select {
+		case <-r.done:
+		case <-time.After(waitTimeout):
+			t.Error("Run did not return after the test ended")
+		}
+	})
+
+	return r
+}
+
+// waitListening waits until the public listener is serving, failing the test if Run returns first.
+func (r *running) waitListening(t *testing.T) {
+	t.Helper()
+
+	select {
+	case <-r.app.Listening():
+	case err := <-r.done:
+		r.done <- err // keep it for the cleanup
+		t.Fatalf("Run returned before listening: %v\nlogs: %s", err, r.logs.String())
+	case <-time.After(waitTimeout):
+		t.Fatalf("the App did not start listening\nlogs: %s", r.logs.String())
+	}
+}
+
+// stop cancels the context of Run and returns how long Run took to return, and its result.
+func (r *running) stop(t *testing.T) (time.Duration, error) {
+	t.Helper()
+
+	begin := time.Now()
+	r.cancel()
+
+	select {
+	case err := <-r.done:
+		r.done <- err // keep it for the cleanup
+
+		return time.Since(begin), err
+	case <-time.After(waitTimeout):
+		t.Fatalf("Run did not return after cancellation\nlogs: %s", r.logs.String())
+
+		return 0, nil
+	}
+}
+
+// hasEntry reports whether the captured logs hold an entry with message msg.
+func hasEntry(logs *testutil.LogCapture, msg string) bool {
+	for _, entry := range logs.Entries() {
+		if entry["msg"] == msg {
+			return true
+		}
+	}
+
+	return false
+}
+
+func TestRunMigratesAnEmptyDatabaseServesAndStopsCleanly(t *testing.T) {
+	t.Parallel()
+
+	databaseURL := testutil.ScratchDatabase(t)
+	r := start(t, testConfig(databaseURL))
+	r.waitListening(t)
+
+	checkPublicListener(t, "http://"+r.app.Addr())
+	checkMetricsListener(t, "http://"+r.app.MetricsAddr())
+
+	took, err := r.stop(t)
+	if err != nil {
+		t.Errorf("Run after cancellation = %v, want nil\nlogs: %s", err, r.logs.String())
+	}
+
+	if took > shutdownTimeout {
+		t.Errorf("stopping took %v, want at most the shutdown timeout %v", took, shutdownTimeout)
+	}
+
+	if _, err := net.Dial("tcp", r.app.Addr()); err == nil { //nolint:noctx // a plain probe of a closed port
+		t.Error("the public listener still accepts connections after Run returned")
+	}
+}
+
+// checkPublicListener checks that base serves the health checks and the API, and no metrics.
+func checkPublicListener(t *testing.T, base string) {
+	t.Helper()
+
+	if status, _ := testutil.Fetch(t, http.MethodGet, base+"/healthz/live"); status != http.StatusOK {
+		t.Errorf("liveness status = %d, want 200", status)
+	}
+
+	if status, _ := testutil.Fetch(t, http.MethodGet, base+"/healthz/ready"); status != http.StatusOK {
+		t.Errorf("readiness status = %d, want 200", status)
+	}
+
+	status, body := testutil.FetchAt(t, http.MethodGet, base+"/api/v1/version", publicHost)
+	if status != http.StatusOK || !strings.Contains(body, "1.2.3") {
+		t.Errorf("version = %d %q, want 200 with the build version", status, body)
+	}
+
+	status, _ = testutil.FetchAt(t, http.MethodGet, base+"/metrics", publicHost)
+	if status == http.StatusOK {
+		t.Error("the public listener serves /metrics")
+	}
+}
+
+// checkMetricsListener checks that base serves metrics that count the requests of checkPublicListener.
+func checkMetricsListener(t *testing.T, base string) {
+	t.Helper()
+
+	status, body := testutil.Fetch(t, http.MethodGet, base+"/metrics")
+	if status != http.StatusOK || !strings.Contains(body, `http_requests_total{method="GET",route="/healthz/live"`) {
+		t.Errorf("metrics = %d, want 200 counting the requests served:\n%s", status, body)
+	}
+}
+
+// The HSTS setting reaches the public handler: on, an HTTPS public URL gets Strict-Transport-Security; off, it does
+// not, for an operator whose edge sends it.
+func TestRunSendsStrictTransportSecurityOnlyWhenHSTSIsOn(t *testing.T) {
+	t.Parallel()
+
+	for name, on := range map[string]bool{"on": true, "off": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := testConfig(testutil.MigratedDatabase(t))
+			cfg.HSTS = on
+
+			r := start(t, cfg)
+			r.waitListening(t)
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+r.app.Addr()+"/healthz/live",
+				http.NoBody)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			resp := testutil.Send(t, req)
+
+			want := ""
+			if on {
+				want = "max-age=31536000"
+			}
+
+			if got := resp.Header.Get("Strict-Transport-Security"); got != want {
+				t.Errorf("HSTS=%v: Strict-Transport-Security = %q, want %q", on, got, want)
+			}
+
+			if _, err := r.stop(t); err != nil {
+				t.Errorf("Run after cancellation = %v, want nil", err)
+			}
+		})
+	}
+}
+
+func TestRunKeepsServingWithMetricsDisabled(t *testing.T) {
+	t.Parallel()
+
+	cfg := testConfig(testutil.MigratedDatabase(t))
+	cfg.MetricsAddr = ""
+
+	r := start(t, cfg)
+	r.waitListening(t)
+
+	status, _ := testutil.Fetch(t, http.MethodGet, "http://"+r.app.Addr()+"/healthz/ready")
+	if status != http.StatusOK {
+		t.Errorf("readiness status = %d, want 200", status)
+	}
+
+	if _, err := r.stop(t); err != nil {
+		t.Errorf("Run after cancellation = %v, want nil", err)
+	}
+
+	if !hasEntry(r.logs, "shutdown requested") || hasEntry(r.logs, "metrics listener failed") {
+		t.Errorf("the service did not run until it was cancelled:\n%s", r.logs.String())
+	}
+}
+
+// A listener that stops on its own is a failure: the service stops with the rest rather than run without it, and the
+// error says which listener it was.
+func TestRunStopsWhenAListenerFailsOnItsOwn(t *testing.T) {
+	t.Parallel()
+
+	newListener := func(t *testing.T) net.Listener {
+		t.Helper()
+
+		l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { _ = l.Close() })
+
+		return l
+	}
+
+	cases := map[string]struct{ failing, wantLog, wantErr string }{
+		"metrics": {"metrics", "metrics listener failed", "serving the metrics listener"},
+		"public":  {"public", "public listener failed", "serving the public listener"},
+	}
+
+	for name, tt := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			public, publicListener := &http.Server{ReadHeaderTimeout: time.Second}, newListener(t)
+			metrics, metricsListener := &http.Server{ReadHeaderTimeout: time.Second}, newListener(t)
+
+			// Serving on a closed listener fails at once.
+			if tt.failing == "metrics" {
+				_ = metricsListener.Close()
+			} else {
+				_ = publicListener.Close()
+			}
+
+			logs := testutil.NewLogCapture(t)
+
+			ctx, cancel := context.WithTimeout(t.Context(), waitTimeout)
+			defer cancel()
+
+			err := app.WaitForListeners(
+				ctx,
+				logs.Logger(),
+				time.Second,
+				public,
+				publicListener,
+				metrics,
+				metricsListener,
+			)
+
+			if ctx.Err() != nil {
+				t.Fatal("the service did not notice that the listener stopped")
+			}
+
+			if !hasEntry(logs, tt.wantLog) {
+				t.Errorf("no %q entry:\n%s", tt.wantLog, logs.String())
+			}
+
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("stopping after the failure = %v, want an error containing %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// With metrics disabled there is no metrics listener to fail, and the service waits for the public one alone.
+func TestRunWaitsForThePublicListenerAloneWithMetricsDisabled(t *testing.T) {
+	t.Parallel()
+
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer listener.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	logs := testutil.NewLogCapture(t)
+
+	cancel() // the service is asked to stop at once
+
+	public := &http.Server{ReadHeaderTimeout: time.Second}
+	if err = app.WaitForListeners(ctx, logs.Logger(), time.Second, public, listener, nil, nil); err != nil {
+		t.Errorf("stopping after a cancellation = %v, want nil", err)
+	}
+
+	if !hasEntry(logs, "shutdown requested") {
+		t.Errorf("the service did not wait until it was cancelled:\n%s", logs.String())
+	}
+}
+
+// A metrics listener that cannot bind stops the start, and what was started with it.
+func TestRunFailsAndCleansUpWhenTheMetricsAddressIsTaken(t *testing.T) {
+	t.Parallel()
+
+	taken, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+
+	cfg := testConfig(testutil.MigratedDatabase(t))
+	cfg.MetricsAddr = taken.Addr().String()
+
+	r := start(t, cfg)
+
+	select {
+	case err := <-r.done:
+		r.done <- err // keep it for the cleanup
+
+		if err == nil || !strings.Contains(err.Error(), cfg.MetricsAddr) {
+			t.Errorf("Run = %v, want an error naming the metrics address", err)
+		}
+	case <-time.After(waitTimeout):
+		t.Fatal("Run did not return")
+	}
+
+	if hasEntry(r.logs, "public listener started") || !hasEntry(r.logs, "stopped") {
+		t.Errorf("the service did not stop before the public listener:\n%s", r.logs.String())
+	}
+}
+
+func TestRunFailsAndCleansUpWhenTheListenAddressIsTaken(t *testing.T) {
+	t.Parallel()
+
+	taken, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+
+	cfg := testConfig(testutil.MigratedDatabase(t))
+	cfg.ListenAddr = taken.Addr().String()
+
+	r := start(t, cfg)
+
+	select {
+	case err := <-r.done:
+		r.done <- err // keep it for the cleanup
+
+		if err == nil || !strings.Contains(err.Error(), cfg.ListenAddr) {
+			t.Errorf("Run = %v, want an error naming the listen address", err)
+		}
+	case <-time.After(waitTimeout):
+		t.Fatal("Run did not return")
+	}
+
+	if !hasEntry(r.logs, "metrics listener stopped") {
+		t.Errorf("the metrics listener was not stopped:\n%s", r.logs.String())
+	}
+}
+
+func TestNewRejectsMissingDependencies(t *testing.T) {
+	t.Parallel()
+
+	full := app.Deps{
+		Logger: testutil.NewLogCapture(t).Logger(),
+		Clock:  clock.RealClock{},
+		Random: clock.RealRandom{},
+	}
+
+	cases := map[string]func(*app.Deps){
+		"logger": func(d *app.Deps) { d.Logger = nil },
+		"clock":  func(d *app.Deps) { d.Clock = nil },
+		"random": func(d *app.Deps) { d.Random = nil },
+	}
+
+	for name, drop := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			deps := full
+			drop(&deps)
+
+			if _, err := app.New(testConfig("postgres://example.invalid/db"), deps); err == nil {
+				t.Errorf("New without a %s succeeded, want an error", name)
+			}
+		})
+	}
+}
+
+// A request that is running when the service stops gets the shutdown timeout to finish: it is answered in full, and
+// the stop ends cleanly. The metrics listener does not wait for it.
+func TestARunningRequestFinishesWhenTheServiceStops(t *testing.T) {
+	t.Parallel()
+
+	newListener := func() net.Listener {
+		l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return l
+	}
+
+	running, release := make(chan struct{}), make(chan struct{})
+	public := &http.Server{
+		ReadHeaderTimeout: time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			close(running)
+			<-release
+
+			_, _ = io.WriteString(w, "finished")
+		}),
+	}
+	metrics := &http.Server{ReadHeaderTimeout: time.Second}
+	publicListener, metricsListener := newListener(), newListener()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	logs := testutil.NewLogCapture(t)
+	stopped := make(chan error, 1)
+
+	go func() {
+		stopped <- app.WaitForListeners(
+			ctx, logs.Logger(), waitTimeout, public, publicListener, metrics, metricsListener,
+		)
+	}()
+
+	answer := make(chan string, 1)
+
+	go func() {
+		_, body := testutil.Fetch(t, http.MethodGet, "http://"+publicListener.Addr().String()+"/")
+		answer <- body
+	}()
+
+	<-running
+	cancel()
+	waitRefusing(t, publicListener.Addr().String())
+	waitRefusing(t, metricsListener.Addr().String())
+	close(release)
+
+	if got := <-answer; got != "finished" {
+		t.Errorf("the request running at the stop got %q, want its whole answer", got)
+	}
+
+	if err := <-stopped; err != nil {
+		t.Errorf("stopping = %v, want a clean stop", err)
+	}
+}
+
+// waitRefusing waits until nothing accepts connections at addr any more, which is how a test sees that the stop of a
+// listener has begun.
+func waitRefusing(t *testing.T, addr string) {
+	t.Helper()
+
+	deadline := time.Now().Add(waitTimeout)
+
+	for {
+		conn, err := (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(t.Context(), "tcp", addr)
+		if err != nil {
+			return
+		}
+
+		_ = conn.Close()
+
+		if time.Now().After(deadline) {
+			t.Fatalf("%s still accepts connections", addr)
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+}

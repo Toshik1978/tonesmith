@@ -1,0 +1,14 @@
+# gitleaks configuration. The default ruleset is extended and only the generated OpenAPI document is allowlisted
+# below: the repository holds no real secrets, and tests build their fake values at run time. Add an
+# [[allowlists]] entry here only for a specific, documented false positive.
+title = "ToneSmith gitleaks configuration"
+
+[extend]
+useDefault = true
+
+# oapi-codegen embeds the OpenAPI document as a base64 string of compressed bytes in the generated server code. Its
+# high entropy can match generic-api-key whenever the document changes; it is not a secret.
+[[allowlists]]
+description = "the OpenAPI document embedded in the generated server code"
+targetRules = ["generic-api-key"]
+paths = ['''^internal/httpapi/gen/api\.gen\.go$''']

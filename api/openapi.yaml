@@ -1,0 +1,122 @@
+openapi: 3.0.3
+info:
+  title: ToneSmith API
+  version: 0.1.0
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  description: >
+    The HTTP API of ToneSmith; its web app uses the same. docs/API.md says how a program uses it, and how this
+    document and its version change.
+
+    Every request but the health probes (/healthz/*) is addressed to the host of PUBLIC_URL; any other Host is refused
+    with 421 misdirected_request (components/responses/MisdirectedRequest). A request that changes something, with any
+    method but GET, HEAD and OPTIONS, must not come from another site: a browser's Sec-Fetch-Site is same-origin or
+    none, or else its Origin is the origin of PUBLIC_URL; a request with neither header is not from a browser and
+    passes; any other is refused with 403 cross_site_request. Its body is application/json.
+
+    Every error is a problem document (application/problem+json, components/schemas/Problem) with a stable code.
+servers:
+  - url: /
+tags:
+  - name: health
+    description: The probes of liveness and readiness, and the version of the build.
+
+paths:
+  /healthz/live:
+    get:
+      tags: [health]
+      operationId: getLiveness
+      summary: Report that the process is alive
+      security: []
+      responses:
+        "200": { description: Process is alive }
+        default: { $ref: "#/components/responses/Problem" }
+  /healthz/ready:
+    get:
+      tags: [health]
+      operationId: getReadiness
+      summary: Report whether the service can serve requests
+      security: []
+      responses:
+        "200": { description: Schema ready and database reachable }
+        "503": { $ref: "#/components/responses/NotReady" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /api/v1/version:
+    get:
+      tags: [health]
+      operationId: getVersion
+      summary: Get the version of the build
+      security: []
+      responses:
+        "200":
+          description: Build information
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Version" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+
+components:
+  responses:
+    Problem:
+      description: An error, as a problem document; Problem.code says which.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    MisdirectedRequest:
+      description: >
+        421 misdirected_request: the request was addressed to another host than the host of
+        PUBLIC_URL, for example to an address of the listener or to a name that leads to it but is
+        not the public one; nothing was done. Every operation but the health probes can answer it.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotReady:
+      description: >
+        503 not_ready: the service cannot serve requests now, for example because the database does not answer. The
+        reason is in the log of the service, not in the answer.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code, correlation_id]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code:
+          type: string
+          description: >
+            The stable, machine-readable code of the problem, by which a client decides. A released code keeps its
+            meaning; codes may be added, so a client treats one that it does not know by the status.
+          enum:
+            - cross_site_request
+            - internal_error
+            - invalid_request
+            - method_not_allowed
+            - misdirected_request
+            - not_found
+            - not_ready
+            - request_too_large
+            - unsupported_media_type
+        correlation_id: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+    Version:
+      type: object
+      required: [version, commit, built_at]
+      properties:
+        version: { type: string }
+        commit: { type: string }
+        built_at: { type: string, format: date-time }

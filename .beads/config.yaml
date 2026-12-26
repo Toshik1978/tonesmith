@@ -1,0 +1,6 @@
+# Beads Project Configuration
+issue_prefix: ts
+# The issue data is public, so records name a role and not a person or a user of a machine.
+actor: maintainer
+# default_priority: 2
+# default_type: task

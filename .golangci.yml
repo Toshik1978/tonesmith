@@ -1,0 +1,285 @@
+version: "2"
+run:
+  go: "1.27"
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+linters:
+  default: none
+  enable:
+    - asasalint
+    - asciicheck
+    - bidichk
+    - bodyclose
+    - canonicalheader
+    - containedctx
+    - copyloopvar
+    - cyclop
+    - decorder
+    - depguard
+    - dogsled
+    - dupl
+    - durationcheck
+    - embeddedstructfieldcheck
+    - errcheck
+    - errchkjson
+    - errname
+    - errorlint
+    - exhaustive
+    - exptostd
+    - fatcontext
+    - forbidigo
+    - forcetypeassert
+    - funcorder
+    - gocheckcompilerdirectives
+    - gochecknoglobals
+    - gochecknoinits
+    - gochecksumtype
+    - gocognit
+    - goconst
+    - gocritic
+    - gocyclo
+    - godoclint
+    - godot
+    - godox
+    - gomoddirectives
+    - goprintffuncname
+    - gosec
+    - gosmopolitan
+    - govet
+    - grouper
+    - iface
+    - inamedparam
+    - ineffassign
+    - interfacebloat
+    - intrange
+    - iotamixing
+    - ireturn
+    - lll
+    - loggercheck
+    - maintidx
+    - makezero
+    - mirror
+    - misspell
+    - modernize
+    - musttag
+    - nakedret
+    - nestif
+    - nilerr
+    - nilnesserr
+    - nilnil
+    - noctx
+    - nolintlint
+    - nosprintfhostport
+    - perfsprint
+    - prealloc
+    - predeclared
+    - promlinter
+    - reassign
+    - recvcheck
+    - revive
+    - rowserrcheck
+    - sloglint
+    - spancheck
+    - sqlclosecheck
+    - staticcheck
+    - tagalign
+    - testableexamples
+    - thelper
+    - tparallel
+    - unconvert
+    - unparam
+    - unqueryvet
+    - unused
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+    - whitespace
+    - wrapcheck
+    - wsl_v5
+  settings:
+    depguard:
+      rules:
+        # Only these packages may know the PostgreSQL driver. Tests are free to look at rows on the pool.
+        database-driver:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+            - "!**/internal/store/**"
+            - "!**/internal/app/**" # opens the pool and hands it out
+            - "!**/internal/testutil/**"
+          deny:
+            - pkg: github.com/jackc/pgx
+              desc: use the DB, Tx and error helpers of internal/store
+    dupl:
+      threshold: 100
+    forbidigo:
+      forbid:
+        # The linter's default.
+        - pattern: ^(fmt\.Print(|f|ln)|print|println)$
+        # A test that sends requests to a real listener uses testutil.Send (or a Contract), which records every
+        # response for the leak audit; the default client is not audited and has no timeout anywhere else either.
+        - pattern: ^http\.DefaultClient$
+          msg: send requests with testutil.Send or a testutil.Contract, which the leak audit checks
+    goconst:
+      ignore-tests: true
+    gocritic:
+      disabled-checks:
+        - hugeParam
+        - whyNoLint
+        - unnamedResult
+      enabled-tags:
+        - diagnostic
+        - style
+        - performance
+        - experimental
+        - opinionated
+      settings:
+        ruleguard:
+          # The rules of .golangci/rules.go: no `var _ Interface = (*T)(nil)`.
+          rules: .golangci/rules.go
+    gocyclo:
+      min-complexity: 10
+    govet:
+      disable:
+        - fieldalignment
+      enable-all: true
+    iface:
+      enable:
+        - identical
+        - unused
+        - opaque
+        - unexported
+    ireturn:
+      allow:
+        - anon
+        - error
+        - empty
+        - stdlib
+        # Operations of the generated strict server (internal/httpapi/gen) must return its per-operation
+        # response interfaces, such as GetVersionResponseObject.
+        - ResponseObject$
+    lll:
+      line-length: 120
+    nakedret:
+      max-func-lines: 30
+    prealloc:
+      simple: true
+      range-loops: true
+      for-loops: false
+    revive:
+      enable-all-rules: true
+      rules:
+        - name: add-constant
+          disabled: true
+        - name: argument-limit
+          exclude: ["**/*_test.go"]
+        - name: cognitive-complexity
+          disabled: true
+        - name: confusing-naming
+          disabled: true
+        - name: confusing-results
+          disabled: true
+        - name: enforce-switch-style
+          disabled: true
+        - name: epoch-naming
+          disabled: true
+        - name: flag-parameter
+          disabled: true
+        - name: function-length
+          arguments: [40, 60]
+          exclude: ["**/*_test.go"]
+        - name: line-length-limit
+          arguments: [120]
+          exclude: ["**/*_test.go"]
+        - name: nested-structs
+          disabled: true
+        - name: package-naming
+          arguments:
+            - skip-collision-with-common-std: true
+        - name: unchecked-type-assertion
+          exclude: ["**/*_test.go"]
+        - name: unexported-return
+          disabled: true
+        - name: unhandled-error
+          # Each argument must match the whole name of the function: revive (since golangci-lint 2.16) compares the
+          # length of the match with the length of the name, so a prefix such as '^fmt\.Print' matches nothing.
+          arguments: [
+            '^os\.(CreateTemp|WriteFile|Chmod|Unsetenv)$',
+            '^fmt\.Print(f|ln)?$',
+            '^fmt\.Fprint(f|ln)?$',
+            '^io\.Writer\.Write$',
+            '^(bytes\.Buffer|string\.Writer|strings\.Builder)\.Write(Byte|Rune|String)?$',
+          ]
+        - name: unsecure-url-scheme
+          disabled: true
+        - name: unused-receiver
+          disabled: true
+    sloglint:
+      no-global: "all"
+      # A function that has a context logs with the Context variants (InfoContext and so on), so its entries
+      # carry the correlation ID that observability.WithCorrelation reads from the context.
+      context: "scope"
+      msg-style: "lowercased"
+      key-naming-case: "snake"
+    wsl_v5:
+      branch-max-lines: 5
+      default: none
+      enable:
+        - branch
+        - return
+        - send
+        - err
+        - leading-whitespace
+        - trailing-whitespace
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          # The contract helper (internal/testutil) returns responses whose bodies are already read into memory.
+          - bodyclose
+          - dupl
+          - errcheck
+          - funcorder
+          - goconst
+          - gocyclo
+          - gosec
+          - lll
+          - makezero
+          - unparam
+          - unused
+    paths:
+      - "web/.*"
+formatters:
+  enable:
+    - gci
+    - gofumpt
+    - golines
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/Toshik1978/tonesmith)
+    gofumpt:
+      module-path: github.com/Toshik1978/tonesmith
+      # Named individually, not `extra-rules: true`, which is deprecated and
+      # enables every extra rule gofumpt has, now and in a later version. A key
+      # that lists what it wants cannot silently acquire another rule.
+      extra:
+        group-params: true
+        clothe-returns: true
+        balance-calls: true
+    golines:
+      max-len: 120
+      shorten-comments: true
+  exclusions:
+    generated: lax
+    warn-unused: true

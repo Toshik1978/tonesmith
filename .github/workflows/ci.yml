@@ -1,0 +1,558 @@
+# Continuous integration on every push to main and every pull request: every step of `task check`, the coverage floors
+# of `task cover:check`, the check of the dependencies of `task audit`, the end-to-end tests of `task test:e2e`, the
+# scan of the history for secrets and the check of the commit messages. The steps run in parallel jobs, so the run
+# takes as long as its slowest job, and each check shows up on its own. A push to main also publishes the numbers of
+# the README badges to a gist and analyses the code on SonarQube. Tags are built by the release workflow, not here.
+#
+# When only documents changed since the last commit that passed, the jobs that test the code are skipped, with the
+# coverage, the analysis and the badges that need them, and the run still succeeds. `paths-ignore` would leave out the
+# whole run, and the release workflow refuses a commit without one.
+#
+# The caches of the Go build, the Go modules, golangci-lint and npm are restored by every run and saved by the pushes to
+# main, also when a job fails: a cache saved on a branch serves only that branch, and a full one for every push would
+# crowd out main's. Each job has its own, because each builds something else (the race detector, the linters).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer run of the same branch or pull request makes the older one pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Whether the code has to be tested (scripts/ci-scope.sh). It asks GitHub which commits passed.
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+    steps:
+      # The whole history: the commit that passed may be some pushes back.
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Look for changes of the code
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/ci-scope.sh "$GITHUB_SHA" >>"$GITHUB_OUTPUT"
+
+  # The commit-msg hook checks a message when it is written, and a commit made with --no-verify skips it. This checks
+  # the commits of the pull request, or those the push added to main, with the same hook (scripts/check-commits.sh).
+  commits:
+    name: Commit messages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The whole history: the check walks a range of commits.
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install the tools of .mise.toml
+        uses: jdx/mise-action@v5
+        with:
+          install_args: pre-commit task
+          cache: false
+
+      # The environment pre-commit builds for the hook, keyed by the file that pins its version.
+      - name: Cache the environment of the hook
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/pre-commit
+          key: ${{ runner.os }}-pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      # A pull request: its own commits. A push: what it added; `before` is all zeros on the first push of a branch,
+      # and the script then checks what main does not have.
+      - name: Check the commit messages
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: task lint:commits -- "$BASE" "$HEAD_SHA"
+
+  # gitleaks on every commit of the history: the pre-commit hook scans what a commit adds, and --no-verify skips it.
+  secrets:
+    name: Secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # gitleaks is pinned in .mise.toml: the syntax of .gitleaks.toml depends on its version.
+      - name: Install the tools of .mise.toml
+        uses: jdx/mise-action@v5
+        with:
+          install_args: gitleaks task
+          cache: false
+
+      - name: Scan the history for secrets
+        run: task lint:secrets
+
+  # The steps of `task check` that need no database: the generated code, the format, the linters and the script tests,
+  # and the check of the dependencies for known vulnerabilities, which `task check` leaves out because it needs the
+  # network.
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Every tool of development and CI comes from .mise.toml, the same file `task setup` installs from. The action
+      # does not cache the tools: a cached tool on `latest` would stay behind a developer's machine for up to 30 days,
+      # which is the drift .mise.toml is there to prevent. The price is that they are downloaded on every run.
+      - name: Install the tools of .mise.toml
+        uses: jdx/mise-action@v5
+        with:
+          cache: false
+
+      - name: Restore the caches
+        uses: actions/cache/restore@v6
+        with:
+          path: &lint-cache |
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/go/pkg/mod
+            ~/.npm
+          key: ${{ runner.os }}-lint-${{ hashFiles('go.sum', 'web/package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-lint-${{ hashFiles('go.sum', 'web/package-lock.json') }}-
+            ${{ runner.os }}-lint-
+
+      - name: Install the web dependencies
+        run: task web:install
+
+      - name: Check that the generated code is up to date
+        run: task generate:check
+
+      - name: Check the format of the Go code
+        run: task fmt-check
+
+      # golangci-lint, vacuum, actionlint, hadolint, editorconfig-checker and the web linters.
+      - name: Lint
+        run: task lint
+
+      - name: Run the script tests
+        run: task test:scripts
+
+      - name: Check the dependencies for known vulnerabilities
+        run: task audit
+
+      # The golangci-lint findings, for the sonar job.
+      - name: Keep the golangci-lint report for SonarQube
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: golangci-lint-report
+          path: coverage/golangci-lint.xml
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Save the caches
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: *lint-cache
+          key: ${{ runner.os }}-lint-${{ hashFiles('go.sum', 'web/package-lock.json') }}-${{ github.sha }}
+
+  # The Go tests, once: with the race detector and the coverage (`task cover`), against a PostgreSQL service container
+  # that is set up like the development database (compose.dev.yaml).
+  go:
+    name: Go tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # The Go tests create a database from a template per test and need the settings of compose.dev.yaml:
+      # max_connections=300, fsync=off, full_page_writes=off (without them they fail with "too many clients").
+      # GitHub service containers cannot take server arguments, so the image's initdb is given the settings, and
+      # initdb writes them into the postgresql.conf of the new cluster. The health check connects over TCP, which
+      # only the final server does: the temporary server of the image's first start listens on a socket only.
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: tonesmith
+          POSTGRES_PASSWORD: tonesmith
+          POSTGRES_DB: tonesmith
+          POSTGRES_INITDB_ARGS: "-c max_connections=300 -c fsync=off -c full_page_writes=off"
+        ports:
+          - 127.0.0.1:5433:5432
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1 --username tonesmith --dbname tonesmith"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+          --health-start-period 5s
+    env:
+      # `task cover` uses this server as it is instead of starting the development database.
+      TONESMITH_TEST_DATABASE_URL: postgres://tonesmith:tonesmith@127.0.0.1:5433/tonesmith?sslmode=disable
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # jq prints the failed tests (scripts/go-test-failures.sh). Not cached, as in the lint job.
+      - name: Install the tools of .mise.toml
+        uses: jdx/mise-action@v5
+        with:
+          install_args: go task jq
+          cache: false
+
+      - name: Restore the caches
+        uses: actions/cache/restore@v6
+        with:
+          path: &go-cache |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-go-${{ hashFiles('go.sum') }}-
+            ${{ runner.os }}-go-
+
+      - name: Run the Go tests with the race detector and coverage
+        run: task cover
+
+      # For the coverage job, and for the sonar job after a push to main.
+      - name: Keep the Go coverage and test results
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-coverage
+          path: |
+            coverage/go.out
+            coverage/go-tests.json
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Save the caches
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: *go-cache
+          key: ${{ runner.os }}-go-${{ hashFiles('go.sum') }}-${{ github.sha }}
+
+  # The web unit tests, once, with coverage (`task web:cover`).
+  web:
+    name: Web tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install the tools of .mise.toml
+        uses: jdx/mise-action@v5
+        with:
+          install_args: node task
+          cache: false
+
+      - name: Restore the npm cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-web-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-web-
+
+      - name: Install the web dependencies
+        run: task web:install
+
+      - name: Run the web tests with coverage
+        run: task web:cover
+
+      - name: Keep the web coverage and test results
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-coverage
+          path: |
+            web/coverage/lcov.info
+            web/coverage/coverage-summary.json
+            web/coverage/tests.json
+          if-no-files-found: error
+          retention-days: 1
+
+      # The npm cache follows the lock file alone, so it is saved once per lock file.
+      - name: Save the npm cache
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-web-${{ hashFiles('web/package-lock.json') }}
+
+  # The coverage floors of `task cover:check`, on the reports of the Go and web jobs (`task cover:floors`). Also writes
+  # the numbers to the summary of the job, and hands them to the badges job.
+  coverage:
+    name: Coverage
+    needs: [go, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go-tests: ${{ steps.cover.outputs.go-tests }}
+      go-coverage: ${{ steps.cover.outputs.go-coverage }}
+      web-tests: ${{ steps.cover.outputs.web-tests }}
+      web-coverage: ${{ steps.cover.outputs.web-coverage }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install the tools of .mise.toml
+        uses: jdx/mise-action@v5
+        with:
+          install_args: node task
+          cache: false
+
+      - name: Fetch the Go coverage
+        uses: actions/download-artifact@v8
+        with:
+          name: go-coverage
+          path: coverage
+
+      - name: Fetch the web coverage
+        uses: actions/download-artifact@v8
+        with:
+          name: web-coverage
+          path: web/coverage
+
+      - name: Check the coverage
+        id: cover
+        run: task cover:floors
+
+  # The end-to-end tests of `task test:e2e`, which also builds the web app and the service (the web build of
+  # `task check`).
+  e2e:
+    name: End-to-end tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # scripts/e2e.sh creates a database of its own on this server; the settings are those of the go job.
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: tonesmith
+          POSTGRES_PASSWORD: tonesmith
+          POSTGRES_DB: tonesmith
+          POSTGRES_INITDB_ARGS: "-c max_connections=300 -c fsync=off -c full_page_writes=off"
+        ports:
+          - 127.0.0.1:5433:5432
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1 --username tonesmith --dbname tonesmith"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+          --health-start-period 5s
+    env:
+      CI: "1"
+      # The host port of the service container, where scripts/e2e.sh looks for the database server.
+      TONESMITH_DB_PORT: "5433"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Only the tools this job uses. Not cached, as in the lint job.
+      - name: Install the tools of .mise.toml
+        uses: jdx/mise-action@v5
+        with:
+          install_args: go node task
+          cache: false
+
+      - name: Restore the caches
+        uses: actions/cache/restore@v6
+        with:
+          path: &e2e-cache |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.npm
+          key: ${{ runner.os }}-e2e-${{ hashFiles('go.sum', 'web/package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-e2e-${{ hashFiles('go.sum', 'web/package-lock.json') }}-
+            ${{ runner.os }}-e2e-
+
+      - name: Install the web dependencies
+        run: task web:install
+
+      # `task test:e2e` starts the development database with Docker Compose; here the service container is the
+      # database, so the steps it runs are run directly.
+      - name: Build the service
+        run: task build
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: web
+
+      - name: Run the end-to-end tests
+        run: scripts/e2e.sh
+
+      - name: Save the caches
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: *e2e-cache
+          key: ${{ runner.os }}-e2e-${{ hashFiles('go.sum', 'web/package-lock.json') }}-${{ github.sha }}
+
+  # Analyses main on SonarQube with the reports of the lint and coverage jobs (`task sonar:scan`) and fails when the
+  # quality gate is red. The address of the instance and the token are the repository secrets SONAR_HOST_URL and
+  # SONAR_TOKEN.
+  sonar:
+    name: SonarQube
+    needs: [lint, coverage]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The whole history: SonarQube reads the blame of every line to tell new code from old.
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Fetch the golangci-lint report
+        uses: actions/download-artifact@v8
+        with:
+          name: golangci-lint-report
+          path: coverage
+
+      - name: Fetch the Go coverage
+        uses: actions/download-artifact@v8
+        with:
+          name: go-coverage
+          path: coverage
+
+      - name: Fetch the web coverage
+        uses: actions/download-artifact@v8
+        with:
+          name: web-coverage
+          path: web/coverage
+
+      # Node runs the analyser of the web app, and Go is there as on a developer's machine, for the analyser of the Go
+      # code. Not cached, as in the lint job.
+      - name: Install the tools of .mise.toml
+        uses: jdx/mise-action@v5
+        with:
+          install_args: go node task aqua:SonarSource/sonar-scanner-cli
+          cache: false
+
+      # The caches of the Go modules and npm, as in the other jobs.
+      - name: Cache the Go and npm downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.npm
+          key: ${{ runner.os }}-sonar-${{ hashFiles('go.sum') }}-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-sonar-
+
+      # The analysers read the types of the dependencies, as they do on a developer's machine: without them a rule that
+      # needs a type finds something else than `task sonar` found.
+      - name: Install the Go modules and the web dependencies
+        run: |
+          go mod download
+          task web:install
+
+      - name: Analyse the code and wait for the quality gate
+        run: task sonar:scan
+        env:
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  # Writes the numbers of the coverage job to the four files of a gist, where shields.io reads them for the README. The
+  # gist belongs to the owner of the repository, and its token is a repository secret: the token of this workflow stays
+  # read-only. A repository without the secrets (GIST_ID and GIST_SECRET_TOKEN) skips the steps with a notice instead of
+  # failing, and the badges show "pending" until the first push to main that has them.
+  badges:
+    name: Publish the badges
+    needs: coverage
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # It checks out nothing and uses no token of the workflow.
+    permissions: {}
+    # `if:` cannot test `secrets` itself, so the steps test these copies, which are empty when a secret is not set, and
+    # pass them on, so that each secret is read in one place.
+    env:
+      GIST_ID: ${{ secrets.GIST_ID }}
+      GIST_SECRET_TOKEN: ${{ secrets.GIST_SECRET_TOKEN }}
+    steps:
+      - name: Say why the badges are skipped
+        if: env.GIST_ID == '' || env.GIST_SECRET_TOKEN == ''
+        run: echo "::notice::The badges are not published, because the secrets GIST_ID and GIST_SECRET_TOKEN are not both set."
+
+      - name: Publish the number of Go tests
+        if: env.GIST_ID != '' && env.GIST_SECRET_TOKEN != ''
+        uses: schneegans/dynamic-badges-action@v1.9.0
+        with:
+          auth: ${{ env.GIST_SECRET_TOKEN }}
+          gistID: ${{ env.GIST_ID }}
+          filename: go-tests.json
+          label: Go tests
+          message: ${{ needs.coverage.outputs.go-tests }}
+          color: brightgreen
+
+      - name: Publish the coverage of the Go code
+        if: env.GIST_ID != '' && env.GIST_SECRET_TOKEN != ''
+        uses: schneegans/dynamic-badges-action@v1.9.0
+        with:
+          auth: ${{ env.GIST_SECRET_TOKEN }}
+          gistID: ${{ env.GIST_ID }}
+          filename: go-coverage.json
+          label: Go coverage
+          message: ${{ needs.coverage.outputs.go-coverage }}%
+          color: brightgreen
+
+      - name: Publish the number of web tests
+        if: env.GIST_ID != '' && env.GIST_SECRET_TOKEN != ''
+        uses: schneegans/dynamic-badges-action@v1.9.0
+        with:
+          auth: ${{ env.GIST_SECRET_TOKEN }}
+          gistID: ${{ env.GIST_ID }}
+          filename: web-tests.json
+          label: web tests
+          message: ${{ needs.coverage.outputs.web-tests }}
+          color: brightgreen
+
+      - name: Publish the coverage of the web app
+        if: env.GIST_ID != '' && env.GIST_SECRET_TOKEN != ''
+        uses: schneegans/dynamic-badges-action@v1.9.0
+        with:
+          auth: ${{ env.GIST_SECRET_TOKEN }}
+          gistID: ${{ env.GIST_ID }}
+          filename: web-coverage.json
+          label: web coverage
+          message: ${{ needs.coverage.outputs.web-coverage }}%
+          color: brightgreen

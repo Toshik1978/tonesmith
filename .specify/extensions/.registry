@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "extensions": {
+    "superpowers": {
+      "version": "1.2.1",
+      "source": {
+        "kind": "catalog",
+        "catalog": "superpowers"
+      },
+      "manifest_hash": "sha256:7aee7ddbefe7451784406cc1a3331a6114f63f2ba525e54dcb612f7b3a8fa17d",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "claude": [
+          "speckit.superpowers.execute"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-12-26T19:15:27.847971+00:00"
+    }
+  }
+}

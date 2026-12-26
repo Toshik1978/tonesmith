@@ -1,0 +1,62 @@
+# API
+
+How a program talks to ToneSmith, and how the API is changed. The contract is the OpenAPI document
+[`api/openapi.yaml`](../api/openapi.yaml): every operation, with its input and its answers, is there
+and only there. The web app uses the same API.
+
+## Requests
+
+There are no accounts yet, so no operation asks who calls.
+
+Every request goes to the host of `PUBLIC_URL`; a request for another host, such as the address of the listener behind
+the reverse proxy, is answered with `421` and the code `misdirected_request`. The health probes under `/healthz/` are
+the exception.
+
+A request with any method other than `GET`, `HEAD` and `OPTIONS` must not come from a page of another site. A browser
+says where it comes from on its own, and a program sends neither `Sec-Fetch-Site` nor `Origin` and passes. A program
+that sends one of them must send what a page of the instance would: `Sec-Fetch-Site: same-origin`, or `Origin` with the
+origin of `PUBLIC_URL`; anything else is answered with `403` and the code `cross_site_request`.
+
+A request body must be `application/json` and may have 1 MiB. A larger one is refused with `413` and the code
+`request_too_large`, one of another media type with `415` and the code `unsupported_media_type`.
+
+## Errors
+
+An error of an operation is a problem document (RFC 9457) with the type `application/problem+json`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Service Unavailable",
+  "status": 503,
+  "code": "not_ready",
+  "correlation_id": "9b1f0c6d5e8a47c2b3d4f5061728394a"
+}
+```
+
+- Decide by `code`. It is stable: a released code does not change its meaning. The other texts may change. The
+  contract lists every code that the service sends, in the enum of `Problem.code`. Codes may be added, so treat one that
+  you do not know by the status.
+- Show `detail` to the user, when there is one.
+- `errors`, when it is there, names the fields that were refused, each with a message.
+- Report `correlation_id` to the operator, who finds the log entries of the request with it. Every answer also carries
+  it in the header `X-Request-ID`. A request can bring its own value in that header, see
+  [OBSERVABILITY](OBSERVABILITY.md#logs).
+
+## Changing the API
+
+The document comes first and the code follows from it:
+
+1. Change `api/openapi.yaml`, the one description of the API. A feature that is being planned may hold its contract in
+   its folder of `specs/`; when the feature is built, that file is replaced by a few lines that point to
+   `api/openapi.yaml`, and nothing compares the two. Every operation has a summary and a tag, and its `operationId`
+   starts with the verb of its method: `get` or `list` for `GET`, `create` for a `POST` that adds something, `put` for a
+   `PUT` that stores what the body holds, `update` for a `PATCH` and `delete` for `DELETE`; an action names its own verb.
+   A request or answer body is a named schema of `components/schemas`, never written in place, so that the generated
+   code has names of the document's own. `task lint` checks the document with vacuum and the rules of `api/vacuum.yaml`.
+2. Run `task generate`. It writes the server interface and the types of the web app again.
+3. Implement the operation in `internal/httpapi`, on the handler type of its area. The build fails until it is there.
+4. Commit the document, the generated code and the implementation together.
+
+`task generate:check` fails when the committed generated code does not match the document, and `task check` runs it. The
+tests also compare the answers of the server with the document.

@@ -1,0 +1,191 @@
+# Release: pushing a tag vX.Y.Z first requires a successful CI run on the tagged commit (scripts/require-ci.sh), then
+# checks the tag against CHANGELOG.md, builds the container image for linux/amd64 and linux/arm64 from the Dockerfile
+# (which cross-compiles on the build machine, so no emulation is needed), smoke-tests the amd64 image, pushes both to
+# GHCR, with a build provenance attestation when the repository is public, and publishes a GitHub release whose notes are the section of the version
+# in CHANGELOG.md. Nothing runs on branches or pull requests; CI (ci.yml) does that. The maintainer's side of it:
+# `task changelog`, commit, push the branch and wait for CI, tag vX.Y.Z, push the tag.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# Two pushes of one tag must not publish at the same time, and a release that has started is never cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # This workflow runs no test of its own, so it publishes only a commit that CI (ci.yml) has passed. A tag on a commit
+  # that was never pushed to a branch, or whose CI has failed or is still running, stops here, before anything is built.
+  ci:
+    name: CI passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Require a successful CI run on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/require-ci.sh "$GITHUB_SHA"
+
+  image:
+    name: Image
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Pushing the image needs packages and the attestation needs the OIDC token and the attestations API; the
+    # repository itself is only read. Writing the GitHub release is the job below.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    services:
+      # The smoke test starts the image against this server (scripts/smoke-image.sh creates a database of its own).
+      # It is set up like the development database, see ci.yml.
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: tonesmith
+          POSTGRES_PASSWORD: tonesmith
+          POSTGRES_DB: tonesmith
+          POSTGRES_INITDB_ARGS: "-c max_connections=300 -c fsync=off -c full_page_writes=off"
+        ports:
+          - 127.0.0.1:5433:5432
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1 --username tonesmith --dbname tonesmith"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+          --health-start-period 5s
+    env:
+      # The host port of the service container, where scripts/smoke-image.sh looks for the database server.
+      TONESMITH_DB_PORT: "5433"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The tag must name a version and CHANGELOG.md must have the section of that version; otherwise the tag was
+      # pushed before `task changelog` was run and committed, and nothing is published.
+      - name: Check the tag against the changelog
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::the tag $TAG is not a version: it must look like v1.2.3 or v1.2.3-rc.1"
+            exit 1
+          fi
+          scripts/release-notes.sh "$TAG" >/dev/null
+          echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
+          # The commit time, not the time of the build, so that the same commit reports the same build time.
+          echo "build_time=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)" >>"$GITHUB_OUTPUT"
+
+      # The registry requires lowercase names, and the owner of the repository may not be lowercase.
+      - name: Name the image
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >>"$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # The amd64 image is built first and loaded into the local Docker so that it can be started. The push below
+      # reuses the layers of this build.
+      - name: Build the amd64 image for the smoke test
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: tonesmith:smoke
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILD_TIME=${{ steps.version.outputs.build_time }}
+
+      - name: Smoke-test the amd64 image
+        run: scripts/smoke-image.sh tonesmith:smoke
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # The version is the tag without its v. `latest` is added for releases only: a prerelease (1.0.0-rc.1) never
+      # becomes latest.
+      - name: Work out the image tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=semver,pattern={{version}}
+          flavor: |
+            latest=auto
+
+      - name: Build and push the image
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILD_TIME=${{ steps.version.outputs.build_time }}
+
+      # GitHub attests for a private repository only on Enterprise Cloud; elsewhere the step would fail after the push and
+      # keep the release from being published. It runs by itself once the repository is public.
+      - name: Attest the build provenance of the image
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  release:
+    name: GitHub release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The release is published only once the image is pushed and, in a public repository, attested.
+    needs: image
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          scripts/release-notes.sh "$TAG" >release-notes.md
+          # shellcheck disable=SC2016 # the backticks are Markdown
+          printf '\n### Docker\n\n```bash\ndocker pull ghcr.io/%s:%s\n```\n' "${GITHUB_REPOSITORY,,}" "${TAG#v}" \
+            >>release-notes.md
+          flags=()
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --title "$TAG" --notes-file release-notes.md --verify-tag "${flags[@]}"

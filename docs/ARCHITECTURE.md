@@ -1,0 +1,158 @@
+# Architecture
+
+How ToneSmith is built: what runs, how a request passes through it, where each part lives and why it
+is made this way. What the service protects and what it does not is in [SECURITY](SECURITY.md).
+
+## Overview
+
+ToneSmith is one process that serves the web app and the API. Everything it has to keep is in PostgreSQL, so several
+instances can share one database.
+
+```mermaid
+flowchart LR
+    browser["Browser"]
+    scraper["Metrics scraper"]
+    subgraph process["ToneSmith: one process"]
+        public["Public listener"]
+        spa["Web app, embedded files"]
+        api["API"]
+        metrics["Metrics listener"]
+    end
+    db[("PostgreSQL")]
+
+    browser -->|"HTTPS, through your proxy"| public
+    public --> spa
+    public --> api
+    api --> db
+    scraper -->|"its own port"| metrics
+```
+
+The service does not terminate TLS; a reverse proxy in front of it does. [DEPLOYMENT](DEPLOYMENT.md) says how to run it.
+
+## Start and stop
+
+The service opens the database, applies the pending migrations, starts the metrics listener and opens the public
+listener. Nothing is served before the schema is current. Instances that start together take turns on the migrations
+under a PostgreSQL advisory lock, so each migration is applied once. A schema that a newer version has migrated is
+refused.
+
+On a stop, both listeners stop at the same time, and the database connections close after them. Running requests get
+`SHUTDOWN_TIMEOUT` to finish; what still runs then is abandoned.
+
+## A request
+
+A request to the public listener passes these steps in this order:
+
+1. It gets a correlation ID, which its log entries and its answer carry.
+2. The security headers are set on the answer.
+3. A panic further in becomes an error answer instead of a dropped connection.
+4. The request is counted and timed.
+5. A request for another host than the one of `PUBLIC_URL` is refused, except the health probes under `/healthz/`.
+6. A request with any method other than `GET`, `HEAD` and `OPTIONS` is refused when it comes from another site.
+   [SECURITY](SECURITY.md#cross-site-requests) says what both rules leave open.
+7. The size of the body is limited.
+8. The router picks an operation of the API, or else the web app. An unknown path under `/api/` is an error, not a page.
+   A path outside the API whose last segment has a file extension, such as a missing image, is an error too: it gets a
+   404 problem, not the web app's HTML.
+9. For an operation, the request is checked against the OpenAPI document.
+10. The handler of the area answers.
+
+Steps 1 to 7 apply to the web app as well as to the API. A refusal at a later step still has the correlation ID and the
+security headers.
+
+Each area of the API is a handler type of its own in `internal/httpapi`, embedded in `server`, and holds only the
+services that its operations use. An operation of the document that no area handles fails the build.
+
+## Generated code
+
+Three sources are written by hand, and code is generated from them:
+
+| Source | Generated | Used by |
+|---|---|---|
+| `api/openapi.yaml` | `internal/httpapi/gen` | The server: the router, the types and the interface the handlers implement. |
+| `api/openapi.yaml` | `web/src/api/schema.d.ts` | The web app: the types of its API client. |
+| `internal/store/migrations` and `internal/store/queries` | `internal/store/dbq` | The packages that read and write the database. |
+| The interface `ReadinessChecker` of `internal/httpapi` | `internal/httpapi/httpapimock` | The tests of the API: a mock by `go tool mockgen` (go.uber.org/mock). |
+
+The generated code is committed. `task generate` writes it again, and `task generate:check`, which is part of `task
+check`, fails when it is out of date. [API](API.md) says how to change the API.
+
+## Database access
+
+`internal/store` holds the migrations, the queries and the helpers for transactions. The domain packages use the
+database through it and do not know the PostgreSQL driver; a lint rule refuses the import. The exceptions are
+`internal/app`, which opens the connection pool, and the test code.
+
+A transaction that PostgreSQL ends because of a deadlock is repeated, so the function you give to `InTx` may run more
+than once: it must not change anything outside the transaction that it may not change twice.
+
+## The web app
+
+The web app is a single-page application in `web/`. Its build is embedded in the binary, so one image holds both the app
+and the API it was built for. It uses only the API of `api/openapi.yaml`, on its own origin.
+The rules are in the server; the app shows what the server decided. It loads nothing from other sites, fonts included,
+and the only thing it keeps in the browser's storage is the chosen theme.
+
+Files whose names change with their content are cached for a long time, and everything else is checked again on each
+visit, so an upgrade reaches the browser with the next page load.
+
+A path that is no file of the build gets the app's entry document, so a reload of any page of the app works, unless its
+last segment has a file extension. The app's own paths have no extension.
+
+The files of `web/public` (the icons and the web manifest) land in the root of the build. The service names the media
+type of each of them itself: the released image has no system table of media types, and a machine that has one may use
+another name for an icon.
+
+## Testing seams
+
+- **Time and randomness** come from `internal/clock`. The code takes a clock and a source of random bytes instead of
+  asking the system, and the tests give it fakes.
+- **The database** is a real PostgreSQL. The tests run on databases of their own, copied from a migrated template.
+- **The interfaces that a package owns** have mocks generated with `go.uber.org/mock` in a package beside it, such as
+  `internal/httpapi/httpapimock` (`task generate:mocks`). An integration gets such an interface in the domain, and its
+  adapter is tested against recorded answers ([Development](DEVELOPMENT.md#test-doubles)).
+- **The HTTP contract** is checked by the client of the API tests (`internal/testutil/contract.go`): it compares each
+  request and each answer with the OpenAPI document.
+- **Secrets** that the API tests use are remembered, and the run fails when one of them turns up in a log entry or in an
+  answer that is not meant to carry it (`internal/testutil/leakaudit.go`).
+- **The web app** takes its API client by injection, so a component test can answer its requests. The end-to-end tests
+  run the built service in a browser.
+
+## Packages
+
+| Path | What it holds |
+|---|---|
+| `cmd/tonesmith` | The command line: `serve`, `migrate`, `healthcheck` and `version`. |
+| `internal/app` | The wiring: starts and stops the parts of the service. |
+| `internal/buildinfo` | The version, commit and time of the build. |
+| `internal/clock` | Time and randomness, with fakes for the tests. |
+| `internal/config` | The settings from the environment. |
+| `internal/httpapi` | The handlers of the API, the middleware and the delivery of the web app. |
+| `internal/observability` | Logs, correlation IDs and metrics. |
+| `internal/store` | Migrations, queries and transactions: the only place with SQL. |
+| `internal/testutil` | Helpers of the tests: databases, the contract check, captured logs. |
+| `web` | The web app, and the Go file that embeds its build. |
+
+A feature adds a domain package of its own under `internal/`, which knows neither HTTP nor the PostgreSQL driver, and
+adapters for the external systems it uses in packages of their own.
+
+## Decisions
+
+These decisions apply to every feature of the [roadmap](ROADMAP.md).
+
+- **One Go binary, without cgo.** A static binary needs no shell, package manager or libraries in its image, which
+  leaves less to patch and to attack.
+- **PostgreSQL only.** There is one thing to run and to back up, and instances need no other way to agree with each
+  other. Queries are written in SQL and checked when code is generated from them, and there is no object mapper.
+- **The API document comes first.** Server and web app are generated from or typed by the same document, so they cannot
+  drift apart without a failing check.
+- **A web app without a server of its own.** It is a Vue application inside the binary, on the same origin as the API.
+  That needs no second deployment and no access from other origins.
+- **One image plus configuration.** The operator brings PostgreSQL. The Compose file in the repository is for
+  development and tests only.
+- **One set of commands.** The checks and builds are targets of the Taskfile, and CI runs the same checks, so you see a
+  failure before CI does. Releases follow semantic versioning, and the changelog is made from the commit messages.
+- **Users will trust the operator.** The system is to protect users from each other, from outsiders, and from a leaked
+  database, not from whoever runs it. People will be invited; there will be no open sign-up.
+- **One look for the web app.** Neutral with one accent colour, a light and a dark theme, and everything works at the
+  width of a phone. [DESIGN.md](DESIGN.md) has the details.

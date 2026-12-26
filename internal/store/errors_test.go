@@ -1,0 +1,66 @@
+package store_test
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+	"uuid"
+
+	"github.com/Toshik1978/tonesmith/internal/store"
+	"github.com/Toshik1978/tonesmith/internal/testutil"
+)
+
+func TestIsUniqueViolation(t *testing.T) {
+	t.Parallel()
+
+	pool := testutil.MigratedPool(t)
+	createPlayers(t, pool)
+	insertPlayer(t, pool, "Ada")
+
+	_, err := pool.Exec(t.Context(), insertPlayerSQL, uuid.NewV7(), "Ada")
+
+	tests := map[string]struct {
+		err        error
+		constraint string
+		want       bool
+	}{
+		"the constraint":     {err, playersNameKey, true},
+		"wrapped":            {fmt.Errorf("storing the player: %w", err), playersNameKey, true},
+		"another constraint": {err, "players_pkey", false},
+		"another error":      {errors.New(playersNameKey), playersNameKey, false},
+		"no error":           {nil, playersNameKey, false},
+	}
+
+	for name, tc := range tests {
+		if got := store.IsUniqueViolation(tc.err, tc.constraint); got != tc.want {
+			t.Errorf("%s: %t, want %t", name, got, tc.want)
+		}
+	}
+}
+
+func TestIsForeignKeyViolation(t *testing.T) {
+	t.Parallel()
+
+	pool := testutil.MigratedPool(t)
+	createPlayers(t, pool)
+
+	_, err := pool.Exec(t.Context(), `INSERT INTO guitars (player_id) VALUES ($1)`, uuid.NewV7())
+
+	tests := map[string]struct {
+		err        error
+		constraint string
+		want       bool
+	}{
+		"the constraint":     {err, "guitars_player_id_fkey", true},
+		"wrapped":            {fmt.Errorf("storing the guitar: %w", err), "guitars_player_id_fkey", true},
+		"another constraint": {err, "amps_player_id_fkey", false},
+		"another error":      {errors.New("guitars_player_id_fkey"), "guitars_player_id_fkey", false},
+		"no error":           {nil, "guitars_player_id_fkey", false},
+	}
+
+	for name, tc := range tests {
+		if got := store.IsForeignKeyViolation(tc.err, tc.constraint); got != tc.want {
+			t.Errorf("%s: %t, want %t", name, got, tc.want)
+		}
+	}
+}

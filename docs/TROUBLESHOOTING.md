@@ -1,0 +1,91 @@
+# Troubleshooting
+
+What to do when an instance does not behave. The messages quoted here are the ones the service writes to its log (see
+[Logs](OBSERVABILITY.md#logs)): one JSON object per line on stdout, which the runtime of your container shows, for
+example `docker logs tonesmith`.
+
+## The service does not start
+
+The command exits, and its exit code says which kind of problem it is (see [Exit codes](DEPLOYMENT.md#exit-codes)).
+
+### Exit code 2: a setting is wrong
+
+**What you see.** `tonesmith serve: invalid configuration:` and a list with one line for every problem, each naming the
+variable, for example `required environment variable "TONESMITH_DATABASE_URL" is not set`.
+
+**What to do.** Fix each line. The service reports all problems together and never shows the value of `DATABASE_URL`.
+[Configuration](CONFIGURATION.md) has the settings with their limits.
+
+### Exit code 2: a secret file cannot be read
+
+**What you see.** The same list, with a line such as `TONESMITH_DATABASE_URL_FILE: cannot read the file: permission
+denied`.
+
+**Why.** In the image the service runs as the user `65532`, and a file that belongs to root with mode `0600` is closed to
+it. The message does not show what you gave the variable, because that might be the secret itself.
+
+**What to do.** Give the file to that user ([Secrets from files](DEPLOYMENT.md#secrets-from-files)). For `no such file or
+directory`, check that the variable holds the path of the file as the container sees it, and not the secret.
+
+### Exit code 1: the database
+
+**What you see.** A line such as `opening the database: connecting to the database: failed to connect to ...` with the
+reason the database gave. Or `applying migrations:` with `permission denied`. Or `the PostgreSQL server is too old`,
+with its version. Or `a newer version of ToneSmith has migrated the database`, with two migration numbers.
+
+**What to do.** Check the address in `DATABASE_URL`, that the database exists and that the role may use it
+([Create the database](DEPLOYMENT.md#create-the-database)). ToneSmith needs PostgreSQL 17 or newer. For
+`permission denied` while migrating, see [Migrations as a separate step](DEPLOYMENT.md#migrations-as-a-separate-step).
+When a newer version has migrated the database, start that version again, or restore the backup taken before the upgrade
+and then start the older one ([Upgrades](DEPLOYMENT.md#upgrades)).
+
+## It starts but is not ready
+
+**What you see.** `/healthz/ready` answers `503` while `/healthz/live` still answers `200`. In the log there is a warning
+`not ready` with an `error` that says why.
+
+**Why.** The service is ready when the database answers a query within 2 seconds. It has stopped answering, or it answers
+too slowly (the error then ends with `context deadline exceeded`).
+
+**What to do.** Fix what the `error` names. The service writes `not ready` once, when readiness is lost, and
+`ready again` once, when it returns, however often the probe asks.
+
+## Every request is refused with `misdirected_request`
+
+**What you see.** The answer is `421` with the code `misdirected_request`, while the health probes pass. The log has
+`request for another host refused` with the `host` the request named.
+
+**Why.** The service answers only requests for the host of `PUBLIC_URL`
+([Cross-site requests](SECURITY.md#cross-site-requests)).
+
+**What to do.** Compare the `host` of the log entry with `PUBLIC_URL`.
+
+- The address of the container or of the machine, such as `10.0.0.5:8080`: the reverse proxy puts its upstream in place
+  of the host the browser asked for. Make it pass the host on ([Reverse proxy](DEPLOYMENT.md#reverse-proxy)).
+- Another name or port: open the instance at `PUBLIC_URL`, or correct `PUBLIC_URL` and restart.
+- In development, `127.0.0.1:5173`: open <http://localhost:5173>, the address of `TONESMITH_PUBLIC_URL` in `.env`.
+
+## Every change is refused with `cross_site_request`
+
+**What you see.** Reading works, and everything that changes something is answered with `403` and the code
+`cross_site_request`. The log has `cross-site request refused` with the `method`, the `sec_fetch_site` and the `origin`.
+
+**Why.** A request that is not a read must not come from a page of another site
+([Cross-site requests](SECURITY.md#cross-site-requests)).
+
+**What to do.** Read the log entry.
+
+- `origin` is another address than `PUBLIC_URL`: open the page at `PUBLIC_URL`.
+- `sec_fetch_site` is `same-site` or `cross-site`: the request came from a page of another site. That is what the rule is
+  for.
+- A script that sends `Origin` or `Sec-Fetch-Site` must send what a page of the instance would. Without either it passes.
+- A reverse proxy in front: check that it passes both headers on as the browser sent them.
+
+## Asking for help
+
+ToneSmith is a personal project without guaranteed [support](../README.md#support), so an answer may take long or not
+come.
+
+Open an issue on GitHub with the version (`tonesmith version`), what you did, what you saw and the log entries around it.
+Take out host names, addresses and anything personal first: issues are public. A vulnerability goes to the
+[security policy](../SECURITY.md) instead.

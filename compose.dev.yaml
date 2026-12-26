@@ -1,0 +1,46 @@
+# PostgreSQL for development and tests only. Never deploy this file: production runs against an existing PostgreSQL
+# instance. The credentials below are public development values, and the port is published on the loopback interface only.
+#
+#   task db:up         start the database and wait until it is healthy
+#   task db:down       stop it, keeping the data volume
+#   task db:reset      stop it and delete the data volume
+#
+# Connection URL (the default port is 5433 so that a PostgreSQL already listening on 5432 is left alone):
+#   postgres://tonesmith:tonesmith@127.0.0.1:5433/tonesmith?sslmode=disable
+# Set TONESMITH_DB_PORT to publish a different host port.
+name: tonesmith-dev
+
+services:
+  postgres:
+    image: postgres:19-alpine
+    # Tuned for the Go tests, which are why this file exists. Every test creates a database from a template and
+    # drops it, test packages run in parallel and each test may hold a few connections, so the default
+    # max_connections of 100 is not enough. DROP DATABASE forces a checkpoint, and with fsync on, a burst of them
+    # pins one connection each for seconds, so fsync and full_page_writes are off: crash safety is worthless for
+    # throw-away development data. A CI service container needs the same two settings.
+    command:
+      - postgres
+      - -c
+      - max_connections=300
+      - -c
+      - fsync=off
+      - -c
+      - full_page_writes=off
+    environment:
+      POSTGRES_USER: tonesmith
+      POSTGRES_PASSWORD: tonesmith
+      POSTGRES_DB: tonesmith
+    ports:
+      - "127.0.0.1:${TONESMITH_DB_PORT:-5433}:5432"
+    volumes:
+      # PostgreSQL 18 and later images keep the versioned data directory under /var/lib/postgresql.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username=tonesmith --dbname=tonesmith"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+volumes:
+  postgres-data:

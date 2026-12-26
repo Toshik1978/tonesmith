@@ -1,0 +1,28 @@
+# The tools of development and CI. `task setup` installs them; `mise upgrade` moves those on `latest`.
+# A tool floats unless a different version does damage. Pinning it on one side only would let CI and a developer's
+# machine disagree on code nobody changed.
+[tools]
+go = "1.27"
+node = "26"
+# Exact: the generated files name the version of sqlc, and `task generate:check` compares them.
+sqlc = "1.31.1"
+# Exact: the syntax of the allowlist in .gitleaks.toml depends on the version, and an older or newer gitleaks ignores
+# what it does not understand instead of refusing it. Same as in .pre-commit-config.yaml.
+gitleaks = "8.30.1"
+task = "latest"
+golangci-lint = "latest"
+pre-commit = "latest"
+hadolint = "latest"
+# editorconfig-checker holds every tracked file to .editorconfig, with the exceptions of .editorconfig-checker.json.
+editorconfig-checker = "latest"
+# The full name, because the short one is about to mean another program in mise's registry.
+"aqua:rhysd/actionlint" = "latest"
+git-cliff = "latest"
+# vacuum lints the API description, api/openapi.yaml, with the rules of api/vacuum.yaml.
+"aqua:daveshanley/vacuum" = "latest"
+# sonar-scanner sends the code and the reports of `task sonar` to the SonarQube instance; it bundles its own Java.
+"aqua:SonarSource/sonar-scanner-cli" = "latest"
+# jq: the Claude Code hooks of .claude/hooks read their payload with it, and scripts/test-claude-hooks.sh needs it.
+jq = "latest"
+# br, the issue tracker whose data is in .beads/issues.jsonl
+"github:Toshik1978/beads" = "latest"

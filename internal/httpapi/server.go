@@ -1,0 +1,179 @@
+// Package httpapi is ToneSmith's public HTTP interface: the operations of api/openapi.yaml served through the
+// generated strict server, and the middleware every request passes through.
+package httpapi
+
+import (
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"sync/atomic"
+	"time"
+
+	"github.com/Toshik1978/tonesmith/internal/buildinfo"
+	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
+	"github.com/Toshik1978/tonesmith/internal/observability"
+)
+
+// apiPrefix is the path prefix of the JSON API. Paths under it that match no operation get a 404 problem.
+const apiPrefix = "/api/"
+
+// Options are the dependencies of the public handler.
+type Options struct {
+	// PublicURL is the external base URL of the instance. Its host is the only one the handler answers, the health
+	// probes excepted, and its origin the only one trusted to change state.
+	PublicURL string
+	// Dev disables Strict-Transport-Security, so a development instance never pins its host to HTTPS.
+	Dev bool
+	// HSTS sends Strict-Transport-Security when the public URL is HTTPS and Dev is off (HSTS); false leaves the header
+	// to the edge, which may send its own.
+	HSTS bool
+	// Logger receives request-scoped entries; it should add correlation IDs (observability.WithCorrelation).
+	Logger *slog.Logger
+	// Random generates correlation IDs for requests that arrive without a valid one.
+	Random clock.Random
+	// Metrics counts and times every request.
+	Metrics *observability.Metrics
+	// Readiness decides what the readiness endpoint reports.
+	Readiness ReadinessChecker
+	// Build is reported by the version endpoint.
+	Build buildinfo.Info
+	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
+	// operation handles, except the server's own prefixes (/api, /healthz and /metrics) and the paths whose last
+	// segment has a file extension, which get a 404 problem. When nil, no web app is served.
+	Assets fs.FS
+}
+
+// server implements the operations of the API with one handler type per area, each holding only the services its own
+// operations use. NewHandler passes the server to the generated strict server, so an operation that no area handles,
+// or that two handle, fails the build.
+type server struct {
+	healthAPI
+}
+
+// healthAPI tells the operator's probes and the web app about the process: whether it is alive and ready, and which
+// build it runs. It holds state, so it is never copied after its first use: server embeds it by value and the server
+// is passed around as a pointer.
+type healthAPI struct {
+	logger    *slog.Logger
+	readiness ReadinessChecker
+	version   gen.Version
+	// notReady is whether the last completed readiness check failed. Its zero value is "ready", so the first failure
+	// after the start is logged and the first success is not.
+	notReady atomic.Bool
+}
+
+// NewHandler returns the handler for the public listener. From the outside in, a request passes through:
+//
+//  1. correlation: assigns the correlation ID that logs and problems carry;
+//  2. security headers;
+//  3. panic recovery: turns a panic into a logged 500 problem, or aborts a response that has started;
+//  4. metrics, which must see the request the mux routes to label it by route pattern;
+//  5. the host of the public URL, the CSRF rule and the limit of the body, which never copy the request, so the metrics
+//     still see its pattern;
+//  6. the mux with the generated operations, a 404 problem for unknown API paths and, when Options.Assets is set,
+//     the web app for every other path, except one whose last segment has a file extension: that gets a 404 problem.
+//     Each operation's request is checked against api/openapi.yaml before its body is bound.
+//
+// The handler serves no metrics: those live on the separate metrics listener.
+func NewHandler(opts Options) (http.Handler, error) {
+	publicURL, err := checkOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+
+	validator, err := newRequestValidator(opts.Logger)
+	if err != nil {
+		return nil, fmt.Errorf("creating the HTTP handler: %w", err)
+	}
+
+	guard, err := guardRequests(publicURL, opts.Logger)
+	if err != nil {
+		return nil, fmt.Errorf("creating the HTTP handler: %w", err)
+	}
+
+	mux := http.NewServeMux()
+
+	operations := gen.NewStrictHandlerWithOptions(newServer(opts), nil, gen.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc:  requestErrorHandler,
+		ResponseErrorHandlerFunc: operationErrorHandler(opts.Logger),
+	})
+	gen.HandlerWithOptions(operations, gen.StdHTTPServerOptions{
+		BaseRouter:       mux,
+		Middlewares:      []gen.MiddlewareFunc{validator.middleware},
+		ErrorHandlerFunc: requestErrorHandler,
+	})
+	mux.HandleFunc(apiPrefix, notFound)
+
+	if opts.Assets != nil {
+		mux.Handle("/", newSPA(opts.Assets))
+	}
+
+	handler := guard(limitBodies(mux))
+	handler = opts.Metrics.Middleware()(handler)
+	handler = recoverPanics(opts.Logger)(handler)
+	handler = securityHeaders(opts.HSTS && publicURL.Scheme == schemeHTTPS && !opts.Dev)(handler)
+	handler = observability.Correlation(opts.Random)(handler)
+
+	return handler, nil
+}
+
+// newServer returns the operations' implementation, handing each area its services of opts.
+func newServer(opts Options) *server {
+	return &server{
+		logger: opts.Logger, readiness: opts.Readiness, version: versionOf(opts.Build),
+	}
+}
+
+// checkOptions reports the first missing dependency or an unusable public URL, and returns the parsed URL.
+func checkOptions(opts Options) (*url.URL, error) {
+	if missing := missingDependency(opts); missing != "" {
+		return nil, fmt.Errorf("creating the HTTP handler: no %s", missing)
+	}
+
+	publicURL, err := url.Parse(opts.PublicURL)
+	if err != nil {
+		return nil, fmt.Errorf("creating the HTTP handler: parsing the public URL: %w", err)
+	}
+
+	if _, ok := originOf(publicURL); !ok {
+		return nil, fmt.Errorf("creating the HTTP handler: the public URL %q is not an absolute HTTP(S) URL",
+			opts.PublicURL)
+	}
+
+	return publicURL, nil
+}
+
+// missingDependency names the first dependency that opts lacks, or returns "" when it has them all.
+func missingDependency(opts Options) string {
+	dependencies := []struct {
+		name    string
+		missing bool
+	}{
+		{"logger", opts.Logger == nil},
+		{"random source", opts.Random == nil},
+		{"metrics", opts.Metrics == nil},
+		{"readiness checker", opts.Readiness == nil},
+	}
+
+	for _, dependency := range dependencies {
+		if dependency.missing {
+			return dependency.name
+		}
+	}
+
+	return ""
+}
+
+// versionOf converts build info into the version response. A build time that is not RFC 3339, such as the
+// "unknown" of a development build, is reported as the zero time, because the field is a required date-time.
+func versionOf(build buildinfo.Info) gen.Version {
+	builtAt, err := time.Parse(time.RFC3339, build.BuildTime)
+	if err != nil {
+		builtAt = time.Time{}
+	}
+
+	return gen.Version{Version: build.Version, Commit: build.Commit, BuiltAt: builtAt.UTC()}
+}

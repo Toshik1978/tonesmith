@@ -1,0 +1,11 @@
+{
+  "Exclude": [
+    "^\\.beads/",
+    "^\\.specify/",
+    "^\\.claude/skills/speckit-",
+    "^internal/store/dbq/"
+  ],
+  "Disable": {
+    "IndentSize": true
+  }
+}

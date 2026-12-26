@@ -1,0 +1,26 @@
+# The rules that `task lint` holds api/openapi.yaml to, with vacuum (https://quobix.com/vacuum): its recommended rules
+# for OpenAPI, less those that do not fit this API, and a few of its own. A warning fails the lint as an error does.
+extends: [[vacuum:oas, recommended]]
+rules:
+  # The members on the wire are snake_case, as in the rest of the service.
+  camel-case-properties: off
+  # Examples of requests and answers are in docs/API.md and in the tests, not in the document.
+  oas3-missing-example: off
+  # A schema or an operation says more than its name and summary only where there is more to say.
+  component-description: off
+  operation-description: off
+  description-duplication: off
+  # Every tag says what its operations are about, and the document says under which license it is.
+  tag-description: warn
+  info-license: warn
+  # Every operation has a summary: the line a reader and a generated client show for it.
+  operation-summary:
+    description: Every operation has a summary.
+    message: The operation has no summary.
+    severity: warn
+    given: $.paths[*][get,put,post,delete,patch]
+    then:
+      field: summary
+      function: truthy
+  # oapi-codegen turns a null in an enum into a value "<nil>"; nullable: true alone says that null is allowed.
+  nullable-enum-contains-null: off

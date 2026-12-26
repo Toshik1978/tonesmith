@@ -1,0 +1,58 @@
+# https://git-cliff.org - generates the lists of commits in CHANGELOG.md. Run `task changelog`.
+#
+# It writes the heading of a release and the commits below it, each with a link. The summary between the two, what the
+# release brings to the people who use it, is written by hand before the release (docs/RELEASING.md).
+#
+# Release section heading format (stable; the release workflow reads it):
+#   ## [X.Y.Z] - YYYY-MM-DD
+# The version has no `v` prefix; the git tag is `vX.Y.Z`.
+
+[changelog]
+header = """
+# Changelog
+
+What changed in each release of ToneSmith. The summary of a release is written by hand; the commits below it are \
+listed by `task changelog` (git-cliff, see .cliff.toml). Versions follow [Semantic Versioning](https://semver.org).
+
+Each release section starts with a heading of the form `## [X.Y.Z] - YYYY-MM-DD`, newest first. \
+The release workflow checks that the pushed `vX.Y.Z` tag matches such a section and publishes \
+its text as the release notes.
+"""
+body = """
+## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim | upper_first }}
+
+{% for commit in commits %}\
+- [{{ commit.id | truncate(length=7, end="") }}](https://github.com/Toshik1978/tonesmith/commit/{{ commit.id }}) \
+{% if commit.breaking %}**BREAKING** {% endif %}\
+{{ commit.raw_message | split(pat="\n") | first | trim }}
+{% endfor %}\
+{% endfor %}\
+"""
+footer = ""
+trim = false
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+split_commits = false
+protect_breaking_commits = true
+sort_commits = "oldest"
+tag_pattern = "v[0-9].*"
+# Group titles carry a numeric comment so that they are listed in this order, not alphabetically.
+commit_parsers = [
+  { message = "^chore\\((spec|release)\\)", skip = true },
+  # What nobody who runs a release notices, and Dependabot's pull requests.
+  { message = "^(chore|test|style)", skip = true },
+  { message = "^(build|ci)\\(deps(-dev)?\\)", skip = true },
+  { message = "^feat", group = "<!-- 0 -->Features" },
+  { message = "^fix", group = "<!-- 1 -->Bug Fixes" },
+  { message = ".*", group = "<!-- 2 -->Others" },
+]
+
+[bump]
+# Before 1.0.0 a feature bumps the minor version and so does a breaking change; a fix bumps the patch.
+features_always_bump_minor = true
+breaking_always_bump_major = false
+initial_tag = "v0.1.0"

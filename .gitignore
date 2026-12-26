@@ -1,0 +1,31 @@
+# Build output; web/dist keeps a placeholder so that go:embed compiles before the web app is built
+/bin/
+/dist/
+/web/dist/*
+!/web/dist/.gitkeep
+*.tsbuildinfo
+
+# Dependencies
+node_modules/
+
+# Local environment and secrets; only example files are committed
+.env
+.env.*
+!.env.example
+
+# Test and tool output
+coverage/
+.scannerwork/
+playwright-report/
+test-results/
+*.log
+
+# Scratch space for local tooling, and the personal overrides of the Claude Code settings
+.superpowers/
+.claude/settings.local.json
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.swp
+.DS_Store

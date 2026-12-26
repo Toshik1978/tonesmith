@@ -1,0 +1,200 @@
+// Package app wires ToneSmith together and runs it.
+//
+// [App.Run] starts the service in an order that keeps it from serving before it can: it opens the database, applies the
+// migrations, starts the metrics listener and opens the public listener last, so the readiness check can never pass
+// before the schema is current. When its context is cancelled it stops everything within the configured shutdown
+// timeout.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Toshik1978/tonesmith/internal/buildinfo"
+	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/config"
+	"github.com/Toshik1978/tonesmith/internal/httpapi"
+	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/store"
+)
+
+// Timeouts of the public listener. They bound slow or idle clients; no operation is expected to come near them.
+const (
+	readHeaderTimeout = 10 * time.Second
+	readTimeout       = 30 * time.Second
+	writeTimeout      = time.Minute
+	idleTimeout       = 120 * time.Second
+)
+
+// Deps are the dependencies of an [App] that are not configuration.
+type Deps struct {
+	// Logger receives every log entry. It should use observability.WithCorrelation, so entries logged with a request
+	// context carry its correlation ID.
+	Logger *slog.Logger
+	// Clock tells the time, for example to measure request durations.
+	Clock clock.Clock
+	// Random generates correlation IDs.
+	Random clock.Random
+	// Build is the build of the running binary, reported by the version endpoint.
+	Build buildinfo.Info
+	// Assets is the built web app, served for every path the API does not handle. Nil serves no web app.
+	Assets fs.FS
+}
+
+// App is the ToneSmith service: the public HTTP listener and the metrics listener on one database.
+type App struct {
+	cfg       config.Config
+	deps      Deps
+	listening chan struct{}
+	// addr and metricsAddr are set before listening is closed.
+	addr        string
+	metricsAddr string
+}
+
+// New returns an App for cfg, a validated configuration. It checks the dependencies and connects to nothing.
+func New(cfg config.Config, deps Deps) (*App, error) {
+	switch {
+	case deps.Logger == nil:
+		return nil, errors.New("creating the application: no logger")
+	case deps.Clock == nil:
+		return nil, errors.New("creating the application: no clock")
+	case deps.Random == nil:
+		return nil, errors.New("creating the application: no random source")
+	}
+
+	return &App{cfg: cfg, deps: deps, listening: make(chan struct{})}, nil
+}
+
+// Listening returns a channel that is closed once the public listener accepts connections.
+func (a *App) Listening() <-chan struct{} {
+	return a.listening
+}
+
+// Addr returns the address of the public listener once [App.Listening] is closed. It differs from the configured
+// one when port 0 was asked for.
+func (a *App) Addr() string {
+	return a.addr
+}
+
+// MetricsAddr returns the address of the metrics listener once [App.Listening] is closed, or an empty string when
+// metrics are disabled.
+func (a *App) MetricsAddr() string {
+	return a.metricsAddr
+}
+
+// Run starts the service and serves until ctx is cancelled or a listener fails, then stops gracefully within the
+// shutdown timeout. It returns nil after a clean stop; otherwise the error says why the service did not start,
+// why it stopped, or what had to be stopped by force. Run may be called once.
+func (a *App) Run(ctx context.Context) error {
+	logger := a.deps.Logger
+	logger.InfoContext(ctx, "starting tonesmith",
+		slog.String("version", a.deps.Build.Version), slog.String("commit", a.deps.Build.Commit))
+
+	pool, err := store.Open(ctx, a.cfg.DatabaseURL.Reveal(), a.cfg.DBMaxConns)
+	if err != nil {
+		return fmt.Errorf("opening the database: %w", err)
+	}
+
+	if err = store.Migrate(ctx, pool, logger); err != nil {
+		pool.Close()
+
+		return fmt.Errorf("migrating the database: %w", err)
+	}
+
+	svc, err := a.start(ctx, pool)
+	if err != nil {
+		return err
+	}
+
+	svc.wait(ctx)
+
+	return svc.stop(ctx)
+}
+
+// start starts the metrics listener and then the public listener. If one fails, what was started is stopped and the
+// pool is closed.
+func (a *App) start(ctx context.Context, pool *pgxpool.Pool) (*services, error) {
+	svc := &services{
+		logger: a.deps.Logger, pool: pool, shutdownTimeout: a.cfg.ShutdownTimeout,
+		registry: observability.NewMetrics(a.deps.Clock),
+	}
+
+	err := a.startMetrics(ctx, svc)
+	if err == nil {
+		err = a.startPublic(ctx, svc)
+	}
+
+	if err != nil {
+		return nil, errors.Join(err, svc.stop(ctx))
+	}
+
+	close(a.listening)
+
+	return svc, nil
+}
+
+// startMetrics starts the internal metrics listener, unless metrics are disabled.
+func (a *App) startMetrics(ctx context.Context, svc *services) error {
+	srv, listener, err := observability.NewMetricsServer(ctx, a.cfg.MetricsAddr, svc.registry.Registry(), a.deps.Logger)
+	if err != nil {
+		return fmt.Errorf("starting the metrics listener: %w", err)
+	}
+
+	if srv == nil {
+		return nil
+	}
+
+	a.metricsAddr = listener.Addr().String()
+	svc.metrics = serve("metrics", srv, listener)
+
+	a.deps.Logger.InfoContext(ctx, "metrics listener started", slog.String("addr", a.metricsAddr))
+
+	return nil
+}
+
+// startPublic binds the public listener and serves the HTTP API and the web app on it.
+func (a *App) startPublic(ctx context.Context, svc *services) error {
+	opts := httpapi.Options{
+		PublicURL: a.cfg.PublicURL,
+		Dev:       a.cfg.Dev,
+		HSTS:      a.cfg.HSTS,
+		Logger:    a.deps.Logger,
+		Random:    a.deps.Random,
+		Metrics:   svc.registry,
+		Readiness: httpapi.NewDatabaseReadiness(svc.pool),
+		Build:     a.deps.Build,
+		Assets:    a.deps.Assets,
+	}
+
+	handler, err := httpapi.NewHandler(opts)
+	if err != nil {
+		return fmt.Errorf("setting up the public listener: %w", err)
+	}
+
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", a.cfg.ListenAddr)
+	if err != nil {
+		return fmt.Errorf("listening on %s: %w", a.cfg.ListenAddr, err)
+	}
+
+	a.addr = listener.Addr().String()
+	svc.public = serve("public", &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
+		ErrorLog:          slog.NewLogLogger(a.deps.Logger.Handler(), slog.LevelError),
+	}, listener)
+
+	a.deps.Logger.InfoContext(ctx, "public listener started", slog.String("addr", a.addr))
+
+	return nil
+}

@@ -1,0 +1,73 @@
+# Security
+
+What ToneSmith protects, how, and what it does not protect. It is written for the people who decide whether to trust an
+instance.
+
+To report a vulnerability, see the [security policy](../SECURITY.md).
+
+## Trust model
+
+ToneSmith has no accounts yet. Whoever can reach an instance can use all of it, which today is its start page, its
+health and its version. Accounts come before any feature that stores data of a user ([ROADMAP](ROADMAP.md)).
+
+The model they will follow is in the constitution (`.specify/memory/constitution.md`, principles II, IV and V): users
+trust the operator, and the service protects users from each other, from outsiders, and stored credentials from a leaked
+copy of the database. This document describes each protection when it exists.
+
+## Cross-site requests
+
+The service answers only requests for the host of `PUBLIC_URL`, with its port when it names one. Any other `Host`, such
+as an address of the listener or another name that leads to it, gets `421` with the code `misdirected_request`, and
+nothing is done. Otherwise a page of another site could point a name of its own at the address of the instance (DNS
+rebinding): to the browser that page and the instance would then be one origin, and the rule below would let its
+requests through. The health probes under `/healthz/` are the exception: an orchestrator asks them at the address of the
+listener, and their answers give nothing away. A reverse proxy must therefore pass on the host the browser asked for
+([DEPLOYMENT](DEPLOYMENT.md#reverse-proxy)).
+
+A request with any method other than `GET`, `HEAD` and `OPTIONS` must come from the instance's own pages, or from no
+page at all. Go's `http.CrossOriginProtection` decides it, with the origin of `PUBLIC_URL` as the one origin it trusts.
+The browser tells in `Sec-Fetch-Site` where a request comes from: `same-origin`, or `none` for a request the user
+started, passes, and any other value is refused. A browser that does not send that header sends `Origin`, which must
+name the host of the request or be the origin of `PUBLIC_URL`. A request with neither header passes: it does not come
+from a browser, and a program can send whatever it likes anyway. The body of such a request must be JSON, which a plain
+form on another site cannot send. Every request body is limited to 1 MiB, and no other site is allowed to read an answer
+of the API.
+
+Requests with `GET` are not checked, so an operation with `GET` must not change anything.
+
+## Headers
+
+Every page and file of the web app and every answer of the API carries these headers:
+
+| Header | What for |
+|---|---|
+| `Content-Security-Policy` | The page loads scripts, styles and data only from the instance itself, runs no inline script, and cannot be framed. Images may also be embedded in the styles. |
+| `X-Content-Type-Options` | The browser does not guess another type for a file. |
+| `X-Frame-Options` | No site can put the app in a frame, also in browsers that do not know the policy above. |
+| `Referrer-Policy` | Addresses of the app are not sent to other sites. |
+| `Cross-Origin-Opener-Policy` | A page of another site that opens the app, or is opened by it, gets no hold on its window. |
+| `Cross-Origin-Resource-Policy` | Other sites cannot embed files or answers of the instance. |
+| `Strict-Transport-Security` | The browser uses only HTTPS for this host for a year. It is sent only when `PUBLIC_URL` is HTTPS, `DEV` is off and `HSTS` is not `false`. |
+| `Cache-Control` | Answers of the API (`/api/`) carry `no-store`, so a shared cache never keeps one user's data to give to another. The files of the web app carry their own caching. |
+
+## Records
+
+Passwords, tokens and secrets are not written to the log or into error messages, and the address of the database is
+never shown. The tests fail when one of the secrets they use turns up in the log or in an answer that should not have it.
+[OBSERVABILITY](OBSERVABILITY.md#logs) describes the log.
+
+## What is not covered
+
+- There is no sign-in and no limit on how often somebody asks.
+- The database is not encrypted, and neither are your backups.
+- The service does not terminate TLS. Between your proxy and the service, traffic is not encrypted.
+
+## What the operator must do
+
+- Keep the instance off the open internet as long as there are no accounts.
+- Serve the instance over HTTPS, and keep the port of the service reachable only for the proxy.
+- Do not publish the metrics port. It has no authentication.
+- Use an encrypted connection to the database when it is not on a trusted network.
+- Make backups of the database, and protect them like the database.
+- Keep `DEV` off. It allows an instance without HTTPS.
+- Upgrade: only the latest release gets fixes.

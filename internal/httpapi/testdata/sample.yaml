@@ -1,0 +1,27 @@
+openapi: 3.0.3
+info: { title: Sample, version: 1.0.0 }
+paths:
+  /players:
+    post:
+      operationId: AddPlayer
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 20 }
+                guitars:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      model: { type: string }
+      responses:
+        "200": { description: Added }

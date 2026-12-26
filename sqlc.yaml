@@ -1,0 +1,45 @@
+# https://docs.sqlc.dev - generates the typed query layer in internal/store/dbq from the goose migrations
+# (the schema) and the SQL files in internal/store/queries. Run `task generate`; the generated code is committed
+# and `task generate:check` fails when it is out of date. Written for sqlc v1.31.x, the version `task tools` checks.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/store/migrations
+    queries: internal/store/queries
+    gen:
+      go:
+        package: dbq
+        out: internal/store/dbq
+        sql_package: pgx/v5
+        # Querier lets a helper take the queries of a pool and of a transaction alike.
+        emit_interface: true
+        emit_empty_slices: true
+        emit_pointers_for_null_types: true
+        overrides:
+          # Identifiers are standard library uuid values everywhere; a nullable uuid column becomes *uuid.UUID.
+          - db_type: uuid
+            go_type: uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: uuid
+              type: UUID
+              pointer: true
+          # Timestamps are time.Time; a nullable timestamp column becomes *time.Time.
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              import: time
+              type: Time
+              pointer: true
+          # A date (a month, kept as its first day) is time.Time; a nullable one becomes *time.Time.
+          - db_type: date
+            go_type: time.Time
+          - db_type: date
+            nullable: true
+            go_type:
+              import: time
+              type: Time
+              pointer: true

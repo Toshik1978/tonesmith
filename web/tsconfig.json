@@ -1,0 +1,9 @@
+{
+  "extends": "@vue/tsconfig/tsconfig.dom.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.tsbuildinfo",
+    "types": ["vite/client"],
+    "noEmit": true
+  },
+  "include": ["src/**/*", "src/**/*.vue", "vite.config.ts", "eslint.config.ts"]
+}

@@ -1,0 +1,54 @@
+# Observability
+
+How to tell whether a ToneSmith instance is healthy and what it is doing: its health endpoints, its metrics and its
+log.
+
+## Health
+
+The public listener serves three unauthenticated endpoints:
+
+| Endpoint | Meaning |
+|---|---|
+| `GET /healthz/live` | `200` while the process is up. It checks nothing else, so a database outage does not get a healthy process restarted. |
+| `GET /healthz/ready` | `200` when the database answers a query (checked within 2 seconds), `503` with the problem `not_ready` otherwise. The reason is in the service log, not in the response: the service logs `not ready` (with the reason) once when it stops being ready and `ready again` once when it recovers. |
+| `GET /api/v1/version` | JSON with `version`, `commit` and `built_at` of the running binary. |
+
+`tonesmith version` prints the same three values for a binary or image without starting it.
+
+The image has a `HEALTHCHECK`, so `docker ps` shows `healthy` or `unhealthy` and Compose can wait for it
+(`depends_on` with `condition: service_healthy`). Because the image has no shell, the check is the binary itself:
+`/tonesmith healthcheck` asks `/healthz/live` on `TONESMITH_LISTEN_ADDR` and exits 0 on a `200` and 1
+otherwise, within 3 seconds. It loads the whole configuration like the service, so a configuration that the service
+refuses makes it fail too (exit code 2). In Kubernetes use `/healthz/live` as the liveness probe and `/healthz/ready` as
+the readiness probe.
+
+## Metrics
+
+Metrics are in the Prometheus text format at `GET /metrics` on the internal listener (`METRICS_ADDR`, for example
+`:9090`), which is off until you set that address. The public port does not serve `/metrics`. The listener has no
+authentication, so do not publish its port: expose it only to your monitoring system.
+
+| Metric | Meaning |
+|---|---|
+| `http_requests_total` | Requests served, by route pattern, method and status. |
+| `http_request_duration_seconds` | How long they took, by route pattern and method. |
+
+The collectors of the Go runtime and the process are there too. No label may name a user or anything a user wrote.
+
+## Logs
+
+`serve` and `migrate` write their log to stdout, one JSON object per line. `LOG_LEVEL` (`debug`, `info`, `warn` or
+`error`; the default is `info`) sets the lowest level that is written.
+
+The service writes no entry for each request: the metrics count them. A request has a correlation ID, and the entries
+logged while it is served carry it as `correlation_id`. The response repeats it in the `X-Request-ID` header, and the
+body of an error answer has it as `correlation_id`, so the entries behind an error a user saw can be found. A caller can
+send its own `X-Request-ID` to trace a request across systems: a value of 1 to 64 characters from `A-Za-z0-9._-` is
+used, and any other value is replaced by a generated one.
+
+A request that fails because of the service is logged as an error, `operation failed`, with the failure in `error`. One
+that the client gave up, by closing the connection, is logged at `debug` level only, because anybody can cause that
+again and again.
+
+Secrets and tokens are not logged. The value of an attribute whose name contains `password`, `token`, `secret`,
+`cookie` or `authorization` is replaced by `[REDACTED]`.

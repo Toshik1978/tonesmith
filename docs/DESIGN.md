@@ -1,0 +1,422 @@
+# Design
+
+This is the design guide of the web app in `web/`: how it looks, how it behaves and how a new page is made to match the
+pages there are. It describes what the code does. Where this guide and the code disagree, one of them is a defect: fix
+the code, or correct the guide in the same commit. It also gives the rules for what the first features will need, such as forms and
+tables, before a page has them.
+
+The app is Vue 3 with TypeScript, styled with Tailwind CSS 4 and the component classes of DaisyUI 5. It has no other UI
+library: no icon set, no web font, no component kit. [ARCHITECTURE.md](ARCHITECTURE.md#the-web-app) says how the app is
+built and served, and [DEVELOPMENT.md](DEVELOPMENT.md#end-to-end-tests) how its tests run.
+
+## Principles
+
+| Principle | What it means in the code |
+|---|---|
+| Neutral look, one accent | Grey surfaces and text, one blue for the primary action, links, the focus ring and what is on or selected, with a pale tint of it behind what is active or marked. The status colours keep their usual meaning and are used for nothing else. No shadows, no gradients (`--depth: 0`, `--noise: 0`). |
+| Plain language | Short sentences in sentence case that say what happened and what to do next. See [Writing UI text](#writing-ui-text). |
+| The server decides, the app shows | The app holds no business rule. It calls only the API of `api/openapi.yaml` through `web/src/api/client.ts`, shows the server's state, limits and reasons, and shows a refusal in the server's words. A table, limit or sentence of the server that the app repeats is pinned to its source by a test. |
+| Usable at 360 px | Every screen works at a width of 360 px without scrolling sideways, and every control of a form is at least 44 px high. |
+| Usable by keyboard | Every control is reached and used with the keyboard, the focus is always visible and never lost, and nothing needs dragging. |
+| axe-clean in both themes | Every screen passes axe (WCAG 2.0, 2.1 and 2.2, levels A and AA, and best practice) in the light and the dark theme, and every pair of text and background has a contrast of at least 4.5:1. |
+
+## Colour
+
+### Themes
+
+`web/src/style.css` defines the only two themes, with DaisyUI's theme plugin; the stock DaisyUI themes are switched off
+(`themes: false`). Each colour is a six-digit hex value, so that `web/src/themes.test.ts` can compute its contrast
+exactly.
+
+| Token | Light (`tonesmith-light`) | Dark (`tonesmith-dark`) | What it is for |
+|---|---|---|---|
+| `base-100` | `#ffffff` | `#171717` | The page, cards, menus, dialogs. |
+| `base-200` | `#f5f5f5` | `#1f1f1f` | Code and quoted blocks (`bg-base-200`). |
+| `base-300` | `#e5e5e5` | `#2b2b2b` | Every border and divider (`border-base-300`). |
+| `base-content` | `#171717` | `#e5e5e5` | All text. |
+| `primary` | `#1d4ed8` | `#60a5fa` | The accent: primary buttons, links, checkboxes, radios and toggles that are on, the focus ring, the selected tab, the box that invites a first step. |
+| `primary-content` | `#ffffff` | `#0a0a0a` | Text on `primary`. |
+| `secondary` | `#404040` | `#d4d4d4` | Grey, so that nothing brings a second hue. No class uses it today. |
+| `secondary-content` | `#fafafa` | `#171717` | Text on `secondary`. |
+| `accent` | `#1d4ed8` | `#60a5fa` | The same blue as `primary`. No class uses it today. |
+| `accent-content` | `#ffffff` | `#0a0a0a` | Text on `accent`. |
+| `tint` | `#dbeafe` | `#172f4f` | The pale accent, a colour of our own: behind the active item of a menu (`menu-active`), badges, and the box that invites a first step. |
+| `tint-content` | `#1e40af` | `#bfdbfe` | Text on `tint`. |
+| `neutral` | `#262626` | `#3a3a3a` | No class uses it today. |
+| `neutral-content` | `#fafafa` | `#fafafa` | Text on `neutral`. |
+| `info` | `#0369a1` | `#38bdf8` | Neutral news: `alert-info`, info toasts. |
+| `info-content` | `#ffffff` | `#082f49` | Text on `info`. |
+| `success` | `#15803d` | `#4ade80` | Something worked: success toasts, `alert-success` for the result of an action. |
+| `success-content` | `#ffffff` | `#052e16` | Text on `success`. |
+| `warning` | `#b45309` | `#fbbf24` | Something needs attention but nothing failed: notices, a counter near its limit. |
+| `warning-content` | `#ffffff` | `#451a03` | Text on `warning`. |
+| `error` | `#b91c1c` | `#f87171` | Something failed or is lost: errors, refused fields, a counter over its limit, the button that confirms a loss. |
+| `error-content` | `#ffffff` | `#450a0a` | Text on `error`. |
+
+Both themes share the shapes: `--radius-box: 0.5rem` (cards, menus, dialogs: `rounded-box`), `--radius-field: 0.375rem`
+(buttons and fields: `rounded-field`), `--radius-selector: 0.5rem` (checkboxes, radios, toggles), `--border: 1px`,
+`--size-field` and `--size-selector` of `0.25rem`, `--depth: 0` and `--noise: 0`.
+
+### Where each status colour is used
+
+| Colour | Form | Used for |
+|---|---|---|
+| Error | `alert alert-error` with `role="alert"` | A failure of a form or an action, the failure of a load (`LoadFailure`). |
+| Error | `text-error` on a `<p>` | The message of a refused field, a counter over its limit. |
+| Error | `btn btn-error` | The button that confirms a loss, in `ConfirmDialog`. |
+| Warning | `rounded-box border border-warning px-4 py-2` | A notice that something keeps a feature from working, or that something is missing. |
+| Warning | `text-warning` | A counter near its limit (from 90 % of it). |
+| Info | `alert alert-info` | A note about the page that is no failure. |
+| Success | `alert alert-success` | The result of an action that stays on the page. |
+| All | Toasts | `alert-success`, `alert-info` and `alert-error` in `ToastHost`. |
+
+### Rules
+
+- Use the theme tokens through DaisyUI and Tailwind classes (`bg-base-100`, `border-base-300`, `text-error`,
+  `btn-primary`). Never a palette colour of Tailwind (`text-red-700`, `bg-gray-100`) or a hex value in a component: no
+  component has one, and the dark theme would not change it.
+- Do not dim text with opacity (`text-base-content/70`): no text is dimmed, and dimmed text breaks the contrast rule.
+  Secondary text is smaller (`text-sm`), not paler.
+- The pairs of text and background that the app renders are listed in `textPairs` of `web/src/themes.test.ts`: text on
+  the three surfaces and on `tint`, `primary` as text on them, `error` as text on the surfaces, `warning` as text on
+  `base-100`, and each `*-content` on its colour. A new pair, such as `info` as text, is added there first, and must
+  reach 4.5:1 in both themes.
+- A colour never carries meaning alone: an error also has words, a selected tab also has `aria-selected`, a current
+  menu item also has `aria-current="page"`.
+
+### Light, dark and the user's choice
+
+Light is the default. With no choice stored, the CSS follows the device: `tonesmith-dark` has `prefersdark: true`. The
+user can override it per device in the menu of the top bar (`ThemePicker.vue`: System, Light, Dark).
+`composables/useTheme.ts` sets `data-theme` on `<html>` (`tonesmith-light` or `tonesmith-dark`) and keeps the choice
+in local storage under `tonesmith.theme`, the only thing the app stores in the browser; System removes both. `main.ts`
+applies the stored choice before the app mounts, so the first paint is already right; there is no inline script, which
+the content security policy forbids. `web/index.html` sets `theme-color` to `#ffffff` and `#171717` for the browser's
+own frame.
+
+## Typography
+
+The app loads no font. The text uses Tailwind's default stacks: sans for everything, mono for `<code>`, `<pre>` and
+`font-mono` (a tab in plain text is mono too, or its columns do not line up).
+
+| Element | Classes | Notes |
+|---|---|---|
+| Product name in the top bar (`<h1>`) | `text-lg font-semibold` | The only `<h1>` of a page. |
+| Page title (`<h2>`) | `text-lg font-semibold` | With an `id`, `ref="heading"` and `tabindex="-1"`, so that it can take the focus. |
+| Dialog title (`<h2>`) | `text-lg font-semibold break-words` | In `ConfirmDialog`. |
+| Section heading (`<h3>`), sub-section heading (`<h4>`) | `font-semibold` | Body size. |
+| Body text | none | 1rem, `base-content`. |
+| Label, `<dt>`, a fact that stands out | `font-medium` | |
+| Help text, hints, secondary facts | `text-sm` | |
+| Smallest text | `text-xs` | Only the version in the menu. |
+
+Long text must never widen the page: use `break-words` for names and titles, `break-all` for URLs, and `wrap-anywhere`
+for keys and values. A name that is cut (`truncate`) gets a `title` with the whole of it. A `<p>` is the unit of text;
+lists use `list-disc ps-6` or `list-decimal ps-6`.
+
+## Spacing, layout and breakpoints
+
+### The app shell
+
+`App.vue` frames every page with `AppShell.vue`.
+
+- **Top bar** (`TopBar.vue`): a `<header>` with `border-b border-base-300 bg-base-100`, its row `mx-auto max-w-[96rem]
+  px-4 py-2`. It holds the product name with `/icon.svg` (24 px, `alt=""`), linking to `/`, and the Menu button, which
+  opens a panel with the theme and the version. The first feature adds the navigation of the sections here
+  (`menu md:menu-horizontal`, the current one `menu-active` and `aria-current="page"`).
+- **Main area**: `<main class="mx-auto max-w-[96rem] p-4">`. The page is at most 96 rem (1536 px) wide, and its content
+  fills that width. What is read, not filled in, keeps short lines: a rule of `style.css` holds every `<p>` of `<main>`
+  at 65 characters, except one that is itself a box (`alert`, `rounded-box`) and those of a dialog.
+
+### Page structure
+
+A page is one `<section aria-labelledby="…-heading" class="flex flex-col gap-4">` that starts with its `<h2>` and an
+optional introduction (`<p>`). Below come, in this order where they apply: the load failure, the
+alerts, the content, the actions.
+
+| Pattern | Classes |
+|---|---|
+| Page and section stack | `flex flex-col gap-4`; `gap-6` or `gap-8` between whole forms of one page. |
+| Form | `<form class="flex flex-col gap-4" novalidate @submit.prevent="…">`. |
+| Fields of a wide form | `<div class="@container"><div class="fields">…`: the fields stand below each other, and from `lg` in two columns where the container is at least 48 rem wide. A field takes the whole width; a short one that belongs beside another short one has `class="half"`. Both classes are in `style.css`. The order in the document stays the reading order. |
+| Field | `flex flex-col gap-1` (label, hint, control, error, counter). |
+| Row of buttons | `flex flex-wrap gap-2`; a single button in a `<div>` so it keeps its width. |
+| Card or entry | `flex flex-col gap-2 rounded-box border border-base-300 p-4`. |
+| Grid of cards | `grid grid-cols-1 items-start gap-3 lg:grid-cols-2`. |
+| Description list | `<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">`, `<dt class="font-medium">`. |
+| Narrow block | `mx-auto max-w-md` (empty state). A list, a form or a section of a page has no width of its own. |
+
+The spacing scale is Tailwind's `1`, `2`, `3`, `4`, `6` and `8` (0.25 to 2 rem); `p-4` is the padding of every card and
+of the shell.
+
+### Breakpoints
+
+Tailwind's defaults; the app is built for the phone first and adds columns upwards.
+
+| Breakpoint | Width | Used for |
+|---|---|---|
+| (none) | from 0 | One column; dialogs fill the screen; menus collapse. |
+| `sm` | 40 rem (640 px) | A large dialog becomes a window; table columns that a dialog repeats appear (`hidden sm:table-cell`). |
+| `md` | 48 rem (768 px) | The sections of the top bar show in the bar. |
+| `lg` | 64 rem (1024 px) | Side columns; two columns of cards and of the fields of a form. |
+
+### The 360 px rule
+
+At 360 px nothing scrolls sideways, except a table of columns or a tab inside its own box (see
+[Lists, cards and tables](#lists-cards-and-tables)). What makes that hold: the shell's `p-4`; `min-w-0` on flex children
+that hold text; the breaking classes of [Typography](#typography); `flex-wrap` on every row of buttons; menus at most
+`max-w-[calc(100vw-2rem)]` wide; blocks instead of tables where a list must fit a phone.
+
+## Components
+
+The shared components are in `web/src/components/`; those of one area go into a subfolder of it. Use one where it exists
+rather than writing the markup again.
+
+| Component | What it is for | Props, slots, events |
+|---|---|---|
+| `AppShell` | The frame of every page. Mounted by `App.vue` only. | Default slot: the page. |
+| `TopBar` | Product name, and the menu with the theme and the version. | None. |
+| `ThemePicker` | The System, Light and Dark radios. In the menu only. | None. |
+| `ToastHost` | Shows the toasts of `useToasts()`. Mounted once in `App.vue`. | None. |
+| `ConfirmDialog` | Asks before something is lost, or for consent. | `title`, `confirm` (button label), `cancel` (default "Cancel"), `consent`; `v-model:open`; event `confirm`; default slot: what is lost. |
+| `EmptyState` | A place that has nothing yet: what will appear and how to start. | `title`, `description`, `level` (2, 3 or 4); slots `icon`, `action`. |
+| `LoadFailure` | The content of a page or part could not be loaded; offers Try again. | `message`, `retry` (default true), `busy`, `told`; event `retry(button)`. |
+| `LoadingMessage` | Says that something loads, until the page takes it away. | `text`. |
+
+The first comment of each component says more; read it before using one.
+
+```vue
+<ConfirmDialog
+  v-model:open="deleting"
+  title="Delete this note?"
+  confirm="Delete this note"
+  @confirm="remove"
+>
+  The note and its attachments are deleted.
+</ConfirmDialog>
+
+<LoadFailure v-if="loadError" :message="loadError" :busy="retrying" @retry="retry" />
+<LoadingMessage v-else-if="!data" text="Loading the notes…" />
+```
+
+### Buttons
+
+| Kind | Classes | Used for |
+|---|---|---|
+| Primary | `btn btn-primary min-h-11` | The one main action of a form or a place. At most one per form. |
+| Default | `btn min-h-11` | Every other action, including one that starts a loss (Delete opens the question). |
+| Ghost | `btn btn-ghost min-h-11` | Cancel next to a primary action, and the buttons of the top bar. |
+| Danger | `btn btn-error min-h-11` | Only the button that confirms a loss, in `ConfirmDialog`. |
+| Square close | `btn btn-ghost btn-sm btn-square` with `aria-label` and `<span aria-hidden="true">&times;</span>` | The close button of a dialog and of a toast. |
+
+- Every button and button-like link has `min-h-11` (2.75 rem, 44 px): the DaisyUI `btn` alone is 40 px.
+- A button whose text may be long wraps: `h-auto min-h-11 max-w-full py-2 whitespace-normal`.
+- A link that leads somewhere is a `RouterLink`, styled as a button when it is the action of a place. A button that does
+  something is a `<button type="button">`, or `type="submit"` in a form.
+- The order in a row is the primary action first, then the others, then Cancel. `ConfirmDialog` is the exception: Cancel
+  comes first and the row is right-aligned.
+- A button of a row in a list names its row for a screen reader: `aria-describedby` on the id of the row's title, or an
+  `aria-label`.
+
+### Links
+
+- In text: `class="link"`, underlined and `primary`. In an alert it has the colour of the alert's text. `style.css` sets
+  both, so a link needs no colour class.
+- A link that stands on its own: `link inline-flex min-h-11 items-center`, so it is a 44 px target.
+- A link to another site has `target="_blank" rel="noopener noreferrer"`; where leaving the tab would lose text, its
+  words say that it opens a new one.
+- Links and other focusable elements that are not DaisyUI controls get the focus ring
+  `focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary`.
+
+### Forms
+
+```vue
+<form aria-labelledby="name-heading" class="flex flex-col gap-4" novalidate @submit.prevent="save">
+  <h3 id="name-heading" class="font-semibold">Name of the rig</h3>
+  <p v-if="formError" role="alert" class="alert alert-error">{{ formError }}</p>
+  <div class="flex flex-col gap-1">
+    <label :for="ids.name" class="font-medium"
+      >Name<span aria-hidden="true" class="font-normal"> (required)</span></label
+    >
+    <p :id="ids.hint" data-hint class="text-sm">The name in your list.</p>
+    <input
+      :id="ids.name"
+      v-model="name"
+      type="text"
+      required
+      class="input min-h-11 w-full"
+      :aria-invalid="nameError ? 'true' : undefined"
+      :aria-describedby="nameError ? `${ids.error} ${ids.hint}` : ids.hint"
+    />
+    <p v-if="nameError" :id="ids.error" class="text-error">{{ nameError }}</p>
+  </div>
+  <div><button v-unavailable="saving" type="submit" class="btn btn-primary min-h-11">Save name</button></div>
+</form>
+```
+
+- **Labels**: every control has a visible `<label :for>` with `font-medium`, ids from `useId()`. A group of controls is
+  a `<fieldset>` with a `<legend>`, or a heading and `role="group"` with `aria-labelledby`.
+- **Required**: the control has `required`, and the label ends with the mark above; a screen reader says it from the
+  attribute. Fields without the mark are optional; there is no "(optional)".
+- **Hints**: a `<p data-hint class="text-sm">` between the label and the control, referenced by `aria-describedby`.
+- **Validation**: the server validates. Forms have `novalidate`, and the app checks nothing before it sends but what
+  the contract states as a limit. A text over the limit is marked, not cut (no `maxlength`).
+- **Errors**: a refused field gets `aria-invalid="true"`, and its message in `<p class="text-error">` below the control,
+  first in its `aria-describedby`. The message is the server's, from `fieldErrors(problem)` of `api/problems.ts`. An
+  error that is about no field is an `alert alert-error` with `role="alert"` at the top of the form. After a refusal
+  the focus goes to the first refused field.
+- **Inputs**: `input min-h-11 w-full`, `textarea w-full`, `select min-h-11 w-full`, `file-input min-h-11 w-full`.
+  `autocomplete` names what the browser may fill, `off` otherwise.
+- **Checkboxes** (`checkbox`) are for a choice that is saved with the form; the label wraps the box and its text:
+  `<label class="flex min-h-11 items-center gap-2"><input type="checkbox" class="checkbox" />…</label>`.
+- **Toggles** (`toggle`) are for a switch that takes effect at once.
+- **Radios**: `radio`, in a `<fieldset class="fieldset">` with `<legend class="fieldset-legend">`.
+- **Selects**: a native `<select>`, with a first option that names "any" where nothing is chosen.
+
+### Tabs
+
+No page has tabs yet. The first ones follow the WAI-ARIA tabs pattern rather than DaisyUI's `tabs`: a `role="tablist"`
+with an `aria-label`, `<button role="tab">` with `aria-selected` and `aria-controls`, only the selected one in the Tab
+order, arrow keys, Home and End to move, and `role="tabpanel"` with `tabindex="0"`. Lists that are pages of their own are
+a navigation of links instead.
+
+### Menus
+
+A menu opens under its button, over the page, and is run by `composables/useMenu.ts`: Escape closes it and gives the
+focus back to its button, and it closes when the focus leaves it (without moving the focus) and on a press outside. A
+menu holds plain links and buttons in the order of Tab, not the `menu` role, and its button has `aria-expanded` and
+`aria-controls`.
+
+### Dialogs
+
+All dialogs are a native `<dialog>` run by `composables/useModalDialog.ts`: `showModal()`, the page behind is inert, the
+focus starts on the first control (or one the content focused), Tab wraps at the first and last control, Escape and a
+click on the backdrop ask the owner to close it, the focus goes back to the control that opened it, and the toasts move
+into the dialog while it is open. The owner decides with `v-model:open`; the content is rendered only while open.
+
+`ConfirmDialog` asks before a loss: `role="alertdialog"`, Cancel first and focused, so Enter never loses anything; the
+confirm button is `btn-error`, or `btn-primary` with `consent`. A dialog that shows or edits one thing fills the screen
+on a phone and is a large window from `sm`, with a header that holds the title and Close, and a body that scrolls.
+
+### Toasts
+
+`useToasts()` from any component: `toasts.success(message)`, `toasts.info(message)`, `toasts.error(message)`, with
+`{ timeoutMs }` (0 keeps it until dismissed). Success and info stay 5 s, errors 10 s; a toast stays while the pointer or
+the focus is on it and gets its full time again after. Screen readers hear them through live regions that hold the
+text only (polite for success and info, assertive for errors). Dismissing gives the focus back to where it came from.
+
+Use a toast to confirm an action whose result is not otherwise announced, above all one after which the control is
+gone or the page changes. Show a failure next to what failed, as an alert or a field error, not as a toast: the user has
+to act on it there.
+
+### Lists, cards and tables
+
+- **A list without bullets or numbers** has `role="list"`, or Safari does not take it for a list. One that shows them
+  needs no role. `web/src/listRoles.test.ts` checks it.
+- **Lists of things** are `<ul>` of blocks (`rounded-box border border-base-300 p-4`), each with its own heading or
+  title, labelled by the page heading (`aria-labelledby`). A `<dl>` inside a block gives the facts.
+- **Tables** only for data in columns. The table is inside a `<section>` with `aria-label="… table"`, `tabindex="0"`,
+  `overflow-x-auto` and the focus ring classes: the only kind of box that may scroll sideways at 360 px, and one the
+  keyboard can reach and scroll. Headers are `<th scope="col">`.
+- **Badges** mark a state or a tag: `badge h-auto border-tint bg-tint text-tint-content`, in a
+  `<ul role="list" class="flex flex-wrap gap-1">`. `h-auto` lets a long one wrap.
+- **Dates** are `<time :datetime>` with `Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })`.
+
+### Icons
+
+There is no icon set. Buttons have words, not icons. The product icon `/icon.svg` has `alt=""` because the name stands
+next to it. The files of `web/public` are pinned by `web/src/icons.test.ts`;
+[DEVELOPMENT.md](DEVELOPMENT.md#changing-the-logo-or-the-icons) says how they are made. The close sign is
+`<span aria-hidden="true">&times;</span>` inside a button whose `aria-label` names it.
+
+A new icon is inline SVG with `currentColor` and `aria-hidden="true"`, next to words that say the same. An icon alone in
+a button needs an `aria-label`.
+
+### Loading, empty and failure
+
+- **Loading** is a sentence, not a spinner: `<LoadingMessage text="Loading the notes…" />`, with the ellipsis character.
+  Until the first answer the page shows only that (and what does not depend on it).
+- **Loaded but empty** is an `EmptyState` with a title, a sentence on what will appear and, where the user can start
+  it, an action. "Not loaded" (`null`) is never shown as "empty".
+- **Failed** is `LoadFailure` with the sentence the page gives and Try again, unless no other try can help
+  (`:retry="false"`). `usePageLoad` does the load, the retry and the focus.
+
+## Interaction patterns
+
+| Situation | What the app does |
+|---|---|
+| Something is lost: a delete, discarding text | Ask first with `ConfirmDialog`, which says what is lost. |
+| Something is sent to another service (a wish or a note to an AI provider) | Only when the user starts it; ask for consent the first time with `ConfirmDialog` and `consent`, which says what is sent and to whom. |
+| Something was made by an AI | It is marked as generated wherever it is shown. |
+| Editing a document or an entry | Explicit save: the form is saved whole with Save. Typing is never sent by itself. |
+| What the screen shows after a change | What the server answered, never a guess: no optimistic update. |
+| A request runs | The button that started it gets `v-unavailable="busy"` and keeps the focus; text fields get `readonly`. A status says what runs where it takes time ("Saving…"). |
+| The server refuses | The `detail` of the problem (`application/problem+json`) is shown as it is for a 4xx answer; the messages of `errors[]` go to their fields. A 5xx answer says "Something went wrong on the server. Try again.", no answer "The server did not answer. Try again." (`composables/pageRequest.ts`). |
+| After an action, whatever the answer | `focusAfterAction(() => button, () => heading)`: the focus stays on the control that started it, or goes to the heading of its section when that control is gone or disabled, unless the user moved it meanwhile. |
+| Unavailable controls | `v-unavailable` (`directives/unavailable.ts`) in place of `:disabled`: `aria-disabled="true"`, looks disabled (`style.css`), keeps the focus, ignores presses and Enter. Native `disabled` only for a control that stays unavailable for a reason the page explains. |
+| Something changes that the user did not do | It is announced: a `role="status"` that is always in the page, so that new text is read. A `role="alert"` holds only the message, never its buttons. |
+
+## Writing UI text
+
+- **Plain and direct.** Short sentences, everyday words, the user is "you". Say what happened and what to do. Explain a
+  consequence before it happens.
+- **Sentence case everywhere**: headings, buttons, labels, menu items. Names keep their capitals (ToneSmith, AI).
+- **Buttons** start with a verb and name the thing when it is not obvious: "Save name", "Delete this note", "Try again".
+  The confirm button of a question repeats its action.
+- **Questions** of a `ConfirmDialog` are titles that end with a question mark: "Delete this note?".
+- **Success** is a whole sentence in the present: "The note is deleted."
+- **Progress** ends with the ellipsis character: "Saving…", "Loading the notes…".
+- **Failure** says what failed, without blame and without codes. A load failure names what could not be loaded.
+- **Empty states** say what will appear and how.
+
+Texts that the server owns are not written again in the app where it can show them. Where the app must hold its own copy
+of a server table, limit or sentence, it keeps it in one module, and a unit test reads the source and fails when they
+differ.
+
+## Accessibility checklist
+
+For every new page and component:
+
+- [ ] One `<h2>` per page (`text-lg font-semibold`, `tabindex="-1"`, `ref="heading"`), `<h3>` for its sections, no
+  level skipped, an empty list included.
+- [ ] The page is a `<section aria-labelledby>`; landmarks come from the shell; a box that scrolls sideways is a named
+  region with `tabindex="0"`.
+- [ ] Every control has a visible label or, for a button with no text, an `aria-label`; a row's buttons name their row.
+- [ ] Every control is at least 44 px high (`min-h-11`), reachable by Tab in reading order, used by keyboard alone, and
+  shows the focus.
+- [ ] Busy controls use `v-unavailable`, and the focus is placed with `focusAfterAction` after every answer.
+- [ ] Field errors are linked with `aria-invalid` and `aria-describedby`; form errors are `role="alert"`; changes are
+  announced through a `role="status"` that was already in the page.
+- [ ] Dialogs use `useModalDialog`; nothing else traps or moves the focus.
+- [ ] Only theme tokens; any new pair of text and background is in `themes.test.ts`.
+- [ ] Nothing scrolls sideways at 360 px; long words break.
+
+How it is tested:
+
+| What | Where | How |
+|---|---|---|
+| Behaviour, texts, ARIA attributes, focus calls | `*.test.ts` next to the code, Vitest in jsdom | `task web:test`, or `npx vitest run <files>` from `web`. The API is answered by `stubApi` of `web/src/testing/apiStub.ts`. |
+| Contrast of the themes | `web/src/themes.test.ts` | Computes every pair of `textPairs`, 4.5:1. |
+| axe, both themes | `expectNoViolations(page, { within })` of `web/e2e/helpers.ts` | Also fails on text whose contrast axe could not measure. `within` checks an open dialog. |
+| 360 px and 44 px | `expectToFit(page, 360)` of `web/e2e/helpers.ts` | The page is no wider than the screen; every control of a form fits and is at least 44 px high. |
+| Every screen | `web/e2e/shell.spec.ts` | Opens each screen at 360 and 1280 px in both themes and runs axe. A new screen is added to its list of screens. |
+| Dialogs, focus, the top layer, toasts | `web/e2e/components.spec.ts` on the harness page of `web/src/pages/dev/` | For behaviour jsdom does not model and no feature test reaches; see [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-page-for-a-component-test). |
+
+End-to-end tests run with `task test:e2e` against the built service.
+
+## Building a new page
+
+1. Find the page in the spec and the API it calls in `api/openapi.yaml`; the app adds no rule of its own.
+2. Add the route to `web/src/router.ts`: no dot in the last segment. The component goes into `web/src/pages/`, in a
+   folder for its area.
+3. Write the unit test first, next to the page, with `stubApi`.
+4. Build the page as a `<section aria-labelledby>` with its `<h2>`, load it with `usePageLoad`, and show loading,
+   `LoadFailure` and `EmptyState`.
+5. Use the shared components and the classes of this guide: tokens only, `min-h-11` on every control, forms as in
+   [Forms](#forms), `v-unavailable` and `focusAfterAction` for every request, `ConfirmDialog` before a loss, a toast for
+   a success the page does not show otherwise.
+6. Write the text in sentence case, as [Writing UI text](#writing-ui-text) says.
+7. Add the screen to `web/e2e/shell.spec.ts`, and write an end-to-end spec with `expectNoViolations` and `expectToFit`
+   for what it does.
+8. Check it at 360 px and at 1280 px in both themes, by keyboard alone.
+9. Update the document in `docs/` that describes the page, and this guide if the page adds a pattern.

@@ -1,0 +1,548 @@
+# https://taskfile.dev - the single entry point for building, checking and releasing ToneSmith.
+# Targets cover the Go side, the web app, the container image, the development database, the changelog and the release.
+version: "3"
+
+vars:
+  COMPOSE_FILE: compose.dev.yaml
+  MODULE: github.com/Toshik1978/tonesmith
+  BIN_DIR: bin
+  BIN: '{{.BIN_DIR}}/tonesmith'
+  IMAGE: tonesmith:local
+  # Where release:snapshot writes the multi-architecture image (an OCI archive; the directory is not committed).
+  SNAPSHOT_DIR: dist
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+  COMMIT:
+    sh: git rev-parse --verify --quiet HEAD || echo unknown
+  BUILD_TIME:
+    sh: date -u +%Y-%m-%dT%H:%M:%SZ
+  # Directories that hold committed generated code; generate:check fails when regenerating changes any of them.
+  # Each code generator adds its output directory here.
+  GENERATED_PATHS: internal/store/dbq internal/httpapi/gen internal/httpapi/httpapimock web/src/api/schema.d.ts
+  # Where `task dev` runs things: the service listens on the loopback address DEV_API_ADDR, Vite serves the web app on
+  # DEV_WEB_PORT and proxies the service's paths to it. Override on the command line: task dev DEV_WEB_PORT=5174
+  DEV_API_ADDR: 127.0.0.1:8080
+  DEV_WEB_PORT: "5173"
+  # The lowest statement coverage, in percent, that cover:check accepts for the Go side and for the web app. They are
+  # about three points below what was measured when they were set, so that a refactoring does not trip them.
+  GO_COVERAGE_FLOOR: 85
+  WEB_COVERAGE_FLOOR: 92
+  # The oldest br that `hooks` accepts: the one whose merge driver and `sync --status --json` the hooks rely on.
+  BR_MIN_VERSION: 1.10.0
+
+tasks:
+  default:
+    desc: List the available tasks
+    silent: true
+    cmds:
+      - task --list
+
+  setup:
+    desc: Install the tools of .mise.toml, download Go modules, install web dependencies, verify the tools, install the git hooks and create .env
+    preconditions:
+      - sh: command -v mise
+        msg: "mise is not installed; it provides the tools of .mise.toml, see https://mise.jdx.dev"
+    cmds:
+      - mise install
+      - go mod download
+      - task: tools
+      - task: web:install
+      - task: hooks
+      - task: env:file
+
+  env:file:
+    # .env holds the settings of the development service. Only the command reads it (from the directory it starts in),
+    # so the service, `go run`, a debugger and the other commands all see the same settings. The tasks do not
+    # export them, and Task's `dotenv:` is not used for them either: it would hand the file to the test and end-to-end
+    # tasks too. An existing .env is yours and stays as it is.
+    internal: true
+    status:
+      - test -e .env
+    cmds:
+      - cp .env.example .env
+
+  tools:
+    # The tools come from .mise.toml, which `mise install` (the first step of setup) installs. They are on the PATH only
+    # when the shell has mise activated or the shims directory of mise on the PATH, which is what this checks.
+    # Go-based tools that the repository depends on are pinned with `tool` directives in go.mod. sqlc needs cgo to
+    # build, so it is not one of them: it comes from mise too.
+    internal: true
+    silent: true
+    cmds:
+      - |
+        missing=0
+        for tool in go golangci-lint sqlc node npm pre-commit hadolint editorconfig-checker actionlint git-cliff task gitleaks br jq vacuum; do
+          if ! command -v "$tool" >/dev/null 2>&1; then
+            echo "missing required tool: $tool" >&2
+            missing=1
+          fi
+        done
+        if [ "$missing" -ne 0 ]; then
+          echo "the tools of .mise.toml are on the PATH only when your shell has mise activated (mise activate) or its shims directory on the PATH; see https://mise.jdx.dev/getting-started.html" >&2
+          exit 1
+        fi
+        go version
+        golangci-lint --version
+        sqlc version
+        node --version
+        npm --version
+        pre-commit --version
+        hadolint --version
+        editorconfig-checker --version
+        actionlint --version
+        git-cliff --version
+        task --version
+        gitleaks version
+        br --version
+        jq --version
+        vacuum version
+
+  hooks:
+    desc: Install the git hooks (.pre-commit-config.yaml) and the merge driver of the issue file
+    # .gitattributes only names the merge driver of .beads/issues.jsonl; git takes its command from the configuration
+    # of the clone, so it is set here. Without it a clone merges the file line by line.
+    cmds:
+      - cmd: |
+          version="$(br --version 2>/dev/null | sed -n 's/^br \([0-9][0-9.]*\).*/\1/p' | head -n 1)"
+          if [ -z "$version" ] || [ "$(printf '%s\n%s\n' "{{.BR_MIN_VERSION}}" "$version" | sort -V | head -n 1)" != "{{.BR_MIN_VERSION}}" ]; then
+            echo "task hooks needs br {{.BR_MIN_VERSION}} or newer, found ${version:-none}; see https://mise.jdx.dev and CONTRIBUTING.md" >&2
+            exit 1
+          fi
+        silent: true
+      - git config merge.beads.driver "br merge-driver %O %A %B"
+      - pre-commit install --hook-type pre-commit --hook-type pre-push --hook-type commit-msg --hook-type post-checkout --hook-type post-merge --hook-type post-rewrite
+
+  generate:
+    desc: Run code generation (sqlc, the API code, the mocks of the domain interfaces; the web part needs the web dependencies, see web:install)
+    cmds:
+      - task: generate:sqlc
+      - task: generate:api
+      - task: generate:mocks
+
+  generate:sqlc:
+    desc: Generate internal/store/dbq from the migrations and internal/store/queries (sqlc.yaml)
+    cmds:
+      # sqlc never deletes a file it generated earlier, so the output is cleared first: the file of a removed or
+      # renamed query then shows up as a deleted file in generate:check instead of lingering unnoticed.
+      - rm -f internal/store/dbq/*.go
+      - sqlc generate
+
+  generate:api:
+    desc: Generate the Go server interface (internal/httpapi/gen) and the TypeScript types (web/src/api) from api/openapi.yaml
+    cmds:
+      # The generator overwrites its output file, but the directory is cleared first like the sqlc output: a
+      # renamed output then shows up as a deleted file in generate:check instead of lingering unnoticed.
+      - rm -f internal/httpapi/gen/*.gen.go
+      - go tool oapi-codegen -config api/oapi-codegen.yaml api/openapi.yaml
+      - task: web:generate:api
+
+  generate:mocks:
+    desc: Generate the mocks of the domain interfaces that the tests use, each in a package NAMEmock next to its interface
+    cmds:
+      # Cleared first like the other outputs, so that a mock of a removed interface shows up in generate:check. A new
+      # package of mocks gets a line here, and its directory in GENERATED_PATHS and in the exclusions of
+      # sonar-project.properties.
+      - rm -f internal/httpapi/httpapimock/*.go
+      - go tool mockgen -typed -package httpapimock -destination internal/httpapi/httpapimock/httpapi.go {{.MODULE}}/internal/httpapi ReadinessChecker
+
+  generate:check:
+    # Regenerates the code, then fails if that changed a tracked generated file or created an untracked one: the
+    # committed generated code is out of date. It compares with the git index, so run it on a tree whose generated
+    # files are committed (CI) or staged.
+    desc: Fail if the committed generated code is out of date
+    cmds:
+      - task: generate
+      - |
+        stale=0
+        if ! git diff --exit-code --stat -- {{.GENERATED_PATHS}}; then
+          stale=1
+        fi
+        untracked="$(git ls-files --others --exclude-standard -- {{.GENERATED_PATHS}})"
+        if [ -n "$untracked" ]; then
+          printf 'untracked generated files:\n%s\n' "$untracked" >&2
+          stale=1
+        fi
+        if [ "$stale" -ne 0 ]; then
+          echo "generated code is out of date: run 'task generate' and commit the result" >&2
+          exit 1
+        fi
+
+  generate:icons:
+    desc: Render the icons in web/public from docs/assets/logo.svg and web/public/icon.svg (commit the result)
+    # Not part of generate and generate:check: the bytes of a PNG change with the version of Chromium, so a check
+    # against the committed icons would fail after every browser update. The icons are committed, not built.
+    deps: [web:e2e:browser]
+    dir: web
+    cmds:
+      - node scripts/generate-icons.mjs
+
+  fmt:
+    desc: Format Go code with the formatters from .golangci.yml
+    cmds:
+      - golangci-lint fmt
+
+  fmt-check:
+    desc: Fail if any Go file is not formatted
+    cmds:
+      - golangci-lint fmt --diff
+
+  lint:
+    desc: Run golangci-lint with .golangci.yml, vacuum on the API description, the web linters, actionlint on the workflows, hadolint on the Dockerfile and editorconfig-checker on every tracked file
+    # hadolint also runs as a pre-commit hook, which a commit made with --no-verify skips; here CI runs it again. The
+    # scan for secrets is lint:secrets, a job of its own in CI.
+    cmds:
+      - task: lint:go
+      # A warning fails like an error, so that the document stays free of both; api/vacuum.yaml says which rules apply.
+      - vacuum lint --no-update-check --no-banner --no-style --details --fail-severity warn --ruleset api/vacuum.yaml api/openapi.yaml
+      - actionlint
+      - hadolint Dockerfile
+      # Every tracked file against .editorconfig, except what .editorconfig-checker.json leaves out.
+      - editorconfig-checker
+      - task: web:lint
+
+  lint:secrets:
+    desc: Scan every commit of the history for secrets with gitleaks and .gitleaks.toml
+    # The pre-commit hook scans what a commit adds, and a commit made with --no-verify skips it; this reads the whole
+    # history of the clone (CI clones all of it). --redact keeps a secret that it finds out of the log.
+    cmds:
+      - gitleaks git --no-banner --redact
+
+  lint:commits:
+    desc: Check that the commits of a range follow Conventional Commits (task lint:commits -- BASE [HEAD], default origin/main HEAD)
+    # The commit-msg hook checks a message when it is written, and --no-verify skips it; CI checks the commits of each
+    # push and pull request here, with the same hook (scripts/check-commits.sh). Merge commits are skipped.
+    cmds:
+      - scripts/check-commits.sh {{.CLI_ARGS | default "origin/main HEAD"}}
+
+  lint:go:
+    # golangci-lint with .golangci.yml. Besides the text on the terminal it writes its findings in checkstyle form to
+    # coverage/golangci-lint.xml, the report `task sonar` hands to SonarQube.
+    internal: true
+    cmds:
+      - mkdir -p coverage
+      - golangci-lint run --output.text.path=stdout --output.checkstyle.path=coverage/golangci-lint.xml ./...
+
+  sonar:
+    desc: Produce the reports (golangci-lint, Go and web coverage), analyse the code on SonarQube and fail on a red quality gate
+    # The tests of `cover` need the database (db:up, as in `test`). sonar-project.properties says what is analysed.
+    cmds:
+      - task: lint:go
+      - task: cover
+      - task: web:cover
+      - task: sonar:scan
+
+  sonar:scan:
+    desc: Analyse the code on SonarQube with the reports already in coverage/ and web/coverage/ and fail on a red quality gate
+    # The scanner reads the address of the instance and the token from SONAR_HOST_URL and SONAR_TOKEN (.env is not
+    # read: export them, or put them in the environment of the job in CI). It sends the reports that `sonar` produces,
+    # which CI takes from its lint, Go and web jobs instead of running the tests twice. The version is the last release tag, so
+    # the new code of the quality gate is what changed since the last release.
+    vars:
+      SONAR_VERSION:
+        sh: git describe --tags --abbrev=0 2>/dev/null || echo 0.0.0
+    preconditions:
+      - sh: command -v sonar-scanner
+        msg: "sonar-scanner is missing: it comes from .mise.toml (mise install)"
+      - sh: test -n "${SONAR_HOST_URL:-}" && test -n "${SONAR_TOKEN:-}"
+        msg: "set SONAR_HOST_URL (the address of the SonarQube instance) and SONAR_TOKEN (an analysis token) in the environment"
+      - sh: test -s coverage/golangci-lint.xml && test -s coverage/go.out && test -s coverage/go-tests.json && test -s web/coverage/lcov.info
+        msg: "a report is missing: `task sonar` produces them all"
+    cmds:
+      - sonar-scanner -Dsonar.projectVersion={{.SONAR_VERSION}}
+
+  audit:
+    desc: Check the Go and web dependencies for known vulnerabilities (needs the network)
+    # CI runs this; `task check` does not, because a newly published advisory must not stop a local commit and
+    # `check` works offline. govulncheck is the tool pinned in go.mod. Development-only npm packages are left out
+    # (--omit=dev): they never reach the image, and the only fix for the 5 moderate advisories under
+    # @vue/test-utils is a downgrade to 2.4.
+    cmds:
+      - go tool govulncheck ./...
+      - npm --prefix web audit --omit=dev
+
+  test:
+    desc: Run the Go tests (against PostgreSQL, started by db:up unless TONESMITH_TEST_DATABASE_URL is set), the web tests and the script tests
+    cmds:
+      - task: test:go
+      - task: web:test
+      - task: test:scripts
+
+  test:scripts:
+    desc: Run the shell tests of the scripts (scripts/test-*.sh, scripts/*_test.sh)
+    # Every test script runs, and all of them are hermetic. A test script added later runs by default. They test
+    # what a script does with real input (changelog.sh, dev-server.sh, release-notes.sh, beads-sync.sh, the coverage
+    # and smoke-image helpers), check the links, names and tool versions of the documents (test-docs.sh), hold the spec
+    # references to the repository (test-spec-refs.sh), guard the permissions of the workflows
+    # (test-workflow-permissions.sh), hold the release to a successful CI run and CI to every step of `task check`
+    # (test-require-ci.sh, with a made-up gh), and check the commit-message check (test-check-commits.sh) and the
+    # printer of failed Go tests (test-go-test-failures.sh) on made-up input. The Claude Code files get structural checks only, never their
+    # wording: test-claude-hooks.sh runs the three hooks on made-up tool calls (allow, notify, deny) and checks that
+    # settings.json is valid JSON with hooks, registers each hook as an executable script, and that every command
+    # it registers is an executable script; test-claude-skills.sh checks that each skill has the
+    # front matter Claude Code needs (name equal to its directory, a description), that each rule's globs match a
+    # tracked file, and that every `task` command in a skill, a rule or CLAUDE.md exists.
+    # test-changelog.sh needs git-cliff, and test-claude-hooks.sh and test-go-test-failures.sh need jq; CI installs them.
+    cmds:
+      - |
+        failed=0
+        for script in scripts/test-*.sh scripts/*_test.sh; do
+          echo "== $script"
+          "$script" || failed=1
+        done
+        exit "$failed"
+
+  test:changed:
+    desc: Run the tests of what changed since the branch left origin/main, or since the commit after `--` (the hook of a push does it); the Go tests without the race detector
+    # CI runs every test, with the race detector: this only keeps a push short.
+    cmds:
+      - |
+        set -e
+        if [ -z "${TONESMITH_TEST_DATABASE_URL:-}" ]; then
+          {{.TASK_EXE}} --taskfile {{.TASKFILE}} db:up
+          export TONESMITH_TEST_DATABASE_URL="postgres://tonesmith:tonesmith@127.0.0.1:${TONESMITH_DB_PORT:-5433}/tonesmith?sslmode=disable"
+        fi
+        scripts/changed-tests.sh {{.CLI_ARGS}}
+
+  test:go:
+    # The integration tests need a PostgreSQL server on which they may create databases. An existing
+    # TONESMITH_TEST_DATABASE_URL (for example the service container in CI, which must run with the settings of
+    # compose.dev.yaml: max_connections=300, fsync=off, full_page_writes=off) is used as it is; otherwise the
+    # development database is started and used, so the database tests never skip silently.
+    # The tests run with the race detector, which takes two to three times the processor time and
+    # needs cgo and a C compiler, while the released binary is still built with CGO_ENABLED=0.
+    # scripts/go-plain-tests.sh then runs the few that skip themselves with the detector on.
+    # GO_TEST is the command that runs them; `cover` passes its own. The -timeout only ends a package that hangs; it is
+    # no measure of how long one may take.
+    internal: true
+    vars:
+      GO_TEST: '{{.GO_TEST | default "go test -race -timeout=20m ./..."}}'
+    cmds:
+      - |
+        set -e
+        if [ -z "${TONESMITH_TEST_DATABASE_URL:-}" ]; then
+          {{.TASK_EXE}} --taskfile {{.TASKFILE}} db:up
+          export TONESMITH_TEST_DATABASE_URL="postgres://tonesmith:tonesmith@127.0.0.1:${TONESMITH_DB_PORT:-5433}/tonesmith?sslmode=disable"
+        fi
+        {{.GO_TEST}}
+        scripts/go-plain-tests.sh
+
+  cover:
+    desc: Run the Go tests with the race detector and coverage into coverage/
+    # The same tests as `task test`, with the race detector, collecting the coverage and the test events as well: CI
+    # runs the Go tests once, here. With -json, go test prints one event per line and no summary, so the output stays
+    # in coverage/go-tests.json, and on a failure scripts/go-test-failures.sh prints what failed.
+    cmds:
+      - mkdir -p coverage
+      - task: test:go
+        vars:
+          GO_TEST: >-
+            go test -race -timeout=20m -json -coverprofile=coverage/go.out ./... >coverage/go-tests.json ||
+            { scripts/go-test-failures.sh coverage/go-tests.json; echo "the Go tests failed: the output of what failed is above" >&2; exit 1; }
+
+  cover:check:
+    desc: Measure the Go and web coverage and fail below the floors
+    cmds:
+      - task: cover
+      - task: web:cover
+      - task: cover:floors
+
+  cover:floors:
+    desc: Fail when the coverage in coverage/ and web/coverage/ is below the floors (the reports of task cover and task web:cover)
+    # CI measures the two sides in jobs of their own and checks the floors once both reports are in.
+    cmds:
+      - >-
+        node scripts/coverage.mjs
+        --go-profile coverage/go.out
+        --go-tests coverage/go-tests.json
+        --web-summary web/coverage/coverage-summary.json
+        --web-tests web/coverage/tests.json
+        --go-floor {{.GO_COVERAGE_FLOOR}}
+        --web-floor {{.WEB_COVERAGE_FLOOR}}
+
+  test:e2e:
+    desc: Run the Playwright end-to-end tests (web/e2e) against bin/tonesmith and a scratch database on the development PostgreSQL
+    # scripts/e2e.sh boots the built service in DEV mode against a database it creates and drops, waits until it is
+    # ready and runs Playwright in Chromium; arguments after -- go to Playwright (task test:e2e -- --headed).
+    deps:
+      - build
+    cmds:
+      - task: db:up
+      - task: web:e2e:browser
+      - scripts/e2e.sh {{.BIN}} {{.CLI_ARGS}}
+
+  dev:
+    desc: Run the development environment - database, service (restarts on changes) and Vite (live reload) - at http://localhost:5173
+    # Open the printed address, not the service's: PUBLIC_URL of the development service is the Vite origin, so the
+    # service accepts the state-changing requests of the live-reloading web app. Ctrl-C stops the service and Vite; the
+    # database keeps running (db:down).
+    deps:
+      - dev:server
+      - dev:web
+
+  dev:server:
+    internal: true
+    deps:
+      - db:up
+      - env:file
+    cmds:
+      - exec scripts/dev-server.sh serve
+
+  dev:web:
+    internal: true
+    dir: web
+    env:
+      TONESMITH_DEV_SERVER_URL: http://{{.DEV_API_ADDR}}
+    cmds:
+      - npm run dev -- --port {{.DEV_WEB_PORT}} --strictPort
+
+  build:
+    desc: Build the web app, then bin/tonesmith (which embeds it) with version, commit and build time injected
+    deps:
+      - web:build
+    env:
+      CGO_ENABLED: "0"
+    cmds:
+      - >-
+        go build -trimpath
+        -ldflags "-X {{.MODULE}}/internal/buildinfo.Version={{.VERSION}}
+        -X {{.MODULE}}/internal/buildinfo.Commit={{.COMMIT}}
+        -X {{.MODULE}}/internal/buildinfo.BuildTime={{.BUILD_TIME}}"
+        -o {{.BIN}} ./cmd/tonesmith
+
+  build:image:
+    desc: Build the container image for the local platform (tag tonesmith:local; the build runs no tests, `task check` does)
+    cmds:
+      # The build metadata is passed as build arguments and injected like in the build target. A multi-architecture
+      # build (docker buildx build --platform linux/amd64,linux/arm64) uses the same Dockerfile.
+      - >-
+        docker build
+        --build-arg VERSION={{.VERSION}}
+        --build-arg COMMIT={{.COMMIT}}
+        --build-arg BUILD_TIME={{.BUILD_TIME}}
+        --tag {{.IMAGE}}
+        .
+
+  smoke:image:
+    desc: Smoke-test a container image against the development database (task smoke:image -- IMAGE, default tonesmith:local)
+    # scripts/smoke-image.sh checks the image configuration and that a container reports ready within 30 seconds, on a
+    # database of its own on the development PostgreSQL, which db:up starts. Build the image first: build:image.
+    deps:
+      - db:up
+    cmds:
+      - scripts/smoke-image.sh {{.CLI_ARGS | default .IMAGE}}
+
+  check:
+    desc: Run the generated-code freshness check, format check, lint, the scan for secrets, tests (Go, web and scripts) and the web build
+    # CI runs each of these steps, spread over its jobs (scripts/test-require-ci.sh holds it to that).
+    cmds:
+      - task: generate:check
+      - task: fmt-check
+      - task: lint
+      - task: lint:secrets
+      - task: test
+      - task: web:build
+
+  changelog:
+    desc: Prepend the section for the next release, bumped from the Conventional Commits since the last tag, to CHANGELOG.md (its summary is written by hand)
+    cmds:
+      - scripts/changelog.sh
+
+  release:snapshot:
+    desc: Build the release image for linux/amd64 and linux/arm64 locally, without pushing, into dist/ (an OCI archive)
+    # What the release workflow builds, minus the push and the attestation, to find out before tagging that both
+    # architectures build (the Dockerfile cross-compiles, no emulation is involved). The result is one OCI archive
+    # with a manifest list of both platforms, not an image of the local Docker: a multi-platform image cannot be
+    # loaded into one that uses the classic image store. The archive export needs the containerd image store (the default of new
+    # Docker Engine 29 installations) or a docker-container builder: docker buildx create --use.
+    # The version is that of git describe, so a snapshot of an untagged commit is not a release.
+    cmds:
+      - mkdir -p {{.SNAPSHOT_DIR}}
+      - >-
+        docker buildx build
+        --platform linux/amd64,linux/arm64
+        --build-arg VERSION={{.VERSION}}
+        --build-arg COMMIT={{.COMMIT}}
+        --build-arg BUILD_TIME={{.BUILD_TIME}}
+        --output type=oci,dest={{.SNAPSHOT_DIR}}/tonesmith-snapshot.oci.tar
+        .
+      - echo "wrote {{.SNAPSHOT_DIR}}/tonesmith-snapshot.oci.tar (linux/amd64 and linux/arm64, version {{.VERSION}})"
+
+  db:up:
+    desc: Start the development PostgreSQL (compose.dev.yaml) and wait until it is healthy
+    cmds:
+      - docker compose -f {{.COMPOSE_FILE}} up --detach --wait --wait-timeout 60
+      - echo "postgres://tonesmith:tonesmith@127.0.0.1:${TONESMITH_DB_PORT:-5433}/tonesmith?sslmode=disable"
+
+  db:down:
+    desc: Stop the development PostgreSQL and keep the data volume
+    cmds:
+      - docker compose -f {{.COMPOSE_FILE}} down
+
+  db:reset:
+    desc: Stop the development PostgreSQL and delete the data volume
+    cmds:
+      - docker compose -f {{.COMPOSE_FILE}} down --volumes
+
+  clean:
+    desc: Remove the build output - binaries, the image archive, the web build, coverage and test reports
+    # Every path is named: `git clean -X` would also delete the ignored .env and the files of the issue database.
+    # web/dist keeps the tracked, empty .gitkeep, which go:embed needs to compile before the web app is built; it is
+    # created again when an interrupted web build left it out.
+    cmds:
+      - rm -rf {{.BIN_DIR}} {{.SNAPSHOT_DIR}} coverage .scannerwork web/coverage web/playwright-report web/e2e/test-results web/node_modules/.tmp
+      - mkdir -p web/dist
+      - find web/dist -mindepth 1 ! -path web/dist/.gitkeep -delete
+      - touch web/dist/.gitkeep
+
+  clean:all:
+    desc: Also remove web/node_modules, the development database and the local image (asks first)
+    # `task setup` brings back what development needs; the image is built again by build:image. The prompt makes the
+    # task refuse without a terminal unless --yes is given.
+    prompt: Delete the build output, web/node_modules, all data of the development database and the image {{.IMAGE}}?
+    cmds:
+      - task: clean
+      - rm -rf web/node_modules
+      - task: db:reset
+      - docker image rm --force {{.IMAGE}}
+
+  web:install:
+    desc: Install the web dependencies from package-lock.json (npm ci)
+    dir: web
+    cmds:
+      - npm ci
+
+  web:lint:
+    desc: Run ESLint and the Prettier check on the web app
+    dir: web
+    cmds:
+      - npm run lint
+
+  web:test:
+    desc: Run the web unit tests (Vitest)
+    dir: web
+    cmds:
+      - npm test
+
+  web:cover:
+    desc: Run the web unit tests with coverage into web/coverage/
+    dir: web
+    cmds:
+      - npm run test:coverage
+
+  web:build:
+    desc: Type-check and build the web app into web/dist
+    dir: web
+    cmds:
+      - npm run build
+
+  web:e2e:browser:
+    desc: Install the Chromium build the end-to-end tests run in (a no-op when it is installed)
+    dir: web
+    cmds:
+      - npx playwright install chromium
+
+  web:generate:api:
+    desc: Generate web/src/api/schema.d.ts, the TypeScript types of api/openapi.yaml
+    dir: web
+    cmds:
+      - npm run generate:api

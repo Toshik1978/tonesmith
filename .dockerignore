@@ -1,0 +1,44 @@
+# Keeps the image build context small. The build needs go.mod, go.sum, cmd/, internal/ and the web/ sources,
+# web/public (the icons) included (web/dist and node_modules are produced inside the image build). It runs no tests, so
+# it needs no spec, no document and no script.
+
+# Version control, issue tracking and agent tooling
+.git
+.github
+.beads
+.claude
+.specify
+.superpowers
+
+# Documentation, specifications and the API description (the generated server is committed in internal/httpapi/gen)
+api
+docs
+specs
+
+# Tests and what only they use: the image build runs none (see the Dockerfile), and the Go compile and the web type
+# check read no test file. The migrations, which the binary embeds, are not tests.
+**/*_test.go
+**/testdata
+**/*.test.ts
+web/e2e
+
+# Local build output and dependencies
+bin
+dist
+web/dist
+**/node_modules
+**/*.tsbuildinfo
+
+# Local environment and secrets
+**/.env
+**/.env.*
+
+# Test and tool output
+**/coverage
+**/playwright-report
+**/test-results
+**/*.log
+
+# Development-only files; the image build needs none of them
+compose.dev.yaml
+scripts

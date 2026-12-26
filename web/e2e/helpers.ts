@@ -1,0 +1,138 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, type Locator, type Page } from '@playwright/test'
+
+// What the specs share to look at a page: both themes, the width of the screen and the accessibility check. A spec takes them from here and has no copy of its own, so that every page is held to the
+// same rules.
+
+export const themes = ['light', 'dark'] as const
+export type Theme = (typeof themes)[number]
+
+// useTheme forces a theme on the open page the way the application does (the data-theme attribute of the root).
+export async function useTheme(page: Page, theme: Theme) {
+  await page.evaluate(async (name) => {
+    document.documentElement.setAttribute('data-theme', `tonesmith-${name}`)
+    // The browser looks for what is under the resting pointer only when it draws the next frame, so a button that the
+    // new width moved there, or away from there, starts to fade that late.
+    for (let frame = 0; frame < 2; frame++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+    }
+    // Colours fade to those of the theme, and a toast that has just appeared fades in. axe measures contrast on the
+    // colours as they are, so every fade is brought to its end first, which shows the same as waiting for it. An
+    // animation without an end, such as a spinner, goes on. It looks again each time, because an element that inherits
+    // its colour starts a fade of its own when the one above it has changed.
+    const fades = () =>
+      document
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation.playState !== 'finished' &&
+            Number.isFinite(animation.effect?.getComputedTiming().endTime),
+        )
+    for (let running = fades(); running.length > 0; running = fades()) {
+      running.forEach((animation) => animation.finish())
+    }
+  }, theme)
+}
+
+// The rules a page is held to: levels A and AA of WCAG 2.0, 2.1 and 2.2, and what axe calls best practice.
+const rules = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
+
+const daisyImages = '.btn, .alert, .badge, .menu-active, select'
+
+// isCutOff says whether the element is in a table that is wider than its box at this width, and so scrolls in it.
+function isCutOff(element: Locator) {
+  return element.evaluate((target) => {
+    const box = target.closest('.overflow-x-auto')
+
+    return box !== null && box.scrollWidth > box.clientWidth
+  })
+}
+
+// violationsOf says what axe finds wrong in the page, or in the part of it that the selector within names, such as an
+// open dialog. It also gives every text whose contrast axe could not measure, such as one behind other content: axe
+// reports that as incomplete, not as a violation, so it would pass without a word. axe does not notice a text behind an
+// empty box. covered names the part that an open menu lies over, whose text nobody can read until the menu is closed.
+//
+// DaisyUI gives the elements of daisyImages a background image, for an effect that the themes switch off and for the arrow
+// of a list to choose from. axe measures nothing on an image, so the images are away while it looks.
+//
+// Two reasons are let through: an empty field has no text, and the columns of a table that scrolls by itself on a
+// phone are cut off at the edge of its box. Where the table fits its box every text has to be measured, so a page with
+// one is checked on a wide screen too.
+export async function violationsOf(
+  page: Page,
+  { within, covered }: { within?: string; covered?: string } = {},
+) {
+  // The legacy mode runs the same rules in the page itself, without a blank page for each run, which takes longer than
+  // the rules do. It leaves out frames of other origins, so it is right only as long as the application has no frame.
+  expect(page.frames(), 'the legacy mode of axe does not look into every frame').toHaveLength(1)
+  // axe stays in the page until the next load, so it is put there once and not again for every theme and width.
+  const loaded = await page.evaluate(() => 'axe' in window)
+  const axe = new AxeBuilder(loaded ? { page, axeSource: ';' } : { page })
+    .withTags(rules)
+    .setLegacyMode()
+  if (within) {
+    axe.include(within)
+  }
+
+  const prepare = (measuring: boolean) =>
+    page.locator(daisyImages).evaluateAll((elements, on) => {
+      for (const element of elements as HTMLElement[]) {
+        element.style.setProperty('background-image', on ? 'none' : '')
+      }
+    }, measuring)
+  await prepare(true)
+  const { violations, incomplete } = await axe.analyze()
+  await prepare(false)
+
+  const unmeasured: { rule: string; nodes: string[] }[] = []
+  for (const node of incomplete
+    .filter((result) => result.id === 'color-contrast')
+    .flatMap((result) => result.nodes)) {
+    const why = (node.any[0]?.data as { messageKey?: string } | null)?.messageKey
+    const target = node.target.join(' ')
+    const expected =
+      why === 'emptyValue' ||
+      (why === 'elmPartiallyObscured' && (await isCutOff(page.locator(target)))) ||
+      (why === 'bgOverlap' &&
+        covered !== undefined &&
+        (await page.locator(covered).locator(target).count()) > 0)
+    if (!expected) {
+      unmeasured.push({ rule: `color-contrast, not measured: ${why}`, nodes: [target] })
+    }
+  }
+
+  return [
+    ...violations.map((violation) => ({
+      rule: violation.id,
+      impact: violation.impact,
+      nodes: violation.nodes.map((node) => node.target.join(' ')),
+      help: violation.help,
+    })),
+    ...unmeasured,
+  ]
+}
+
+// controlsOf are the controls that a finger presses. A radio button or a box to tick is pressed by its label.
+export const controlsOf = (page: Page) =>
+  page.locator('a:visible, button:visible, select:visible, textarea:visible, label:visible')
+
+// expectToFit fails when the page is wider than the screen, or when one of the controls sticks out of it or is lower than
+// the 44 pixels a finger needs.
+export async function expectToFit(page: Page, width: number, controls = controlsOf(page)) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  for (const control of await controls.all()) {
+    const name = await control.evaluate((element) => element.textContent || element.outerHTML)
+    const box = (await control.boundingBox())!
+    expect(box.height, name).toBeGreaterThanOrEqual(44)
+    expect(box.x + box.width, name).toBeLessThanOrEqual(width)
+  }
+}
+
+// expectNoViolations fails with what axe finds wrong in either theme, in the whole page or in a part of it.
+export async function expectNoViolations(page: Page, options: { within?: string } = {}) {
+  for (const theme of themes) {
+    await useTheme(page, theme)
+    expect(await violationsOf(page, options), theme).toEqual([])
+  }
+}

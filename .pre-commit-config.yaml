@@ -1,0 +1,89 @@
+# https://pre-commit.com - checks are staged by cost. Install with `task setup`.
+#   pre-commit: fast formatters, linters on staged files, the SQL guard and the secret scanner
+#   pre-push:   full `task lint` and `task test:changed`, and `task sonar` for a push to main
+#   commit-msg: Conventional Commits
+#   post-checkout, post-merge, post-rewrite: the issue database follows .beads/issues.jsonl of the checked-out branch
+default_install_hook_types: [pre-commit, pre-push, commit-msg, post-checkout, post-merge, post-rewrite]
+default_stages: [pre-commit]
+minimum_pre_commit_version: "3.0.0"
+
+repos:
+  - repo: local
+    hooks:
+      - id: golangci-lint-fmt
+        name: golangci-lint fmt (gofumpt, gci, golines)
+        entry: golangci-lint fmt
+        language: system
+        types: [go]
+      # Prettier and ESLint run from web/ so that web/.prettierrc, web/.prettierignore and
+      # web/eslint.config.ts apply; the web/ prefix is stripped from the staged file names.
+      - id: web-prettier
+        name: Prettier (staged web files)
+        entry: bash -c 'cd web && exec node_modules/.bin/prettier --write --ignore-unknown "${@#web/}"' --
+        language: system
+        files: ^web/
+      - id: web-eslint
+        name: ESLint (staged web files)
+        entry: bash -c 'cd web && exec node_modules/.bin/eslint --no-warn-ignored "${@#web/}"' --
+        language: system
+        files: ^web/.*\.(js|mjs|cjs|ts|mts|cts|vue)$
+      - id: sql-ascii
+        name: SQL files must be ASCII (sqlc truncates on some non-ASCII input)
+        entry: scripts/check-sql-ascii.sh
+        language: script
+        files: \.sql$
+      - id: task-lint
+        name: task lint
+        entry: task lint
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+      # CI runs every test: a push tests what it changes, so that it takes a minute or two at most.
+      - id: task-test-changed
+        name: task test:changed
+        entry: task test:changed
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+      # The quality gate of SonarQube stops a push to main here, not in CI, whose minutes would be spent by then.
+      - id: sonar
+        name: task sonar (a push to main)
+        entry: scripts/sonar-before-push.sh
+        language: script
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+      # The issue database is one per clone, .beads/issues.jsonl one per branch. verbose shows the message of a skip.
+      - id: beads-sync
+        name: beads database follows .beads/issues.jsonl
+        entry: scripts/beads-sync.sh
+        language: script
+        pass_filenames: false
+        always_run: true
+        verbose: true
+        stages: [post-checkout, post-merge, post-rewrite]
+
+  # The same version as .mise.toml, which scripts/test-docs.sh checks.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
+  # The hadolint binary comes from .mise.toml (see `task setup`); the hook only runs on Dockerfiles.
+  - repo: https://github.com/hadolint/hadolint
+    rev: v2.16.1
+    hooks:
+      - id: hadolint
+
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
