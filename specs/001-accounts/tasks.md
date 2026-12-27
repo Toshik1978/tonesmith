@@ -115,18 +115,18 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: Invite a person, let them join, reset their password, disable, enable and delete them
 
-- [ ] T027 [US2] Invites in `internal/accounts/invites.go`
+- [x] T027 [US2] Invites in `internal/accounts/invites.go`
   - Issue, list, revoke and complete (FR-004, FR-005); `one_time_links.email` of data-model.md.
-- [ ] T028 [US2] Reset links in `internal/accounts/reset.go`
+- [x] T028 [US2] Reset links in `internal/accounts/reset.go`
   - Issue, revoke, complete; every session of the user ends (FR-013); `one_time_links.user_id` of data-model.md.
-- [ ] T029 [US2] User administration in `internal/accounts/admin.go`
+- [x] T029 [US2] User administration in `internal/accounts/admin.go`
   - Disable, enable, end sessions, delete; `users.status` of data-model.md; the last active administrator is kept, also in races (FR-041); the order of locks of data-model.md.
-- [ ] T030 [US2] Command `tonesmith admin reset-link` in `cmd/tonesmith/admin.go`
-- [ ] T031 [US2] Operations on users, invites and reset links in `internal/httpapi/admin_users.go`
+- [x] T030 [US2] Command `tonesmith admin reset-link` in `cmd/tonesmith/admin.go`
+- [x] T031 [US2] Operations on users, invites and reset links in `internal/httpapi/admin_users.go`
   - The `adminListUsers` … `adminRevokeInvite` operations; administrators only, account data only (FR-039, FR-040); client address with each event.
-- [ ] T032 [US2] Settings frame `web/src/pages/settings/SettingsLayout.vue` and Users page `web/src/pages/admin/Users.vue` with `web/src/components/DetailDialog.vue`, `admin/UserDialog.vue` and `admin/ShownOnceLink.vue`
+- [x] T032 [US2] Settings frame `web/src/pages/settings/SettingsLayout.vue` and Users page `web/src/pages/admin/Users.vue` with `web/src/components/DetailDialog.vue`, `admin/UserDialog.vue` and `admin/ShownOnceLink.vue`
   - `/settings/admin` opens it; a question before each action that locks out or cannot be undone (FR-056).
-- [ ] T033 [US2] End-to-end tests of invites and of managing a user in `web/e2e/accounts.spec.ts` and `shell.spec.ts`; the pages in the accessibility and width checks
+- [x] T033 [US2] End-to-end tests of invites and of managing a user in `web/e2e/accounts.spec.ts` and `shell.spec.ts`; the pages in the accessibility and width checks
 
 **Checkpoint**: Administrators run an instance with several people.
 

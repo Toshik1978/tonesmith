@@ -33,15 +33,15 @@ CREATE TABLE password_credentials (
 --
 -- A link is open while used_at and revoked_at are null and expires_at is in the future. The two partial unique indexes
 -- keep at most one unused, unrevoked link per purpose and target; the expiry depends on the time and cannot be part of
--- an index, so a new link has to revoke the earlier one first. The issuer's deletion leaves the link with no issuer;
--- the target user's deletion removes it.
+-- an index, so a new link has to revoke the earlier one first. A link goes with its target user and with its issuer; only
+-- a link of the operator has no issuer.
 CREATE TABLE one_time_links (
     id uuid PRIMARY KEY,
     purpose text NOT NULL,
     token_hash bytea NOT NULL,
     email text,
     user_id uuid REFERENCES users (id) ON DELETE CASCADE,
-    issued_by uuid REFERENCES users (id) ON DELETE SET NULL,
+    issued_by uuid REFERENCES users (id) ON DELETE CASCADE,
     created_at timestamptz NOT NULL,
     expires_at timestamptz NOT NULL,
     used_at timestamptz,

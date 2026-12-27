@@ -435,6 +435,7 @@ func (w *sessionWorld) handler(t *testing.T, dev bool) http.Handler {
 		Clock:          w.clock,
 		PasswordSignIn: &auth.PasswordSignIn{},
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
+		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
 		SignInMetrics:  &observability.SignInMetrics{},
 	})
 	if err != nil {
@@ -492,5 +493,25 @@ func TestTheHandlerChecksTheSession(t *testing.T) {
 				t.Errorf("last use = %v from %v, want %v from 198.51.100.9", usedAt, ip, w.clock.Now())
 			}
 		})
+	}
+}
+
+// Should an operation for administrators ever be classified as one for users, it still refuses them.
+func TestAnAdministratorOperationRefusesAnyoneElseItself(t *testing.T) {
+	t.Parallel()
+
+	of := func(p principal) context.Context { return context.WithValue(t.Context(), principalKey{}, p) }
+
+	for name, tt := range map[string]struct {
+		got  func() (principal, error)
+		want error
+	}{
+		"nobody":        {func() (principal, error) { return administratorFrom(t.Context()) }, errNoPrincipal},
+		"a plain user":  {func() (principal, error) { return administratorFrom(of(principal{})) }, errNotAdministrator},
+		"an admin user": {func() (principal, error) { return administratorFrom(of(principal{IsAdmin: true})) }, nil},
+	} {
+		if _, err := tt.got(); !errors.Is(err, tt.want) {
+			t.Errorf("%s: administratorFrom = %v, want %v", name, err, tt.want)
+		}
 	}
 }

@@ -81,6 +81,7 @@ func newHarness(t *testing.T, adjust func(opts *httpapi.Options)) harness {
 		Clock:          fakeClock,
 		PasswordSignIn: &auth.PasswordSignIn{},
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
+		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
 		SignInMetrics:  signInMetrics,
 	}
 
@@ -207,23 +208,25 @@ func TestNewHandlerRejectsIncompleteOptions(t *testing.T) {
 		Clock:          clock.RealClock{},
 		PasswordSignIn: &auth.PasswordSignIn{},
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
+		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
 		SignInMetrics:  &observability.SignInMetrics{},
 	}
 
 	tests := map[string]func(opts *httpapi.Options){
-		"no logger":            func(opts *httpapi.Options) { opts.Logger = nil },
-		"no random source":     func(opts *httpapi.Options) { opts.Random = nil },
-		"no metrics":           func(opts *httpapi.Options) { opts.Metrics = nil },
-		"no readiness checker": func(opts *httpapi.Options) { opts.Readiness = nil },
-		"no session service":   func(opts *httpapi.Options) { opts.Sessions = nil },
-		"no user service":      func(opts *httpapi.Options) { opts.Users = nil },
-		"no clock":             func(opts *httpapi.Options) { opts.Clock = nil },
-		"no sign-in service":   func(opts *httpapi.Options) { opts.PasswordSignIn = nil },
-		"no link service":      func(opts *httpapi.Options) { opts.Links = nil },
-		"no sign-in metrics":   func(opts *httpapi.Options) { opts.SignInMetrics = nil },
-		"empty public URL":     func(opts *httpapi.Options) { opts.PublicURL = "" },
-		"relative public URL":  func(opts *httpapi.Options) { opts.PublicURL = "/tonesmith" },
-		"non-HTTP public URL":  func(opts *httpapi.Options) { opts.PublicURL = "ftp://tonesmith.example.com" },
+		"no logger":                      func(opts *httpapi.Options) { opts.Logger = nil },
+		"no random source":               func(opts *httpapi.Options) { opts.Random = nil },
+		"no metrics":                     func(opts *httpapi.Options) { opts.Metrics = nil },
+		"no readiness checker":           func(opts *httpapi.Options) { opts.Readiness = nil },
+		"no session service":             func(opts *httpapi.Options) { opts.Sessions = nil },
+		"no user service":                func(opts *httpapi.Options) { opts.Users = nil },
+		"no clock":                       func(opts *httpapi.Options) { opts.Clock = nil },
+		"no sign-in service":             func(opts *httpapi.Options) { opts.PasswordSignIn = nil },
+		"no link service":                func(opts *httpapi.Options) { opts.Links = nil },
+		"no user administration service": func(opts *httpapi.Options) { opts.UserAdmin = nil },
+		"no sign-in metrics":             func(opts *httpapi.Options) { opts.SignInMetrics = nil },
+		"empty public URL":               func(opts *httpapi.Options) { opts.PublicURL = "" },
+		"relative public URL":            func(opts *httpapi.Options) { opts.PublicURL = "/tonesmith" },
+		"non-HTTP public URL":            func(opts *httpapi.Options) { opts.PublicURL = "ftp://tonesmith.example.com" },
 	}
 
 	for name, breakIt := range tests {

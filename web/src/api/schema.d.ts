@@ -163,6 +163,138 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the users and the open invites */
+        get: operations["adminListUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a user
+         * @description For the administrator's own account it is 409 own_account. The last administrator with an active account is 409 last_admin.
+         */
+        delete: operations["adminDeleteUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Enable or disable a user
+         * @description Disabling or enabling the administrator's own account is 409 own_account, and disabling the last administrator with an active account is 409 last_admin.
+         */
+        put: operations["adminSetUserStatus"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/reset-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a link that resets a password
+         * @description The link revokes the open reset link of the user, if any. For the administrator's own account it is 409 own_account: they change their password in their settings.
+         */
+        post: operations["adminIssueResetLink"];
+        /**
+         * Revoke the open reset link of a user
+         * @description Revokes the user's open reset link, if any, and records a reset_link_revoked security event for it; with none open nothing changes and nothing is recorded.
+         */
+        delete: operations["adminRevokeResetLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** End every session of a user */
+        delete: operations["adminEndUserSessions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Invite a user */
+        post: operations["adminCreateInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/invites/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke an invite */
+        delete: operations["adminRevokeInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -176,7 +308,7 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "busy" | "cross_site_request" | "email_taken" | "forbidden" | "internal_error" | "invalid_credentials" | "invalid_display_name" | "invalid_request" | "link_gone" | "method_not_allowed" | "misdirected_request" | "not_found" | "not_ready" | "other_user_signed_in" | "request_too_large" | "signed_in" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "busy" | "cross_site_request" | "email_taken" | "forbidden" | "internal_error" | "invalid_credentials" | "invalid_display_name" | "invalid_request" | "last_admin" | "link_gone" | "method_not_allowed" | "misdirected_request" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "request_too_large" | "signed_in" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
             correlation_id: string;
             errors?: {
                 field: string;
@@ -205,14 +337,22 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            purpose: "setup";
+            purpose: "setup" | "invite" | "reset";
             email: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        IssuedLink: {
+            /** Format: uuid */
+            id: string;
+            /** @description Shown once; contains the token in the fragment */
+            url: string;
             /** Format: date-time */
             expires_at: string;
         };
         CompleteLinkRequest: {
             token: string;
-            /** @description Required for setup */
+            /** @description Required for setup and invite */
             display_name?: string;
             password: string;
         };
@@ -224,6 +364,46 @@ export interface components {
             is_admin: boolean;
             /** Format: date-time */
             created_at: string;
+        };
+        /** @description Account metadata only. */
+        AdminUser: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            display_name: string;
+            /** @enum {string} */
+            status: "active" | "disabled";
+            is_admin: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_sign_in_at?: string | null;
+            /**
+             * Format: date-time
+             * @description When the user's open reset link ends; null when none is open
+             */
+            reset_link_expires_at: string | null;
+        };
+        AdminUserList: {
+            users: components["schemas"]["AdminUser"][];
+            invites: components["schemas"]["Invite"][];
+        };
+        UserStatusWrite: {
+            /** @enum {string} */
+            status: "active" | "disabled";
+        };
+        InviteWrite: {
+            /** Format: email */
+            email: string;
+        };
+        Invite: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
         };
     };
     responses: {
@@ -245,7 +425,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description 409: the request conflicts with the state of the service, and nothing was changed; Problem.code says which conflict. Every operation that answers it takes the header ToneSmith-Expected-User and answers other_user_signed_in when the header names another user than the one signed in. An operation may also answer conflicts of its own here, such as signed_in or email_taken. */
+        /** @description 409: the request conflicts with the state of the service, and nothing was changed; Problem.code says which conflict. Every operation that answers it takes the header ToneSmith-Expected-User and answers other_user_signed_in when the header names another user than the one signed in. An operation may also answer conflicts of its own here, such as signed_in, email_taken, last_admin or own_account. */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -256,6 +436,15 @@ export interface components {
         };
         /** @description 401 unauthenticated: the request carries no valid session; the session expired, ended or was never there. Every operation that needs a session can answer it. */
         Unauthenticated: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description 403 forbidden: the operation is for administrators, and the signed-in user is none. Under this status an operation also answers cross_site_request for a request from another site, which info describes. */
+        Forbidden: {
             headers: {
                 [name: string]: unknown;
             };
@@ -274,6 +463,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description The id of the user or invite that the path names. */
+        Id: string;
         /** @description The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it. */
         ExpectedUser: string;
     };
@@ -460,7 +651,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Account created; signed in */
+            /** @description Account created or password reset; signed in */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -493,6 +684,248 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminListUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Users and pending invites */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminDeleteUser: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user or invite that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted with all owned data */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminSetUserStatus: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user or invite that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserStatusWrite"];
+            };
+        };
+        responses: {
+            /** @description Changed; disabling ends all sessions */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminIssueResetLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user or invite that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Link shown once */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedLink"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminRevokeResetLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user or invite that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked (or none open) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminEndUserSessions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user or invite that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All sessions ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminCreateInvite: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteWrite"];
+            };
+        };
+        responses: {
+            /** @description Link shown once */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedLink"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminRevokeInvite: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user or invite that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
             421: components["responses"]["MisdirectedRequest"];
             default: components["responses"]["Problem"];
         };

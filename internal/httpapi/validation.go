@@ -86,13 +86,18 @@ func newRequestValidator(logger *slog.Logger) (*requestValidator, error) {
 	return &requestValidator{router: shared.router, options: shared.options, logger: logger}, nil
 }
 
+// emailFormat is [openapi3.FormatOfStringForEmail] without the two letters outside ASCII that become ASCII ones when
+// they are lowered, the Kelvin sign (k) and the capital I with a dot (i): an address with one looks like another and
+// would be taken for it, which could be an administrator's.
+const emailFormat = `^[^@\x{212A}\x{0130}]+@[^@<>",\s\x{212A}\x{0130}]+$`
+
 // newContract prepares doc, an API document, for the validators.
 func newContract(doc *openapi3.T) (*contract, error) {
 	// The document's only server is the relative "/"; without servers, routes match by path alone.
 	doc.Servers = nil
 
 	// Formats beyond date and date-time are opt-in. They are set on this document, not process-wide.
-	doc.SetStringFormatValidator("email", openapi3.NewRegexpFormatValidator(openapi3.FormatOfStringForEmail))
+	doc.SetStringFormatValidator("email", openapi3.NewRegexpFormatValidator(emailFormat))
 	doc.SetStringFormatValidator("uuid",
 		openapi3.NewRegexpFormatValidator(openapi3.FormatOfStringForUUIDOfRFC9562))
 

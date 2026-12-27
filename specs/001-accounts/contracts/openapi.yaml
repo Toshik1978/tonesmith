@@ -794,6 +794,9 @@ paths:
       tags: [admin]
       operationId: adminDeleteUser
       summary: Delete a user
+      description: >
+        For the administrator's own account it is 409 own_account: they delete it in their settings. The last
+        administrator with an active account is 409 last_admin.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -810,6 +813,9 @@ paths:
       tags: [admin]
       operationId: adminSetUserStatus
       summary: Enable or disable a user
+      description: >
+        Disabling the administrator's own account is 409 own_account, and disabling the last administrator with an
+        active account is 409 last_admin.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -1586,7 +1592,7 @@ components:
           description: Typed per the setting's declaration; null brings its default back
     AdminUser:
       type: object
-      required: [id, email, display_name, status, is_admin, has_authenticator, created_at]
+      required: [id, email, display_name, status, is_admin, has_authenticator, created_at, reset_link_expires_at]
       description: Account metadata only.
       properties:
         id: { type: string, format: uuid }
@@ -1597,6 +1603,11 @@ components:
         has_authenticator: { type: boolean }
         created_at: { type: string, format: date-time }
         last_sign_in_at: { type: string, format: date-time, nullable: true }
+        reset_link_expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the user's open reset link ends; null when none is open
     AdminUserList:
       type: object
       required: [users, invites]

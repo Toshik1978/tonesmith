@@ -123,12 +123,22 @@ lists use `list-disc ps-6` or `list-decimal ps-6`.
 - **Top bar** (`TopBar.vue`): a `<header>` with `border-b border-base-300 bg-base-100`, its row `mx-auto max-w-[96rem]
   px-4 py-2`. It holds the product name with `/icon.svg` (24 px, `alt=""`), linking to `/`, and one menu button. Signed
   in, the button shows the display name (cut when long) and is named "Account: …"; its panel has the name, the email
-  address, the theme, Sign out and the version. Signed out, the button is Menu, with the theme and the version. The
+  address, for an administrator the link to [Settings](#settings), the theme, Sign out and the version. Signed out, the
+  button is Menu, with the theme and the version. The
   first feature adds the navigation of the sections here (`menu md:menu-horizontal`, the current one `menu-active` and
   `aria-current="page"`).
 - **Main area**: `<main class="mx-auto max-w-[96rem] p-4">`. The page is at most 96 rem (1536 px) wide, and its content
   fills that width. What is read, not filled in, keeps short lines: a rule of `style.css` holds every `<p>` of `<main>`
   at 65 characters, except one that is itself a box (`alert`, `rounded-box`) and those of a dialog.
+
+### Settings
+
+`pages/settings/SettingsLayout.vue` frames every page under `/settings`. Its `<h2>` is "Settings", the `<h2>` of all of
+them, above a `<nav aria-label="Settings sections">`: a menu that runs across on a phone and down a column of `w-56` from
+`lg`, the current section `menu-active` and `aria-current="page"`. The section stands beside or below it. Its title is an
+`<h3 class="text-lg font-semibold">` that can take the focus, and its parts are `<h4 class="font-semibold">`. A new
+section is a child route of `/settings` in `router.ts` with a `settingsSection` label, which the navigation lists; a route
+for administrators has `admin: true`, and whoever else opens its address is led to the start page.
 
 ### Page structure
 
@@ -177,13 +187,15 @@ rather than writing the markup again.
 | Component | What it is for | Props, slots, events |
 |---|---|---|
 | `AppShell` | The frame of every page. Mounted by `App.vue` only. | Default slot: the page. |
-| `TopBar` | Product name, and the account menu: whose account it is, the theme, Sign out and the version. | None. |
+| `TopBar` | Product name, and the account menu: whose account it is, Settings, the theme, Sign out and the version. | None. |
 | `ThemePicker` | The System, Light and Dark radios. In the menu only. | None. |
 | `ToastHost` | Shows the toasts of `useToasts()`. Mounted once in `App.vue`. | None. |
 | `ConfirmDialog` | Asks before something is lost, or for consent. | `title`, `confirm` (button label), `cancel` (default "Cancel"), `consent`; `v-model:open`; event `confirm`; default slot: what is lost. |
 | `EmptyState` | A place that has nothing yet: what will appear and how to start. | `title`, `description`, `level` (2, 3 or 4); slots `icon`, `action`. |
 | `LoadFailure` | The content of a page or part could not be loaded; offers Try again. | `message`, `retry` (default true), `busy`, `told`; event `retry(button)`. |
 | `LoadingMessage` | Says that something loads, until the page takes it away. | `text`. |
+| `DetailDialog` | The large dialog for one thing and what can be done to it. | `title`; `v-model:open`; default slot: the content. |
+| `admin/ShownOnceLink` | A one-time link the server has just issued, with a button to copy it. | `kind`, `label`, `url`, `expiresAt`, `dismissible`; event `dismiss`; default slot: the start of the sentence that says what it is for. |
 
 The first comment of each component says more; read it before using one.
 
@@ -209,9 +221,10 @@ The first comment of each component says more; read it before using one.
 | Default | `btn min-h-11` | Every other action, including one that starts a loss (Delete opens the question). |
 | Ghost | `btn btn-ghost min-h-11` | Cancel next to a primary action, and the buttons of the top bar. |
 | Danger | `btn btn-error min-h-11` | Only the button that confirms a loss, in `ConfirmDialog`. |
-| Square close | `btn btn-ghost btn-sm btn-square` with `aria-label` and `<span aria-hidden="true">&times;</span>` | The close button of a dialog and of a toast. |
+| Square close | `btn btn-ghost btn-square` with `aria-label` and `<span aria-hidden="true">&times;</span>`; `min-h-11 min-w-11` in a dialog, `btn-sm` in a toast | The close button of a dialog and of a toast. |
 
-- Every button and button-like link has `min-h-11` (2.75 rem, 44 px): the DaisyUI `btn` alone is 40 px.
+- Every button and button-like link has `min-h-11` (2.75 rem, 44 px): the DaisyUI `btn` alone is 40 px. The small close
+  button of a toast is the exception.
 - A button whose text may be long wraps: `h-auto min-h-11 max-w-full py-2 whitespace-normal`.
 - A link that leads somewhere is a `RouterLink`, styled as a button when it is the action of a place. A button that does
   something is a `<button type="button">`, or `type="submit"` in a form.
@@ -298,7 +311,24 @@ into the dialog while it is open. The owner decides with `v-model:open`; the con
 
 `ConfirmDialog` asks before a loss: `role="alertdialog"`, Cancel first and focused, so Enter never loses anything; the
 confirm button is `btn-error`, or `btn-primary` with `consent`. A dialog that shows or edits one thing fills the screen
-on a phone and is a large window from `sm`, with a header that holds the title and Close, and a body that scrolls.
+on a phone and is a large window from `sm`, with a header that holds the title and Close, and a body that scrolls: that
+is `DetailDialog`.
+
+A `DetailDialog` of one thing, such as `admin/UserDialog.vue`, shows its facts in a description list and then its actions
+under a heading "Actions". An action that locks somebody out or cannot be undone asks first with a `ConfirmDialog` that
+stands beside the dialog in the template, not inside it, so that Escape and the backdrop answer the question only. A
+success is a toast; a refusal is an alert above the buttons, and a toast only when the dialog is gone by then. An action
+that the server would refuse for this thing is not offered, and a sentence says why. After every answer the list behind
+the dialog is loaded again, and the focus goes to the button that asked, or to the heading of the actions.
+
+### A link shown once
+
+The server shows a one-time link only in the answer that issues it, so `admin/ShownOnceLink.vue` shows it at once: the
+sentence says what it is for, until when it is valid and that it is not shown again, above a read-only field and Copy
+link, with the outcome of copying in a `role="status"`. The focus stays on the button that asked, so a success toast says
+that the link has appeared and where. The link lives in the memory of the component that asked for it,
+never in the address or storage: it is gone when the dialog closes, when the page is left, or with Done. One that arrives
+after its dialog was closed is not shown, and a toast says so.
 
 ### Toasts
 
@@ -349,6 +379,7 @@ a button needs an `aria-label`.
 | Situation | What the app does |
 |---|---|
 | Something is lost: a delete, discarding text | Ask first with `ConfirmDialog`, which says what is lost. |
+| Somebody is locked out, or something cannot be undone: disabling an account, ending sessions, revoking a link | Ask first with `ConfirmDialog`, which says what will happen. |
 | Something is sent to another service (a wish or a note to an AI provider) | Only when the user starts it; ask for consent the first time with `ConfirmDialog` and `consent`, which says what is sent and to whom. |
 | Something was made by an AI | It is marked as generated wherever it is shown. |
 | Editing a document or an entry | Explicit save: the form is saved whole with Save. Typing is never sent by itself. |
@@ -384,7 +415,7 @@ differ.
 For every new page and component:
 
 - [ ] One `<h2>` per page (`text-lg font-semibold`, `tabindex="-1"`, `ref="heading"`), `<h3>` for its sections, no
-  level skipped, an empty list included.
+  level skipped, an empty list included. A page of [Settings](#settings) starts one level lower.
 - [ ] The page is a `<section aria-labelledby>`; landmarks come from the shell; a box that scrolls sideways is a named
   region with `tabindex="0"`.
 - [ ] Every control has a visible label or, for a button with no text, an `aria-label`; a row's buttons name their row.

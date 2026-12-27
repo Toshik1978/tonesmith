@@ -18,7 +18,10 @@ every request.
 | `created_at`, `last_sign_in_at` | the latter may be empty |
 
 States: `active` ⇄ `disabled` by an administrator; either is deleted by an administrator, or by the user when active. The
-last active administrator can be neither disabled nor deleted, also when two such changes race.
+last active administrator can be neither disabled nor deleted, also when two such changes race. Disabling ends the
+sessions and revokes the open reset link, so enabling brings neither back. Deleting also removes what names the person
+by their address: setup links and invites, the counted failures and recorded refusals of the address, and the address
+in the security events. Failures counted for a client address stay.
 
 ## password_credentials
 
@@ -27,11 +30,14 @@ last active administrator can be neither disabled nor deleted, also when two suc
 ## one_time_links
 
 `id`, `purpose` (`setup`, `invite`, `reset`), `token_hash` (unique), `email` (setup and invite), `user_id` (reset, owner),
-`issued_by` (emptied when that user goes), `created_at`, `expires_at`, `used_at`, `revoked_at`.
+`issued_by` (that user's deletion removes the link; empty for a link of the operator), `created_at`, `expires_at`, `used_at`, `revoked_at`.
 
 - A check ties the purpose to its target. Two unique indexes allow one open link per purpose and email address or user.
 - States: open → used, revoked or expired. A new link for the same target revokes the open one. All ended states look the
   same to whoever holds the link.
+- A link ends with the access of its issuer: when they are disabled or deleted, sign out everywhere or
+  are signed out by an administrator, get another password or remove it, or are no longer in `ADMIN_EMAILS`.
+- A change or the removal of the password revokes the open reset link of the user.
 
 ## sessions
 
@@ -83,8 +89,9 @@ Declared by this feature:
 ## security_events
 
 `id`, `occurred_at`, `kind`, `actor_user_id` and `target_user_id` (no foreign keys: they go on naming a deleted user), `target_email` (only for
-people without an account: whom a setup link or an invite is for, or the address of a failed sign-in that no account has;
-a failed sign-in of an existing account names the user in `target_user_id` instead), `ip`, `correlation_id`, `detail`
+people without an account: whom a setup link or an invite is for, or the address of a failed sign-in that no account has,
+spelled as `users.email` is; a failed sign-in of an existing account names the user in `target_user_id` instead; emptied
+when an account of that address is deleted), `ip`, `correlation_id`, `detail`
 (JSON without personal data or secrets). Read newest first by `(occurred_at, id)`; removed after 180 days.
 
 Kinds: `sign_in_succeeded`, `sign_in_failed`, `signed_out`, `sessions_ended`, `invite_issued`, `invite_revoked`,

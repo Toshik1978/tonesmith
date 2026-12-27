@@ -7,8 +7,9 @@ To report a vulnerability, see the [security policy](../SECURITY.md).
 
 ## Trust model
 
-Accounts are being built. Today the API makes the account of a configured administrator from a one-time link, signs in
-and out, and shows the signed-in user their own account ([Authentication](AUTHENTICATION.md)). The files of the web
+Accounts are being built. Today the API makes accounts from one-time links, signs in and out, shows the signed-in user
+their own account, and lets administrators invite, disable and delete users
+([Authentication](AUTHENTICATION.md)). Administrators are given the data of an account only. The files of the web
 app, the health and the version are open to whoever can reach the instance; its start page asks for a sign-in. Accounts
 come before any feature that stores data of a user ([ROADMAP](ROADMAP.md)).
 
@@ -25,7 +26,10 @@ copy of the database. This document describes each protection when it exists.
   ([Trusted proxies](CONFIGURATION.md#trusted-proxies) says what the second limit needs).
 - A session is a random token in a cookie that scripts cannot read. The database keeps only its SHA-256. It ends after
   the idle or the absolute timeout, at sign-out and when the account is disabled.
-- A setup link works once, for 24 hours. The database keeps only the SHA-256 of its token.
+- A setup link works once, for 24 hours, an invite once, for `INVITE_TTL`, a password-reset link once, for
+  `RESET_LINK_TTL`. An invite or reset link also ends when the administrator who issued it is disabled, deleted or no
+  longer in `ADMIN_EMAILS`, signs out everywhere, is signed out by another administrator, or changes or removes their
+  password. A change or the removal of a password ends the open reset link of its user too. The database keeps only the SHA-256 of their tokens.
 
 ## Cross-site requests
 

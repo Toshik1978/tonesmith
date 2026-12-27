@@ -338,4 +338,67 @@ describe('the page of a one-time link', () => {
     expect(wrapper.get('h2').text()).toBe('Someone is already signed in')
     expect(wrapper.find('form').exists()).toBe(false)
   })
+
+  const openResetLink = () =>
+    Response.json({
+      id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
+      purpose: 'reset',
+      email: 'ada@example.com',
+      expires_at: '2026-12-10T00:00:00Z',
+    })
+
+  async function setPassword(wrapper: Opened['wrapper'], secret = password) {
+    await wrapper.get('input[name="password"]').setValue(secret)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+  }
+
+  it('asks only for a new password for a reset link', async () => {
+    const { wrapper } = await opened({ inspect: openResetLink })
+
+    expect(wrapper.get('h2').text()).toBe('Choose a new password')
+    expect(wrapper.get<HTMLInputElement>('input[name="email"]').element.value).toBe(
+      'ada@example.com',
+    )
+    expect(wrapper.find('input[name="display_name"]').exists()).toBe(false)
+    const id = wrapper.get('input[name="password"]').attributes('id')
+    expect(wrapper.get(`label[for="${id}"]`).text()).toContain('New password')
+    expect(describedBy(wrapper, 'password')).toEqual([hint])
+    expect(wrapper.get('button[type="submit"]').text()).toBe('Set password')
+  })
+
+  it('sets the new password, signs the holder in and opens the start page', async () => {
+    const { wrapper, router, session, fetch } = await opened({ inspect: openResetLink })
+
+    await setPassword(wrapper)
+
+    expect(await requestBody(fetch, '/api/v1/links/complete')).toEqual({ token, password })
+    expect(session.isSignedIn.value).toBe(true)
+    expect(router.currentRoute.value.name).toBe('home')
+  })
+
+  it('says that the password is set when the account cannot be read afterwards', async () => {
+    const { wrapper } = await opened({
+      inspect: openResetLink,
+      me: () => problem(500, 'internal_error'),
+    })
+
+    await setPassword(wrapper)
+
+    expect(wrapper.get('h2').text()).toBe('Your password is set')
+  })
+
+  it('ties a refused new password to its field', async () => {
+    const detail = 'The password is too common; choose another.'
+    const { wrapper } = await opened({
+      inspect: openResetLink,
+      complete: () => problem(422, 'weak_password', detail),
+    })
+
+    await setPassword(wrapper)
+
+    const field = wrapper.get('input[name="password"]')
+    expect(describedBy(wrapper, 'password')[0]).toBe(detail)
+    expect(document.activeElement).toBe(field.element)
+  })
 })

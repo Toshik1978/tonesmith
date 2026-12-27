@@ -1,10 +1,13 @@
 package httpapi
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strconv"
@@ -12,6 +15,9 @@ import (
 	"testing"
 
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
+	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/store"
+	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
 // emittedCodes returns the problem codes the package can send, each with the name of its constant: the values of its
@@ -140,5 +146,25 @@ func TestTheContractListsEveryProblemCode(t *testing.T) {
 		if _, ok := emitted[code]; !ok {
 			t.Errorf("Problem.code lists %s, which the service never sends", code)
 		}
+	}
+}
+
+// An account that is deleted while its request is on its way has no session any more: the answer is the one that its
+// next request would get, and nothing has failed.
+func TestAUserDeletedDuringTheirRequestIsUnauthenticated(t *testing.T) {
+	t.Parallel()
+
+	logs := testutil.NewLogCapture(t, observability.WithCorrelation)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/admin/invites", http.NoBody)
+	rec := httptest.NewRecorder()
+
+	operationErrorHandler(logs.Logger())(rec, req, fmt.Errorf("issuing an invite: %w", store.ErrUserGone))
+
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"unauthenticated"`) {
+		t.Errorf("answer = %d %s, want a 401 unauthenticated problem", rec.Code, rec.Body)
+	}
+
+	if entries := logs.Entries(); len(entries) != 0 {
+		t.Errorf("log entries = %v, want none", entries)
 	}
 }

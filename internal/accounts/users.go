@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 )
@@ -22,13 +23,21 @@ const (
 	usersEmailKey = "users_email_lower_key"
 )
 
+// The statuses of an account.
+const (
+	// StatusActive is an account that may sign in.
+	StatusActive = "active"
+	// StatusDisabled is an account that an administrator disabled; it cannot sign in.
+	StatusDisabled = "disabled"
+)
+
 var (
 	// ErrAccountExists is returned when an account would be made for an email that already has one.
 	ErrAccountExists = errors.New("accounts: an account with this email already exists")
 	// ErrInvalidDisplayName is returned for a display name that is empty once trimmed, longer than 80 characters,
 	// not valid UTF-8 or contains control characters.
 	ErrInvalidDisplayName = errors.New("accounts: invalid display name")
-	// ErrUserNotFound is returned for a user ID that names no account.
+	// ErrUserNotFound is returned for a user ID or an email that names no account.
 	ErrUserNotFound = errors.New("accounts: no such user")
 )
 
@@ -66,7 +75,40 @@ func (u *Users) Get(ctx context.Context, id uuid.UUID) (User, error) {
 		return User{}, fmt.Errorf("looking up the user: %w", err)
 	}
 
-	return User{ID: row.ID, Email: row.Email, DisplayName: row.DisplayName, CreatedAt: row.CreatedAt.UTC()}, nil
+	return userOf(row), nil
+}
+
+// ByEmail returns the account of email, in whatever spelling it is given, or [ErrUserNotFound].
+func (u *Users) ByEmail(ctx context.Context, email string) (User, error) {
+	row, err := dbq.New(u.db).GetUserByEmail(ctx, auth.NormalizeEmail(email))
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrUserNotFound
+	}
+
+	if err != nil {
+		return User{}, fmt.Errorf("looking up the user: %w", err)
+	}
+
+	return userOf(row), nil
+}
+
+// userOf describes a stored user.
+func userOf(row dbq.User) User {
+	return User{ID: row.ID, Email: row.Email, DisplayName: row.DisplayName, CreatedAt: row.CreatedAt.UTC()}
+}
+
+// lockUser returns the account id with its row locked until the transaction of queries ends, or [ErrUserNotFound].
+func lockUser(ctx context.Context, queries *dbq.Queries, id uuid.UUID) (dbq.User, error) {
+	user, err := queries.LockUser(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return dbq.User{}, ErrUserNotFound
+	}
+
+	if err != nil {
+		return dbq.User{}, fmt.Errorf("locking the user: %w", err)
+	}
+
+	return user, nil
 }
 
 // refuseExistingAccount returns [ErrAccountExists] when email has an account.

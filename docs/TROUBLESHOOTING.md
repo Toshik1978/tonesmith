@@ -106,6 +106,13 @@ trusted proxy`, once after a start, with the `peer`.
 The block on the old address ends by itself and no longer concerns anybody. One account that is refused while others
 sign in has had 5 failures of its own: wait as long as the header `Retry-After` of the answer says.
 
+## A password is forgotten
+
+The operator issues a link that sets a new one:
+`docker compose exec tonesmith /tonesmith admin reset-link --email admin@example.com`
+([A forgotten password](DEPLOYMENT.md#a-forgotten-password)). The link works even while sign-in is refused with
+`throttled` after wrong passwords, for it asks for no old password.
+
 ## Asking for help
 
 ToneSmith is a personal project without guaranteed [support](../README.md#support), so an answer may take long or not

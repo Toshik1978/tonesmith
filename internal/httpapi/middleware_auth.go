@@ -21,6 +21,10 @@ const expectedUserHeader = "Tonesmith-Expected-User"
 // operation for users means that operationAccess does not classify it as one. It becomes a 500 problem.
 var errNoPrincipal = errors.New("operation needs a signed-in user but is not marked as one")
 
+// errNotAdministrator is returned to an operation for administrators that another user reached, which means that
+// operationAccess does not classify it as one. It becomes a 500 problem.
+var errNotAdministrator = errors.New("operation needs an administrator but is not marked as one")
+
 // principal is the signed-in user a request acts for.
 type principal struct {
 	// User is the user's account.
@@ -38,6 +42,21 @@ func principalFrom(ctx context.Context) (principal, error) {
 	p, ok := ctx.Value(principalKey{}).(principal)
 	if !ok {
 		return principal{}, errNoPrincipal
+	}
+
+	return p, nil
+}
+
+// administratorFrom returns the signed-in administrator of the request of ctx. The session middleware refuses everyone
+// else before such an operation runs; asking again keeps an operation that is classified wrongly from serving them.
+func administratorFrom(ctx context.Context) (principal, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return principal{}, err
+	}
+
+	if !p.IsAdmin {
+		return principal{}, errNotAdministrator
 	}
 
 	return p, nil
@@ -95,7 +114,7 @@ func (m sessionMiddleware) middleware(next gen.StrictHandlerFunc, operationID st
 			case errors.Is(err, auth.ErrNoSession) && required == accessAnyone:
 				return next(ctx, w, r, request)
 			case errors.Is(err, auth.ErrNoSession):
-				refused = new(newProblem(ctx, http.StatusUnauthorized, codeUnauthenticated, "Sign in to continue."))
+				refused = new(unauthenticated(ctx))
 			case err != nil:
 				return nil, err
 			}

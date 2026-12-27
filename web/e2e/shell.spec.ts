@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { adminPassword } from './global-setup'
-import { expectNoViolations, expectToFit } from './helpers'
+import { controlsOf, expectNoViolations, expectToFit } from './helpers'
 import { administrators } from './signUp'
 
 const publicURL = process.env.TONESMITH_PUBLIC_URL!
@@ -12,17 +12,25 @@ const noSuchToken = 'A'.repeat(43)
 // The button of the menu in the top bar: named after the account that is signed in, and Menu for a visitor.
 const account = 'Account: Ada Admin'
 
+// Where a form has a label above its field, the label is a line of text and the field is what a finger presses. A radio
+// button, such as those of the theme in the menu, is still pressed by its label.
+const fieldsAndButtons = (page: Page) =>
+  page.locator(
+    'a:visible, button:visible, input:not([type="radio"]):visible, label:has(input):visible',
+  )
+
 // The pages of the application need a session: that of the administrator that global-setup.ts made.
 test.use({ storageState: process.env.TONESMITH_E2E_SESSION })
 
 const pages = [
   { path: '/', heading: 'Nothing here yet' },
   { path: '/no/such/page', heading: 'Page not found' },
+  { path: '/settings', heading: 'Users', controls: fieldsAndButtons },
   // A link that is opened where somebody is signed in.
   { path: `/link#${noSuchToken}`, heading: 'Someone is already signed in' },
 ]
 
-for (const { path, heading } of pages) {
+for (const { path, heading, controls = controlsOf } of pages) {
   for (const width of [360, 1280]) {
     test(`${path} fits ${width} px and is accessible in both themes, with the menu closed and open`, async ({
       page,
@@ -30,13 +38,13 @@ for (const { path, heading } of pages) {
       await page.setViewportSize({ width, height: 800 })
       await page.goto(path)
       await expect(page.getByRole('heading', { name: heading })).toBeVisible()
-      await expectToFit(page, width)
+      await expectToFit(page, width, controls(page))
       await expectNoViolations(page)
 
       await page.getByRole('button', { name: account }).click()
       await expect(page.locator('[data-menu]')).toContainText(administrators().shared)
       await expect(page.locator('[data-menu]')).toContainText('Version')
-      await expectToFit(page, width)
+      await expectToFit(page, width, controls(page))
       await expectNoViolations(page, { within: 'header' })
     })
   }
@@ -68,11 +76,83 @@ for (const width of [360, 1280]) {
   })
 }
 
+// The Users page with what takes the most room: long names, an invite, every state of an account. The answers are made
+// up, so that nothing is left in the database.
+for (const width of [360, 1280]) {
+  test(`the users page, its dialog and its question fit ${width} px and are accessible in both themes`, async ({
+    page,
+  }) => {
+    const name = 'Maximiliane Alexandra Featherstonehaugh-Worthington'
+    const email = 'maximiliane.alexandra.featherstonehaugh-worthington@example.com'
+    const expires = '2027-01-06T00:00:00Z'
+    const link = `${publicURL}/link#${noSuchToken}`
+    const account = {
+      id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
+      email,
+      display_name: name,
+      status: 'disabled',
+      is_admin: false,
+      created_at: '2026-01-02T03:04:05Z',
+      last_sign_in_at: '2026-01-03T03:04:05Z',
+      reset_link_expires_at: expires,
+    }
+    const issued = { id: account.id, url: link, expires_at: expires }
+    await page.route('**/api/v1/admin/users', (route) =>
+      route.fulfill({
+        json: {
+          users: [account],
+          invites: [{ id: account.id, email, created_at: expires, expires_at: expires }],
+        },
+      }),
+    )
+    await page.route('**/api/v1/admin/invites', (route) =>
+      route.fulfill({ status: 201, json: issued }),
+    )
+    await page.route('**/api/v1/admin/users/*/reset-link', (route) =>
+      route.fulfill({ status: 201, json: issued }),
+    )
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/settings/admin/users')
+
+    await page.getByLabel('Email').fill(email)
+    await page.getByRole('button', { name: 'Create invite' }).click()
+    await expect(page.getByLabel('Invite link')).toHaveValue(link)
+    // The toast goes away by itself; it is checked with the components.
+    await page.locator('[data-toast] button').click()
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+
+    await page.getByRole('button', { name: `Manage ${name} (${email})` }).click()
+    const dialog = page.getByRole('dialog', { name })
+    await dialog.getByRole('button', { name: 'Issue reset link' }).click()
+    await expect(dialog.getByLabel('Reset link')).toHaveValue(link)
+    await page.locator('[data-toast] button').click()
+    await expectToFit(page, width, dialog.locator('button:visible, input:visible'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+
+    await dialog.getByRole('button', { name: 'Delete account' }).click()
+    const question = page.getByRole('alertdialog')
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await expectToFit(page, width, question.locator('button'))
+    // axe does not know that one modal dialog covers another, and leaves the contrast of the upper one unmeasured over
+    // the text below. That text is inert and behind the backdrop, so it is taken out of the picture while axe looks.
+    const behind = page.locator('dialog[open]:not([role="alertdialog"]) .modal-box')
+    await behind.evaluate((box: HTMLElement) => (box.style.visibility = 'hidden'))
+    await expectNoViolations(page, { within: '[role="alertdialog"]' })
+    await behind.evaluate((box: HTMLElement) => (box.style.visibility = ''))
+
+    // Escape answers the question only, and gives the focus back to what asked it.
+    await page.keyboard.press('Escape')
+    await expect(question).toBeHidden()
+    await expect(dialog.getByRole('button', { name: 'Delete account' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('button', { name: `Manage ${name} (${email})` })).toBeFocused()
+  })
+}
+
 test.describe('signed out', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
-
-  // A field's label is a line of text; the field is what a finger presses.
-  const fieldsAndButtons = (page: Page) => page.locator('a:visible, button:visible, input:visible')
 
   for (const width of [360, 1280]) {
     test(`the sign-in page fits ${width} px and is accessible in both themes, also with a refusal`, async ({

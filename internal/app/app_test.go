@@ -999,6 +999,9 @@ func TestRunServesTheAccountOperations(t *testing.T) {
 		t.Errorf("GET /me = %d %s, want the administrator", resp.StatusCode, body)
 	}
 
+	// The configured administrators reach the check of who may call an operation for administrators.
+	checkUserList(t, r, resp.Request.Cookies())
+
 	resp, body = sendJSON(t, r, http.MethodPost, "/api/v1/auth/sign-in",
 		map[string]string{"email": "admin@example.com", "password": password}, nil)
 	if resp.StatusCode != http.StatusNoContent {
@@ -1012,6 +1015,16 @@ func TestRunServesTheAccountOperations(t *testing.T) {
 
 	if _, err := r.stop(t); err != nil {
 		t.Errorf("Run after cancellation = %v, want nil", err)
+	}
+}
+
+// checkUserList checks that the administrator of cookies may list the users.
+func checkUserList(t *testing.T, r *running, cookies []*http.Cookie) {
+	t.Helper()
+
+	resp, body := sendJSON(t, r, http.MethodGet, "/api/v1/admin/users", nil, cookies)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"email":"admin@example.com"`) {
+		t.Errorf("GET /admin/users = %d %s, want 200 with the administrator", resp.StatusCode, body)
 	}
 }
 

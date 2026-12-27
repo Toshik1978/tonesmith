@@ -221,6 +221,7 @@ func getVersionWith(t *testing.T, logger *slog.Logger) *httptest.ResponseRecorde
 		Clock:          clock.NewFakeClock(time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)),
 		PasswordSignIn: &auth.PasswordSignIn{},
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
+		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
 		SignInMetrics:  &observability.SignInMetrics{},
 	})
 	if err != nil {

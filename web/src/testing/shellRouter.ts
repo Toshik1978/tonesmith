@@ -11,6 +11,7 @@ export function shellRouter() {
     routes: [
       { path: '/', component: Page },
       { path: '/other', component: Page },
+      { path: '/settings', component: Page },
       { path: '/sign-in', name: 'sign-in', component: Page },
     ],
   })

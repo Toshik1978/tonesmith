@@ -126,14 +126,17 @@ watch(
   },
 )
 
+// A reset link is for an account that exists: it sets a new password and asks for no name.
+const isReset = computed(() => link.value?.purpose === 'reset')
+
 const heading = computed(() => {
   if (accountNotLoaded.value) {
-    return 'Your account is ready'
+    return isReset.value ? 'Your password is set' : 'Your account is ready'
   }
 
   return {
     checking: 'Your link',
-    open: 'Set up your account',
+    open: isReset.value ? 'Choose a new password' : 'Set up your account',
     gone: 'This link cannot be used',
     unchecked: 'This link could not be checked',
     occupied: 'Someone is already signed in',
@@ -150,7 +153,11 @@ async function submit() {
 
   const answer = await ask(() =>
     api.POST('/api/v1/links/complete', {
-      body: { token, display_name: displayName.value, password: password.value },
+      body: {
+        token,
+        password: password.value,
+        ...(isReset.value ? {} : { display_name: displayName.value }),
+      },
     }),
   )
   if (answer.response?.ok) {
@@ -241,7 +248,7 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
         />
       </div>
 
-      <div class="flex flex-col gap-1">
+      <div v-if="!isReset" class="flex flex-col gap-1">
         <label :for="ids.name" class="font-medium"
           >Display name<span aria-hidden="true" class="font-normal"> (required)</span></label
         >
@@ -263,7 +270,8 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
 
       <div class="flex flex-col gap-1">
         <label :for="ids.password" class="font-medium"
-          >Password<span aria-hidden="true" class="font-normal"> (required)</span></label
+          >{{ isReset ? 'New password' : 'Password'
+          }}<span aria-hidden="true" class="font-normal"> (required)</span></label
         >
         <p :id="ids.passwordHint" data-hint class="text-sm">{{ passwordHint }}</p>
         <input
@@ -290,7 +298,7 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
         type="submit"
         class="btn btn-primary min-h-11"
       >
-        Create account
+        {{ isReset ? 'Set password' : 'Create account' }}
       </button>
     </form>
 

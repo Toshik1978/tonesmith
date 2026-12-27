@@ -87,9 +87,7 @@ func completeLinkRefusal(ctx context.Context, err error) (gen.CompleteLinkRespon
 // completeLinkConflict is the 409 answer of completing a link.
 func completeLinkConflict(ctx context.Context, code, detail string) gen.CompleteLinkResponseObject {
 	return gen.CompleteLink409ApplicationProblemPlusJSONResponse{
-		ConflictApplicationProblemPlusJSONResponse: gen.ConflictApplicationProblemPlusJSONResponse(
-			newProblem(ctx, http.StatusConflict, code, detail),
-		),
+		ConflictApplicationProblemPlusJSONResponse: conflict(ctx, code, detail),
 	}
 }
 

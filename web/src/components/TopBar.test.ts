@@ -16,6 +16,7 @@ type Options = {
   version?: () => Response
   signedIn?: boolean
   signOut?: () => Response | Promise<Response>
+  isAdmin?: boolean
 }
 
 // topBar mounts the top bar on the start page. version and signOut are the answers to those requests; signedIn says
@@ -26,7 +27,10 @@ async function topBar(options: Options = {}) {
   const { client, fetch } = stubApi({
     'GET /api/v1/me': () =>
       server.signedIn
-        ? meResponse(server.userId ? { id: server.userId } : {})
+        ? meResponse({
+            is_admin: options.isAdmin ?? true,
+            ...(server.userId ? { id: server.userId } : {}),
+          })
         : problem(401, 'unauthenticated'),
     'GET /api/v1/version': options.version ?? versionResponse,
     'POST /api/v1/auth/sign-out': options.signOut ?? (() => new Response(null, { status: 204 })),
@@ -195,6 +199,31 @@ describe('account menu', () => {
     expect(menu.get('fieldset legend').text()).toBe('Theme')
     expect(menu.text()).toContain('Version 1.2.3')
     expect(signOutButton(wrapper)?.attributes('type')).toBe('button')
+  })
+
+  const settingsLink = (wrapper: VueWrapper) =>
+    wrapper.findAll('[data-menu] a').find((link) => link.text() === 'Settings')
+
+  it('leads an administrator to the settings, and gives the focus back to its button', async () => {
+    const { wrapper, router } = await signedIn()
+    const link = settingsLink(wrapper)!
+    expect(link.attributes('href')).toBe('/settings')
+    ;(link.element as HTMLElement).focus()
+
+    await link.trigger('click', { button: 0 })
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/settings')
+    expect(isOpen(wrapper)).toBe(false)
+    expect(document.activeElement).toBe(menuButton(wrapper).element)
+  })
+
+  it('offers no settings to a user who is not an administrator, nor to a visitor', async () => {
+    const user = await signedIn({ isAdmin: false })
+    expect(settingsLink(user.wrapper)).toBeUndefined()
+
+    const visitor = await opened()
+    expect(settingsLink(visitor.wrapper)).toBeUndefined()
   })
 
   it('names nobody and offers no sign-out to a visitor who is signed out', async () => {

@@ -365,9 +365,6 @@ func TestValidateRejectsTheSessionsOfADisabledUser(t *testing.T) {
 	_, token := f.create(t, userID, clientAt("192.0.2.7"))
 	f.setStatus(t, userID, "disabled")
 	f.requireInvalid(t, token)
-
-	f.setStatus(t, userID, "active")
-	f.requireValid(t, token)
 }
 
 func TestTouchWritesAtMostOnceAMinute(t *testing.T) {

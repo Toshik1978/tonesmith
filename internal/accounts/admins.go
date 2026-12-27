@@ -1,5 +1,5 @@
-// Package accounts is the domain core of ToneSmith accounts: the accounts, who is an administrator, and the one-time
-// setup link that creates an administrator's account.
+// Package accounts is the domain core of ToneSmith accounts: the accounts and what an administrator does to them, who
+// is an administrator, and the one-time links that create an account or set its password anew.
 package accounts
 
 import (

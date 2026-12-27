@@ -26,8 +26,8 @@ func (q *Queries) CountUsersByEmail(ctx context.Context, lower string) (int64, e
 }
 
 const createOneTimeLink = `-- name: CreateOneTimeLink :exec
-INSERT INTO one_time_links (id, purpose, token_hash, email, created_at, expires_at)
-VALUES ($1, $2, $3, $6::text, $4, $5)
+INSERT INTO one_time_links (id, purpose, token_hash, email, user_id, issued_by, created_at, expires_at)
+VALUES ($1, $2, $3, $6, $7, $8, $4, $5)
 `
 
 type CreateOneTimeLinkParams struct {
@@ -36,11 +36,14 @@ type CreateOneTimeLinkParams struct {
 	TokenHash []byte
 	CreatedAt time.Time
 	ExpiresAt time.Time
-	Email     string
+	Email     *string
+	UserID    *uuid.UUID
+	IssuedBy  *uuid.UUID
 }
 
-// CreateOneTimeLink stores a link for an email address by the hash of its token. The caller revokes the open link of
-// the same purpose and address first, in the same transaction.
+// CreateOneTimeLink stores a link by the hash of its token, for an email address (setup, invite) or for a user (reset),
+// never both. The caller revokes the open link of the same purpose and target first, in the same transaction.
+// issued_by is null when no user issued the link.
 func (q *Queries) CreateOneTimeLink(ctx context.Context, arg CreateOneTimeLinkParams) error {
 	_, err := q.db.Exec(ctx, createOneTimeLink,
 		arg.ID,
@@ -49,6 +52,8 @@ func (q *Queries) CreateOneTimeLink(ctx context.Context, arg CreateOneTimeLinkPa
 		arg.CreatedAt,
 		arg.ExpiresAt,
 		arg.Email,
+		arg.UserID,
+		arg.IssuedBy,
 	)
 	return err
 }
@@ -172,6 +177,26 @@ func (q *Queries) DeleteExpiredSessions(ctx context.Context, now time.Time) (int
 	return result.RowsAffected(), nil
 }
 
+const deleteOneTimeLinksForEmail = `-- name: DeleteOneTimeLinksForEmail :exec
+DELETE FROM one_time_links WHERE lower(email) = lower($1::text)
+`
+
+// DeleteOneTimeLinksForEmail removes every setup link and invite for the address, whatever its state.
+func (q *Queries) DeleteOneTimeLinksForEmail(ctx context.Context, email string) error {
+	_, err := q.db.Exec(ctx, deleteOneTimeLinksForEmail, email)
+	return err
+}
+
+const deleteRecordedRefusal = `-- name: DeleteRecordedRefusal :exec
+DELETE FROM recorded_refusals WHERE subject = $1
+`
+
+// DeleteRecordedRefusal forgets that a refusal of the subject is on record.
+func (q *Queries) DeleteRecordedRefusal(ctx context.Context, subject string) error {
+	_, err := q.db.Exec(ctx, deleteRecordedRefusal, subject)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :execrows
 DELETE FROM sessions WHERE id = $1 AND user_id = $2
 `
@@ -188,6 +213,27 @@ func (q *Queries) DeleteSession(ctx context.Context, arg DeleteSessionParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteSessionsForUser = `-- name: DeleteSessionsForUser :exec
+DELETE FROM sessions WHERE user_id = $1
+`
+
+// DeleteSessionsForUser ends every session of a user.
+func (q *Queries) DeleteSessionsForUser(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteSessionsForUser, userID)
+	return err
+}
+
+const deleteUser = `-- name: DeleteUser :exec
+DELETE FROM users WHERE id = $1
+`
+
+// DeleteUser deletes a user and, through the cascading references, everything they own and the links they issued.
+// Security events stay, with the reference to the user emptied.
+func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUser, id)
+	return err
 }
 
 const getOneTimeLinkByTokenHash = `-- name: GetOneTimeLinkByTokenHash :one
@@ -270,6 +316,25 @@ func (q *Queries) GetSessionAndUserStatusByTokenHash(ctx context.Context, tokenH
 	return i, err
 }
 
+const getUserByEmail = `-- name: GetUserByEmail :one
+SELECT id, email, display_name, status, created_at, last_sign_in_at FROM users WHERE lower(email) = lower($1)
+`
+
+// GetUserByEmail returns the account of an email, disabled or not, ignoring case.
+func (q *Queries) GetUserByEmail(ctx context.Context, lower string) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByEmail, lower)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.Status,
+		&i.CreatedAt,
+		&i.LastSignInAt,
+	)
+	return i, err
+}
+
 const getUserByID = `-- name: GetUserByID :one
 SELECT id, email, display_name, status, created_at, last_sign_in_at FROM users WHERE id = $1
 `
@@ -286,6 +351,91 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.LastSignInAt,
 	)
 	return i, err
+}
+
+const listOpenInvites = `-- name: ListOpenInvites :many
+SELECT id, email::text AS email, created_at, expires_at
+FROM one_time_links
+WHERE purpose = 'invite' AND used_at IS NULL AND revoked_at IS NULL AND expires_at > $1::timestamptz
+ORDER BY created_at, id
+`
+
+type ListOpenInvitesRow struct {
+	ID        uuid.UUID
+	Email     string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+// ListOpenInvites returns the invites that are open at the given time, oldest first.
+func (q *Queries) ListOpenInvites(ctx context.Context, now time.Time) ([]ListOpenInvitesRow, error) {
+	rows, err := q.db.Query(ctx, listOpenInvites, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenInvitesRow{}
+	for rows.Next() {
+		var i ListOpenInvitesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUsers = `-- name: ListUsers :many
+SELECT users.id, users.email, users.display_name, users.status, users.created_at, users.last_sign_in_at, one_time_links.expires_at AS reset_link_expires_at
+FROM users
+LEFT JOIN one_time_links ON one_time_links.user_id = users.id AND one_time_links.purpose = 'reset'
+    AND one_time_links.used_at IS NULL AND one_time_links.revoked_at IS NULL
+    AND one_time_links.expires_at > $1::timestamptz
+ORDER BY users.created_at, users.id
+`
+
+type ListUsersRow struct {
+	User               User
+	ResetLinkExpiresAt *time.Time
+}
+
+// ListUsers returns every user, disabled ones included, oldest first, each with the end of their reset link that is
+// open at the given time (not used, not revoked, not expired), if any. A unique index keeps at most one unused reset
+// link per user, so no user is returned twice.
+func (q *Queries) ListUsers(ctx context.Context, now time.Time) ([]ListUsersRow, error) {
+	rows, err := q.db.Query(ctx, listUsers, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUsersRow{}
+	for rows.Next() {
+		var i ListUsersRow
+		if err := rows.Scan(
+			&i.User.ID,
+			&i.User.Email,
+			&i.User.DisplayName,
+			&i.User.Status,
+			&i.User.CreatedAt,
+			&i.User.LastSignInAt,
+			&i.ResetLinkExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockOneTimeLinkTarget = `-- name: LockOneTimeLinkTarget :exec
@@ -311,6 +461,63 @@ func (q *Queries) LockPasswordHash(ctx context.Context, userID uuid.UUID) (strin
 	var hash string
 	err := row.Scan(&hash)
 	return hash, err
+}
+
+const lockUser = `-- name: LockUser :one
+SELECT id, email, display_name, status, created_at, last_sign_in_at FROM users WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// LockUser returns a user and locks their row until the transaction ends. Every change of an account takes this lock
+// first, before the user's sessions, links and credentials, so changes of one account run one after another. The lock
+// leaves the key free: rows that merely refer to the user, such as a link they issued, do not wait for it.
+func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, lockUser, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.Status,
+		&i.CreatedAt,
+		&i.LastSignInAt,
+	)
+	return i, err
+}
+
+const lockUsersByEmails = `-- name: LockUsersByEmails :many
+SELECT id, status FROM users
+WHERE email = ANY ($1::text[])
+ORDER BY id
+FOR NO KEY UPDATE
+`
+
+type LockUsersByEmailsRow struct {
+	ID     uuid.UUID
+	Status string
+}
+
+// LockUsersByEmails returns the users, disabled ones included, who have one of the addresses, and locks their rows until
+// the transaction ends, in ID order so that concurrent callers cannot deadlock. Called with the configured
+// administrator addresses before one of them is disabled or deleted, it makes such changes run one after another: of two
+// that race, the later one waits and then sees what the earlier one left.
+func (q *Queries) LockUsersByEmails(ctx context.Context, emails []string) ([]LockUsersByEmailsRow, error) {
+	rows, err := q.db.Query(ctx, lockUsersByEmails, emails)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockUsersByEmailsRow{}
+	for rows.Next() {
+		var i LockUsersByEmailsRow
+		if err := rows.Scan(&i.ID, &i.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const markOneTimeLinkUsed = `-- name: MarkOneTimeLinkUsed :execrows
@@ -363,6 +570,29 @@ func (q *Queries) RehashPasswordCredential(ctx context.Context, arg RehashPasswo
 	return result.RowsAffected(), nil
 }
 
+const revokeOpenInvite = `-- name: RevokeOpenInvite :one
+UPDATE one_time_links
+SET revoked_at = $2::timestamptz
+WHERE id = $1 AND purpose = 'invite' AND used_at IS NULL AND revoked_at IS NULL
+    AND expires_at > $2::timestamptz
+RETURNING email::text AS email
+`
+
+type RevokeOpenInviteParams struct {
+	ID        uuid.UUID
+	RevokedAt time.Time
+}
+
+// RevokeOpenInvite revokes an invite that is still open (not used, not revoked, not expired at the given time) and
+// returns the address it was for; any other link returns no row. Of several callers, and of a caller and a completion,
+// exactly one changes the row.
+func (q *Queries) RevokeOpenInvite(ctx context.Context, arg RevokeOpenInviteParams) (string, error) {
+	row := q.db.QueryRow(ctx, revokeOpenInvite, arg.ID, arg.RevokedAt)
+	var email string
+	err := row.Scan(&email)
+	return email, err
+}
+
 const revokeOpenOneTimeLinksForEmail = `-- name: RevokeOpenOneTimeLinksForEmail :exec
 UPDATE one_time_links
 SET revoked_at = $2::timestamptz
@@ -379,6 +609,81 @@ type RevokeOpenOneTimeLinksForEmailParams struct {
 // case. An expired link that was never used counts too: it would otherwise still occupy the unique index.
 func (q *Queries) RevokeOpenOneTimeLinksForEmail(ctx context.Context, arg RevokeOpenOneTimeLinksForEmailParams) error {
 	_, err := q.db.Exec(ctx, revokeOpenOneTimeLinksForEmail, arg.Purpose, arg.RevokedAt, arg.Email)
+	return err
+}
+
+const revokeOpenResetLink = `-- name: RevokeOpenResetLink :one
+UPDATE one_time_links
+SET revoked_at = $1::timestamptz
+WHERE purpose = 'reset' AND user_id = $2::uuid AND used_at IS NULL AND revoked_at IS NULL
+    AND expires_at > $1::timestamptz
+RETURNING id
+`
+
+type RevokeOpenResetLinkParams struct {
+	RevokedAt time.Time
+	UserID    uuid.UUID
+}
+
+// RevokeOpenResetLink revokes the open reset link of a user (not used, not revoked, not expired at the given time) and
+// returns its ID; with none open it returns no row.
+func (q *Queries) RevokeOpenResetLink(ctx context.Context, arg RevokeOpenResetLinkParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, revokeOpenResetLink, arg.RevokedAt, arg.UserID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const revokeUnusedLinksIssuedBy = `-- name: RevokeUnusedLinksIssuedBy :exec
+UPDATE one_time_links
+SET revoked_at = $1::timestamptz
+WHERE issued_by = $2::uuid AND used_at IS NULL AND revoked_at IS NULL
+`
+
+type RevokeUnusedLinksIssuedByParams struct {
+	RevokedAt time.Time
+	IssuedBy  uuid.UUID
+}
+
+// RevokeUnusedLinksIssuedBy revokes every link that a user issued and that is still unused.
+func (q *Queries) RevokeUnusedLinksIssuedBy(ctx context.Context, arg RevokeUnusedLinksIssuedByParams) error {
+	_, err := q.db.Exec(ctx, revokeUnusedLinksIssuedBy, arg.RevokedAt, arg.IssuedBy)
+	return err
+}
+
+const revokeUnusedLinksOf = `-- name: RevokeUnusedLinksOf :exec
+UPDATE one_time_links
+SET revoked_at = $1::timestamptz
+WHERE (user_id = $2::uuid OR issued_by = $2::uuid)
+    AND used_at IS NULL AND revoked_at IS NULL
+`
+
+type RevokeUnusedLinksOfParams struct {
+	RevokedAt time.Time
+	UserID    uuid.UUID
+}
+
+// RevokeUnusedLinksOf revokes the unused reset link of a user and every unused link that they issued.
+func (q *Queries) RevokeUnusedLinksOf(ctx context.Context, arg RevokeUnusedLinksOfParams) error {
+	_, err := q.db.Exec(ctx, revokeUnusedLinksOf, arg.RevokedAt, arg.UserID)
+	return err
+}
+
+const revokeUnusedResetLink = `-- name: RevokeUnusedResetLink :exec
+UPDATE one_time_links
+SET revoked_at = $1::timestamptz
+WHERE purpose = 'reset' AND user_id = $2::uuid AND used_at IS NULL AND revoked_at IS NULL
+`
+
+type RevokeUnusedResetLinkParams struct {
+	RevokedAt time.Time
+	UserID    uuid.UUID
+}
+
+// RevokeUnusedResetLink revokes the reset link of a user that is still unused, to make room for a new one. An expired
+// link counts too: it would otherwise still occupy the unique index.
+func (q *Queries) RevokeUnusedResetLink(ctx context.Context, arg RevokeUnusedResetLinkParams) error {
+	_, err := q.db.Exec(ctx, revokeUnusedResetLink, arg.RevokedAt, arg.UserID)
 	return err
 }
 
@@ -400,6 +705,22 @@ func (q *Queries) SetUserLastSignIn(ctx context.Context, arg SetUserLastSignInPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setUserStatus = `-- name: SetUserStatus :exec
+UPDATE users SET status = $2 WHERE id = $1
+`
+
+type SetUserStatusParams struct {
+	ID     uuid.UUID
+	Status string
+}
+
+// SetUserStatus enables or disables a user. The caller has locked the user's row and ends what a disabled user may not
+// keep.
+func (q *Queries) SetUserStatus(ctx context.Context, arg SetUserStatusParams) error {
+	_, err := q.db.Exec(ctx, setUserStatus, arg.ID, arg.Status)
+	return err
 }
 
 const touchSession = `-- name: TouchSession :execrows
@@ -431,4 +752,22 @@ func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertPasswordCredential = `-- name: UpsertPasswordCredential :exec
+INSERT INTO password_credentials (user_id, hash, updated_at)
+VALUES ($1, $2, $3)
+ON CONFLICT (user_id) DO UPDATE SET hash = EXCLUDED.hash, updated_at = EXCLUDED.updated_at
+`
+
+type UpsertPasswordCredentialParams struct {
+	UserID    uuid.UUID
+	Hash      string
+	UpdatedAt time.Time
+}
+
+// UpsertPasswordCredential sets a user's password hash, whether or not they had a password.
+func (q *Queries) UpsertPasswordCredential(ctx context.Context, arg UpsertPasswordCredentialParams) error {
+	_, err := q.db.Exec(ctx, upsertPasswordCredential, arg.UserID, arg.Hash, arg.UpdatedAt)
+	return err
 }

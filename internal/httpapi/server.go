@@ -57,8 +57,10 @@ type Options struct {
 	Clock clock.Clock
 	// PasswordSignIn signs users in with their email and password.
 	PasswordSignIn *auth.PasswordSignIn
-	// Links inspects and completes one-time links.
+	// Links issues, inspects, revokes and completes one-time links.
 	Links *accounts.Links
+	// UserAdmin carries out what administrators do to accounts.
+	UserAdmin *accounts.UserAdmin
 	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
 	SignInMetrics *observability.SignInMetrics
 	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
@@ -74,6 +76,7 @@ type server struct {
 	healthAPI
 	signInAPI
 	accountAPI
+	adminAPI
 }
 
 // healthAPI tells the operator's probes and the web app about the process: whether it is alive and ready, and which
@@ -102,6 +105,14 @@ type signInAPI struct {
 // accountAPI is what the signed-in user does with their own account. All it needs so far the session middleware puts
 // into the context of the request.
 type accountAPI struct{}
+
+// adminAPI is what administrators do to users, invites and reset links. The session middleware lets only an
+// administrator reach it.
+type adminAPI struct {
+	admins     accounts.Admins
+	userAdmin  *accounts.UserAdmin
+	adminLinks *accounts.Links
+}
 
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
 //
@@ -177,6 +188,8 @@ func newServer(opts Options, cookie auth.SessionCookie) *server {
 
 		clock: opts.Clock, sessions: opts.Sessions, signIn: opts.PasswordSignIn, links: opts.Links,
 		signIns: opts.SignInMetrics, cookie: cookie,
+
+		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links,
 	}
 }
 
@@ -214,6 +227,7 @@ func missingDependency(opts Options) string {
 		{"clock", opts.Clock == nil},
 		{"sign-in service", opts.PasswordSignIn == nil},
 		{"link service", opts.Links == nil},
+		{"user administration service", opts.UserAdmin == nil},
 		{"sign-in metrics", opts.SignInMetrics == nil},
 	}
 

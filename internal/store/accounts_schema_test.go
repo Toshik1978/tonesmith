@@ -319,13 +319,20 @@ func TestOneTimeLinkReferencesUsers(t *testing.T) {
 		uuid.NewV7(), tokenHash(2), uuid.New(), schemaNow())
 	requireViolation(t, err, foreignKeyError, "one_time_links_issued_by_fkey")
 
-	// The issuer leaves: the link stays, without the reference.
+	// The issuer leaves: the link goes with them, as whoever kept it must not get in with it.
 	if _, err = pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, issuer); err != nil {
 		t.Fatalf("deleting the issuer: %v", err)
 	}
 
-	if n := count(t, pool, `SELECT count(*) FROM one_time_links WHERE issued_by IS NULL`); n != 1 {
-		t.Errorf("%d links have no issuer after the issuer was deleted, want 1", n)
+	if n := count(t, pool, `SELECT count(*) FROM one_time_links`); n != 0 {
+		t.Errorf("%d links are left after the issuer was deleted, want none", n)
+	}
+
+	_, err = pool.Exec(ctx, `
+		INSERT INTO one_time_links (id, purpose, token_hash, user_id, created_at, expires_at)
+		VALUES ($1, 'reset', $2, $3, $4, $4)`, uuid.NewV7(), tokenHash(3), target, schemaNow())
+	if err != nil {
+		t.Fatalf("inserting a reset link of the operator: %v", err)
 	}
 
 	// The target leaves: its reset link goes with it.

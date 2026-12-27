@@ -19,8 +19,15 @@ import (
 // Purpose is what a one-time link is for.
 type Purpose string
 
-// PurposeSetup creates the account of a configured administrator who has none. The operator issues it.
-const PurposeSetup Purpose = "setup"
+// The purposes of the links this package handles.
+const (
+	// PurposeSetup creates the account of a configured administrator who has none. The operator issues it.
+	PurposeSetup Purpose = "setup"
+	// PurposeInvite creates the account of a person whom an administrator invited.
+	PurposeInvite Purpose = "invite"
+	// PurposeReset sets a new password for an existing account. An administrator or the operator issues it.
+	PurposeReset Purpose = "reset"
+)
 
 const (
 	// setupLinkLifetime is how long a setup link stays open.
@@ -32,8 +39,8 @@ const (
 
 var (
 	// ErrLinkGone is returned for a token that does not name an open link: unknown, expired, used, revoked, or no
-	// longer valid (a setup link whose email has left the administrator list). The cases are deliberately
-	// indistinguishable.
+	// longer valid (a setup link whose email, or a link whose issuer, has left the administrator list, a reset link of
+	// a disabled account). The cases are deliberately indistinguishable.
 	ErrLinkGone = errors.New("accounts: link is not open")
 	// ErrNotAdministrator is returned when a setup link is requested for an email that is not a configured
 	// administrator.
@@ -54,15 +61,20 @@ type LinksConfig struct {
 	Sessions *auth.Sessions
 	// PublicURL is the external base URL, without a trailing slash, that issued links point to.
 	PublicURL string
+	// InviteTTL is how long an invite stays open after it is issued. Only issuing invites needs it.
+	InviteTTL time.Duration
+	// ResetTTL is how long a reset link stays open after it is issued. Only issuing reset links needs it.
+	ResetTTL time.Duration
 	// Clock times issue, expiry and use.
 	Clock clock.Clock
 	// Random supplies the link tokens.
 	Random clock.Random
 }
 
-// Links issues, inspects and completes one-time links. Only the SHA-256 of a token is stored, a new link revokes the
-// earlier open one for the same address, and completion succeeds at most once per link, however many callers race for
-// it. It is safe for concurrent use.
+// Links issues, inspects, revokes and completes one-time links. Only the SHA-256 of a token is stored, a new link
+// revokes the earlier open one of the same purpose for the same address or user, and completion succeeds at most once
+// per link, however many callers race for it. It does not ask who calls: the caller of an operation for administrators
+// or for the operator establishes that first. It is safe for concurrent use.
 type Links struct {
 	db        *store.DB
 	admins    Admins
@@ -70,6 +82,8 @@ type Links struct {
 	policy    *auth.PasswordPolicy
 	sessions  *auth.Sessions
 	publicURL string
+	inviteTTL time.Duration
+	resetTTL  time.Duration
 	clock     clock.Clock
 	random    clock.Random
 }
@@ -81,19 +95,23 @@ type Link struct {
 	ID uuid.UUID
 	// Purpose is what the link is for.
 	Purpose Purpose
-	// Email is the address the link is for.
+	// Email is the address the link is for; for a reset link, the address of the account.
 	Email string
 	// ExpiresAt is when the link stops being usable.
 	ExpiresAt time.Time
+
+	// userID is the account a reset link is for; [uuid.Nil] for the other purposes.
+	userID uuid.UUID
 }
 
 // CompleteLinkInput is what the holder of a link submits to complete it.
 type CompleteLinkInput struct {
 	// Token is the token from the link's URL fragment.
 	Token string
-	// DisplayName is the new account's name; it is trimmed of surrounding white space.
+	// DisplayName is the new account's name; it is trimmed of surrounding white space. A reset link ignores it.
 	DisplayName string
-	// Password is the new account's password; it must satisfy the password policy.
+	// Password is the new account's password, or the new password of the account that a reset link is for; it must
+	// satisfy the password policy.
 	Password string
 	// Client is the client completing the link, which the new session and the sign-in event record.
 	Client auth.ClientInfo
@@ -101,7 +119,7 @@ type CompleteLinkInput struct {
 
 // Completion is the result of completing a link.
 type Completion struct {
-	// UserID is the account the link created.
+	// UserID is the account the link created, or whose password it set.
 	UserID uuid.UUID
 	// Session is the session that signs the user in.
 	Session auth.Session
@@ -118,6 +136,8 @@ func NewLinks(cfg LinksConfig) *Links {
 		policy:    cfg.Policy,
 		sessions:  cfg.Sessions,
 		publicURL: cfg.PublicURL,
+		inviteTTL: cfg.InviteTTL,
+		resetTTL:  cfg.ResetTTL,
 		clock:     cfg.Clock,
 		random:    cfg.Random,
 	}
@@ -133,24 +153,14 @@ func (l *Links) IssueSetupLink(ctx context.Context, email string) (link Link, ur
 		return Link{}, "", ErrNotAdministrator
 	}
 
-	email = auth.NormalizeEmail(email)
-
-	token, err := clock.NewToken(l.random)
-	if err != nil {
-		return Link{}, "", fmt.Errorf("issuing a setup link: generating the token: %w", err)
-	}
-
-	err = l.db.InTx(ctx, func(tx store.Tx) error {
-		now := l.clock.Now()
-		link = Link{ID: uuid.NewV7(), Purpose: PurposeSetup, Email: email, ExpiresAt: now.Add(setupLinkLifetime)}
-
-		return l.storeLink(ctx, tx, link, token, now)
+	link, url, err = l.issue(ctx, issueInput{
+		purpose: PurposeSetup, email: email, lifetime: setupLinkLifetime, event: securitylog.SetupLinkIssued,
 	})
 	if err != nil {
 		return Link{}, "", fmt.Errorf("issuing a setup link: %w", err)
 	}
 
-	return link, l.publicURL + linkPath + token, nil
+	return link, url, nil
 }
 
 // InspectLink describes the open link that token names, or returns [ErrLinkGone].
@@ -158,14 +168,17 @@ func (l *Links) InspectLink(ctx context.Context, token string) (Link, error) {
 	return l.openLink(ctx, token)
 }
 
-// CompleteLink uses the open link that token names: it creates the active account for the link's email with the given
-// name and password and signs the user in, setting the time of the last sign-in and recording sign_in_succeeded. All of
-// it happens in the transaction that marks the link used, so concurrent completions of one link succeed once and a
-// completion does everything or nothing.
+// CompleteLink uses the open link that token names. A setup or invite link creates the active account for the link's
+// email with the given name and password, recording invite_used for an invite. A reset link sets the password of its
+// account, ends every session of the account and records password_changed; the name is ignored. Either way it then
+// signs the user in, setting the time of the last sign-in and recording sign_in_succeeded. All of it happens in the
+// transaction that marks the link used, so concurrent completions of one link succeed once and a completion does
+// everything or nothing.
 //
-// It returns [ErrLinkGone] when the link is not open (or another completion won), [ErrInvalidDisplayName] or an error
-// matching [auth.ErrWeakPassword] for unacceptable input, [auth.ErrBusy] when the password got no turn to be hashed,
-// and [ErrAccountExists] when the email gained an account meanwhile; in all those cases nothing changes.
+// It returns [ErrLinkGone] when the link is not open (or another completion won, or the account of a reset link is
+// disabled or gone), [ErrInvalidDisplayName] or an error matching [auth.ErrWeakPassword] for unacceptable input,
+// [auth.ErrBusy] when the password got no turn to be hashed, and [ErrAccountExists] when the email of a setup or invite
+// link gained an account meanwhile; in all those cases nothing changes.
 func (l *Links) CompleteLink(ctx context.Context, input CompleteLinkInput) (Completion, error) {
 	// Looked at first, so that only the holder of an open link can make the service hash a password.
 	link, err := l.openLink(ctx, input.Token)
@@ -173,9 +186,13 @@ func (l *Links) CompleteLink(ctx context.Context, input CompleteLinkInput) (Comp
 		return Completion{}, err
 	}
 
-	displayName, err := normalizeDisplayName(input.DisplayName)
-	if err != nil {
-		return Completion{}, err
+	var displayName string
+
+	if link.Purpose != PurposeReset {
+		displayName, err = normalizeDisplayName(input.DisplayName)
+		if err != nil {
+			return Completion{}, err
+		}
 	}
 
 	if err = l.policy.Check(input.Password); err != nil {
@@ -193,22 +210,140 @@ func (l *Links) CompleteLink(ctx context.Context, input CompleteLinkInput) (Comp
 	err = l.db.InTx(ctx, func(tx store.Tx) error {
 		var txErr error
 
-		completion, txErr = l.createAccount(ctx, tx, link, displayName, hash, input.Client)
+		if link.Purpose == PurposeReset {
+			completion, txErr = l.resetPassword(ctx, tx, link, hash, input.Client)
+		} else {
+			completion, txErr = l.createAccount(ctx, tx, link, displayName, hash, input.Client)
+		}
 
 		return txErr
 	})
 	if err != nil {
-		return Completion{}, fmt.Errorf("completing a setup link: %w", err)
+		return Completion{}, fmt.Errorf("completing a %s link: %w", link.Purpose, err)
 	}
 
 	return completion, nil
 }
 
-// storeLink stores link, named by token and issued at now, in tx, in place of any open one for its address, and records
-// it. It returns [ErrAccountExists] when the address has an account.
-func (l *Links) storeLink(ctx context.Context, tx store.Tx, link Link, token string, now time.Time) error {
+// issueInput is what issuing a link takes.
+type issueInput struct {
+	purpose Purpose
+	// email is the address a setup link or an invite is for, in any spelling; userID is the account a reset link is
+	// for.
+	email    string
+	userID   uuid.UUID
+	lifetime time.Duration
+	// issuer is the user who issues the link, and client where they act from; both are zero for the operator, who is no
+	// actor.
+	issuer uuid.UUID
+	client auth.ClientInfo
+	// event is the kind of security event that records the issue.
+	event securitylog.Kind
+}
+
+// issue stores a new link in place of any open one of the same purpose for the same target, records it, and returns it
+// with its URL. It returns, changing nothing, [ErrAccountExists] when the address of a setup link or an invite has an
+// account, and [ErrUserNotFound] when the user of a reset link does not exist.
+func (l *Links) issue(ctx context.Context, input issueInput) (Link, string, error) {
+	input.email = auth.NormalizeEmail(input.email)
+
+	token, err := clock.NewToken(l.random)
+	if err != nil {
+		return Link{}, "", fmt.Errorf("generating the token: %w", err)
+	}
+
+	var link Link
+
+	err = l.db.InTx(ctx, func(tx store.Tx) error {
+		now := l.clock.Now()
+		link = Link{
+			ID: uuid.NewV7(), Purpose: input.purpose, Email: input.email, ExpiresAt: now.Add(input.lifetime),
+			userID: input.userID,
+		}
+
+		return l.storeLink(ctx, tx, &link, token, now, input)
+	})
+	if err != nil {
+		return Link{}, "", fmt.Errorf("storing a new link: %w", err)
+	}
+
+	return link, l.publicURL + linkPath + token, nil
+}
+
+// storeLink stores link, named by token and issued at now as input says, in tx. For a reset link it fills in the
+// address of the account.
+func (l *Links) storeLink(
+	ctx context.Context,
+	tx store.Tx,
+	link *Link,
+	token string,
+	now time.Time,
+	input issueInput,
+) error {
 	queries := dbq.New(tx)
 
+	// The link and its event name the target by the user when there is one, and by the address otherwise.
+	var (
+		email  *string
+		userID *uuid.UUID
+	)
+
+	if link.Purpose == PurposeReset {
+		if err := takeUserTarget(ctx, queries, link, now); err != nil {
+			return err
+		}
+
+		userID = &link.userID
+	} else {
+		if err := takeEmailTarget(ctx, queries, *link, now); err != nil {
+			return err
+		}
+
+		email = &link.Email
+	}
+
+	var issuedBy *uuid.UUID
+	if input.issuer != uuid.Nil() {
+		issuedBy = &input.issuer
+	}
+
+	err := queries.CreateOneTimeLink(ctx, dbq.CreateOneTimeLinkParams{
+		ID:        link.ID,
+		Purpose:   string(link.Purpose),
+		TokenHash: hashToken(token),
+		Email:     email,
+		UserID:    userID,
+		IssuedBy:  issuedBy,
+		CreatedAt: now,
+		ExpiresAt: link.ExpiresAt,
+	})
+	if err != nil {
+		return fmt.Errorf("storing the link: %w", err)
+	}
+
+	event := securitylog.Event{
+		Kind:         input.event,
+		ActorUserID:  input.issuer,
+		TargetUserID: link.userID,
+		IP:           input.client.IP,
+		Detail:       linkDetail(link.ID),
+	}
+	if email != nil {
+		event.TargetEmail = *email
+	}
+
+	err = securitylog.NewRecorder(tx, l.clock).Record(ctx, event)
+	if err != nil {
+		return fmt.Errorf("recording the link: %w", err)
+	}
+
+	return nil
+}
+
+// takeEmailTarget revokes the open link of link's purpose for its address, in the transaction of queries, and returns
+// [ErrAccountExists] when the address has an account.
+func takeEmailTarget(ctx context.Context, queries *dbq.Queries, link Link, now time.Time) error {
+	// Issuing for one address is serialised, so that of two issues at once the later one ends the earlier one's link.
 	if err := queries.LockOneTimeLinkTarget(ctx, string(link.Purpose)+":"+link.Email); err != nil {
 		return fmt.Errorf("locking the address: %w", err)
 	}
@@ -222,37 +357,10 @@ func (l *Links) storeLink(ctx context.Context, tx store.Tx, link Link, token str
 
 	// Asked after revoking: that waits for a completion of the earlier link that is under way, whose account is then
 	// seen here.
-	if refusal := refuseExistingAccount(ctx, queries, link.Email); refusal != nil {
-		return refusal
-	}
-
-	err = queries.CreateOneTimeLink(ctx, dbq.CreateOneTimeLinkParams{
-		ID:        link.ID,
-		Purpose:   string(link.Purpose),
-		TokenHash: hashToken(token),
-		Email:     link.Email,
-		CreatedAt: now,
-		ExpiresAt: link.ExpiresAt,
-	})
-	if err != nil {
-		return fmt.Errorf("storing the link: %w", err)
-	}
-
-	// The operator issues it, who is no actor.
-	err = securitylog.NewRecorder(tx, l.clock).Record(ctx, securitylog.Event{
-		Kind:        securitylog.SetupLinkIssued,
-		TargetEmail: link.Email,
-		Detail:      map[string]string{"link_id": link.ID.String()},
-	})
-	if err != nil {
-		return fmt.Errorf("recording the link: %w", err)
-	}
-
-	return nil
+	return refuseExistingAccount(ctx, queries, link.Email)
 }
 
-// openLink returns the link that token names if it is open now, and [ErrLinkGone] otherwise. A setup link is open only
-// while its email is a configured administrator, since administrator rights are evaluated afresh each time.
+// openLink returns the link that token names if it is open now, and [ErrLinkGone] otherwise.
 func (l *Links) openLink(ctx context.Context, token string) (Link, error) {
 	row, err := dbq.New(l.db).GetOneTimeLinkByTokenHash(ctx, hashToken(token))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -263,16 +371,74 @@ func (l *Links) openLink(ctx context.Context, token string) (Link, error) {
 		return Link{}, fmt.Errorf("looking up the link: %w", err)
 	}
 
-	if Purpose(row.Purpose) != PurposeSetup || row.Email == nil || row.UsedAt != nil || row.RevokedAt != nil ||
-		!l.clock.Now().Before(row.ExpiresAt) || !l.admins.IsAdmin(*row.Email) {
+	if row.UsedAt != nil || row.RevokedAt != nil || !l.clock.Now().Before(row.ExpiresAt) {
 		return Link{}, ErrLinkGone
 	}
 
-	return Link{ID: row.ID, Purpose: PurposeSetup, Email: *row.Email, ExpiresAt: row.ExpiresAt.UTC()}, nil
+	return l.describe(ctx, row)
+}
+
+// describe returns the open link stored as row, or [ErrLinkGone] when its target may not use it now.
+func (l *Links) describe(ctx context.Context, row dbq.OneTimeLink) (Link, error) {
+	link := Link{ID: row.ID, Purpose: Purpose(row.Purpose), ExpiresAt: row.ExpiresAt.UTC()}
+
+	if err := l.requireIssuer(ctx, row.IssuedBy); err != nil {
+		return Link{}, err
+	}
+
+	switch {
+	case link.Purpose == PurposeReset && row.UserID != nil:
+		user, err := activeAccount(dbq.New(l.db).GetUserByID(ctx, *row.UserID))
+		if err != nil {
+			return Link{}, err
+		}
+
+		link.Email, link.userID = user.Email, user.ID
+	case row.Email != nil && l.valid(link.Purpose, *row.Email):
+		link.Email = *row.Email
+	default:
+		return Link{}, ErrLinkGone
+	}
+
+	return link, nil
+}
+
+// requireIssuer returns [ErrLinkGone] when the user id, who issued a link, is no longer an administrator. Disabling or
+// deleting them ends their links; that they left the configured list only shows here. The operator has no id.
+func (l *Links) requireIssuer(ctx context.Context, id *uuid.UUID) error {
+	if id == nil {
+		return nil
+	}
+
+	issuer, err := activeAccount(dbq.New(l.db).GetUserByID(ctx, *id))
+	if err != nil {
+		return err
+	}
+
+	if !l.admins.IsAdmin(issuer.Email) {
+		return ErrLinkGone
+	}
+
+	return nil
+}
+
+// valid reports whether an open link of purpose for the address email may still be used. A setup link may only while
+// its address is a configured administrator, since administrator rights are evaluated afresh each time.
+func (l *Links) valid(purpose Purpose, email string) bool {
+	switch purpose {
+	case PurposeSetup:
+		return l.admins.IsAdmin(email)
+	case PurposeInvite:
+		return true
+	case PurposeReset:
+		// A reset link is for a user, never for an address: one found here is refused like any unknown purpose.
+	}
+
+	return false
 }
 
 // createAccount claims link in tx and stores what completing it stores: the account, its password, the session and the
-// sign-in event.
+// events.
 func (l *Links) createAccount(
 	ctx context.Context,
 	tx store.Tx,
@@ -283,14 +449,8 @@ func (l *Links) createAccount(
 	queries := dbq.New(tx)
 	now := l.clock.Now()
 
-	// The conditional update locks the link's row, so of several transactions claiming one link exactly one succeeds.
-	rows, err := queries.MarkOneTimeLinkUsed(ctx, dbq.MarkOneTimeLinkUsedParams{ID: link.ID, UsedAt: now})
-	if err != nil {
-		return Completion{}, fmt.Errorf("marking the link used: %w", err)
-	}
-
-	if rows == 0 {
-		return Completion{}, ErrLinkGone
+	if err := claimLink(ctx, queries, link.ID, now); err != nil {
+		return Completion{}, err
 	}
 
 	// The new user's row is this transaction's own from here on, before their password and session refer to it.
@@ -306,7 +466,26 @@ func (l *Links) createAccount(
 		return Completion{}, fmt.Errorf("storing the password: %w", err)
 	}
 
-	_, err = queries.SetUserLastSignIn(ctx, dbq.SetUserLastSignInParams{ID: userID, LastSignInAt: now})
+	if link.Purpose == PurposeInvite {
+		err = l.recordInviteUsed(ctx, tx, link.ID, userID, client)
+		if err != nil {
+			return Completion{}, err
+		}
+	}
+
+	return l.signIn(ctx, tx, link, userID, client)
+}
+
+// signIn signs in userID, who completed link: it records the time of the sign-in, creates the session and records
+// sign_in_succeeded, all in tx.
+func (l *Links) signIn(
+	ctx context.Context,
+	tx store.Tx,
+	link Link,
+	userID uuid.UUID,
+	client auth.ClientInfo,
+) (Completion, error) {
+	_, err := dbq.New(tx).SetUserLastSignIn(ctx, dbq.SetUserLastSignInParams{ID: userID, LastSignInAt: l.clock.Now()})
 	if err != nil {
 		return Completion{}, fmt.Errorf("recording the sign-in time: %w", err)
 	}
@@ -321,13 +500,33 @@ func (l *Links) createAccount(
 		ActorUserID:  userID,
 		TargetUserID: userID,
 		IP:           client.IP,
-		Detail:       map[string]string{"method": "setup_link", "link_id": link.ID.String()},
+		Detail:       map[string]string{"method": string(link.Purpose) + "_link", "link_id": link.ID.String()},
 	})
 	if err != nil {
 		return Completion{}, fmt.Errorf("recording the sign-in: %w", err)
 	}
 
 	return Completion{UserID: userID, Session: session, Token: token}, nil
+}
+
+// claimLink marks the open link id used at now, in the transaction of queries, or returns [ErrLinkGone].
+func claimLink(ctx context.Context, queries *dbq.Queries, id uuid.UUID, now time.Time) error {
+	// The conditional update locks the link's row, so of several transactions claiming one link exactly one succeeds.
+	rows, err := queries.MarkOneTimeLinkUsed(ctx, dbq.MarkOneTimeLinkUsedParams{ID: id, UsedAt: now})
+	if err != nil {
+		return fmt.Errorf("marking the link used: %w", err)
+	}
+
+	if rows == 0 {
+		return ErrLinkGone
+	}
+
+	return nil
+}
+
+// linkDetail is the detail of a security event about a link: its ID, never its token.
+func linkDetail(id uuid.UUID) map[string]string {
+	return map[string]string{"link_id": id.String()}
 }
 
 // hashToken returns the SHA-256 of a link token, the only form in which tokens are stored.

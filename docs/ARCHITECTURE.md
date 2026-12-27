@@ -128,7 +128,7 @@ server who that is (`GET /api/v1/me`), sends a signed-out visitor to sign in and
 if it is a page of the app. A request that changes something names the user the page was loaded for. When the server
 answers that another one is signed in by then, the page is reloaded and says so. When it answers that the session has
 ended, the page says so and leads to the sign-in page. The menu in the top bar shows whose account is signed in and
-signs out.
+signs out. It leads an administrator to the settings, whose pages the app opens to nobody else.
 
 The token of a link is in the fragment of its address, which a browser sends to no server. The page takes it out of the
 address bar and the history entry as soon as it has read it, keeps it in memory and sends it only in the body of its
@@ -165,8 +165,8 @@ another name for an icon.
 
 | Path | What it holds |
 |---|---|
-| `cmd/tonesmith` | The command line: `serve`, `migrate`, `healthcheck`, `version` and `admin setup-link`. |
-| `internal/accounts` | The accounts, who is an administrator, and the one-time setup link that creates an administrator's account. |
+| `cmd/tonesmith` | The command line: `serve`, `migrate`, `healthcheck`, `version`, `admin setup-link` and `admin reset-link`. |
+| `internal/accounts` | The accounts, who is an administrator, and the one-time links that create or recover them: the setup link of an administrator, invites, and reset links. |
 | `internal/app` | The wiring: starts and stops the parts of the service. |
 | `internal/auth` | The rules for new passwords; the hashing and checking of passwords, only so many at once; server-side sessions, their cookie and signing out; the throttling of failed sign-ins; signing in with a password. |
 | `internal/buildinfo` | The version, commit and time of the build. |
@@ -203,6 +203,6 @@ These decisions apply to every feature of the [roadmap](ROADMAP.md).
 - **One set of commands.** The checks and builds are targets of the Taskfile, and CI runs the same checks, so you see a
   failure before CI does. Releases follow semantic versioning, and the changelog is made from the commit messages.
 - **Users will trust the operator.** The system is to protect users from each other, from outsiders, and from a leaked
-  database, not from whoever runs it. People will be invited; there will be no open sign-up.
+  database, not from whoever runs it. People are invited; there is no open sign-up.
 - **One look for the web app.** Neutral with one accent colour, a light and a dark theme, and everything works at the
   width of a phone. [DESIGN.md](DESIGN.md) has the details.

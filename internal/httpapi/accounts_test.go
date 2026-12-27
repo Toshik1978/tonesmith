@@ -18,6 +18,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
+	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
@@ -78,6 +79,8 @@ func (f *accountsFixture) links(admins ...string) *accounts.Links {
 	return accounts.NewLinks(accounts.LinksConfig{
 		DB: store.NewDB(f.pool), Admins: accounts.NewAdmins(admins), Hasher: f.hasher, Policy: f.policy,
 		Sessions: f.sessions, PublicURL: publicURL, Clock: f.clock, Random: clock.RealRandom{},
+		InviteTTL: 7 * 24 * time.Hour,
+		ResetTTL:  24 * time.Hour,
 	})
 }
 
@@ -100,6 +103,9 @@ func (f *accountsFixture) harness(t *testing.T, admins ...string) harness {
 		opts.Admins = accounts.NewAdmins(admins)
 		opts.PasswordSignIn = signIn
 		opts.Links = f.links(admins...)
+		opts.UserAdmin = accounts.NewUserAdmin(accounts.UserAdminConfig{
+			DB: store.NewDB(f.pool), Admins: opts.Admins, Clock: f.clock,
+		})
 	})
 }
 
@@ -636,6 +642,92 @@ func TestCompleteLinkIsRefusedInABrowserThatIsSignedIn(t *testing.T) {
 	}
 
 	wantStatus(t, completeLink(browser(t, h), token, "Grace Hopper", goodPassword), http.StatusNoContent)
+}
+
+// An invite is completed through the same two operations as a setup link.
+func TestAnInviteIsInspectedAndCompletedAsALink(t *testing.T) {
+	t.Parallel()
+
+	f := newAccountsFixture(t)
+	h := f.harness(t, adminEmail)
+	admin := uuid.NewV7()
+	f.exec(t, "INSERT INTO users (id, email, display_name, status, created_at) VALUES ($1, $2, 'Ada', 'active', $3)",
+		admin, adminEmail, startedAt())
+
+	_, url, err := f.links(adminEmail).IssueInvite(t.Context(), admin, "newcomer@example.com", auth.ClientInfo{})
+	if err != nil {
+		t.Fatalf("IssueInvite: %v", err)
+	}
+
+	_, token, _ := strings.Cut(url, "#")
+	testutil.RegisterSecret(t, token)
+
+	c := browser(t, h)
+	resp := inspectLink(c, token)
+	wantStatus(t, resp, http.StatusOK)
+
+	var info gen.LinkInfo
+	if err = json.NewDecoder(resp.Body).Decode(&info); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+
+	if info.Purpose != gen.LinkInfoPurposeInvite || info.Email != "newcomer@example.com" {
+		t.Errorf("link = %+v, want the invite for newcomer@example.com", info)
+	}
+
+	wantStatus(t, completeLink(c, token, "Grace Hopper", goodPassword), http.StatusNoContent)
+
+	if sessionToken(c) == "" {
+		t.Error("completing the invite did not sign the user in")
+	}
+}
+
+// A reset link is completed without a name: the account has one.
+func TestAResetLinkIsInspectedAndCompletedAsALink(t *testing.T) {
+	t.Parallel()
+
+	f := newAccountsFixture(t)
+	h := f.harness(t, adminEmail)
+	f.signUp(t, browser(t, h))
+
+	var user uuid.UUID
+	if err := f.pool.QueryRow(t.Context(), "SELECT id FROM users").Scan(&user); err != nil {
+		t.Fatalf("reading the user: %v", err)
+	}
+
+	_, url, err := f.links(adminEmail).IssueResetLink(t.Context(), uuid.Nil(), user, auth.ClientInfo{})
+	if err != nil {
+		t.Fatalf("IssueResetLink: %v", err)
+	}
+
+	_, token, _ := strings.Cut(url, "#")
+	testutil.RegisterSecret(t, token)
+
+	c := browser(t, h)
+	resp := inspectLink(c, token)
+	wantStatus(t, resp, http.StatusOK)
+
+	var info gen.LinkInfo
+	if err = json.NewDecoder(resp.Body).Decode(&info); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+
+	if info.Purpose != gen.LinkInfoPurposeReset || info.Email != adminEmail {
+		t.Errorf("link = %+v, want the reset link for %s", info, adminEmail)
+	}
+
+	const newPassword = "a brand new passphrase for the account"
+
+	testutil.RegisterSecret(t, newPassword)
+	wantStatus(t, c.JSON(http.MethodPost, "/api/v1/links/complete",
+		map[string]any{"token": token, "password": newPassword}),
+		http.StatusNoContent)
+
+	if sessionToken(c) == "" {
+		t.Error("completing the reset link did not sign the user in")
+	}
+
+	wantStatus(t, signIn(browser(t, h), adminEmail, newPassword), http.StatusNoContent)
 }
 
 func TestLinksThatAreNotOpenAreGone(t *testing.T) {

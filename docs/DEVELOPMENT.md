@@ -148,7 +148,8 @@ A double written by hand needs a reason that a mock or a recorded answer does no
 free port in development mode, and its settings are in the environment of the script, not in `.env`.
 The service has three made-up administrators (`web/e2e/signUp.ts` says what each is for). `web/e2e/global-setup.ts`
 makes the account of one once, with a setup link, and a spec of pages that need a signed-in user starts its browser with
-that session. `web/e2e/accounts.spec.ts` sets up another in the browser, then signs out and in.
+that session. `web/e2e/accounts.spec.ts` sets up another in the browser, then signs out and in, and with the session of
+the run invites a person and does to their account what an administrator can.
 
 `web/e2e/shell.spec.ts` opens each screen once and checks it there in both themes at the widths of a phone and a
 desktop; a failure names the screen, the theme and the width. Two specs run at the same time at most. Those that use the

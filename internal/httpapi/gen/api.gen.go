@@ -23,15 +23,39 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AdminUserStatus.
+const (
+	AdminUserStatusActive   AdminUserStatus = "active"
+	AdminUserStatusDisabled AdminUserStatus = "disabled"
+)
+
+// Valid indicates whether the value is a known member of the AdminUserStatus enum.
+func (e AdminUserStatus) Valid() bool {
+	switch e {
+	case AdminUserStatusActive:
+		return true
+	case AdminUserStatusDisabled:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LinkInfoPurpose.
 const (
-	Setup LinkInfoPurpose = "setup"
+	LinkInfoPurposeInvite LinkInfoPurpose = "invite"
+	LinkInfoPurposeReset  LinkInfoPurpose = "reset"
+	LinkInfoPurposeSetup  LinkInfoPurpose = "setup"
 )
 
 // Valid indicates whether the value is a known member of the LinkInfoPurpose enum.
 func (e LinkInfoPurpose) Valid() bool {
 	switch e {
-	case Setup:
+	case LinkInfoPurposeInvite:
+		return true
+	case LinkInfoPurposeReset:
+		return true
+	case LinkInfoPurposeSetup:
 		return true
 	default:
 		return false
@@ -48,12 +72,14 @@ const (
 	ProblemCodeInvalidCredentials   ProblemCode = "invalid_credentials"
 	ProblemCodeInvalidDisplayName   ProblemCode = "invalid_display_name"
 	ProblemCodeInvalidRequest       ProblemCode = "invalid_request"
+	ProblemCodeLastAdmin            ProblemCode = "last_admin"
 	ProblemCodeLinkGone             ProblemCode = "link_gone"
 	ProblemCodeMethodNotAllowed     ProblemCode = "method_not_allowed"
 	ProblemCodeMisdirectedRequest   ProblemCode = "misdirected_request"
 	ProblemCodeNotFound             ProblemCode = "not_found"
 	ProblemCodeNotReady             ProblemCode = "not_ready"
 	ProblemCodeOtherUserSignedIn    ProblemCode = "other_user_signed_in"
+	ProblemCodeOwnAccount           ProblemCode = "own_account"
 	ProblemCodeRequestTooLarge      ProblemCode = "request_too_large"
 	ProblemCodeSignedIn             ProblemCode = "signed_in"
 	ProblemCodeThrottled            ProblemCode = "throttled"
@@ -81,6 +107,8 @@ func (e ProblemCode) Valid() bool {
 		return true
 	case ProblemCodeInvalidRequest:
 		return true
+	case ProblemCodeLastAdmin:
+		return true
 	case ProblemCodeLinkGone:
 		return true
 	case ProblemCodeMethodNotAllowed:
@@ -92,6 +120,8 @@ func (e ProblemCode) Valid() bool {
 	case ProblemCodeNotReady:
 		return true
 	case ProblemCodeOtherUserSignedIn:
+		return true
+	case ProblemCodeOwnAccount:
 		return true
 	case ProblemCodeRequestTooLarge:
 		return true
@@ -110,12 +140,75 @@ func (e ProblemCode) Valid() bool {
 	}
 }
 
+// Defines values for UserStatusWriteStatus.
+const (
+	UserStatusWriteStatusActive   UserStatusWriteStatus = "active"
+	UserStatusWriteStatusDisabled UserStatusWriteStatus = "disabled"
+)
+
+// Valid indicates whether the value is a known member of the UserStatusWriteStatus enum.
+func (e UserStatusWriteStatus) Valid() bool {
+	switch e {
+	case UserStatusWriteStatusActive:
+		return true
+	case UserStatusWriteStatusDisabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// AdminUser Account metadata only.
+type AdminUser struct {
+	CreatedAt    time.Time  `json:"created_at"`
+	DisplayName  string     `json:"display_name"`
+	Email        string     `json:"email"`
+	Id           uuid.UUID  `json:"id"`
+	IsAdmin      bool       `json:"is_admin"`
+	LastSignInAt *time.Time `json:"last_sign_in_at"`
+
+	// ResetLinkExpiresAt When the user's open reset link ends; null when none is open
+	ResetLinkExpiresAt *time.Time      `json:"reset_link_expires_at"`
+	Status             AdminUserStatus `json:"status"`
+}
+
+// AdminUserStatus defines model for AdminUser.Status.
+type AdminUserStatus string
+
+// AdminUserList defines model for AdminUserList.
+type AdminUserList struct {
+	Invites []Invite    `json:"invites"`
+	Users   []AdminUser `json:"users"`
+}
+
 // CompleteLinkRequest defines model for CompleteLinkRequest.
 type CompleteLinkRequest struct {
-	// DisplayName Required for setup
+	// DisplayName Required for setup and invite
 	DisplayName *string `json:"display_name,omitempty"`
 	Password    string  `json:"password"`
 	Token       string  `json:"token"`
+}
+
+// Invite defines model for Invite.
+type Invite struct {
+	CreatedAt time.Time `json:"created_at"`
+	Email     string    `json:"email"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Id        uuid.UUID `json:"id"`
+}
+
+// InviteWrite defines model for InviteWrite.
+type InviteWrite struct {
+	Email openapi_types.Email `json:"email"`
+}
+
+// IssuedLink defines model for IssuedLink.
+type IssuedLink struct {
+	ExpiresAt time.Time `json:"expires_at"`
+	Id        uuid.UUID `json:"id"`
+
+	// Url Shown once; contains the token in the fragment
+	Url string `json:"url"`
 }
 
 // LinkInfo defines model for LinkInfo.
@@ -173,6 +266,14 @@ type SignInRequest struct {
 	Password string              `json:"password"`
 }
 
+// UserStatusWrite defines model for UserStatusWrite.
+type UserStatusWrite struct {
+	Status UserStatusWriteStatus `json:"status"`
+}
+
+// UserStatusWriteStatus defines model for UserStatusWrite.Status.
+type UserStatusWriteStatus string
+
 // Version defines model for Version.
 type Version struct {
 	BuiltAt time.Time `json:"built_at"`
@@ -183,8 +284,14 @@ type Version struct {
 // ExpectedUser defines model for ExpectedUser.
 type ExpectedUser = uuid.UUID
 
+// Id defines model for Id.
+type Id = uuid.UUID
+
 // Conflict defines model for Conflict.
 type Conflict = Problem
+
+// Forbidden defines model for Forbidden.
+type Forbidden = Problem
 
 // MisdirectedRequest defines model for MisdirectedRequest.
 type MisdirectedRequest = Problem
@@ -194,6 +301,48 @@ type NotReady = Problem
 
 // Unauthenticated defines model for Unauthenticated.
 type Unauthenticated = Problem
+
+// AdminCreateInviteParams defines parameters for AdminCreateInvite.
+type AdminCreateInviteParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// AdminRevokeInviteParams defines parameters for AdminRevokeInvite.
+type AdminRevokeInviteParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// AdminDeleteUserParams defines parameters for AdminDeleteUser.
+type AdminDeleteUserParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// AdminRevokeResetLinkParams defines parameters for AdminRevokeResetLink.
+type AdminRevokeResetLinkParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// AdminIssueResetLinkParams defines parameters for AdminIssueResetLink.
+type AdminIssueResetLinkParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// AdminEndUserSessionsParams defines parameters for AdminEndUserSessions.
+type AdminEndUserSessionsParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// AdminSetUserStatusParams defines parameters for AdminSetUserStatus.
+type AdminSetUserStatusParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
 
 // SignOutParams defines parameters for SignOut.
 type SignOutParams struct {
@@ -207,6 +356,12 @@ type CompleteLinkParams struct {
 	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
 }
 
+// AdminCreateInviteJSONRequestBody defines body for AdminCreateInvite for application/json ContentType.
+type AdminCreateInviteJSONRequestBody = InviteWrite
+
+// AdminSetUserStatusJSONRequestBody defines body for AdminSetUserStatus for application/json ContentType.
+type AdminSetUserStatusJSONRequestBody = UserStatusWrite
+
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
 
@@ -218,6 +373,30 @@ type InspectLinkJSONRequestBody = LinkToken
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// AdminCreateInvite Invite a user
+	// (POST /api/v1/admin/invites)
+	AdminCreateInvite(w http.ResponseWriter, r *http.Request, params AdminCreateInviteParams)
+	// AdminRevokeInvite Revoke an invite
+	// (DELETE /api/v1/admin/invites/{id})
+	AdminRevokeInvite(w http.ResponseWriter, r *http.Request, id Id, params AdminRevokeInviteParams)
+	// AdminListUsers List the users and the open invites
+	// (GET /api/v1/admin/users)
+	AdminListUsers(w http.ResponseWriter, r *http.Request)
+	// AdminDeleteUser Delete a user
+	// (DELETE /api/v1/admin/users/{id})
+	AdminDeleteUser(w http.ResponseWriter, r *http.Request, id Id, params AdminDeleteUserParams)
+	// AdminRevokeResetLink Revoke the open reset link of a user
+	// (DELETE /api/v1/admin/users/{id}/reset-link)
+	AdminRevokeResetLink(w http.ResponseWriter, r *http.Request, id Id, params AdminRevokeResetLinkParams)
+	// AdminIssueResetLink Issue a link that resets a password
+	// (POST /api/v1/admin/users/{id}/reset-link)
+	AdminIssueResetLink(w http.ResponseWriter, r *http.Request, id Id, params AdminIssueResetLinkParams)
+	// AdminEndUserSessions End every session of a user
+	// (DELETE /api/v1/admin/users/{id}/sessions)
+	AdminEndUserSessions(w http.ResponseWriter, r *http.Request, id Id, params AdminEndUserSessionsParams)
+	// AdminSetUserStatus Enable or disable a user
+	// (PUT /api/v1/admin/users/{id}/status)
+	AdminSetUserStatus(w http.ResponseWriter, r *http.Request, id Id, params AdminSetUserStatusParams)
 	// GetSignInOptions Get what the sign-in page offers
 	// (GET /api/v1/auth/options)
 	GetSignInOptions(w http.ResponseWriter, r *http.Request)
@@ -255,6 +434,361 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// AdminCreateInvite operation middleware
+func (siw *ServerInterfaceWrapper) AdminCreateInvite(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminCreateInviteParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminCreateInvite(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRevokeInvite operation middleware
+func (siw *ServerInterfaceWrapper) AdminRevokeInvite(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminRevokeInviteParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRevokeInvite(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListUsers operation middleware
+func (siw *ServerInterfaceWrapper) AdminListUsers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListUsers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteUser operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminDeleteUserParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteUser(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRevokeResetLink operation middleware
+func (siw *ServerInterfaceWrapper) AdminRevokeResetLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminRevokeResetLinkParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRevokeResetLink(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminIssueResetLink operation middleware
+func (siw *ServerInterfaceWrapper) AdminIssueResetLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminIssueResetLinkParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminIssueResetLink(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminEndUserSessions operation middleware
+func (siw *ServerInterfaceWrapper) AdminEndUserSessions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminEndUserSessionsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminEndUserSessions(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetUserStatus operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetUserStatus(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminSetUserStatusParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetUserStatus(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetSignInOptions operation middleware
 func (siw *ServerInterfaceWrapper) GetSignInOptions(w http.ResponseWriter, r *http.Request) {
@@ -565,11 +1099,21 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/links/inspect", wrapper.InspectLink)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/links/complete", wrapper.CompleteLink)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/me", wrapper.GetMe)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/admin/users", wrapper.AdminListUsers)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/admin/users/{id}", wrapper.AdminDeleteUser)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/admin/users/{id}/status", wrapper.AdminSetUserStatus)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/admin/users/{id}/reset-link", wrapper.AdminRevokeResetLink)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/admin/users/{id}/reset-link", wrapper.AdminIssueResetLink)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/admin/users/{id}/sessions", wrapper.AdminEndUserSessions)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/admin/invites", wrapper.AdminCreateInvite)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/admin/invites/{id}", wrapper.AdminRevokeInvite)
 
 	return m
 }
 
 type ConflictApplicationProblemPlusJSONResponse Problem
+
+type ForbiddenApplicationProblemPlusJSONResponse Problem
 
 type MisdirectedRequestApplicationProblemPlusJSONResponse Problem
 
@@ -578,6 +1122,887 @@ type NotReadyApplicationProblemPlusJSONResponse Problem
 type ProblemApplicationProblemPlusJSONResponse Problem
 
 type UnauthenticatedApplicationProblemPlusJSONResponse Problem
+
+type AdminCreateInviteRequestObject struct {
+	Params AdminCreateInviteParams
+	Body   *AdminCreateInviteJSONRequestBody
+}
+
+type AdminCreateInviteResponseObject interface {
+	VisitAdminCreateInviteResponse(w http.ResponseWriter) error
+}
+
+type AdminCreateInvite201JSONResponse IssuedLink
+
+func (response AdminCreateInvite201JSONResponse) VisitAdminCreateInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateInvite401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminCreateInvite401ApplicationProblemPlusJSONResponse) VisitAdminCreateInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateInvite403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminCreateInvite403ApplicationProblemPlusJSONResponse) VisitAdminCreateInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateInvite409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminCreateInvite409ApplicationProblemPlusJSONResponse) VisitAdminCreateInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateInvite421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminCreateInvite421ApplicationProblemPlusJSONResponse) VisitAdminCreateInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateInvitedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminCreateInvitedefaultApplicationProblemPlusJSONResponse) VisitAdminCreateInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeInviteRequestObject struct {
+	Id     Id `json:"id"`
+	Params AdminRevokeInviteParams
+}
+
+type AdminRevokeInviteResponseObject interface {
+	VisitAdminRevokeInviteResponse(w http.ResponseWriter) error
+}
+
+type AdminRevokeInvite204Response struct {
+}
+
+func (response AdminRevokeInvite204Response) VisitAdminRevokeInviteResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminRevokeInvite401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRevokeInvite401ApplicationProblemPlusJSONResponse) VisitAdminRevokeInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeInvite403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRevokeInvite403ApplicationProblemPlusJSONResponse) VisitAdminRevokeInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeInvite404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRevokeInvite404ApplicationProblemPlusJSONResponse) VisitAdminRevokeInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeInvite409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRevokeInvite409ApplicationProblemPlusJSONResponse) VisitAdminRevokeInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeInvite421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRevokeInvite421ApplicationProblemPlusJSONResponse) VisitAdminRevokeInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeInvitedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminRevokeInvitedefaultApplicationProblemPlusJSONResponse) VisitAdminRevokeInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListUsersRequestObject struct {
+}
+
+type AdminListUsersResponseObject interface {
+	VisitAdminListUsersResponse(w http.ResponseWriter) error
+}
+
+type AdminListUsers200JSONResponse AdminUserList
+
+func (response AdminListUsers200JSONResponse) VisitAdminListUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListUsers401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListUsers401ApplicationProblemPlusJSONResponse) VisitAdminListUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListUsers403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListUsers403ApplicationProblemPlusJSONResponse) VisitAdminListUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListUsers421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListUsers421ApplicationProblemPlusJSONResponse) VisitAdminListUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListUsersdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminListUsersdefaultApplicationProblemPlusJSONResponse) VisitAdminListUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteUserRequestObject struct {
+	Id     Id `json:"id"`
+	Params AdminDeleteUserParams
+}
+
+type AdminDeleteUserResponseObject interface {
+	VisitAdminDeleteUserResponse(w http.ResponseWriter) error
+}
+
+type AdminDeleteUser204Response struct {
+}
+
+func (response AdminDeleteUser204Response) VisitAdminDeleteUserResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminDeleteUser401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteUser401ApplicationProblemPlusJSONResponse) VisitAdminDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteUser403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteUser403ApplicationProblemPlusJSONResponse) VisitAdminDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteUser404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteUser404ApplicationProblemPlusJSONResponse) VisitAdminDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteUser409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteUser409ApplicationProblemPlusJSONResponse) VisitAdminDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteUser421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteUser421ApplicationProblemPlusJSONResponse) VisitAdminDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteUserdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminDeleteUserdefaultApplicationProblemPlusJSONResponse) VisitAdminDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeResetLinkRequestObject struct {
+	Id     Id `json:"id"`
+	Params AdminRevokeResetLinkParams
+}
+
+type AdminRevokeResetLinkResponseObject interface {
+	VisitAdminRevokeResetLinkResponse(w http.ResponseWriter) error
+}
+
+type AdminRevokeResetLink204Response struct {
+}
+
+func (response AdminRevokeResetLink204Response) VisitAdminRevokeResetLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminRevokeResetLink401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRevokeResetLink401ApplicationProblemPlusJSONResponse) VisitAdminRevokeResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeResetLink403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRevokeResetLink403ApplicationProblemPlusJSONResponse) VisitAdminRevokeResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeResetLink404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRevokeResetLink404ApplicationProblemPlusJSONResponse) VisitAdminRevokeResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeResetLink409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRevokeResetLink409ApplicationProblemPlusJSONResponse) VisitAdminRevokeResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeResetLink421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRevokeResetLink421ApplicationProblemPlusJSONResponse) VisitAdminRevokeResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeResetLinkdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminRevokeResetLinkdefaultApplicationProblemPlusJSONResponse) VisitAdminRevokeResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueResetLinkRequestObject struct {
+	Id     Id `json:"id"`
+	Params AdminIssueResetLinkParams
+}
+
+type AdminIssueResetLinkResponseObject interface {
+	VisitAdminIssueResetLinkResponse(w http.ResponseWriter) error
+}
+
+type AdminIssueResetLink201JSONResponse IssuedLink
+
+func (response AdminIssueResetLink201JSONResponse) VisitAdminIssueResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueResetLink401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminIssueResetLink401ApplicationProblemPlusJSONResponse) VisitAdminIssueResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueResetLink403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminIssueResetLink403ApplicationProblemPlusJSONResponse) VisitAdminIssueResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueResetLink404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminIssueResetLink404ApplicationProblemPlusJSONResponse) VisitAdminIssueResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueResetLink409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminIssueResetLink409ApplicationProblemPlusJSONResponse) VisitAdminIssueResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueResetLink421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminIssueResetLink421ApplicationProblemPlusJSONResponse) VisitAdminIssueResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueResetLinkdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminIssueResetLinkdefaultApplicationProblemPlusJSONResponse) VisitAdminIssueResetLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminEndUserSessionsRequestObject struct {
+	Id     Id `json:"id"`
+	Params AdminEndUserSessionsParams
+}
+
+type AdminEndUserSessionsResponseObject interface {
+	VisitAdminEndUserSessionsResponse(w http.ResponseWriter) error
+}
+
+type AdminEndUserSessions204Response struct {
+}
+
+func (response AdminEndUserSessions204Response) VisitAdminEndUserSessionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminEndUserSessions401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminEndUserSessions401ApplicationProblemPlusJSONResponse) VisitAdminEndUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminEndUserSessions403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminEndUserSessions403ApplicationProblemPlusJSONResponse) VisitAdminEndUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminEndUserSessions404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminEndUserSessions404ApplicationProblemPlusJSONResponse) VisitAdminEndUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminEndUserSessions409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminEndUserSessions409ApplicationProblemPlusJSONResponse) VisitAdminEndUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminEndUserSessions421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminEndUserSessions421ApplicationProblemPlusJSONResponse) VisitAdminEndUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminEndUserSessionsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminEndUserSessionsdefaultApplicationProblemPlusJSONResponse) VisitAdminEndUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminSetUserStatusRequestObject struct {
+	Id     Id `json:"id"`
+	Params AdminSetUserStatusParams
+	Body   *AdminSetUserStatusJSONRequestBody
+}
+
+type AdminSetUserStatusResponseObject interface {
+	VisitAdminSetUserStatusResponse(w http.ResponseWriter) error
+}
+
+type AdminSetUserStatus204Response struct {
+}
+
+func (response AdminSetUserStatus204Response) VisitAdminSetUserStatusResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminSetUserStatus401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminSetUserStatus401ApplicationProblemPlusJSONResponse) VisitAdminSetUserStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminSetUserStatus403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminSetUserStatus403ApplicationProblemPlusJSONResponse) VisitAdminSetUserStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminSetUserStatus404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminSetUserStatus404ApplicationProblemPlusJSONResponse) VisitAdminSetUserStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminSetUserStatus409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminSetUserStatus409ApplicationProblemPlusJSONResponse) VisitAdminSetUserStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminSetUserStatus421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminSetUserStatus421ApplicationProblemPlusJSONResponse) VisitAdminSetUserStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminSetUserStatusdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminSetUserStatusdefaultApplicationProblemPlusJSONResponse) VisitAdminSetUserStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetSignInOptionsRequestObject struct {
 }
@@ -1166,6 +2591,30 @@ func (response GetReadinessdefaultApplicationProblemPlusJSONResponse) VisitGetRe
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// AdminCreateInvite Invite a user
+	// (POST /api/v1/admin/invites)
+	AdminCreateInvite(ctx context.Context, request AdminCreateInviteRequestObject) (AdminCreateInviteResponseObject, error)
+	// AdminRevokeInvite Revoke an invite
+	// (DELETE /api/v1/admin/invites/{id})
+	AdminRevokeInvite(ctx context.Context, request AdminRevokeInviteRequestObject) (AdminRevokeInviteResponseObject, error)
+	// AdminListUsers List the users and the open invites
+	// (GET /api/v1/admin/users)
+	AdminListUsers(ctx context.Context, request AdminListUsersRequestObject) (AdminListUsersResponseObject, error)
+	// AdminDeleteUser Delete a user
+	// (DELETE /api/v1/admin/users/{id})
+	AdminDeleteUser(ctx context.Context, request AdminDeleteUserRequestObject) (AdminDeleteUserResponseObject, error)
+	// AdminRevokeResetLink Revoke the open reset link of a user
+	// (DELETE /api/v1/admin/users/{id}/reset-link)
+	AdminRevokeResetLink(ctx context.Context, request AdminRevokeResetLinkRequestObject) (AdminRevokeResetLinkResponseObject, error)
+	// AdminIssueResetLink Issue a link that resets a password
+	// (POST /api/v1/admin/users/{id}/reset-link)
+	AdminIssueResetLink(ctx context.Context, request AdminIssueResetLinkRequestObject) (AdminIssueResetLinkResponseObject, error)
+	// AdminEndUserSessions End every session of a user
+	// (DELETE /api/v1/admin/users/{id}/sessions)
+	AdminEndUserSessions(ctx context.Context, request AdminEndUserSessionsRequestObject) (AdminEndUserSessionsResponseObject, error)
+	// AdminSetUserStatus Enable or disable a user
+	// (PUT /api/v1/admin/users/{id}/status)
+	AdminSetUserStatus(ctx context.Context, request AdminSetUserStatusRequestObject) (AdminSetUserStatusResponseObject, error)
 	// GetSignInOptions Get what the sign-in page offers
 	// (GET /api/v1/auth/options)
 	GetSignInOptions(ctx context.Context, request GetSignInOptionsRequestObject) (GetSignInOptionsResponseObject, error)
@@ -1235,6 +2684,232 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// AdminCreateInvite operation middleware
+func (sh *strictHandler) AdminCreateInvite(w http.ResponseWriter, r *http.Request, params AdminCreateInviteParams) {
+	var request AdminCreateInviteRequestObject
+
+	request.Params = params
+
+	var body AdminCreateInviteJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminCreateInvite(ctx, request.(AdminCreateInviteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminCreateInvite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminCreateInviteResponseObject); ok {
+		if err := validResponse.VisitAdminCreateInviteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminRevokeInvite operation middleware
+func (sh *strictHandler) AdminRevokeInvite(w http.ResponseWriter, r *http.Request, id Id, params AdminRevokeInviteParams) {
+	var request AdminRevokeInviteRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminRevokeInvite(ctx, request.(AdminRevokeInviteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminRevokeInvite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminRevokeInviteResponseObject); ok {
+		if err := validResponse.VisitAdminRevokeInviteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminListUsers operation middleware
+func (sh *strictHandler) AdminListUsers(w http.ResponseWriter, r *http.Request) {
+	var request AdminListUsersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminListUsers(ctx, request.(AdminListUsersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminListUsers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminListUsersResponseObject); ok {
+		if err := validResponse.VisitAdminListUsersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminDeleteUser operation middleware
+func (sh *strictHandler) AdminDeleteUser(w http.ResponseWriter, r *http.Request, id Id, params AdminDeleteUserParams) {
+	var request AdminDeleteUserRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminDeleteUser(ctx, request.(AdminDeleteUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminDeleteUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminDeleteUserResponseObject); ok {
+		if err := validResponse.VisitAdminDeleteUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminRevokeResetLink operation middleware
+func (sh *strictHandler) AdminRevokeResetLink(w http.ResponseWriter, r *http.Request, id Id, params AdminRevokeResetLinkParams) {
+	var request AdminRevokeResetLinkRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminRevokeResetLink(ctx, request.(AdminRevokeResetLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminRevokeResetLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminRevokeResetLinkResponseObject); ok {
+		if err := validResponse.VisitAdminRevokeResetLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminIssueResetLink operation middleware
+func (sh *strictHandler) AdminIssueResetLink(w http.ResponseWriter, r *http.Request, id Id, params AdminIssueResetLinkParams) {
+	var request AdminIssueResetLinkRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminIssueResetLink(ctx, request.(AdminIssueResetLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminIssueResetLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminIssueResetLinkResponseObject); ok {
+		if err := validResponse.VisitAdminIssueResetLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminEndUserSessions operation middleware
+func (sh *strictHandler) AdminEndUserSessions(w http.ResponseWriter, r *http.Request, id Id, params AdminEndUserSessionsParams) {
+	var request AdminEndUserSessionsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminEndUserSessions(ctx, request.(AdminEndUserSessionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminEndUserSessions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminEndUserSessionsResponseObject); ok {
+		if err := validResponse.VisitAdminEndUserSessionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminSetUserStatus operation middleware
+func (sh *strictHandler) AdminSetUserStatus(w http.ResponseWriter, r *http.Request, id Id, params AdminSetUserStatusParams) {
+	var request AdminSetUserStatusRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body AdminSetUserStatusJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminSetUserStatus(ctx, request.(AdminSetUserStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminSetUserStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminSetUserStatusResponseObject); ok {
+		if err := validResponse.VisitAdminSetUserStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GetSignInOptions operation middleware
@@ -1483,53 +3158,70 @@ func (sh *strictHandler) GetReadiness(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

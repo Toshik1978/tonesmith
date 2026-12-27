@@ -229,9 +229,9 @@ func (a *App) startMetrics(ctx context.Context, svc *services) error {
 	return nil
 }
 
-// accountOptions sets the services of accounts of opts, on db: the sessions, the users, signing in with a password and
-// its counter on the metrics of opts, and the one-time links. They share one password hasher, so that
-// PASSWORD_CHECKS bounds the passwords the whole process checks and hashes at once.
+// accountOptions sets the services of accounts of opts, on db: the sessions, the users and their administration,
+// signing in with a password and its counter on the metrics of opts, and the one-time links. They share one password
+// hasher, so that PASSWORD_CHECKS bounds the passwords the whole process checks and hashes at once.
 func (a *App) accountOptions(ctx context.Context, opts *httpapi.Options, db *store.DB) error {
 	policy, err := auth.NewPasswordPolicy()
 	if err != nil {
@@ -247,9 +247,11 @@ func (a *App) accountOptions(ctx context.Context, opts *httpapi.Options, db *sto
 	opts.Sessions = sessions
 	opts.Users = accounts.NewUsers(db)
 	opts.Admins = accounts.NewAdmins(a.cfg.AdminEmails)
+	opts.UserAdmin = accounts.NewUserAdmin(accounts.UserAdminConfig{DB: db, Admins: opts.Admins, Clock: a.deps.Clock})
 	opts.Links = accounts.NewLinks(accounts.LinksConfig{
 		DB: db, Admins: opts.Admins, Hasher: hasher, Policy: policy, Sessions: sessions,
-		PublicURL: a.cfg.PublicURL, Clock: a.deps.Clock, Random: a.deps.Random,
+		PublicURL: a.cfg.PublicURL, InviteTTL: a.cfg.InviteTTL, ResetTTL: a.cfg.ResetLinkTTL,
+		Clock: a.deps.Clock, Random: a.deps.Random,
 	})
 
 	opts.PasswordSignIn, err = auth.NewPasswordSignIn(ctx, auth.PasswordSignInConfig{

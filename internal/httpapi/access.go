@@ -42,4 +42,14 @@ var operationAccess = map[string]access{
 
 	// The signed-in user's own account.
 	"GetMe": accessUser,
+
+	// Users, invites and reset links.
+	"AdminListUsers":       accessAdmin,
+	"AdminDeleteUser":      accessAdmin,
+	"AdminSetUserStatus":   accessAdmin,
+	"AdminIssueResetLink":  accessAdmin,
+	"AdminRevokeResetLink": accessAdmin,
+	"AdminEndUserSessions": accessAdmin,
+	"AdminCreateInvite":    accessAdmin,
+	"AdminRevokeInvite":    accessAdmin,
 }

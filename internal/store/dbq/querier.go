@@ -18,8 +18,9 @@ type Querier interface {
 	CountJobs(ctx context.Context) ([]CountJobsRow, error)
 	// CountUsersByEmail tells whether an email has an account, ignoring case (the same rule as the unique index).
 	CountUsersByEmail(ctx context.Context, lower string) (int64, error)
-	// CreateOneTimeLink stores a link for an email address by the hash of its token. The caller revokes the open link of
-	// the same purpose and address first, in the same transaction.
+	// CreateOneTimeLink stores a link by the hash of its token, for an email address (setup, invite) or for a user (reset),
+	// never both. The caller revokes the open link of the same purpose and target first, in the same transaction.
+	// issued_by is null when no user issued the link.
 	CreateOneTimeLink(ctx context.Context, arg CreateOneTimeLinkParams) error
 	// CreatePasswordCredential sets the password of a user who has none yet.
 	CreatePasswordCredential(ctx context.Context, arg CreatePasswordCredentialParams) error
@@ -45,18 +46,29 @@ type Querier interface {
 	DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error)
 	// DeleteExpiredStartedSignIns removes the sign-ins in progress that are past their expiry at the given time.
 	DeleteExpiredStartedSignIns(ctx context.Context, now time.Time) (int64, error)
+	// DeleteOneTimeLinksForEmail removes every setup link and invite for the address, whatever its state.
+	DeleteOneTimeLinksForEmail(ctx context.Context, email string) error
 	// DeleteQuietAuthThrottles removes the buckets that no longer count: those whose window started, and whose last block
 	// (if any) ended, at or before window_cutoff (now minus the window length). A row inside a block, or within a window
 	// length after one, stays, as the next block is longer because of it.
 	DeleteQuietAuthThrottles(ctx context.Context, windowCutoff time.Time) (int64, error)
+	// DeleteRecordedRefusal forgets that a refusal of the subject is on record.
+	DeleteRecordedRefusal(ctx context.Context, subject string) error
 	// DeleteSecurityEventsBefore removes the events that occurred before the cutoff (now minus the retention), which the
 	// occurred_at index serves. An event exactly at the cutoff stays.
 	DeleteSecurityEventsBefore(ctx context.Context, cutoff time.Time) (int64, error)
 	// DeleteSession ends one session of the given user, and only theirs; it returns how many rows were deleted.
 	DeleteSession(ctx context.Context, arg DeleteSessionParams) (int64, error)
+	// DeleteSessionsForUser ends every session of a user.
+	DeleteSessionsForUser(ctx context.Context, userID uuid.UUID) error
 	// DeleteSetting removes the stored setting of a scope, owner and key, so its default applies again; it reports
 	// whether there was one.
 	DeleteSetting(ctx context.Context, arg DeleteSettingParams) (int64, error)
+	// DeleteUser deletes a user and, through the cascading references, everything they own and the links they issued.
+	// Security events stay, with the reference to the user emptied.
+	DeleteUser(ctx context.Context, id uuid.UUID) error
+	// ForgetTargetEmail empties the address in every event that names a person by it. The events stay.
+	ForgetTargetEmail(ctx context.Context, email string) error
 	// GetAuthThrottles returns the rows of the given buckets that exist, locked against concurrent changes until the
 	// transaction ends.
 	GetAuthThrottles(ctx context.Context, buckets []string) ([]AuthThrottle, error)
@@ -72,6 +84,8 @@ type Querier interface {
 	GetSessionAndUserStatusByTokenHash(ctx context.Context, tokenHash []byte) (GetSessionAndUserStatusByTokenHashRow, error)
 	// GetSetting returns the stored setting of a scope, owner and key.
 	GetSetting(ctx context.Context, arg GetSettingParams) (Setting, error)
+	// GetUserByEmail returns the account of an email, disabled or not, ignoring case.
+	GetUserByEmail(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	// InsertKeyCheck stores the canary of a key unless that key already has one: when several instances start at once,
 	// the first canary wins and the others verify it.
@@ -80,6 +94,8 @@ type Querier interface {
 	InsertSecurityEvent(ctx context.Context, arg InsertSecurityEventParams) error
 	// ListKeyChecks returns every stored key check, in key ID order.
 	ListKeyChecks(ctx context.Context) ([]KeyCheck, error)
+	// ListOpenInvites returns the invites that are open at the given time, oldest first.
+	ListOpenInvites(ctx context.Context, now time.Time) ([]ListOpenInvitesRow, error)
 	// ListSettingKeyIDs returns the IDs of the encryption keys that stored secret settings are encrypted under, in
 	// order: the start-up check refuses to run without one of them.
 	ListSettingKeyIDs(ctx context.Context) ([]string, error)
@@ -88,6 +104,10 @@ type Querier interface {
 	// instance setting: the expression the identity index settings_identity_key is built on (00003_accounts.sql), so
 	// every lookup by identity uses that index.
 	ListSettings(ctx context.Context, arg ListSettingsParams) ([]Setting, error)
+	// ListUsers returns every user, disabled ones included, oldest first, each with the end of their reset link that is
+	// open at the given time (not used, not revoked, not expired), if any. A unique index keeps at most one unused reset
+	// link per user, so no user is returned twice.
+	ListUsers(ctx context.Context, now time.Time) ([]ListUsersRow, error)
 	// LockAuthThrottleKey takes the transaction-scoped advisory lock (class, key) that serialises the sign-in attempts on
 	// the buckets whose key it is, so checking a block and counting an attempt happen as one step. The caller takes the
 	// keys of several buckets in ascending order, so transactions never wait on each other in a cycle.
@@ -99,6 +119,15 @@ type Querier interface {
 	// LockPasswordHash returns a user's password hash as it is now and locks it, so that it stays so until the
 	// transaction ends. The caller has locked the user's row already.
 	LockPasswordHash(ctx context.Context, userID uuid.UUID) (string, error)
+	// LockUser returns a user and locks their row until the transaction ends. Every change of an account takes this lock
+	// first, before the user's sessions, links and credentials, so changes of one account run one after another. The lock
+	// leaves the key free: rows that merely refer to the user, such as a link they issued, do not wait for it.
+	LockUser(ctx context.Context, id uuid.UUID) (User, error)
+	// LockUsersByEmails returns the users, disabled ones included, who have one of the addresses, and locks their rows until
+	// the transaction ends, in ID order so that concurrent callers cannot deadlock. Called with the configured
+	// administrator addresses before one of them is disabled or deleted, it makes such changes run one after another: of two
+	// that race, the later one waits and then sees what the earlier one left.
+	LockUsersByEmails(ctx context.Context, emails []string) ([]LockUsersByEmailsRow, error)
 	// MarkOneTimeLinkUsed completes a link: it changes a row only while the link is open (not used, not revoked, not
 	// expired at the given time), and then for exactly one of the callers that try.
 	MarkOneTimeLinkUsed(ctx context.Context, arg MarkOneTimeLinkUsedParams) (int64, error)
@@ -132,13 +161,30 @@ type Querier interface {
 	// parameters, but only while the stored hash is still the one that was verified, so it never undoes a password change
 	// made meanwhile. It returns how many rows changed.
 	RehashPasswordCredential(ctx context.Context, arg RehashPasswordCredentialParams) (int64, error)
+	// RevokeOpenInvite revokes an invite that is still open (not used, not revoked, not expired at the given time) and
+	// returns the address it was for; any other link returns no row. Of several callers, and of a caller and a completion,
+	// exactly one changes the row.
+	RevokeOpenInvite(ctx context.Context, arg RevokeOpenInviteParams) (string, error)
 	// RevokeOpenOneTimeLinksForEmail revokes the link of the purpose that is still unused for the address, ignoring
 	// case. An expired link that was never used counts too: it would otherwise still occupy the unique index.
 	RevokeOpenOneTimeLinksForEmail(ctx context.Context, arg RevokeOpenOneTimeLinksForEmailParams) error
+	// RevokeOpenResetLink revokes the open reset link of a user (not used, not revoked, not expired at the given time) and
+	// returns its ID; with none open it returns no row.
+	RevokeOpenResetLink(ctx context.Context, arg RevokeOpenResetLinkParams) (uuid.UUID, error)
+	// RevokeUnusedLinksIssuedBy revokes every link that a user issued and that is still unused.
+	RevokeUnusedLinksIssuedBy(ctx context.Context, arg RevokeUnusedLinksIssuedByParams) error
+	// RevokeUnusedLinksOf revokes the unused reset link of a user and every unused link that they issued.
+	RevokeUnusedLinksOf(ctx context.Context, arg RevokeUnusedLinksOfParams) error
+	// RevokeUnusedResetLink revokes the reset link of a user that is still unused, to make room for a new one. An expired
+	// link counts too: it would otherwise still occupy the unique index.
+	RevokeUnusedResetLink(ctx context.Context, arg RevokeUnusedResetLinkParams) error
 	// SetUserLastSignIn records a sign-in of an active user and returns how many rows changed: 0 when the user is unknown
 	// or not active. The update locks the user's row, so a sign-in and a concurrent disable are ordered: the sign-in
 	// either sees the user disabled, or commits first and its session is ended by the disable.
 	SetUserLastSignIn(ctx context.Context, arg SetUserLastSignInParams) (int64, error)
+	// SetUserStatus enables or disables a user. The caller has locked the user's row and ends what a disabled user may not
+	// keep.
+	SetUserStatus(ctx context.Context, arg SetUserStatusParams) error
 	// TouchSession records a use of the session: last use, the idle expiry that follows it, and the client address.
 	// The absolute expiry never moves. It changes only a session of the given user that has not passed its idle expiry, which
 	// never lies beyond the absolute one, and returns how many rows changed: 0 when the session is gone.
@@ -152,6 +198,8 @@ type Querier interface {
 	// The previous block had ended when the attempt was admitted. It is restored and not cleared, because an ended block
 	// keeps the window going, and a success must not start a guesser's escalation afresh.
 	UncountAuthFailure(ctx context.Context, arg UncountAuthFailureParams) error
+	// UpsertPasswordCredential sets a user's password hash, whether or not they had a password.
+	UpsertPasswordCredential(ctx context.Context, arg UpsertPasswordCredentialParams) error
 	// UpsertSetting stores a setting, replacing the stored one of the same identity. Exactly one of value and ciphertext
 	// is given; the conflict target repeats the expression of the identity index verbatim, as PostgreSQL requires.
 	UpsertSetting(ctx context.Context, arg UpsertSettingParams) (Setting, error)

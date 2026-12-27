@@ -89,7 +89,14 @@ func newFixture(t *testing.T) *fixture {
 
 // service returns a link service on the fixture's database and clock with the given administrator list.
 func (f *fixture) service(admins []string) *accounts.Links {
+	return f.serviceWithInviteTTL(admins, inviteDays*24*time.Hour)
+}
+
+// serviceWithInviteTTL is service with invites that stay open for ttl.
+func (f *fixture) serviceWithInviteTTL(admins []string, ttl time.Duration) *accounts.Links {
 	return accounts.NewLinks(accounts.LinksConfig{
+		InviteTTL: ttl,
+		ResetTTL:  resetHours * time.Hour,
 		DB:        store.NewDB(f.pool),
 		Admins:    accounts.NewAdmins(admins),
 		Hasher:    f.hasher,
@@ -574,20 +581,6 @@ func TestInspectLinkRefusesUnknownExpiredAndUsedLinksAlike(t *testing.T) {
 		}
 
 		_, err := f.links.InspectLink(ctx, token)
-		requireLinkGone(t, err)
-	})
-
-	t.Run("a link of another purpose", func(t *testing.T) {
-		t.Parallel()
-
-		f := newFixture(t)
-		_, token := f.issue(t, adminEmail)
-		f.exec(t, "UPDATE one_time_links SET purpose = 'invite'")
-
-		_, err := f.links.InspectLink(ctx, token)
-		requireLinkGone(t, err)
-
-		_, err = f.links.CompleteLink(ctx, completeInput(token))
 		requireLinkGone(t, err)
 	})
 

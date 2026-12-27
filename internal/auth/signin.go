@@ -130,7 +130,8 @@ type signInAccount struct {
 // signInAttempt is one attempt: the account it names, and what its events say.
 type signInAttempt struct {
 	account signInAccount
-	// email is the address as typed, without surrounding white space.
+	// email is the address in the spelling under which accounts are stored, so that an event that names it can be found
+	// by it later.
 	email string
 	ip    netip.Addr
 }
@@ -184,7 +185,7 @@ func (s *PasswordSignIn) SignIn(ctx context.Context, input SignInInput) (SignInR
 		return SignInResult{}, err
 	}
 
-	attempt := signInAttempt{account: account, email: strings.TrimSpace(input.Email), ip: input.Client.IP}
+	attempt := signInAttempt{account: account, email: NormalizeEmail(input.Email), ip: input.Client.IP}
 
 	reservation, err := s.admit(ctx, attempt)
 	if err != nil {

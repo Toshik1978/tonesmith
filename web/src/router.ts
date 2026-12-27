@@ -8,8 +8,10 @@ import {
 
 import { returnPath } from './composables/returnPath'
 import { appSession, type Session } from './composables/useSession'
+import Users from './pages/admin/Users.vue'
 import LinkComplete from './pages/LinkComplete.vue'
 import NotFound from './pages/NotFound.vue'
+import SettingsLayout from './pages/settings/SettingsLayout.vue'
 import SignIn from './pages/SignIn.vue'
 import StartPage from './pages/StartPage.vue'
 
@@ -17,6 +19,10 @@ declare module 'vue-router' {
   interface RouteMeta {
     // public routes need no session.
     public?: boolean
+    // admin routes are for administrators only.
+    admin?: boolean
+    // a child route of the Settings layout with a settingsSection label is listed in the Settings navigation.
+    settingsSection?: string
   }
 }
 
@@ -28,8 +34,8 @@ function toSignIn(to: RouteLocationNormalized): RouteLocationRaw {
     : { name: 'sign-in', query: { redirect: to.fullPath } }
 }
 
-// createAppRouter returns the application's router. Every route needs a signed-in user unless it is public; the session
-// says who is signed in.
+// createAppRouter returns the application's router. Every route needs a signed-in user unless it is public, and a route
+// marked admin an administrator; the session says who is signed in.
 export function createAppRouter(
   history: RouterHistory = createWebHistory(),
   session: Session = appSession,
@@ -43,6 +49,21 @@ export function createAppRouter(
       { path: '/sign-in', name: 'sign-in', component: SignIn, meta: { public: true } },
       // Where a one-time link leads; its token is in the fragment, which no server sees.
       { path: '/link', name: 'link-complete', component: LinkComplete, meta: { public: true } },
+      // Settings is a layout with a navigation of its sections; it and its administration open on the users.
+      {
+        path: '/settings',
+        component: SettingsLayout,
+        children: [
+          { path: '', redirect: { name: 'admin-users' } },
+          { path: 'admin', redirect: { name: 'admin-users' } },
+          {
+            path: 'admin/users',
+            name: 'admin-users',
+            component: Users,
+            meta: { admin: true, settingsSection: 'Users' },
+          },
+        ],
+      },
       // The end-to-end tests of the shared components (web/e2e/components.spec.ts) run against the Vite development
       // server and open this page, for what the end-to-end tests of the feature pages do not reach. Nothing of it is in
       // the built application.
@@ -68,7 +89,15 @@ export function createAppRouter(
       return returnPath(router, to.query.redirect)
     }
 
-    return to.meta.public || session.isSignedIn.value ? true : toSignIn(to)
+    if (to.meta.public) {
+      return true
+    }
+    if (!session.isSignedIn.value) {
+      return toSignIn(to)
+    }
+
+    // The server refuses the requests of such a page too; there is nothing on it to show.
+    return to.meta.admin && !session.user.value?.is_admin ? { name: 'home' } : true
   })
 
   return router

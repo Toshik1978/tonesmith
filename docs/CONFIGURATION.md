@@ -20,10 +20,11 @@ The rules that matter when deploying:
 
 ## Settings
 
-A duration is written like `336h`, `15m` or `30s`. `INVITE_TTL` and `RESET_LINK_TTL` are read and checked at start,
-and nothing uses them yet. The administrators are those for whom
-[`admin setup-link`](DEPLOYMENT.md#the-first-administrator) prints a link. The encryption keys are checked against the
-database too.
+A duration is written like `336h`, `15m` or `30s`. `INVITE_TTL` applies to the invites that an administrator issues
+([Accounts](AUTHENTICATION.md#accounts)), `RESET_LINK_TTL` to reset links, theirs and those that
+[`admin reset-link`](DEPLOYMENT.md#a-forgotten-password) prints. The administrators are those for whom
+[`admin setup-link`](DEPLOYMENT.md#the-first-administrator) prints a link, and who may use the operations for
+administrators. The encryption keys are checked against the database too.
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|

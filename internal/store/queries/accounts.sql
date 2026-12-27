@@ -73,6 +73,10 @@ VALUES ($1, $2, $3, 'active', $4);
 -- name: GetUserByID :one
 SELECT * FROM users WHERE id = $1;
 
+-- name: GetUserByEmail :one
+-- GetUserByEmail returns the account of an email, disabled or not, ignoring case.
+SELECT * FROM users WHERE lower(email) = lower($1);
+
 -- name: CountUsersByEmail :one
 -- CountUsersByEmail tells whether an email has an account, ignoring case (the same rule as the unique index).
 SELECT count(*) FROM users WHERE lower(email) = lower($1);
@@ -96,10 +100,57 @@ SET revoked_at = sqlc.arg(revoked_at)::timestamptz
 WHERE purpose = $1 AND lower(email) = lower(sqlc.arg(email)::text) AND used_at IS NULL AND revoked_at IS NULL;
 
 -- name: CreateOneTimeLink :exec
--- CreateOneTimeLink stores a link for an email address by the hash of its token. The caller revokes the open link of
--- the same purpose and address first, in the same transaction.
-INSERT INTO one_time_links (id, purpose, token_hash, email, created_at, expires_at)
-VALUES ($1, $2, $3, sqlc.arg(email)::text, $4, $5);
+-- CreateOneTimeLink stores a link by the hash of its token, for an email address (setup, invite) or for a user (reset),
+-- never both. The caller revokes the open link of the same purpose and target first, in the same transaction.
+-- issued_by is null when no user issued the link.
+INSERT INTO one_time_links (id, purpose, token_hash, email, user_id, issued_by, created_at, expires_at)
+VALUES ($1, $2, $3, sqlc.narg(email), sqlc.narg(user_id), sqlc.narg(issued_by), $4, $5);
+
+-- name: RevokeUnusedResetLink :exec
+-- RevokeUnusedResetLink revokes the reset link of a user that is still unused, to make room for a new one. An expired
+-- link counts too: it would otherwise still occupy the unique index.
+UPDATE one_time_links
+SET revoked_at = sqlc.arg(revoked_at)::timestamptz
+WHERE purpose = 'reset' AND user_id = sqlc.arg(user_id)::uuid AND used_at IS NULL AND revoked_at IS NULL;
+
+-- name: RevokeUnusedLinksIssuedBy :exec
+-- RevokeUnusedLinksIssuedBy revokes every link that a user issued and that is still unused.
+UPDATE one_time_links
+SET revoked_at = sqlc.arg(revoked_at)::timestamptz
+WHERE issued_by = sqlc.arg(issued_by)::uuid AND used_at IS NULL AND revoked_at IS NULL;
+
+-- name: RevokeUnusedLinksOf :exec
+-- RevokeUnusedLinksOf revokes the unused reset link of a user and every unused link that they issued.
+UPDATE one_time_links
+SET revoked_at = sqlc.arg(revoked_at)::timestamptz
+WHERE (user_id = sqlc.arg(user_id)::uuid OR issued_by = sqlc.arg(user_id)::uuid)
+    AND used_at IS NULL AND revoked_at IS NULL;
+
+-- name: RevokeOpenResetLink :one
+-- RevokeOpenResetLink revokes the open reset link of a user (not used, not revoked, not expired at the given time) and
+-- returns its ID; with none open it returns no row.
+UPDATE one_time_links
+SET revoked_at = sqlc.arg(revoked_at)::timestamptz
+WHERE purpose = 'reset' AND user_id = sqlc.arg(user_id)::uuid AND used_at IS NULL AND revoked_at IS NULL
+    AND expires_at > sqlc.arg(revoked_at)::timestamptz
+RETURNING id;
+
+-- name: RevokeOpenInvite :one
+-- RevokeOpenInvite revokes an invite that is still open (not used, not revoked, not expired at the given time) and
+-- returns the address it was for; any other link returns no row. Of several callers, and of a caller and a completion,
+-- exactly one changes the row.
+UPDATE one_time_links
+SET revoked_at = sqlc.arg(revoked_at)::timestamptz
+WHERE id = $1 AND purpose = 'invite' AND used_at IS NULL AND revoked_at IS NULL
+    AND expires_at > sqlc.arg(revoked_at)::timestamptz
+RETURNING email::text AS email;
+
+-- name: ListOpenInvites :many
+-- ListOpenInvites returns the invites that are open at the given time, oldest first.
+SELECT id, email::text AS email, created_at, expires_at
+FROM one_time_links
+WHERE purpose = 'invite' AND used_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(now)::timestamptz
+ORDER BY created_at, id;
 
 -- name: GetOneTimeLinkByTokenHash :one
 -- GetOneTimeLinkByTokenHash returns the link whatever its state; the caller judges it against its clock.
@@ -111,3 +162,58 @@ SELECT * FROM one_time_links WHERE token_hash = $1;
 UPDATE one_time_links
 SET used_at = sqlc.arg(used_at)::timestamptz
 WHERE id = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(used_at)::timestamptz;
+
+-- name: LockUser :one
+-- LockUser returns a user and locks their row until the transaction ends. Every change of an account takes this lock
+-- first, before the user's sessions, links and credentials, so changes of one account run one after another. The lock
+-- leaves the key free: rows that merely refer to the user, such as a link they issued, do not wait for it.
+SELECT * FROM users WHERE id = $1 FOR NO KEY UPDATE;
+
+-- name: UpsertPasswordCredential :exec
+-- UpsertPasswordCredential sets a user's password hash, whether or not they had a password.
+INSERT INTO password_credentials (user_id, hash, updated_at)
+VALUES ($1, $2, $3)
+ON CONFLICT (user_id) DO UPDATE SET hash = EXCLUDED.hash, updated_at = EXCLUDED.updated_at;
+
+-- name: DeleteSessionsForUser :exec
+-- DeleteSessionsForUser ends every session of a user.
+DELETE FROM sessions WHERE user_id = $1;
+
+-- name: ListUsers :many
+-- ListUsers returns every user, disabled ones included, oldest first, each with the end of their reset link that is
+-- open at the given time (not used, not revoked, not expired), if any. A unique index keeps at most one unused reset
+-- link per user, so no user is returned twice.
+SELECT sqlc.embed(users), one_time_links.expires_at AS reset_link_expires_at
+FROM users
+LEFT JOIN one_time_links ON one_time_links.user_id = users.id AND one_time_links.purpose = 'reset'
+    AND one_time_links.used_at IS NULL AND one_time_links.revoked_at IS NULL
+    AND one_time_links.expires_at > sqlc.arg(now)::timestamptz
+ORDER BY users.created_at, users.id;
+
+-- name: LockUsersByEmails :many
+-- LockUsersByEmails returns the users, disabled ones included, who have one of the addresses, and locks their rows until
+-- the transaction ends, in ID order so that concurrent callers cannot deadlock. Called with the configured
+-- administrator addresses before one of them is disabled or deleted, it makes such changes run one after another: of two
+-- that race, the later one waits and then sees what the earlier one left.
+SELECT id, status FROM users
+WHERE email = ANY (@emails::text[])
+ORDER BY id
+FOR NO KEY UPDATE;
+
+-- name: SetUserStatus :exec
+-- SetUserStatus enables or disables a user. The caller has locked the user's row and ends what a disabled user may not
+-- keep.
+UPDATE users SET status = $2 WHERE id = $1;
+
+-- name: DeleteUser :exec
+-- DeleteUser deletes a user and, through the cascading references, everything they own and the links they issued.
+-- Security events stay, with the reference to the user emptied.
+DELETE FROM users WHERE id = $1;
+
+-- name: DeleteOneTimeLinksForEmail :exec
+-- DeleteOneTimeLinksForEmail removes every setup link and invite for the address, whatever its state.
+DELETE FROM one_time_links WHERE lower(email) = lower(sqlc.arg(email)::text);
+
+-- name: DeleteRecordedRefusal :exec
+-- DeleteRecordedRefusal forgets that a refusal of the subject is on record.
+DELETE FROM recorded_refusals WHERE subject = $1;

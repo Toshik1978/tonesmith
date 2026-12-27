@@ -27,6 +27,16 @@ func (q *Queries) DeleteSecurityEventsBefore(ctx context.Context, cutoff time.Ti
 	return result.RowsAffected(), nil
 }
 
+const forgetTargetEmail = `-- name: ForgetTargetEmail :exec
+UPDATE security_events SET target_email = NULL WHERE target_email = $1::text
+`
+
+// ForgetTargetEmail empties the address in every event that names a person by it. The events stay.
+func (q *Queries) ForgetTargetEmail(ctx context.Context, email string) error {
+	_, err := q.db.Exec(ctx, forgetTargetEmail, email)
+	return err
+}
+
 const insertSecurityEvent = `-- name: InsertSecurityEvent :exec
 INSERT INTO security_events (
     id, occurred_at, kind, actor_user_id, target_user_id, target_email, ip, correlation_id, detail

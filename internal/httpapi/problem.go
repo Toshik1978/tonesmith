@@ -12,6 +12,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/store"
 )
 
 // problemContentType is the media type of every error response (RFC 9457).
@@ -46,6 +47,8 @@ const (
 	codeWeakPassword         = "weak_password"
 	codeInvalidDisplayName   = "invalid_display_name"
 	codeEmailTaken           = "email_taken"
+	codeLastAdmin            = "last_admin"
+	codeOwnAccount           = "own_account"
 )
 
 // retryAfterBusy is the Retry-After, in seconds, of the answer to a password that got no turn. Passwords take turns of
@@ -92,12 +95,25 @@ func newProblem(ctx context.Context, status int, code, detail string) gen.Proble
 	return problem
 }
 
+// conflict is the 409 answer of an operation, components/responses/Conflict of the contract.
+func conflict(ctx context.Context, code, detail string) gen.ConflictApplicationProblemPlusJSONResponse {
+	return gen.ConflictApplicationProblemPlusJSONResponse(newProblem(ctx, http.StatusConflict, code, detail))
+}
+
+// unauthenticated is the problem for a request that has no session.
+func unauthenticated(ctx context.Context) gen.Problem {
+	return newProblem(ctx, http.StatusUnauthorized, codeUnauthenticated, "Sign in to continue.")
+}
+
 // operationErrorHandler handles an error that an operation returned, or that sending its response raised. The
 // error is logged and answered with a 500 problem that reveals nothing about the failure. When the response has
 // already started, as when a streamed body fails half-way, a problem can no longer be sent: the error is logged
 // and the response aborted with [http.ErrAbortHandler], so the client sees an incomplete response instead of one
 // that looks whole. A request that the client abandoned (see [clientAbandoned]) is answered in the same way, but its
 // error is logged at debug level only.
+//
+// A user whose account was deleted while their request ran ([store.ErrUserGone]) has no session any more, so the answer
+// is the 401 that their next request would get. That is no failure and is not logged.
 //
 // A password that got no turn to be checked or hashed ([auth.ErrBusy]) is a 503 that asks to try again. It is not
 // logged, as anybody can cause it, unless the attempt stayed counted ([auth.ErrAttemptStillCounted]): that is a
@@ -109,6 +125,12 @@ func operationErrorHandler(logger *slog.Logger) func(w http.ResponseWriter, r *h
 				slog.String("error", err.Error()), slog.Bool("response_started", true))
 
 			panic(http.ErrAbortHandler)
+		}
+
+		if errors.Is(err, store.ErrUserGone) {
+			sendProblem(w, unauthenticated(r.Context()))
+
+			return
 		}
 
 		if errors.Is(err, auth.ErrBusy) {

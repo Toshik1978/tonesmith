@@ -18,8 +18,8 @@ generator of guitar rigs, and your own notes, in one place that you run yourself
 The project is at its start. What runs today is the platform the features are built on: a Go service with its database
 migrations, health probes, metrics and structured logs, an API described by OpenAPI, and the shell of the web app with a
 light and a dark theme. Accounts are being built: the administrator that the configuration names sets up their account
-with a setup link, signs in and signs out. There are no other accounts yet. The features above are not built yet; the
-[roadmap](docs/ROADMAP.md) lists them.
+with a setup link, signs in and signs out, and under Settings invites others, resets their passwords and disables or
+deletes accounts. The features above are not built yet; the [roadmap](docs/ROADMAP.md) lists them.
 
 What holds for all of them is in the [constitution](.specify/memory/constitution.md). In short: your files stay private
 to you, external catalogues are linked to and not copied, and what an AI made is marked as such.

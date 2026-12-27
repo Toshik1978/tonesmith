@@ -182,6 +182,31 @@ The link is a credential. It is valid for 24 hours, printing another one for the
 working when the address leaves `ADMIN_EMAILS`. The command exits 2 when the address is not listed there, and 1 when an
 account with that address exists or the database or its schema is not usable.
 
+### Other people
+
+There is no open sign-up. Sign in as an administrator and open **Settings**, **Users** in the account menu: invite a
+person by their address, copy the link, which is shown only once, and pass it on; ToneSmith sends no email. There you also
+give a new password with a reset link, end sessions, and disable or delete accounts
+([Managing accounts](AUTHENTICATION.md#managing-accounts)).
+
+### A forgotten password
+
+An administrator issues, under **Settings**, **Users**, or the operator prints, a one-time link with which the holder of an account sets a new
+password. The operator's command is:
+
+```bash
+docker compose exec tonesmith /tonesmith admin reset-link --email admin@example.com
+```
+
+It works for any account, and like `setup-link` it runs while the service runs, applies no migrations and writes the
+link, and only the link, to stdout. Hand the link to the person whose account it is: whoever opens it chooses the
+password of that account. Completing it ends every session of the account and signs that browser in.
+
+The link is a credential like the setup link. It works once, for `RESET_LINK_TTL`
+([Settings](CONFIGURATION.md#settings), 24 hours by default), and printing another one for the account revokes it. A
+disabled account gets a link too, which works only once the account is enabled. The command exits 2 when `--email` is
+missing or a setting is wrong, and 1 when no account has that address or the database or its schema is not usable.
+
 ### Back up
 
 The database holds everything. Write a dump under another name until it is complete, so that one that broke off is never

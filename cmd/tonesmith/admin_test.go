@@ -23,7 +23,7 @@ const (
 )
 
 // executeAdmin runs the admin subcommand with the variables of env set in the process and returns its exit code, stdout
-// and stderr. The link that a successful setup-link prints is the one secret the command returns by
+// and stderr. The link that a successful setup-link or reset-link prints is the one secret the command returns by
 // design: its token is allowed on that stdout and nowhere else.
 func executeAdmin(t *testing.T, env map[string]string, args ...string) (int, string, string) {
 	t.Helper()
@@ -35,7 +35,7 @@ func executeAdmin(t *testing.T, env map[string]string, args ...string) (int, str
 	root := newRootCommand(buildinfo.Info{}, testAssets(), "")
 	code := run(context.Background(), root, append([]string{"admin"}, args...), stdout, stderr)
 
-	if len(args) > 0 && args[0] == "setup-link" && code == exitOK {
+	if len(args) > 0 && (args[0] == "setup-link" || args[0] == "reset-link") && code == exitOK {
 		if _, token, found := strings.Cut(strings.TrimSpace(stdout.String()), "#"); found && token != "" {
 			stdout.AllowReturned(t, token)
 		}
@@ -65,14 +65,14 @@ func linksOn(pool *pgxpool.Pool) *accounts.Links {
 	})
 }
 
-// tokenOf returns the token in the setup link that a successful command printed, after checking that stdout holds
+// tokenOf returns the token in the link that a successful command printed, after checking that stdout holds
 // that link and a newline and nothing else.
 func tokenOf(t *testing.T, stdout string) string {
 	t.Helper()
 
 	url := strings.TrimSuffix(stdout, "\n")
 	if !strings.HasPrefix(url, setupLinkStart) || strings.Count(stdout, "\n") != 1 {
-		t.Fatalf("stdout = %q, want exactly the setup link followed by a newline", stdout)
+		t.Fatalf("stdout = %q, want exactly the link followed by a newline", stdout)
 	}
 
 	token := strings.TrimPrefix(url, setupLinkStart)
@@ -273,12 +273,15 @@ func TestAdminUsageErrorsExitWithCode2(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string][]string{
-		"no subcommand":      {},
-		"unknown subcommand": {"frobnicate"},
-		"missing email":      {"setup-link"},
-		"empty email":        {"setup-link", "--email", ""},
-		"extra argument":     {"setup-link", "--email", "admin@example.com", "extra"},
-		"unknown flag":       {"setup-link", "--email", "admin@example.com", "--bogus"},
+		"no subcommand":       {},
+		"unknown subcommand":  {"frobnicate"},
+		"missing email":       {"setup-link"},
+		"empty email":         {"setup-link", "--email", ""},
+		"extra argument":      {"setup-link", "--email", "admin@example.com", "extra"},
+		"unknown flag":        {"setup-link", "--email", "admin@example.com", "--bogus"},
+		"reset without email": {"reset-link"},
+		"reset empty email":   {"reset-link", "--email", ""},
+		"reset extra":         {"reset-link", "--email", "member@example.com", "extra"},
 	}
 
 	for name, args := range tests {

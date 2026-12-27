@@ -29,9 +29,11 @@ tags:
   - name: auth
     description: Signing in and out.
   - name: links
-    description: The one-time link that sets up the account of an administrator.
+    description: The one-time links that set up the first account, accept an invite or reset a password.
   - name: me
     description: The signed-in user's own account.
+  - name: admin
+    description: What administrators do to users, invites and reset links.
 
 paths:
   /healthz/live:
@@ -152,7 +154,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/CompleteLinkRequest" }
       responses:
-        "204": { description: Account created; signed in }
+        "204": { description: Account created or password reset; signed in }
         "409": { $ref: "#/components/responses/Conflict" }
         "410": { $ref: "#/components/responses/Problem" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
@@ -174,6 +176,158 @@ paths:
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /api/v1/admin/users:
+    get:
+      tags: [admin]
+      operationId: adminListUsers
+      summary: List the users and the open invites
+      responses:
+        "200":
+          description: Users and pending invites
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUserList" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/users/{id}:
+    delete:
+      tags: [admin]
+      operationId: adminDeleteUser
+      summary: Delete a user
+      description: >
+        For the administrator's own account it is 409 own_account. The last administrator with an active account is
+        409 last_admin.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: Deleted with all owned data }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/users/{id}/status:
+    put:
+      tags: [admin]
+      operationId: adminSetUserStatus
+      summary: Enable or disable a user
+      description: >
+        Disabling or enabling the administrator's own account is 409 own_account, and disabling the last administrator with an
+        active account is 409 last_admin.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserStatusWrite" }
+      responses:
+        "204": { description: Changed; disabling ends all sessions }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/users/{id}/reset-link:
+    post:
+      tags: [admin]
+      operationId: adminIssueResetLink
+      summary: Issue a link that resets a password
+      description: >
+        The link revokes the open reset link of the user, if any. For the administrator's own account it is 409
+        own_account: they change their password in their settings.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "201":
+          description: Link shown once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IssuedLink" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [admin]
+      operationId: adminRevokeResetLink
+      summary: Revoke the open reset link of a user
+      description: Revokes the user's open reset link, if any, and records a reset_link_revoked security event for it; with none open nothing changes and nothing is recorded.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: Revoked (or none open) }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/users/{id}/sessions:
+    delete:
+      tags: [admin]
+      operationId: adminEndUserSessions
+      summary: End every session of a user
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: All sessions ended }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/invites:
+    post:
+      tags: [admin]
+      operationId: adminCreateInvite
+      summary: Invite a user
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InviteWrite" }
+      responses:
+        "201":
+          description: Link shown once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IssuedLink" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/invites/{id}:
+    delete:
+      tags: [admin]
+      operationId: adminRevokeInvite
+      summary: Revoke an invite
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
 components:
   securitySchemes:
     session:
@@ -181,6 +335,12 @@ components:
       in: cookie
       name: __Host-tonesmith_session
   parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      description: The id of the user or invite that the path names.
+      schema: { type: string, format: uuid }
     ExpectedUser:
       name: ToneSmith-Expected-User
       in: header
@@ -211,7 +371,7 @@ components:
         409: the request conflicts with the state of the service, and nothing was changed; Problem.code says which
         conflict. Every operation that answers it takes the header ToneSmith-Expected-User and answers
         other_user_signed_in when the header names another user than the one signed in. An operation may also answer
-        conflicts of its own here, such as signed_in or email_taken.
+        conflicts of its own here, such as signed_in, email_taken, last_admin or own_account.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -219,6 +379,13 @@ components:
       description: >
         401 unauthenticated: the request carries no valid session; the session expired, ended or was never there.
         Every operation that needs a session can answer it.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Forbidden:
+      description: >
+        403 forbidden: the operation is for administrators, and the signed-in user is none. Under this status an
+        operation also answers cross_site_request for a request from another site, which info describes.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -252,12 +419,14 @@ components:
             - invalid_credentials
             - invalid_display_name
             - invalid_request
+            - last_admin
             - link_gone
             - method_not_allowed
             - misdirected_request
             - not_found
             - not_ready
             - other_user_signed_in
+            - own_account
             - request_too_large
             - signed_in
             - throttled
@@ -303,8 +472,15 @@ components:
       required: [id, purpose, email, expires_at]
       properties:
         id: { type: string, format: uuid }
-        purpose: { type: string, enum: [setup] }
+        purpose: { type: string, enum: [setup, invite, reset] }
         email: { type: string }
+        expires_at: { type: string, format: date-time }
+    IssuedLink:
+      type: object
+      required: [id, url, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string, description: Shown once; contains the token in the fragment }
         expires_at: { type: string, format: date-time }
     CompleteLinkRequest:
       type: object
@@ -312,7 +488,7 @@ components:
       required: [token, password]
       properties:
         token: { type: string, minLength: 43, maxLength: 64 }
-        display_name: { type: string, minLength: 1, maxLength: 80, description: Required for setup }
+        display_name: { type: string, minLength: 1, maxLength: 80, description: Required for setup and invite }
         password: { type: string, minLength: 12, maxLength: 256 }
     Me:
       type: object
@@ -323,3 +499,46 @@ components:
         display_name: { type: string }
         is_admin: { type: boolean }
         created_at: { type: string, format: date-time }
+    AdminUser:
+      type: object
+      required: [id, email, display_name, status, is_admin, created_at, reset_link_expires_at]
+      description: Account metadata only.
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        display_name: { type: string }
+        status: { type: string, enum: [active, disabled] }
+        is_admin: { type: boolean }
+        created_at: { type: string, format: date-time }
+        last_sign_in_at: { type: string, format: date-time, nullable: true }
+        reset_link_expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the user's open reset link ends; null when none is open
+    AdminUserList:
+      type: object
+      required: [users, invites]
+      properties:
+        users: { type: array, items: { $ref: "#/components/schemas/AdminUser" } }
+        invites: { type: array, items: { $ref: "#/components/schemas/Invite" } }
+    UserStatusWrite:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [active, disabled] }
+    InviteWrite:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+    Invite:
+      type: object
+      required: [id, email, created_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
