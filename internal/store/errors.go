@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -46,10 +47,45 @@ func SQLState(err error) string {
 	return ""
 }
 
+// ErrUserGone is returned by a transaction that stores something of, or by, a user who no longer exists: the account
+// was deleted after the request was let in. Nothing is stored then.
+var ErrUserGone = errors.New("store: the user no longer exists")
+
+// referencesUser reports whether the foreign key constraint is one that refers to a user. A test compares the names
+// with the schema.
+func referencesUser(constraint string) bool {
+	switch constraint {
+	case "password_credentials_user_id_fkey",
+		"one_time_links_user_id_fkey",
+		"one_time_links_issued_by_fkey",
+		"sessions_user_id_fkey",
+		"settings_user_id_fkey",
+		"settings_updated_by_fkey",
+		"external_identities_user_id_fkey",
+		"authenticators_user_id_fkey",
+		"recovery_codes_user_id_fkey",
+		"started_sign_ins_user_id_fkey",
+		"passkeys_user_id_fkey":
+		return true
+	default:
+		return false
+	}
+}
+
 // isConflict reports whether err, or an error it wraps, says that PostgreSQL ended a transaction because of another
 // one that ran at the same time. The transaction changed nothing, and may well succeed when it is run again.
 func isConflict(err error) bool {
 	pgErr, ok := errors.AsType[*pgconn.PgError](err)
 
 	return ok && (pgErr.Code == deadlockDetectedCode || pgErr.Code == serializationFailureCode)
+}
+
+// withUserGone returns err, as an [ErrUserGone] too when it is a reference to a user who does not exist.
+func withUserGone(err error) error {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+	if ok && pgErr.Code == foreignKeyViolationCode && referencesUser(pgErr.ConstraintName) {
+		return fmt.Errorf("%w: %w", ErrUserGone, err)
+	}
+
+	return err
 }

@@ -98,8 +98,9 @@ Each decision says what was chosen, why, and what was not. Versions are those th
 ## Settings
 
 - **Decision**: A registry in code declares each setting (key or key pattern, scope, type, limits, default, whether
-  secret or internal); one table stores the values. Other packages attach guards, which may refuse a change, and
-  effects, which run in its transaction.
+  secret or internal, and optionally a rule for a text with a form of its own); one table stores the values. Other
+  packages attach guards, which may refuse a change, and effects, which run in its transaction. The mechanism is
+  complete on purpose, although the accounts use only part of it.
 - **Rationale**: Principle IV splits instance and user settings; a declaration gives validation, API, encryption and
   export at once.
 - **Alternatives**: A column per setting (a migration for each); a schema of JSON documents (validation twice).

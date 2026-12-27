@@ -9,6 +9,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Toshik1978/tonesmith/internal/store"
@@ -264,6 +265,117 @@ func TestATransactionIsRepeatedForAConflictOnlyAndNotForever(t *testing.T) {
 		})
 		if !errors.Is(err, tc.err) || runs != tc.want {
 			t.Errorf("%s: %v after %d runs, want the error after %d", name, err, runs, tc.want)
+		}
+	}
+}
+
+// Every run is overtaken by a real change, so the conflict never goes away: after the last attempt it is reported.
+func TestARealConflictThatStaysIsReportedAfterTheLastAttempt(t *testing.T) {
+	t.Parallel()
+
+	pool := testutil.MigratedPool(t)
+	createPlayers(t, pool)
+
+	id := insertPlayer(t, pool, "Ada")
+	rename := "UPDATE players SET name = name || '!' WHERE id = $1"
+	runs := 0
+
+	err := store.NewDB(pool).InSnapshot(t.Context(), func(tx store.Tx) error {
+		runs++
+
+		var name string
+		if err := tx.QueryRow(t.Context(), "SELECT name FROM players WHERE id = $1", id).Scan(&name); err != nil {
+			return fmt.Errorf("reading the player: %w", err)
+		}
+
+		if _, err := pool.Exec(t.Context(), rename, id); err != nil {
+			return fmt.Errorf("renaming the player meanwhile: %w", err)
+		}
+
+		if _, err := tx.Exec(t.Context(), rename, id); err != nil {
+			return fmt.Errorf("renaming the player: %w", err)
+		}
+
+		return nil
+	})
+
+	if got := store.SQLState(err); got != "40001" || runs != 3 {
+		t.Errorf("error %v after %d runs, want a serialization failure after 3", err, runs)
+	}
+}
+
+// What a transaction stores of a user who was deleted meanwhile is refused, and the error says why.
+func TestStoringSomethingOfADeletedUserSaysThatTheUserIsGone(t *testing.T) {
+	t.Parallel()
+
+	pool := testutil.MigratedPool(t)
+	db := store.NewDB(pool)
+
+	runners := map[string]func(context.Context, func(store.Tx) error) error{
+		"InTx": db.InTx, "InSnapshot": db.InSnapshot,
+	}
+
+	for name, run := range runners {
+		user := newUser(t, pool)
+		if _, err := pool.Exec(t.Context(), "DELETE FROM users WHERE id = $1", user); err != nil {
+			t.Fatalf("deleting the user: %v", err)
+		}
+
+		err := run(t.Context(), func(tx store.Tx) error {
+			_, err := tx.Exec(t.Context(),
+				`INSERT INTO password_credentials (user_id, hash, updated_at) VALUES ($1, 'hash', $2)`,
+				user, schemaNow())
+			if err != nil {
+				return fmt.Errorf("storing the password: %w", err)
+			}
+
+			return nil
+		})
+
+		// The violation stays readable beneath the new error.
+		if !errors.Is(err, store.ErrUserGone) ||
+			!store.IsForeignKeyViolation(err, "password_credentials_user_id_fkey") {
+			t.Errorf("%s: %v, want that the user is gone, and the violation", name, err)
+		}
+	}
+}
+
+// Every foreign key that refers to a user says that the user is gone; no other one does. The names are read from the
+// schema, so a reference that a later migration adds cannot be forgotten.
+func TestAReferenceToAUserWhoIsGoneIsReportedAsSuch(t *testing.T) {
+	t.Parallel()
+
+	pool := testutil.MigratedPool(t)
+	db := store.NewDB(pool)
+
+	rows, err := pool.Query(t.Context(), `SELECT conname, confrelid = 'users'::regclass FROM pg_constraint
+		WHERE contype = 'f' ORDER BY conname`)
+	if err != nil {
+		t.Fatalf("reading the foreign keys: %v", err)
+	}
+
+	refersToUser := map[string]bool{}
+
+	var (
+		name   string
+		toUser bool
+	)
+
+	_, err = pgx.ForEachRow(rows, []any{&name, &toUser}, func() error {
+		refersToUser[name] = toUser
+
+		return nil
+	})
+	if err != nil || len(refersToUser) == 0 {
+		t.Fatalf("reading the foreign keys: %d found, %v", len(refersToUser), err)
+	}
+
+	for constraint, want := range refersToUser {
+		err := db.InTx(t.Context(), func(store.Tx) error {
+			return &pgconn.PgError{Code: "23503", ConstraintName: constraint}
+		})
+		if got := errors.Is(err, store.ErrUserGone); got != want {
+			t.Errorf("%s: user gone = %t, want %t", constraint, got, want)
 		}
 	}
 }

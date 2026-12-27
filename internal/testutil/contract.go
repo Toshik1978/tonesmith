@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -39,6 +41,7 @@ const uuidPattern = openapi3.FormatOfStringForUUIDOfRFC9562
 //nolint:gochecknoglobals // A process-wide once is the point: parsing the document for every test is wasteful.
 var loadedSpec struct {
 	once   sync.Once
+	doc    *openapi3.T
 	router routers.Router
 	err    error
 }
@@ -55,9 +58,10 @@ var loadedSpec struct {
 // every hop is validated and returned. Security schemes are not enforced here (a missing or present session cookie
 // never fails validation): authentication belongs to the tests of the handlers.
 //
-// Every exchange feeds the package's leak audit (see [RunWithLeakAudit]): the cookies a request sends and the
-// strings its JSON body holds under secret-looking keys are registered as secrets, and every response is recorded. A
-// secret that a response legitimately returns is allowed in it with [AllowReturned].
+// Every exchange feeds the package's leak audit (see [RunWithLeakAudit]): the cookies and the token of the external
+// login that a request sends, and the strings its JSON body holds under secret-looking keys, are registered as secrets,
+// and every response is recorded. The secrets that the document says a response shows once (see documentedReturns) are
+// allowed in its body alone; any other that a response legitimately returns is allowed with [AllowReturned].
 type Contract struct {
 	tb     testing.TB
 	server *httptest.Server
@@ -270,9 +274,12 @@ func (c *Contract) do(req *http.Request, checkRequest bool) *http.Response {
 	_ = resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(responseBody))
 
-	if err := c.audit.recordResponse(c.tb.Name(), resp); err != nil {
-		c.tb.Fatalf("contract: %v", err)
+	var operation *openapi3.Operation
+	if routeErr == nil {
+		operation = route.Operation
 	}
+
+	c.recordReceived(operation, resp, responseBody)
 
 	if routeErr == nil {
 		c.checkResponse(input, resp, responseBody)
@@ -295,15 +302,21 @@ func jarURLOf(req *http.Request) *url.URL {
 }
 
 // registerSent registers with the leak audit the secrets req carries: the value of every cookie it sends, from
-// the jar or set by the test, and every string its JSON body holds under a key that looks secret (password,
-// token, client_secret, ...), the same keys the log redaction hides. Values too short to audit are skipped: they
-// belong to requests that test the refusal of a too-short password. What else a request carries is registered by the
-// test that sends it, when it is the content of a user: see [RegisterUserContent].
+// the jar or set by the test, the token of the external login in its header, and every string that its query or its
+// JSON body holds under a name that looks secret (see secretName). Values too short to audit are skipped: they belong
+// to requests that test the refusal of a too-short password. What else a request carries is registered by the test that
+// sends it, when it is the content of a user: see [RegisterUserContent].
 func (c *Contract) registerSent(req *http.Request, body []byte) {
-	var values []string
+	values := []string{req.Header.Get("Cf-Access-Jwt-Assertion")}
 
 	for _, cookie := range slices.Concat(c.client.Jar.Cookies(jarURLOf(req)), req.Cookies()) {
 		values = append(values, cookie.Value)
+	}
+
+	for name, parameters := range req.URL.Query() {
+		if secretName(name) {
+			values = append(values, parameters...)
+		}
 	}
 
 	var decoded any
@@ -312,6 +325,32 @@ func (c *Contract) registerSent(req *http.Request, body []byte) {
 	}
 
 	c.audit.registerAuditable(c.tb.Name(), values)
+}
+
+// recordReceived records resp, the response of operation (nil when the document lacks it), with the leak audit. The
+// secrets the document says the response shows are registered and allowed where it shows them alone. One that the audit
+// cannot search for, because it is missing, too short or not where the document puts it, fails the test: it would
+// otherwise never be looked for.
+func (c *Contract) recordReceived(operation *openapi3.Operation, resp *http.Response, body []byte) {
+	c.tb.Helper()
+
+	if err := c.audit.recordResponse(c.tb.Name(), resp); err != nil {
+		c.tb.Fatalf("contract: %v", err)
+	}
+
+	if operation == nil {
+		return
+	}
+
+	part, values, err := documentedReturns(operation, resp, body)
+	if err == nil {
+		err = c.audit.registerReturned(c.tb.Name(), resp, part, values)
+	}
+
+	if err != nil {
+		c.tb.Errorf("contract: the response of operation %s (status %d) does not show its secret as documented: %v",
+			operation.OperationID, resp.StatusCode, err)
+	}
 }
 
 // resolve points a request that has only a path at the served handler and adds the headers of [WithOrigin].
@@ -384,14 +423,74 @@ func (c *Contract) checkResponse(input *openapi3filter.RequestValidationInput, r
 	}
 }
 
-// sensitiveStrings returns every string in a decoded JSON value that sits under an object key that looks secret.
+// ContractOperation is an operation of api/openapi.yaml.
+type ContractOperation struct {
+	// ID is the operationId of the document, as written there (getVersion, not the generated GetVersion).
+	ID string
+	// Method and Path locate the operation, as the document writes them.
+	Method, Path string
+	// NeedsSession tells whether the operation has a security requirement: its own or the document's, rather than
+	// opting out with an empty list.
+	NeedsSession bool
+}
+
+// ContractOperations returns every operation of api/openapi.yaml, read from disk, not from the generated embedded
+// copy, which renames operation IDs, ordered by path and method.
+func ContractOperations(tb testing.TB) []ContractOperation {
+	tb.Helper()
+
+	loadedSpec.once.Do(loadSpec)
+
+	if loadedSpec.err != nil {
+		tb.Fatalf("contract: %v", loadedSpec.err)
+	}
+
+	return operationsOf(loadedSpec.doc)
+}
+
+// operationsOf returns the operations of doc, ordered by path and method.
+func operationsOf(doc *openapi3.T) []ContractOperation {
+	var operations []ContractOperation
+
+	for path, item := range doc.Paths.Map() {
+		for method, operation := range item.Operations() {
+			requirements := doc.Security
+			if operation.Security != nil {
+				requirements = *operation.Security
+			}
+
+			operations = append(operations, ContractOperation{
+				ID:           operation.OperationID,
+				Method:       method,
+				Path:         path,
+				NeedsSession: len(requirements) > 0,
+			})
+		}
+	}
+
+	slices.SortFunc(operations, func(a, b ContractOperation) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Method, b.Method))
+	})
+
+	return operations
+}
+
+// secretName reports whether a field of a request body or a parameter of its query with this name carries a secret:
+// the names the log redaction hides (password, token, client_secret, ...), "code", which carries a recovery code or the
+// authorization code of a provider, and "state", which binds the answer of a provider to the sign-in that asked.
+func secretName(name string) bool {
+	return name == "code" || name == "state" || observability.SensitiveKey(name)
+}
+
+// sensitiveStrings returns every string in a decoded JSON value that sits under an object key that looks secret (see
+// secretName).
 func sensitiveStrings(value any) []string {
 	var found []string
 
 	switch v := value.(type) {
 	case map[string]any:
 		for key, field := range v {
-			if text, ok := field.(string); ok && observability.SensitiveKey(key) {
+			if text, ok := field.(string); ok && secretName(key) {
 				found = append(found, text)
 
 				continue
@@ -406,6 +505,71 @@ func sensitiveStrings(value any) []string {
 	}
 
 	return found
+}
+
+// documentedReturns returns the secrets that the document says resp, the answer of operation, shows, and the part that
+// shows them: the token in the fragment of the url of an IssuedLink, the key of an AuthenticatorSetup, also as its QR
+// code, and the codes of RecoveryCodes, in the body; and the state of the flow in the Location of the redirect of
+// startOidc to the provider. A secret that is not there is returned empty, but for the state: the other redirects of
+// startOidc, which lead back into the application, have none.
+func documentedReturns(operation *openapi3.Operation, resp *http.Response, body []byte) (outputPart, []string, error) {
+	if operation.OperationID == "startOidc" && resp.StatusCode == http.StatusFound {
+		location, err := url.Parse(resp.Header.Get("Location"))
+		if err != nil {
+			return responseLocation, nil, errors.New("its Location is no address")
+		}
+
+		if state := location.Query().Get("state"); state != "" {
+			return responseLocation, []string{state}, nil
+		}
+
+		return responseLocation, nil, nil
+	}
+
+	var shown struct {
+		URL    string   `json:"url"`
+		Key    string   `json:"key"`
+		QRCode string   `json:"qr_code"` //nolint:tagliatelle // The name of the document.
+		Codes  []string `json:"codes"`
+	}
+
+	// A body that is no such object leaves the fields empty, which fails like a missing secret.
+	_ = json.Unmarshal(body, &shown)
+
+	switch returnedSchema(operation, resp.StatusCode) {
+	case "IssuedLink":
+		_, token, _ := strings.Cut(shown.URL, "#")
+
+		return responseBody, []string{token}, nil
+	case "AuthenticatorSetup":
+		return responseBody, []string{shown.Key, shown.QRCode}, nil
+	case "RecoveryCodes":
+		if len(shown.Codes) == 0 {
+			return responseBody, nil, errors.New("it has no recovery codes")
+		}
+
+		return responseBody, shown.Codes, nil
+	default:
+		return responseBody, nil, nil
+	}
+}
+
+// returnedSchema returns the name of the component schema of the JSON with which the document says operation answers
+// status, or "" for an answer written in place or not listed.
+func returnedSchema(operation *openapi3.Operation, status int) string {
+	response := operation.Responses.Status(status)
+	if response == nil || response.Value == nil {
+		return ""
+	}
+
+	media := response.Value.Content.Get("application/json")
+	if media == nil || media.Schema == nil {
+		return ""
+	}
+
+	name, _ := strings.CutPrefix(media.Schema.Ref, "#/components/schemas/")
+
+	return name
 }
 
 // safeMethod reports whether method is one that must not change state.
@@ -429,6 +593,7 @@ func loadSpec() {
 		return
 	}
 
+	loadedSpec.doc = doc
 	loadedSpec.router = router
 }
 

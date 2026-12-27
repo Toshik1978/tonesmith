@@ -3,19 +3,29 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 
 	"github.com/Toshik1978/tonesmith/internal/app"
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/config"
+	"github.com/Toshik1978/tonesmith/internal/jobs"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/secrets"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
@@ -25,6 +35,9 @@ const (
 	// took 13 s while the whole suite loaded the machine.
 	waitTimeout     = 60 * time.Second
 	shutdownTimeout = 2 * time.Second
+	// stopSlack is how much longer than the shutdown timeout a test allows Run to take after cancellation, for the
+	// scheduling of a busy test machine.
+	stopSlack = 500 * time.Millisecond
 )
 
 // publicHost is the host of the public URL of testConfig. The public listener answers only requests for it, which a
@@ -65,16 +78,25 @@ type running struct {
 func start(t *testing.T, cfg config.Config) *running {
 	t.Helper()
 
+	return startWithJobs(t, cfg, nil)
+}
+
+// startWithJobs is start with further background jobs.
+func startWithJobs(t *testing.T, cfg config.Config, registry *jobs.Registry) *running {
+	t.Helper()
+
 	logs := testutil.NewLogCapture(t, observability.WithCorrelation)
 
 	// Every test runs the App through here, so the secret of its configuration is registered by default.
 	testutil.RegisterSecret(t, cfg.DatabaseURL.Reveal())
+	testutil.RegisterEncryptionKeys(t, cfg.EncryptionKeys...)
 
 	a, err := app.New(cfg, app.Deps{
 		Logger: logs.Logger(),
 		Clock:  clock.RealClock{},
 		Random: clock.RealRandom{},
 		Build:  buildinfo.Info{Version: "1.2.3", Commit: "abc123", BuildTime: "2026-12-01T08:30:00Z"},
+		Jobs:   registry,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -203,6 +225,12 @@ func checkMetricsListener(t *testing.T, base string) {
 	status, body := testutil.Fetch(t, http.MethodGet, base+"/metrics")
 	if status != http.StatusOK || !strings.Contains(body, `http_requests_total{method="GET",route="/healthz/live"`) {
 		t.Errorf("metrics = %d, want 200 counting the requests served:\n%s", status, body)
+	}
+
+	for _, state := range []string{"queued", "running", "failed"} {
+		if series := `jobs{kind="cleanup_expired",state="` + state + `"} `; !strings.Contains(body, series) {
+			t.Errorf("metrics do not report %s:\n%s", series, body)
+		}
 	}
 }
 
@@ -361,6 +389,153 @@ func TestRunWaitsForThePublicListenerAloneWithMetricsDisabled(t *testing.T) {
 	}
 }
 
+// encryptionKey is a configured key whose bytes all hold fill.
+func encryptionKey(id string, fill byte) config.EncryptionKey {
+	return config.EncryptionKey{ID: id, Key: bytes.Repeat([]byte{fill}, config.EncryptionKeyLength)}
+}
+
+// runOnce starts the service with cfg, waits until it serves and stops it.
+func runOnce(t *testing.T, cfg config.Config) {
+	t.Helper()
+
+	r := start(t, cfg)
+	r.waitListening(t)
+
+	if _, err := r.stop(t); err != nil {
+		t.Fatalf("Run after cancellation = %v, want nil", err)
+	}
+}
+
+// waitRefused waits for a start that must fail and checks that it opened no listener and shows no key.
+func (r *running) waitRefused(t *testing.T, keys ...config.EncryptionKey) error {
+	t.Helper()
+
+	var err error
+
+	select {
+	case err = <-r.done:
+		r.done <- err // keep it for the cleanup
+	case <-r.app.Listening():
+		t.Fatalf("the App started listening\nlogs: %s", r.logs.String())
+	case <-time.After(waitTimeout):
+		t.Fatalf("Run did not return\nlogs: %s", r.logs.String())
+	}
+
+	if err == nil {
+		t.Fatalf("Run = nil, want a refused start\nlogs: %s", r.logs.String())
+	}
+
+	for _, started := range []string{"background jobs started", "metrics listener started", "public listener started"} {
+		if hasEntry(r.logs, started) {
+			t.Errorf("%q before the start was refused:\n%s", started, r.logs.String())
+		}
+	}
+
+	for _, key := range keys {
+		for _, form := range []string{
+			string(key.Key), base64.StdEncoding.EncodeToString(key.Key), hex.EncodeToString(key.Key),
+		} {
+			if strings.Contains(err.Error(), form) {
+				t.Errorf("the error %q shows a key", err)
+			}
+		}
+	}
+
+	return err
+}
+
+// 001/FR-049: a key that is not the one of its ID stops the start before anything is served.
+func TestRunRefusesToStartWithAWrongEncryptionKey(t *testing.T) {
+	t.Parallel()
+
+	cfg := testConfig(testutil.MigratedDatabase(t))
+	runOnce(t, cfg)
+
+	right, wrong := cfg.EncryptionKeys[0], encryptionKey("k1", 9)
+	testutil.RegisterEncryptionKeys(t, right)
+	cfg.EncryptionKeys = []config.EncryptionKey{wrong}
+
+	err := start(t, cfg).waitRefused(t, right, wrong)
+	if !errors.Is(err, secrets.ErrWrongKey) || !strings.Contains(err.Error(), `"k1"`) {
+		t.Errorf("Run = %v, want an error wrapping secrets.ErrWrongKey that names k1", err)
+	}
+}
+
+func TestRunRefusesToStartWithoutAKeyThatAStoredSecretUses(t *testing.T) {
+	t.Parallel()
+
+	cfg := testConfig(testutil.MigratedDatabase(t))
+	storeSecretUnderKey(t, cfg.DatabaseURL.Reveal(), "retired")
+
+	err := start(t, cfg).waitRefused(t, cfg.EncryptionKeys...)
+	if !errors.Is(err, secrets.ErrMissingKey) || !strings.Contains(err.Error(), `"retired"`) {
+		t.Errorf("Run = %v, want an error wrapping secrets.ErrMissingKey that names retired", err)
+	}
+}
+
+// storeSecretUnderKey stores an instance secret setting as if it had been encrypted under the key keyID.
+func storeSecretUnderKey(t *testing.T, databaseURL, keyID string) {
+	t.Helper()
+
+	conn := connect(t, databaseURL)
+
+	_, err := conn.Exec(t.Context(), `
+		INSERT INTO settings (scope, key, ciphertext, key_id, updated_at)
+		VALUES ('instance', 'oidc.example.client_secret', '\x00'::bytea, $1, now())`, keyID)
+	if err != nil {
+		t.Fatalf("storing a secret setting: %v", err)
+	}
+}
+
+// connect opens a connection to databaseURL that is closed when the test ends.
+func connect(t *testing.T, databaseURL string) *pgx.Conn {
+	t.Helper()
+
+	conn, err := pgx.Connect(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+
+	return conn
+}
+
+// A new key in front of the old one, then a restart: the first step of a rotation.
+func TestRunStartsWithANewKeyInFrontAndStoresItsCheck(t *testing.T) {
+	t.Parallel()
+
+	cfg := testConfig(testutil.MigratedDatabase(t))
+	runOnce(t, cfg)
+
+	cfg.EncryptionKeys = append([]config.EncryptionKey{encryptionKey("k2", 2)}, cfg.EncryptionKeys...)
+	runOnce(t, cfg)
+
+	var ids []string
+
+	err := connect(t, cfg.DatabaseURL.Reveal()).
+		QueryRow(t.Context(), `SELECT array_agg(key_id ORDER BY key_id) FROM key_checks`).Scan(&ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(ids, []string{"k1", "k2"}) {
+		t.Errorf("key checks stored for %v, want [k1 k2]", ids)
+	}
+}
+
+func TestRunStartsTwoInstancesAtOnce(t *testing.T) {
+	t.Parallel()
+
+	cfg := testConfig(testutil.ScratchDatabase(t))
+
+	first, second := start(t, cfg), start(t, cfg)
+
+	for _, r := range []*running{first, second} {
+		r.waitListening(t)
+	}
+}
+
 // A metrics listener that cannot bind stops the start, and what was started with it.
 func TestRunFailsAndCleansUpWhenTheMetricsAddressIsTaken(t *testing.T) {
 	t.Parallel()
@@ -385,6 +560,10 @@ func TestRunFailsAndCleansUpWhenTheMetricsAddressIsTaken(t *testing.T) {
 		}
 	case <-time.After(waitTimeout):
 		t.Fatal("Run did not return")
+	}
+
+	if !hasEntry(r.logs, "background jobs started") || !hasEntry(r.logs, "background jobs stopped") {
+		t.Errorf("the job runner was not started and stopped again:\n%s", r.logs.String())
 	}
 
 	if hasEntry(r.logs, "public listener started") || !hasEntry(r.logs, "stopped") {
@@ -419,6 +598,10 @@ func TestRunFailsAndCleansUpWhenTheListenAddressIsTaken(t *testing.T) {
 
 	if !hasEntry(r.logs, "metrics listener stopped") {
 		t.Errorf("the metrics listener was not stopped:\n%s", r.logs.String())
+	}
+
+	if !hasEntry(r.logs, "background jobs stopped") {
+		t.Errorf("the job runner was not stopped:\n%s", r.logs.String())
 	}
 }
 
@@ -577,5 +760,193 @@ func TestRunBelievesXForwardedForOnlyFromTheTrustedProxies(t *testing.T) {
 				t.Errorf("warning logged = %v, want %v:\n%s", got, tt.warns, r.logs.String())
 			}
 		})
+	}
+}
+
+// The started service runs the cleanup at once, and it removes what has expired.
+func TestRunRemovesExpiredData(t *testing.T) {
+	t.Parallel()
+
+	databaseURL := testutil.MigratedDatabase(t)
+	conn := connect(t, databaseURL)
+
+	_, err := conn.Exec(t.Context(), `
+		INSERT INTO security_events (id, occurred_at, kind)
+		VALUES ('0190d0f0-0000-7000-8000-000000000001', now() - interval '400 days', 'signed_out')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := start(t, testConfig(databaseURL))
+	r.waitListening(t)
+
+	deadline := time.Now().Add(waitTimeout)
+
+	for left := 1; left > 0; time.Sleep(50 * time.Millisecond) {
+		if err = conn.QueryRow(t.Context(), `SELECT count(*) FROM security_events`).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("the cleanup never ran in the started service\nlogs: %s", r.logs.String())
+		}
+	}
+
+	if _, err = r.stop(t); err != nil {
+		t.Errorf("Run after cancellation = %v, want nil", err)
+	}
+
+	if !hasEntry(r.logs, "background jobs started") || !hasEntry(r.logs, "background jobs stopped") {
+		t.Errorf("the job runner did not log its start and stop:\n%s", r.logs.String())
+	}
+}
+
+// waitingArgs is a job that runs until it is released, or until its context is cancelled when the worker heeds that.
+type waitingArgs struct{}
+
+func (waitingArgs) Kind() string { return "test_waiting" }
+
+type waitingWorker struct {
+	river.WorkerDefaults[waitingArgs]
+
+	ignoresCancel    bool
+	started, release chan struct{}
+}
+
+func (w *waitingWorker) Work(ctx context.Context, _ *river.Job[waitingArgs]) error {
+	w.started <- struct{}{}
+
+	cancelled := ctx.Done()
+	if w.ignoresCancel {
+		cancelled = nil
+	}
+
+	select {
+	case <-w.release:
+		return nil
+	case <-cancelled:
+		return fmt.Errorf("waiting job: %w", ctx.Err())
+	}
+}
+
+// A job that still runs when the service stops is cancelled, and the stop ends within the shutdown timeout whether
+// the job returns or not. The error names the jobs and nothing that only followed from them.
+func TestRunStopsWithinTheShutdownTimeoutWithARunningJob(t *testing.T) {
+	t.Parallel()
+
+	for name, ignoresCancel := range map[string]bool{"cancelled": false, "ignoring cancellation": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			worker := &waitingWorker{
+				ignoresCancel: ignoresCancel, started: make(chan struct{}, 1), release: make(chan struct{}),
+			}
+			registry := jobs.NewRegistry()
+
+			if err := jobs.AddWorker(registry, worker); err != nil {
+				t.Fatal(err)
+			}
+
+			registry.AddPeriodic(river.NewPeriodicJob(
+				river.PeriodicInterval(time.Hour),
+				func() (river.JobArgs, *river.InsertOpts) { return waitingArgs{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: true},
+			))
+
+			r := startWithJobs(t, testConfig(testutil.MigratedDatabase(t)), registry)
+			r.waitListening(t)
+			// Released before the cleanup of the App, which waits for Run.
+			t.Cleanup(func() { close(worker.release) })
+
+			select {
+			case <-worker.started:
+			case <-time.After(waitTimeout):
+				t.Fatalf("the job never started\nlogs: %s", r.logs.String())
+			}
+
+			took, err := r.stop(t)
+			if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "background jobs") {
+				t.Errorf("Run = %v, want an error reporting the forced stop of the jobs", err)
+			}
+
+			if err != nil && strings.Contains(err.Error(), "database pool") {
+				t.Errorf("Run = %v, want no error about the pool, which had nothing in use", err)
+			}
+
+			if took > shutdownTimeout+stopSlack {
+				t.Errorf("stopping took %v, want it within the shutdown timeout %v", took, shutdownTimeout)
+			}
+		})
+	}
+}
+
+// Once the deadline of a stop is used up, the pool is reported only when something still holds one of its connections.
+func TestClosingThePoolReportsOnlyConnectionsInUse(t *testing.T) {
+	t.Parallel()
+
+	spent, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	idle := testutil.MigratedPool(t)
+	if err := app.ClosePool(spent, idle); err != nil {
+		t.Errorf("closing an idle pool = %v, want nil", err)
+	}
+
+	busy := testutil.MigratedPool(t)
+
+	conn, err := busy.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Released before the cleanup of the pool, which waits for it.
+	t.Cleanup(conn.Release)
+
+	if err = app.ClosePool(spent, busy); !errors.Is(err, context.Canceled) {
+		t.Errorf("closing a pool with a connection in use = %v, want the error of the deadline", err)
+	}
+}
+
+// The documented setup with a separate migration step: the service runs as a role that only reads and writes data,
+// and its background jobs start, work and stop.
+func TestRunWorksUnderARoleThatOnlyReadsAndWritesData(t *testing.T) {
+	t.Parallel()
+
+	databaseURL := testutil.MigratedDatabase(t)
+	conn := connect(t, databaseURL)
+
+	_, err := conn.Exec(t.Context(), `
+		INSERT INTO security_events (id, occurred_at, kind)
+		VALUES ('0190d0f0-0000-7000-8000-000000000001', now() - interval '400 days', 'signed_out')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := start(t, testConfig(testutil.RestrictedRole(t, databaseURL)))
+	r.waitListening(t)
+
+	// The job is finished only when its row says so, which the role must be allowed to write.
+	deadline := time.Now().Add(waitTimeout)
+
+	for done := 0; done == 0; time.Sleep(50 * time.Millisecond) {
+		err = conn.QueryRow(t.Context(),
+			`SELECT count(*) FROM river_job WHERE kind = 'cleanup_expired' AND state = 'completed'`).Scan(&done)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("the cleanup never completed\nlogs: %s", r.logs.String())
+		}
+	}
+
+	if _, err = r.stop(t); err != nil {
+		t.Errorf("Run after cancellation = %v, want nil", err)
+	}
+
+	for _, entry := range r.logs.Entries() {
+		if entry["level"] != "INFO" {
+			t.Errorf("logged under the restricted role: %v", entry)
+		}
 	}
 }

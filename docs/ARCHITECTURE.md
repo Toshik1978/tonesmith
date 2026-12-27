@@ -31,13 +31,32 @@ The service does not terminate TLS; a reverse proxy in front of it does. [DEPLOY
 
 ## Start and stop
 
-The service opens the database, applies the pending migrations, starts the metrics listener and opens the public
-listener. Nothing is served before the schema is current. Instances that start together take turns on the migrations
-under a PostgreSQL advisory lock, so each migration is applied once. A schema that a newer version has migrated is
-refused.
+The service opens the database, applies the pending migrations, checks the encryption keys, starts the background jobs
+and the metrics listener, and opens the public listener. Nothing is served before the schema is current. Instances that
+start together take turns on the migrations under a PostgreSQL advisory lock, so each migration is applied once. A schema
+that a newer version has migrated is refused.
 
-On a stop, both listeners stop at the same time, and the database connections close after them. Running requests get
-`SHUTDOWN_TIMEOUT` to finish; what still runs then is abandoned.
+The check of the keys keeps, in the table `key_checks`, a known value encrypted under each configured key. The start is
+refused when a key does not decrypt the value of its ID, or when a stored secret uses a key that is not configured. Only
+a start that passes stores the value of a new key, and of instances that start together the first to store it wins.
+A start that fails later stops what it had started.
+
+On a stop, both listeners and the background jobs stop at the same time, and the database connections close after them.
+Running requests and jobs get `SHUTDOWN_TIMEOUT` to finish. Jobs that still run 5 seconds before it ends (halfway, when
+the timeout is under 10 seconds) are cancelled, so that they can return in time; what still runs at the end is abandoned.
+
+## Background jobs
+
+`internal/jobs` runs the work that no request waits for, on the River queue, which keeps it in PostgreSQL: a job survives
+a restart, a failed one is retried, and of several instances one does it.
+
+| Job | When | What it does |
+|---|---|---|
+| `cleanup_expired` | At start and every hour | Removes what has expired: sessions past their idle or absolute expiry, one-time links, sign-in flows, sign-ins that wait for a code and passkey ceremonies past theirs, sign-in throttle rows 15 minutes after both their window began and their block ended, marks of refusals whose period has ended, and security events older than 180 days. |
+
+A run of the cleanup removes each kind by itself, so a failure for one does not keep the others. It then fails as a
+whole and is tried up to five times; after that the next hour's run does the work. An attempt of a job is cancelled
+after one minute unless its worker sets another limit.
 
 ## A request
 
@@ -55,13 +74,16 @@ A request to the public listener passes these steps in this order:
    A path outside the API whose last segment has a file extension, such as a missing image, is an error too: it gets a
    404 problem, not the web app's HTML.
 9. For an operation, the request is checked against the OpenAPI document.
-10. The handler of the area answers.
+10. The access class of the operation is checked. Every operation has one, and an operation without one is not served.
+    Sessions are not checked yet, so only a public operation runs.
+11. The handler of the area answers.
 
 Steps 1 to 7 apply to the web app as well as to the API. A refusal at a later step still has the correlation ID and the
 security headers.
 
 Each area of the API is a handler type of its own in `internal/httpapi`, embedded in `server`, and holds only the
-services that its operations use. An operation of the document that no area handles fails the build.
+services that its operations use. An operation of the document that no area handles fails the build. The access classes
+are in `internal/httpapi/access.go`; a test holds them to the document.
 
 ## Generated code
 
@@ -73,6 +95,7 @@ Three sources are written by hand, and code is generated from them:
 | `api/openapi.yaml` | `web/src/api/schema.d.ts` | The web app: the types of its API client. |
 | `internal/store/migrations` and `internal/store/queries` | `internal/store/dbq` | The packages that read and write the database. |
 | The interface `ReadinessChecker` of `internal/httpapi` | `internal/httpapi/httpapimock` | The tests of the API: a mock by `go tool mockgen` (go.uber.org/mock). |
+| The interface `KeyReferences` of `internal/secrets` | `internal/secrets/secretsmock` | The tests of the check of the keys: a mock by the same tool. |
 
 The generated code is committed. `task generate` writes it again, and `task generate:check`, which is part of `task
 check`, fails when it is out of date. [API](API.md) says how to change the API.
@@ -81,10 +104,13 @@ check`, fails when it is out of date. [API](API.md) says how to change the API.
 
 `internal/store` holds the migrations, the queries and the helpers for transactions. The domain packages use the
 database through it and do not know the PostgreSQL driver; a lint rule refuses the import. The exceptions are
-`internal/app`, which opens the connection pool, and the test code.
+`internal/app`, which opens the connection pool, `internal/jobs`, which hands the pool to the job queue, and the test
+code.
 
-A transaction that PostgreSQL ends because of a deadlock is repeated, so the function you give to `InTx` may run more
-than once: it must not change anything outside the transaction that it may not change twice.
+A transaction that PostgreSQL ends because of a conflict with another one, a deadlock or a serialization failure, is
+repeated a bounded number of times. So the function you give to `InTx` or `InSnapshot` may run more than once: it must
+not change anything outside the transaction that it may not change twice. When it stores a reference to a user who was
+deleted meanwhile, the error is `store.ErrUserGone`.
 
 ## The web app
 
@@ -114,7 +140,9 @@ another name for an icon.
 - **The HTTP contract** is checked by the client of the API tests (`internal/testutil/contract.go`): it compares each
   request and each answer with the OpenAPI document.
 - **Secrets** that the API tests use are remembered, and the run fails when one of them turns up in a log entry or in an
-  answer that is not meant to carry it (`internal/testutil/leakaudit.go`).
+  answer that is not meant to carry it (`internal/testutil/leakaudit.go`). The check of the contract finds them by
+  itself in the cookies, the named fields and the named query parameters of requests, and in the answers that the document
+  says show one once. Such an answer without its secret where the document puts it fails the test.
 - **The web app** takes its API client by injection, so a component test can answer its requests. The end-to-end tests
   run the built service in a browser.
 
@@ -128,8 +156,12 @@ another name for an icon.
 | `internal/clock` | Time and randomness, with fakes for the tests. |
 | `internal/config` | The settings from the environment. |
 | `internal/httpapi` | The handlers of the API, the middleware and the delivery of the web app. |
+| `internal/jobs` | The runner of background jobs, on the River queue in PostgreSQL, its jobs and its metrics. |
 | `internal/keyset` | The cursors of the lists that are read page by page. |
 | `internal/observability` | Logs, correlation IDs and metrics. |
+| `internal/secrets` | Encryption of secret values with the configured keys, and the check of the keys at start. |
+| `internal/securitylog` | Records the security events, in the transaction of the change they describe. |
+| `internal/settings` | Declares the settings of the instance and of users, checks their values, and stores them. |
 | `internal/store` | Migrations, queries and transactions: the only place with SQL. |
 | `internal/testutil` | Helpers of the tests: databases, the contract check, captured logs. |
 | `web` | The web app, and the Go file that embeds its build. |

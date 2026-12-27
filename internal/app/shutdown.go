@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Toshik1978/tonesmith/internal/jobs"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 )
 
@@ -20,6 +21,9 @@ type services struct {
 	logger          *slog.Logger
 	pool            *pgxpool.Pool
 	shutdownTimeout time.Duration
+
+	// jobs is the started job client.
+	jobs *jobs.Client
 
 	registry *observability.Metrics
 
@@ -89,16 +93,17 @@ func (s *services) wait(ctx context.Context) {
 	}
 }
 
-// stop stops every started part within the shutdown timeout and closes the pool. The listeners stop at once and drain
-// under the one timeout; the pool is closed after them. Whatever is still running at the deadline is abandoned, so stop
-// never takes longer than the timeout. The error reports what failed or was forced.
+// stop stops every started part within the shutdown timeout and closes the pool. The listeners and the background jobs
+// stop at once and drain under the one timeout; jobs still running shortly before it ends are cancelled. The pool is
+// closed after them. Whatever is still running at the deadline is abandoned, so stop never takes longer than the
+// timeout. The error reports what failed or was forced.
 func (s *services) stop(ctx context.Context) error {
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.shutdownTimeout)
 	defer cancel()
 
 	s.logger.InfoContext(ctx, "shutting down", slog.String("timeout", s.shutdownTimeout.String()))
 
-	err := errors.Join(s.stopListeners(stopCtx), closePool(stopCtx, s.pool))
+	err := errors.Join(s.stopParts(stopCtx), closePool(stopCtx, s.pool))
 	if err != nil {
 		s.logger.ErrorContext(ctx, "stopped with errors", slog.Any("error", err))
 
@@ -106,6 +111,35 @@ func (s *services) stop(ctx context.Context) error {
 	}
 
 	s.logger.InfoContext(ctx, "stopped")
+
+	return nil
+}
+
+// stopParts stops the listeners and the background jobs side by side.
+func (s *services) stopParts(ctx context.Context) error {
+	var (
+		wg      sync.WaitGroup
+		jobsErr error
+	)
+
+	if s.jobs != nil {
+		wg.Go(func() { jobsErr = s.stopJobs(ctx) })
+	}
+
+	listenersErr := s.stopListeners(ctx)
+
+	wg.Wait()
+
+	return errors.Join(listenersErr, jobsErr)
+}
+
+// stopJobs stops the job client and logs that it stopped.
+func (s *services) stopJobs(ctx context.Context) error {
+	if err := s.jobs.Stop(ctx); err != nil {
+		return fmt.Errorf("stopping the background jobs: %w", err)
+	}
+
+	s.logger.InfoContext(ctx, "background jobs stopped")
 
 	return nil
 }
@@ -142,7 +176,8 @@ func (s *services) stopListener(ctx context.Context, l *httpServer) error {
 }
 
 // closePool closes the pool, waiting for connections in use until ctx is done. The pool then keeps closing in the
-// background; the process is about to exit.
+// background; the process is about to exit. A deadline that others have used up is no failure of the pool: the error is
+// returned only when a connection is still in use then.
 func closePool(ctx context.Context, pool *pgxpool.Pool) error {
 	done := make(chan struct{})
 
@@ -156,6 +191,10 @@ func closePool(ctx context.Context, pool *pgxpool.Pool) error {
 	case <-done:
 		return nil
 	case <-ctx.Done():
+		if pool.Stat().AcquiredConns() == 0 {
+			return nil
+		}
+
 		return fmt.Errorf("the database pool did not stop by the shutdown deadline: %w", ctx.Err())
 	}
 }

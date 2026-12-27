@@ -18,7 +18,7 @@ vars:
     sh: date -u +%Y-%m-%dT%H:%M:%SZ
   # Directories that hold committed generated code; generate:check fails when regenerating changes any of them.
   # Each code generator adds its output directory here.
-  GENERATED_PATHS: internal/store/dbq internal/httpapi/gen internal/httpapi/httpapimock web/src/api/schema.d.ts
+  GENERATED_PATHS: internal/store/dbq internal/httpapi/gen internal/httpapi/httpapimock internal/secrets/secretsmock web/src/api/schema.d.ts
   # Where `task dev` runs things: the service listens on the loopback address DEV_API_ADDR, Vite serves the web app on
   # DEV_WEB_PORT and proxies the service's paths to it. Override on the command line: task dev DEV_WEB_PORT=5174
   DEV_API_ADDR: 127.0.0.1:8080
@@ -142,8 +142,9 @@ tasks:
       # Cleared first like the other outputs, so that a mock of a removed interface shows up in generate:check. A new
       # package of mocks gets a line here, and its directory in GENERATED_PATHS and in the exclusions of
       # sonar-project.properties.
-      - rm -f internal/httpapi/httpapimock/*.go
+      - rm -f internal/httpapi/httpapimock/*.go internal/secrets/secretsmock/*.go
       - go tool mockgen -typed -package httpapimock -destination internal/httpapi/httpapimock/httpapi.go {{.MODULE}}/internal/httpapi ReadinessChecker
+      - go tool mockgen -typed -package secretsmock -destination internal/secrets/secretsmock/secrets.go {{.MODULE}}/internal/secrets KeyReferences
 
   generate:check:
     # Regenerates the code, then fails if that changed a tracked generated file or created an untracked one: the

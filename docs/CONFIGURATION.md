@@ -20,15 +20,15 @@ The rules that matter when deploying:
 
 ## Settings
 
-A duration is written like `336h`, `15m` or `30s`. ToneSmith has no accounts yet: the encryption keys, the
-administrators, the session and link lifetimes and `PASSWORD_CHECKS` are read and checked at start, and nothing uses them
-yet.
+A duration is written like `336h`, `15m` or `30s`. ToneSmith has no accounts yet: the administrators,
+the session and link lifetimes and `PASSWORD_CHECKS` are read and checked at start, and nothing uses them yet. The
+encryption keys are checked against the database too.
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
 | `DATABASE_URL` | yes | — | PostgreSQL connection URL (`postgres://user@host/db` or `postgresql://`) or a `key=value` string. Supply it as a secret; add `sslmode=require` (or stricter) when the database is not on a trusted network. |
 | `PUBLIC_URL` | yes | — | The external base URL, for example `https://tonesmith.example.com`. It must be HTTPS, without credentials, path, query or fragment: the service needs a host (or subdomain) of its own. The service answers only requests for its host (and port), the health probes excepted, so a reverse proxy must pass that host on ([DEPLOYMENT](DEPLOYMENT.md#reverse-proxy)). A trailing slash is dropped, and `http://` is accepted only when `DEV` is `true`. |
-| `ENCRYPTION_KEYS` | yes | — | Keys for encrypting secrets: comma-separated `id:base64key` entries, the first being the primary key. Each key is 32 random bytes in standard base64 (`openssl rand -base64 32` makes one). An ID is 1 to 64 letters, digits, `.`, `_` or `-`, and may not repeat. Supply it as a secret. |
+| `ENCRYPTION_KEYS` | yes | — | Keys for encrypting secrets: comma-separated `id:base64key` entries, the first being the primary key. Each key is 32 random bytes in standard base64 (`openssl rand -base64 32` makes one). An ID is 1 to 64 letters, digits, `.`, `_` or `-`, and may not repeat. Keep the bytes of an ID unchanged: the start is refused when a key is not the one that its ID had before, or when a stored secret needs a key that is not listed. Supply it as a secret. |
 | `ADMIN_EMAILS` | yes | — | Comma-separated email addresses of the administrators, compared case-insensitively. Plain addresses only, without a display name, of at most 254 characters each; at least one. |
 | `LISTEN_ADDR` | no | `:8080` | Public HTTP listener. A `host:port` address with a numeric port. |
 | `METRICS_ADDR` | no | empty | Internal metrics listener, a `host:port` address with a numeric port such as `:9090`. Unset or empty, there is no metrics listener. See [Observability](OBSERVABILITY.md). |

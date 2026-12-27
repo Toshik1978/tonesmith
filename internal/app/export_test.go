@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // WaitForListeners serves public on publicListener and, unless it is nil, metrics on metricsListener, waits as Run
@@ -31,4 +33,9 @@ func WaitForListeners(
 	defer cancel()
 
 	return svc.stopListeners(stopCtx)
+}
+
+// ClosePool closes pool as stop does, waiting until ctx is done.
+func ClosePool(ctx context.Context, pool *pgxpool.Pool) error {
+	return closePool(ctx, pool)
 }

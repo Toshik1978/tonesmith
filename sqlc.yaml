@@ -1,6 +1,6 @@
 # https://docs.sqlc.dev - generates the typed query layer in internal/store/dbq from the goose migrations
 # (the schema) and the SQL files in internal/store/queries. Run `task generate`; the generated code is committed
-# and `task generate:check` fails when it is out of date. Written for sqlc v1.31.x, the version `task tools` checks.
+# and `task generate:check` fails when it is out of date. Written for sqlc 1.32.0, the version `.mise.toml` pins.
 version: "2"
 sql:
   - engine: postgresql
@@ -15,6 +15,10 @@ sql:
         emit_interface: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        # A table gets a Go type only when a query uses it. The schema also holds the tables of the job queue, which
+        # its own library reads: types for them would be dead code, and some would be wrong, because sqlc does not
+        # see what a DO block of that schema rebuilds.
+        omit_unused_structs: true
         overrides:
           # Identifiers are standard library uuid values everywhere; a nullable uuid column becomes *uuid.UUID.
           - db_type: uuid

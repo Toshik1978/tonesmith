@@ -12,6 +12,7 @@ const uncounted = [
   '/internal/store/dbq/',
   '/internal/httpapi/gen/',
   '/internal/httpapi/httpapimock/',
+  '/internal/secrets/secretsmock/',
   '/internal/testutil/',
 ]
 

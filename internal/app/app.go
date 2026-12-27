@@ -1,9 +1,9 @@
 // Package app wires ToneSmith together and runs it.
 //
 // [App.Run] starts the service in an order that keeps it from serving before it can: it opens the database, applies the
-// migrations, starts the metrics listener and opens the public listener last, so the readiness check can never pass
-// before the schema is current. When its context is cancelled it stops everything within the configured shutdown
-// timeout.
+// migrations, checks that the encryption keys are those of the stored data, starts the background jobs and the metrics
+// listener and opens the public listener last, so the readiness check can never pass before the schema is current. When
+// its context is cancelled it stops everything within the configured shutdown timeout.
 package app
 
 import (
@@ -22,7 +22,9 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/config"
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
+	"github.com/Toshik1978/tonesmith/internal/jobs"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/secrets"
 	"github.com/Toshik1978/tonesmith/internal/store"
 )
 
@@ -37,19 +39,23 @@ const (
 // Deps are the dependencies of an [App] that are not configuration.
 type Deps struct {
 	// Logger receives every log entry. It should use observability.WithCorrelation, so entries logged with a request
-	// context carry its correlation ID.
+	// or job context carry its correlation ID.
 	Logger *slog.Logger
 	// Clock tells the time, for example to measure request durations.
 	Clock clock.Clock
-	// Random generates correlation IDs.
+	// Random generates correlation IDs and encryption nonces.
 	Random clock.Random
 	// Build is the build of the running binary, reported by the version endpoint.
 	Build buildinfo.Info
 	// Assets is the built web app, served for every path the API does not handle. Nil serves no web app.
 	Assets fs.FS
+	// Jobs holds background workers and periodic jobs that Run starts besides those of the service, which it adds to
+	// it. Nil means an empty registry.
+	Jobs *jobs.Registry
 }
 
-// App is the ToneSmith service: the public HTTP listener and the metrics listener on one database.
+// App is the ToneSmith service: the public HTTP listener, the metrics listener and the background jobs on one
+// database.
 type App struct {
 	cfg       config.Config
 	deps      Deps
@@ -68,6 +74,10 @@ func New(cfg config.Config, deps Deps) (*App, error) {
 		return nil, errors.New("creating the application: no clock")
 	case deps.Random == nil:
 		return nil, errors.New("creating the application: no random source")
+	}
+
+	if deps.Jobs == nil {
+		deps.Jobs = jobs.NewRegistry()
 	}
 
 	return &App{cfg: cfg, deps: deps, listening: make(chan struct{})}, nil
@@ -103,10 +113,10 @@ func (a *App) Run(ctx context.Context) error {
 		return fmt.Errorf("opening the database: %w", err)
 	}
 
-	if err = store.Migrate(ctx, pool, logger); err != nil {
+	if err = a.prepare(ctx, pool); err != nil {
 		pool.Close()
 
-		return fmt.Errorf("migrating the database: %w", err)
+		return err
 	}
 
 	svc, err := a.start(ctx, pool)
@@ -119,15 +129,40 @@ func (a *App) Run(ctx context.Context) error {
 	return svc.stop(ctx)
 }
 
-// start starts the metrics listener and then the public listener. If one fails, what was started is stopped and the
-// pool is closed.
+// prepare brings the schema up to date and checks the encryption keys against what it holds.
+func (a *App) prepare(ctx context.Context, pool *pgxpool.Pool) error {
+	if err := store.Migrate(ctx, pool, a.deps.Logger); err != nil {
+		return fmt.Errorf("migrating the database: %w", err)
+	}
+
+	keyring, err := secrets.NewKeyring(a.cfg.EncryptionKeys, a.deps.Random)
+	if err != nil {
+		return fmt.Errorf("loading the encryption keys: %w", err)
+	}
+
+	err = keyring.Verify(ctx, store.NewKeyChecks(pool), a.deps.Clock, store.NewSettingKeys(pool))
+	if err != nil {
+		return fmt.Errorf("verifying the encryption keys: %w", err)
+	}
+
+	a.deps.Logger.InfoContext(ctx, "encryption keys verified", slog.Any("keyring", keyring))
+
+	return nil
+}
+
+// start starts the background jobs, the metrics listener and then the public listener. If one fails, what was started
+// is stopped and the pool is closed.
 func (a *App) start(ctx context.Context, pool *pgxpool.Pool) (*services, error) {
 	svc := &services{
 		logger: a.deps.Logger, pool: pool, shutdownTimeout: a.cfg.ShutdownTimeout,
 		registry: observability.NewMetrics(a.deps.Clock),
 	}
 
-	err := a.startMetrics(ctx, svc)
+	err := a.startJobs(ctx, svc)
+	if err == nil {
+		err = a.startMetrics(ctx, svc)
+	}
+
 	if err == nil {
 		err = a.startPublic(ctx, svc)
 	}
@@ -141,8 +176,40 @@ func (a *App) start(ctx context.Context, pool *pgxpool.Pool) (*services, error) 
 	return svc, nil
 }
 
-// startMetrics starts the internal metrics listener, unless metrics are disabled.
+// startJobs registers the jobs of the service and starts working them.
+func (a *App) startJobs(ctx context.Context, svc *services) error {
+	err := jobs.RegisterCleanup(a.deps.Jobs, store.NewDB(svc.pool), a.deps.Clock, a.deps.Logger)
+	if err != nil {
+		return fmt.Errorf("setting up the background jobs: %w", err)
+	}
+
+	client, err := jobs.New(jobs.Config{
+		Pool: svc.pool, Logger: a.deps.Logger, Random: a.deps.Random, Registry: a.deps.Jobs,
+	})
+	if err != nil {
+		return fmt.Errorf("setting up the background jobs: %w", err)
+	}
+
+	if err = client.Start(ctx); err != nil {
+		return fmt.Errorf("starting the background jobs: %w", err)
+	}
+
+	svc.jobs = client
+	a.deps.Logger.InfoContext(ctx, "background jobs started")
+
+	return nil
+}
+
+// startMetrics registers the metrics of the jobs and starts the internal metrics listener, unless metrics are
+// disabled.
 func (a *App) startMetrics(ctx context.Context, svc *services) error {
+	err := jobs.RegisterMetrics(svc.registry.Registry(), jobs.MetricsConfig{
+		DB: svc.pool, Kinds: a.deps.Jobs.Kinds(), Logger: a.deps.Logger,
+	})
+	if err != nil {
+		return fmt.Errorf("setting up the metrics: %w", err)
+	}
+
 	srv, listener, err := observability.NewMetricsServer(ctx, a.cfg.MetricsAddr, svc.registry.Registry(), a.deps.Logger)
 	if err != nil {
 		return fmt.Errorf("starting the metrics listener: %w", err)

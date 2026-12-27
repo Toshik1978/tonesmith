@@ -32,6 +32,8 @@ authentication, so do not publish its port: expose it only to your monitoring sy
 |---|---|
 | `http_requests_total` | Requests served, by route pattern, method and status. |
 | `http_request_duration_seconds` | How long they took, by route pattern and method. |
+| `jobs` | Background jobs in the queue now, by `kind` and `state`: `queued`, `running` or `failed` (to be retried, or given up; one given up is counted for 7 days). |
+| `jobs_collection_errors_total` | Scrapes that could not read the jobs from the database. Such a scrape has no `jobs` series. |
 
 The collectors of the Go runtime and the process are there too. No label may name a user or anything a user wrote.
 
@@ -56,3 +58,16 @@ warning, `ignoring X-Forwarded-For from a peer that is not a trusted proxy; ...`
 
 Secrets and tokens are not logged. The value of an attribute whose name contains `password`, `token`, `secret`,
 `cookie` or `authorization` is replaced by `[REDACTED]`.
+
+### Background jobs
+
+The service logs `background jobs started` and, on a stop, `background jobs stopped`
+([which jobs there are](ARCHITECTURE.md#background-jobs)). A job has a correlation ID of its own, or that of the request
+that enqueued it.
+
+| Entry | Level | Meaning |
+|---|---|---|
+| `expired data removed` | `info` | A run of the cleanup succeeded, with the number of rows removed of each kind, such as `sessions_deleted`. |
+| `background job failed` | `error` | An attempt returned an error: `job_kind`, `attempt`, `max_attempts`, `error`. |
+| `background job panicked` | `error` | An attempt panicked: the same, with `panic` and `trace`. |
+| `reading the background jobs for the metrics failed` | `warn` | A scrape could not read the jobs. |

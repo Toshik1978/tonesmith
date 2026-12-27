@@ -6,11 +6,63 @@ package dbq
 
 import (
 	"context"
+	"time"
 )
 
 type Querier interface {
+	// CountJobs counts the unfinished and given-up jobs of the queue by kind and by the state the metrics report: a job
+	// that waits for a worker or for its time is queued, and one whose last attempt failed is failed, whether it will be
+	// tried again or not. Completed and cancelled jobs are finished and not counted.
+	CountJobs(ctx context.Context) ([]CountJobsRow, error)
+	// DeleteEndedRecordedRefusals removes the marks of the refusals whose period has ended at the given time. It skips
+	// those that somebody else holds, instead of waiting for them or deadlocking over them.
+	DeleteEndedRecordedRefusals(ctx context.Context, now time.Time) (int64, error)
+	// DeleteExpiredOidcFlows removes the sign-in flows that are past their expiry at the given time. It skips those that
+	// somebody else holds, instead of waiting for them or deadlocking over them.
+	DeleteExpiredOidcFlows(ctx context.Context, now time.Time) (int64, error)
+	// DeleteExpiredOneTimeLinks removes the links that are past their expiry at the given time, whether they were used,
+	// revoked or never touched: no state of an expired link is worth keeping. Links before their expiry stay, used or
+	// revoked ones included.
+	DeleteExpiredOneTimeLinks(ctx context.Context, now time.Time) (int64, error)
+	// DeleteExpiredPasskeyCeremonies removes the ceremonies that are past their expiry at the given time. It skips those
+	// that somebody else holds, instead of waiting for them or deadlocking over them.
+	DeleteExpiredPasskeyCeremonies(ctx context.Context, now time.Time) (int64, error)
+	// DeleteExpiredSessions removes the sessions that are past their idle or absolute expiry at the given time.
+	DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error)
+	// DeleteExpiredStartedSignIns removes the sign-ins in progress that are past their expiry at the given time.
+	DeleteExpiredStartedSignIns(ctx context.Context, now time.Time) (int64, error)
+	// DeleteQuietAuthThrottles removes the buckets that no longer count: those whose window started, and whose last block
+	// (if any) ended, at or before window_cutoff (now minus the window length). A row inside a block, or within a window
+	// length after one, stays, as the next block is longer because of it.
+	DeleteQuietAuthThrottles(ctx context.Context, windowCutoff time.Time) (int64, error)
+	// DeleteSecurityEventsBefore removes the events that occurred before the cutoff (now minus the retention), which the
+	// occurred_at index serves. An event exactly at the cutoff stays.
+	DeleteSecurityEventsBefore(ctx context.Context, cutoff time.Time) (int64, error)
+	// DeleteSetting removes the stored setting of a scope, owner and key, so its default applies again; it reports
+	// whether there was one.
+	DeleteSetting(ctx context.Context, arg DeleteSettingParams) (int64, error)
+	// GetSetting returns the stored setting of a scope, owner and key.
+	GetSetting(ctx context.Context, arg GetSettingParams) (Setting, error)
+	// InsertKeyCheck stores the canary of a key unless that key already has one: when several instances start at once,
+	// the first canary wins and the others verify it.
+	InsertKeyCheck(ctx context.Context, arg InsertKeyCheckParams) error
+	// InsertSecurityEvent appends one security event. Rows are never updated, but for their address.
+	InsertSecurityEvent(ctx context.Context, arg InsertSecurityEventParams) error
+	// ListKeyChecks returns every stored key check, in key ID order.
+	ListKeyChecks(ctx context.Context) ([]KeyCheck, error)
+	// ListSettingKeyIDs returns the IDs of the encryption keys that stored secret settings are encrypted under, in
+	// order: the start-up check refuses to run without one of them.
+	ListSettingKeyIDs(ctx context.Context) ([]string, error)
+	// ListSettings returns the stored settings of one scope and owner in key order: the instance settings (owner nil) or
+	// the settings of one user, never another user's. In these queries the owner is user_id, or the nil UUID for an
+	// instance setting: the expression the identity index settings_identity_key is built on (00003_accounts.sql), so
+	// every lookup by identity uses that index.
+	ListSettings(ctx context.Context, arg ListSettingsParams) ([]Setting, error)
 	// Ping runs the cheapest round trip to the database; the readiness check uses it.
 	Ping(ctx context.Context) (int32, error)
+	// UpsertSetting stores a setting, replacing the stored one of the same identity. Exactly one of value and ciphertext
+	// is given; the conflict target repeats the expression of the identity index verbatim, as PostgreSQL requires.
+	UpsertSetting(ctx context.Context, arg UpsertSettingParams) (Setting, error)
 }
 
 var _ Querier = (*Queries)(nil)

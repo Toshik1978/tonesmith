@@ -1,1 +1,3 @@
 .beads/issues.jsonl merge=beads
+# The job queue schema is River's text, kept as River prints it, trailing blanks included.
+internal/store/migrations/00002_river.sql -whitespace

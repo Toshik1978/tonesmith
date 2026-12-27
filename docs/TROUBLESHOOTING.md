@@ -39,6 +39,17 @@ with its version. Or `a newer version of ToneSmith has migrated the database`, w
 When a newer version has migrated the database, start that version again, or restore the backup taken before the upgrade
 and then start the older one ([Upgrades](DEPLOYMENT.md#upgrades)).
 
+### Exit code 1: an encryption key
+
+**What you see.** `tonesmith serve: verifying the encryption keys:` and a line for each problem, naming the ID of the key:
+`wrong encryption key` or `missing encryption key`.
+
+**Why.** For a wrong key, `ENCRYPTION_KEYS` has other bytes under that ID than the database was first used with. For a
+missing one, a stored secret is encrypted under an ID that is not listed.
+
+**What to do.** Put the key back as it was, under the same ID, keeping any new key as a further entry. A database
+restored from a backup needs the keys of the time of the backup. A new key needs a new ID.
+
 ## It starts but is not ready
 
 **What you see.** `/healthz/ready` answers `503` while `/healthz/live` still answers `200`. In the log there is a warning

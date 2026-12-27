@@ -48,27 +48,27 @@ expected reason, then write the code (constitution, principle I).
 
 **⚠️ CRITICAL**: No user story can begin until this phase is complete
 
-- [ ] T004 Job queue schema in `internal/store/migrations/00002_river.sql`
+- [x] T004 Job queue schema in `internal/store/migrations/00002_river.sql`
   - River's own migration steps as research.md "Background jobs" says, with the MPL notice, an entry in `NOTICE`, and exclusions in `.editorconfig-checker.json`, `sonar-project.properties` and the whitespace check for the vendored file.
-- [ ] T005 Accounts schema in `internal/store/migrations/00003_accounts.sql`, with schema tests in `internal/store/*_schema_test.go`
+- [x] T005 Accounts schema in `internal/store/migrations/00003_accounts.sql`, with schema tests in `internal/store/*_schema_test.go`
   - All tables of data-model.md with their keys, cascades, checks and indexes. The schema holds: `users.email`, `users.status`, `one_time_links.purpose`, `one_time_links.token_hash`, `sessions.token_hash`, `started_sign_ins.token_hash`, `recovery_codes.code_hash`, `passkeys.credential_id`, `passkey_ceremonies.intent`, `identity_providers.slug`, `external_identities.issuer`, `external_identities.subject`, `external_identities.provider_id`, `oidc_flows.intent`, `settings.scope`, `settings.key`, `settings.value`, `settings.ciphertext`, `key_checks.key_id`, `security_events.kind`, `auth_throttle.bucket`, `recorded_refusals.subject`, each as `data-model.md` defines it.
   - Queries are written with the task that uses them, in `internal/store/queries/`.
-- [ ] T006 Store helpers for constraint violations, users deleted meanwhile and repeated transactions in `internal/store/errors.go` and `internal/store/tx.go`
-- [ ] T007 Keyring and encryption in `internal/secrets/keyring.go`
+- [x] T006 Store helpers for constraint violations, users deleted meanwhile and repeated transactions in `internal/store/errors.go` and `internal/store/tx.go`
+- [x] T007 Keyring and encryption in `internal/secrets/keyring.go`
   - AES-256-GCM, bound to scope, owner and name of the setting; the first key encrypts, all decrypt.
-- [ ] T008 Check of the keys at start in `internal/secrets/keycheck.go` and `internal/store/keychecks.go`, called from `internal/app/app.go` before any listener opens
+- [x] T008 Check of the keys at start in `internal/secrets/keycheck.go` and `internal/store/keychecks.go`, called from `internal/app/app.go` before any listener opens
   - `key_checks.key_id` and `key_checks.canary` of data-model.md; a wrong key, or a missing one that secrets use, stops the start and names the ID (FR-049). Mock in `internal/secrets/secretsmock` through `Taskfile.yml`.
-- [ ] T009 Security events in `internal/securitylog/securitylog.go`, `internal/store/queries/security_events.sql`
+- [x] T009 Security events in `internal/securitylog/securitylog.go`, `internal/store/queries/security_events.sql`
   - Recording inside the caller's transaction with the correlation ID; the kinds are `security_events.kind` of data-model.md, held to the schema by a test; `security_events.detail` of data-model.md holds no personal data and no secret.
-- [ ] T010 Declared settings in `internal/settings/registry.go`
+- [x] T010 Declared settings in `internal/settings/registry.go`
   - Scopes, types (text, yes/no, whole number, choice, secret), limits, defaults, key patterns, internal settings (FR-045, FR-047); the declarations of data-model.md "settings, key_checks" (FR-048).
-- [ ] T011 Reading, storing, resetting and storing several settings at once in `internal/settings/service.go`, `putall.go`, `guard.go` and `internal/store/queries/settings.sql`
+- [x] T011 Reading, storing, resetting and storing several settings at once in `internal/settings/service.go`, `putall.go`, `guard.go` and `internal/store/queries/settings.sql`
   - Guards and effects run in the transaction of the change (FR-046); a change of an instance setting is a security event without the value of a secret.
-- [ ] T012 Job runner in `internal/jobs/jobs.go`, `correlation.go`, `failures.go` and `metrics.go`, started and stopped in `internal/app/app.go` and `shutdown.go`
+- [x] T012 Job runner in `internal/jobs/jobs.go`, `correlation.go`, `failures.go` and `metrics.go`, started and stopped in `internal/app/app.go` and `shutdown.go`
   - Correlation ID per job, failures logged once, the metrics of contracts/README.md, a graceful stop within `SHUTDOWN_TIMEOUT`; `.golangci.yml` lets `internal/jobs` import the driver.
-- [ ] T013 Hourly job `cleanup_expired` in `internal/jobs/cleanup.go` and its queries
+- [x] T013 Hourly job `cleanup_expired` in `internal/jobs/cleanup.go` and its queries
   - Everything with an expiry in data-model.md, `recorded_refusals.period_ends_at`, `auth_throttle.window_started_at`, and events older than 180 days (FR-044, FR-053).
-- [ ] T014 Access classes and the leak audit: `internal/httpapi/access.go`, `internal/testutil/leakaudit.go`, `contract.go` and `fixtures.go`
+- [x] T014 Access classes and the leak audit: `internal/httpapi/access.go`, `internal/testutil/leakaudit.go`, `contract.go` and `fixtures.go`
   - Every operation has a class, one without is refused, a test holds the table to the document both ways; the audit knows the new cookies and secrets (FR-057, SC-007).
 
 **Checkpoint**: The service starts only with its keys, runs its jobs and serves what it served before.

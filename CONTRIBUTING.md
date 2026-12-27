@@ -67,7 +67,7 @@ Everyday:
 | `task setup` | Install the tools of `.mise.toml`, download Go modules, install web dependencies, verify the tools, install the git hooks and create `.env` |
 | `task check` | Every check of CI but the end-to-end tests, the coverage floors, the audit and the commit messages: generated-code freshness, format check, lint, the scan for secrets, tests (Go, web, scripts) and the web build |
 | `task test` | The Go tests (against PostgreSQL, started for you), the web tests and the script tests |
-| `task lint` | golangci-lint, vacuum on `api/openapi.yaml` with `api/vacuum.yaml`, the web linters, actionlint on the workflows, hadolint on the Dockerfile (the hook runs it on a commit; CI runs it here, so a commit made with `--no-verify` is linted too), and editorconfig-checker on every tracked file against `.editorconfig` (`.editorconfig-checker.json` lists what it leaves out: the files of Spec Kit, and the generated files) |
+| `task lint` | golangci-lint, vacuum on `api/openapi.yaml` with `api/vacuum.yaml`, the web linters, actionlint on the workflows, hadolint on the Dockerfile (the hook runs it on a commit; CI runs it here, so a commit made with `--no-verify` is linted too), and editorconfig-checker on every tracked file against `.editorconfig` (`.editorconfig-checker.json` lists what it leaves out: the files of Spec Kit, the generated files, and the vendored job queue schema) |
 | `task fmt` | Format the Go code |
 | `task generate` | Regenerate the code from `api/openapi.yaml`, the migrations and the queries, and the mocks of the interfaces |
 | `task build` | Build the web app, then `bin/tonesmith`, which embeds it |

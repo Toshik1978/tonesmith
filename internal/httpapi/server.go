@@ -80,7 +80,8 @@ type healthAPI struct {
 //     still see its pattern;
 //  7. the mux with the generated operations, a 404 problem for unknown API paths and, when Options.Assets is set,
 //     the web app for every other path, except one whose last segment has a file extension: that gets a 404 problem.
-//     Each operation's request is checked against api/openapi.yaml before its body is bound.
+//     Each operation's request is checked against api/openapi.yaml before its body is bound, and then only an
+//     operation that its access class allows to be served runs.
 //
 // The handler serves no metrics: those live on the separate metrics listener.
 func NewHandler(opts Options) (http.Handler, error) {
@@ -101,7 +102,8 @@ func NewHandler(opts Options) (http.Handler, error) {
 
 	mux := http.NewServeMux()
 
-	operations := gen.NewStrictHandlerWithOptions(newServer(opts), nil, gen.StrictHTTPServerOptions{
+	middlewares := []gen.StrictMiddlewareFunc{checkAccess}
+	operations := gen.NewStrictHandlerWithOptions(newServer(opts), middlewares, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestErrorHandler,
 		ResponseErrorHandlerFunc: operationErrorHandler(opts.Logger),
 	})

@@ -32,6 +32,7 @@ m/internal/a/a.go:3.1,4.2 2 0
 m/internal/store/dbq/x.go:1.1,2.2 90 0
 m/internal/httpapi/gen/api.gen.go:1.1,2.2 90 0
 m/internal/httpapi/httpapimock/httpapi.go:1.1,2.2 90 0
+m/internal/secrets/secretsmock/secrets.go:1.1,2.2 90 0
 m/internal/testutil/testdb.go:1.1,2.2 90 0
 PROFILE
 # Three tests passed: TestB only groups its subtests, TestC was skipped and the last event is that of the package.

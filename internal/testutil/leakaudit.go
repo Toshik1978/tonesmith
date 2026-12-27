@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"cmp"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/Toshik1978/tonesmith/internal/config"
 )
 
 // minSecretLength is the length below which a value cannot be audited: it would turn up by chance in unrelated
@@ -84,6 +87,14 @@ func RegisterSecret(tb testing.TB, values ...string) {
 	if err := sharedAudit.register(tb.Name(), values); err != nil {
 		tb.Fatalf("testutil: %v", err)
 	}
+}
+
+// RegisterEncryptionKeys registers the material of keys: each raw key and the base64 form ENCRYPTION_KEYS
+// configures it in.
+func RegisterEncryptionKeys(tb testing.TB, keys ...config.EncryptionKey) {
+	tb.Helper()
+
+	RegisterSecret(tb, encryptionKeyForms(keys)...)
 }
 
 // AllowReturned registers values that resp, a response recorded before, returns in its body by design, such as a
@@ -477,10 +488,16 @@ func writeLeakReport(w io.Writer, leaks []leak) {
 	}
 }
 
-// credentialCookie reports whether name is the service's session cookie, under its production (__Host-) or DEV name. A
-// feature that adds a cookie with a credential adds its name here.
+// credentialCookie reports whether name is one of the service's cookies that carry a credential: the session, and the
+// bindings of a sign-in that waits for a code, of a sign-in in progress at a provider and of an opened invite, each
+// under its production (__Host-) or DEV name. A feature that adds a cookie with a credential adds its name here.
 func credentialCookie(name string) bool {
-	return strings.TrimPrefix(name, "__Host-") == "tonesmith_session"
+	switch strings.TrimPrefix(name, "__Host-") {
+	case "tonesmith_session", "tonesmith_sign_in", "tonesmith_oidc_flow", "tonesmith_oidc_invite":
+		return true
+	default:
+		return false
+	}
 }
 
 // ownDataPath reports whether path is that of an operation on the signed-in user's own data. A feature whose operations
@@ -489,6 +506,16 @@ func ownDataPath(path string) bool {
 	const own = "/api/v1/me"
 
 	return path == own || strings.HasPrefix(path, own+"/")
+}
+
+// encryptionKeyForms returns the forms in which the material of keys could leak: raw and as configured.
+func encryptionKeyForms(keys []config.EncryptionKey) []string {
+	forms := make([]string, 0, 2*len(keys))
+	for _, key := range keys {
+		forms = append(forms, string(key.Key), base64.StdEncoding.EncodeToString(key.Key))
+	}
+
+	return forms
 }
 
 // auditedParts returns the parts of an output the audit searches, in the order it reports them.

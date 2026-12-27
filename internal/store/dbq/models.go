@@ -3,3 +3,26 @@
 //   sqlc v1.32.0
 
 package dbq
+
+import (
+	"time"
+
+	"uuid"
+)
+
+type KeyCheck struct {
+	KeyID     string
+	Canary    []byte
+	CreatedAt time.Time
+}
+
+type Setting struct {
+	Scope      string
+	UserID     *uuid.UUID
+	Key        string
+	Value      []byte
+	Ciphertext []byte
+	KeyID      *string
+	UpdatedAt  time.Time
+	UpdatedBy  *uuid.UUID
+}

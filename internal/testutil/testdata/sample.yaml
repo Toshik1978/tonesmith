@@ -21,3 +21,83 @@ paths:
                 password: { type: string }
       responses:
         "204": { description: Done }
+  /api/v1/sample/link:
+    post:
+      operationId: issueSampleLink
+      responses:
+        "200":
+          description: Link shown once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IssuedLink" }
+  /api/v1/sample/authenticator:
+    post:
+      operationId: setUpSampleAuthenticator
+      responses:
+        "200":
+          description: Key shown once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthenticatorSetup" }
+  /api/v1/sample/recovery-codes:
+    post:
+      operationId: makeSampleRecoveryCodes
+      responses:
+        "200":
+          description: Codes shown once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecoveryCodes" }
+  /api/v1/sample/code:
+    post:
+      operationId: enterSampleCode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        "204": { description: Done }
+  /api/v1/sample/oidc/start:
+    get:
+      operationId: startOidc
+      responses:
+        "302": { description: Redirect to the provider }
+  /api/v1/sample/oidc/callback:
+    get:
+      operationId: oidcCallback
+      parameters:
+        - { name: state, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+      responses:
+        "302": { description: Redirect into the application }
+  /api/v1/sample/events:
+    get:
+      operationId: listSampleEvents
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer } }
+      responses:
+        "204": { description: None }
+components:
+  schemas:
+    IssuedLink:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string }
+    AuthenticatorSetup:
+      type: object
+      required: [key, qr_code]
+      properties:
+        key: { type: string }
+        qr_code: { type: string }
+    RecoveryCodes:
+      type: object
+      required: [codes]
+      properties:
+        codes: { type: array, items: { type: string } }

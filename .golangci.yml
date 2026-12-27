@@ -108,6 +108,7 @@ linters:
             - "!$test"
             - "!**/internal/store/**"
             - "!**/internal/app/**" # opens the pool and hands it out
+            - "!**/internal/jobs/**" # hands the pool to the job queue, which reads and writes its own tables
             - "!**/internal/testutil/**"
           deny:
             - pkg: github.com/jackc/pgx

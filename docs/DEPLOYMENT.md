@@ -190,12 +190,17 @@ On start, the service does the following, in this order, and logs its progress a
 
 1. Validates the configuration (exit code 2 on any problem).
 2. Connects to the database and applies pending schema migrations.
-3. Starts the metrics listener when `METRICS_ADDR` is set.
-4. Opens the public listener, so readiness can never pass before the schema is current.
+3. Checks the encryption keys against the database, and stops (exit code 1) on a wrong or a missing one
+   ([TROUBLESHOOTING](TROUBLESHOOTING.md#exit-code-1-an-encryption-key)).
+4. Starts the background jobs, the first of which removes expired data
+   ([Background jobs](ARCHITECTURE.md#background-jobs)).
+5. Starts the metrics listener when `METRICS_ADDR` is set.
+6. Opens the public listener, so readiness can never pass before the schema is current.
 
 Several instances may start at once against one database: they take turns under a PostgreSQL
 advisory lock, each migration is applied exactly once, and a waiting instance retries for up to
-five minutes. Migrations use up to two connections of their own, in addition to `DB_MAX_CONNS`.
+five minutes. Migrations use up to two connections of their own, in addition to `DB_MAX_CONNS`, and the background jobs
+keep one more for as long as the service runs.
 
 ### Secrets from files
 
@@ -237,8 +242,9 @@ with it. Otherwise every client can choose its address, and the service cannot d
 configuration, applies pending migrations and exits. Two cases call for it:
 
 - The database role of the service may not change the schema. Run `tonesmith migrate` with a role that may, then
-  start the service with a role that can only read and write the data. When a migration is pending, a service started
-  that way stops with exit code 1 and a `permission denied` from the database.
+  start the service with a role that can only read and write the data: `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the
+  tables and `USAGE` on the sequences, also on those that later migrations add. When a migration is pending, a service
+  started that way stops with exit code 1 and a `permission denied` from the database.
 - A rollout must stop before the first new instance starts. Run `tonesmith migrate` as a step of the rollout and go on
   only when it exits with code 0.
 
@@ -256,8 +262,9 @@ failed while running, or had to be stopped by force.
 
 ### Stopping
 
-On `SIGTERM` or `SIGINT` the service stops accepting connections, lets running requests finish, and exits within
-`SHUTDOWN_TIMEOUT`. Whatever is still running at that point is abandoned. Give the container runtime a stop grace period
+On `SIGTERM` or `SIGINT` the service stops accepting connections, lets running requests and background
+jobs finish, and exits within `SHUTDOWN_TIMEOUT`. Jobs that are about to overrun it are cancelled and run again later.
+Whatever is still running at that point is abandoned. Give the container runtime a stop grace period
 longer than the timeout (Compose `stop_grace_period`, Kubernetes `terminationGracePeriodSeconds`).
 
 ## Upgrades

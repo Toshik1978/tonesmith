@@ -3,7 +3,8 @@
     "^\\.beads/",
     "^\\.specify/",
     "^\\.claude/skills/speckit-",
-    "^internal/store/dbq/"
+    "^internal/store/dbq/",
+    "^internal/store/migrations/00002_river\\.sql$"
   ],
   "Disable": {
     "IndentSize": true

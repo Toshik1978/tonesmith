@@ -85,7 +85,8 @@ The code is analysed on a self-hosted SonarQube instance, in one project with th
 (`sonar-project.properties`). SonarQube imports what the checks produce, the golangci-lint findings of `.golangci.yml`
 (`coverage/golangci-lint.xml`, written by `task lint`), the Go coverage and test results of `task cover`
 (`coverage/go.out`, `coverage/go-tests.json`) and the web coverage of `task web:cover` (`web/coverage/lcov.info`), and
-runs its own rules on the Go code and the web app beside them. The generated code and the test data are left out. The quality gate is the instance's default, Sonar way, on the new code since
+runs its own rules on the Go code and the web app beside them. The generated code, the test data and the vendored job
+queue schema are left out. The quality gate is the instance's default, Sonar way, on the new code since
 the last release tag, and it blocks: the analysis fails when the gate is red.
 
 - In CI, the `sonar` job runs `task sonar:scan` after a push to `main`, with the reports of the lint, Go and web jobs. It reads the
