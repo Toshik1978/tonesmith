@@ -14,6 +14,10 @@ const (
 	// of an opened invite.
 	flowCookieName   = "tonesmith_oidc_flow"
 	inviteCookieName = "tonesmith_oidc_invite"
+	// browserCookieName is the same of the cookie of a known browser.
+	browserCookieName = "tonesmith_browser"
+	// BrowserCookieLifetime is how long a browser stays known. The next use of a session after it marks it again.
+	BrowserCookieLifetime = 365 * 24 * time.Hour
 	// hostPrefix makes browsers accept the cookie only when it is Secure, has Path=/ and no Domain, so it is sent
 	// only over HTTPS to this exact host.
 	hostPrefix = "__Host-"
@@ -21,7 +25,8 @@ const (
 
 // SessionCookie writes, clears and reads the cookie that carries the session token, or, under a name of its own, the
 // token of a sign-in that waits for a code ([NewStartedSignInCookie]), the state of a sign-in at an identity provider
-// ([NewFlowCookie]) or the token of an opened invite ([NewInviteCookie]). The browser keeps it from page scripts
+// ([NewFlowCookie]), the token of an opened invite ([NewInviteCookie]) or the mark of a known browser
+// ([NewBrowserCookie]). The browser keeps it from page scripts
 // (HttpOnly) and sends it to this site only: SameSite=Lax, Path=/ and, in production, the __Host- prefix with Secure.
 // In DEV mode the prefix and Secure are dropped so the cookie works over plain http://localhost.
 type SessionCookie struct {
@@ -50,6 +55,12 @@ func NewFlowCookie(dev bool) SessionCookie {
 // join through an identity provider. It is never read as a session.
 func NewInviteCookie(dev bool) SessionCookie {
 	return SessionCookie{name: inviteCookieName, dev: dev}
+}
+
+// NewBrowserCookie returns the cookie that holds the mark of a browser in which somebody was signed in
+// ([KnownBrowsers]). It outlives the session and is never read as one.
+func NewBrowserCookie(dev bool) SessionCookie {
+	return SessionCookie{name: browserCookieName, dev: dev}
 }
 
 // Name returns the cookie name, for example __Host-tonesmith_session, or tonesmith_session in DEV mode.

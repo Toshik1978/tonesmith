@@ -189,7 +189,10 @@ password and an address without an account get the same answer.
 
 Repeated failures are refused for a time. After 5 failed sign-ins for one address, or 50 from one client address (for
 IPv6, one `/64` network), within 15 minutes, further attempts are refused without the password being checked, for a
-minute at first and up to 15 minutes. Which address a request comes from depends on `TRUSTED_PROXIES`
+minute at first and up to 15 minutes. A browser in which somebody was signed in to the account during the last year has
+its own count of 5, so a stranger who keeps the account refused does not keep its owner out there. The service knows
+that browser by the cookie `__Host-tonesmith_browser`, which stays after signing out and signs nobody in. In a new
+browser a passkey, a provider or a reset link still works. Which address a request comes from depends on `TRUSTED_PROXIES`
 ([Trusted proxies](CONFIGURATION.md#trusted-proxies)). When very many people sign in at the same moment, some are told
 that the service is busy and to try again; that attempt does not count as a failure
 ([`PASSWORD_CHECKS`](CONFIGURATION.md#settings)). [Metrics](OBSERVABILITY.md#metrics) count the outcomes, and

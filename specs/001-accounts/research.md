@@ -38,8 +38,10 @@ Each decision says what was chosen, why, and what was not. Versions are those th
 ## Guessing
 
 - **Decision**: Counters in the database per account and per client address (an IPv6 `/64` as one), an attempt reserved
-  before the password is checked, blocks that double from 1 to 15 minutes.
+  before the password is checked, blocks that double from 1 to 15 minutes. A browser in which the account was signed in
+  before keeps an encrypted mark in a cookie and is counted apart from the account, by the session the mark was made in.
 - **Rationale**: All instances share the counts, a restart keeps them, and simultaneous attempts cannot slip through.
+  Without the mark, one wrong password in a quarter of an hour would keep the owner of a known address out for good.
 - **Alternatives**: Counters in memory (lost and not shared); locking the account until an administrator acts (anybody
   could lock everybody out).
 

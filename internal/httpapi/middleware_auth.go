@@ -9,6 +9,7 @@ import (
 
 	"github.com/Toshik1978/tonesmith/internal/accounts"
 	"github.com/Toshik1978/tonesmith/internal/auth"
+	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 )
 
@@ -99,6 +100,10 @@ type sessionMiddleware struct {
 	users    *accounts.Users
 	admins   accounts.Admins
 	cookie   auth.SessionCookie
+	// browsers marks the browsers of signed-in users in browserCookie; nil marks none.
+	browsers      *auth.KnownBrowsers
+	browserCookie auth.SessionCookie
+	clock         clock.Clock
 	// external is whether a login in front of the service replaces the built-in one.
 	external bool
 }
@@ -108,7 +113,7 @@ func (m sessionMiddleware) middleware(next gen.StrictHandlerFunc, operationID st
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		required := operationAccess[operationID]
 		ctx = context.WithValue(ctx, clientKey{},
-			auth.ClientInfo{UserAgent: r.UserAgent(), IP: clientAddrFrom(ctx)})
+			auth.ClientInfo{UserAgent: r.UserAgent(), IP: clientAddrFrom(ctx), BrowserMark: m.browserMark(r)})
 
 		switch required {
 		case accessPublic:
@@ -131,6 +136,10 @@ func (m sessionMiddleware) middleware(next gen.StrictHandlerFunc, operationID st
 				return nil, nil // the problem has been written; there is no response left to send
 			}
 
+			if err := m.markBrowser(w, r, p); err != nil {
+				return nil, err
+			}
+
 			return next(context.WithValue(ctx, principalKey{}, p), w, r, request)
 		case accessUnclassified:
 		}
@@ -138,6 +147,29 @@ func (m sessionMiddleware) middleware(next gen.StrictHandlerFunc, operationID st
 		// What is no class at all is refused like a missing one.
 		return nil, fmt.Errorf("%w: %s", errUnclassifiedOperation, operationID)
 	}
+}
+
+// browserMark returns the mark of a known browser that r carries, or "" when it carries none.
+func (m sessionMiddleware) browserMark(r *http.Request) string {
+	mark, _ := m.browserCookie.Token(r)
+
+	return mark
+}
+
+// markBrowser gives the browser of r, in which p is signed in, the mark of a known browser of p, unless it has one.
+func (m sessionMiddleware) markBrowser(w http.ResponseWriter, r *http.Request, p principal) error {
+	if m.external || m.browsers == nil || m.browsers.Knows(m.browserMark(r), p.User.ID) {
+		return nil
+	}
+
+	mark, err := m.browsers.Mark(p.User.ID, p.Session.ID)
+	if err != nil {
+		return fmt.Errorf("marking the browser as known: %w", err)
+	}
+
+	m.browserCookie.Set(w, mark, m.clock.Now().Add(auth.BrowserCookieLifetime))
+
+	return nil
 }
 
 // admit returns who r acts for at an operation that requires access, or the problem that refuses the request. It

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/netip"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -151,8 +150,8 @@ type signInAttempt struct {
 	account signInAccount
 	// email is the address in the spelling under which accounts are stored, so that an event that names it can be found
 	// by it later.
-	email string
-	ip    netip.Addr
+	email  string
+	client ClientInfo
 }
 
 // NewPasswordSignIn returns a PasswordSignIn service built from cfg. It makes the dummy hash with cfg.Hasher, so
@@ -215,7 +214,7 @@ func (s *PasswordSignIn) SignIn(ctx context.Context, input SignInInput) (SignInR
 		return SignInResult{}, err
 	}
 
-	attempt := signInAttempt{account: account, email: NormalizeEmail(input.Email), ip: input.Client.IP}
+	attempt := signInAttempt{account: account, email: NormalizeEmail(input.Email), client: input.Client}
 
 	reservation, err := s.admitWhileOn(ctx, attempt)
 	if err != nil {
@@ -302,7 +301,7 @@ func (s *PasswordSignIn) admitWhileOn(ctx context.Context, attempt signInAttempt
 // kept the refusal from being recorded. Nothing counts these attempts, so they are recorded once per source and quarter
 // of an hour.
 func (s *PasswordSignIn) refuseOff(ctx context.Context, attempt signInAttempt) error {
-	err := RecordRefusalOnce(ctx, s.db, s.clock.Now(), passwordSignInOffSubject, attempt.ip,
+	err := RecordRefusalOnce(ctx, s.db, s.clock.Now(), passwordSignInOffSubject, attempt.client.IP,
 		func(ctx context.Context, tx store.Tx) error {
 			return s.recordFailure(ctx, tx, attempt, reasonPasswordSignInOff)
 		})
@@ -349,7 +348,10 @@ func (s *PasswordSignIn) admit(ctx context.Context, attempt signInAttempt) (Rese
 	ctx, cancel := Settling(ctx)
 	defer cancel()
 
-	reservation, err := s.throttle.Reserve(ctx, signInBuckets(attempt.email, attempt.ip)...)
+	reservation, err := s.throttle.Reserve(
+		ctx,
+		s.throttle.attemptBuckets(attempt.account.userID, attempt.email, attempt.client)...,
+	)
 	if throttled, ok := errors.AsType[*ThrottledError](err); ok {
 		// Once per block, so that a client that keeps trying cannot fill the security events.
 		err = recordOnce(ctx, s.db, refusalPeriods{ends: throttled.blocks}, func(tx store.Tx) error {
@@ -367,16 +369,6 @@ func (s *PasswordSignIn) admit(ctx context.Context, attempt signInAttempt) (Rese
 	}
 
 	return reservation, nil
-}
-
-// signInBuckets returns the buckets that an attempt on the password of email from ip counts against.
-func signInBuckets(email string, ip netip.Addr) []string {
-	buckets := []string{AccountBucket(email)}
-	if source, ok := SourceBucket(ip); ok {
-		buckets = append(buckets, source)
-	}
-
-	return buckets
 }
 
 // takeBack settles an attempt that cause kept from being decided, and returns cause, joined with
@@ -465,7 +457,7 @@ func (s *PasswordSignIn) recordFailure(
 	attempt signInAttempt,
 	reason failureReason,
 ) error {
-	event := securitylog.Event{TargetUserID: attempt.account.userID, IP: attempt.ip}
+	event := securitylog.Event{TargetUserID: attempt.account.userID, IP: attempt.client.IP}
 	if attempt.account.userID == uuid.Nil() {
 		event.TargetEmail = attempt.email
 	}

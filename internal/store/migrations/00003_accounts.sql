@@ -113,8 +113,8 @@ CREATE TABLE security_events (
 -- Newest first for reading, and the range scan that removes the old ones.
 CREATE INDEX security_events_occurred_at_idx ON security_events (occurred_at DESC, id DESC);
 
--- Sign-in throttling. Failed sign-ins are counted per bucket: the account, as `email:<normalized email>`, and the
--- source, as `ip:<IPv4 address or IPv6 /64 network>`, so that one subscriber cannot escape a block by changing its
+-- Sign-in throttling. Failed sign-ins are counted per bucket: the account, as `email:<normalized email>`, or, from a
+-- browser in which the account was signed in before, that browser, as `browser:<id of that session>`; and the source, as `ip:<IPv4 address or IPv6 /64 network>`, so that one subscriber cannot escape a block by changing its
 -- address within the network. failures counts those of the window that started at window_started_at; sign-in for the
 -- bucket is refused until blocked_until. Kept in the database so that every instance sees the same counts.
 CREATE TABLE auth_throttle (
@@ -122,7 +122,7 @@ CREATE TABLE auth_throttle (
     failures integer NOT NULL,
     window_started_at timestamptz NOT NULL,
     blocked_until timestamptz,
-    CONSTRAINT auth_throttle_bucket_check CHECK (bucket LIKE 'email:%' OR bucket LIKE 'ip:%'),
+    CONSTRAINT auth_throttle_bucket_check CHECK (bucket LIKE 'email:%' OR bucket LIKE 'ip:%' OR bucket LIKE 'browser:%'),
     CONSTRAINT auth_throttle_failures_check CHECK (failures >= 1)
 );
 

@@ -68,6 +68,9 @@ type Options struct {
 	Clock clock.Clock
 	// PasswordSignIn signs users in with their email and password.
 	PasswordSignIn *auth.PasswordSignIn
+	// KnownBrowsers marks the browsers of signed-in users, whose failed sign-ins the throttle counts apart; nil marks
+	// none.
+	KnownBrowsers *auth.KnownBrowsers
 	// Links issues, inspects, revokes and completes one-time links.
 	Links *accounts.Links
 	// UserAdmin carries out what administrators do to accounts.
@@ -226,6 +229,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		users:    opts.Users,
 		admins:   opts.Admins,
 		cookie:   cookie,
+		browsers: opts.KnownBrowsers, browserCookie: auth.NewBrowserCookie(opts.Dev), clock: opts.Clock,
 		external: opts.External != nil,
 	}
 	startedCookie := auth.NewStartedSignInCookie(opts.Dev)

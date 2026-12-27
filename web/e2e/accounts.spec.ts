@@ -72,7 +72,8 @@ test.describe('the first administrator', () => {
 
     await expect(heading(page, 'Sign in')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Menu' })).toBeFocused()
-    expect(await context.cookies()).toEqual([])
+    // The mark of a known browser stays; it signs nobody in.
+    expect((await context.cookies()).map(({ name }) => name)).toEqual(['tonesmith_browser'])
     // The session ended on the server too: its cookie, put back, signs nobody in.
     await context.addCookies(cookies)
     await page.goto('/')

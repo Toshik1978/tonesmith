@@ -23,6 +23,7 @@ Headers and cookies:
 | `ToneSmith-Expected-User` | the user a page was loaded for; another signed-in user gives `409 other_user_signed_in` |
 | `__Host-tonesmith_session` | the session |
 | `__Host-tonesmith_sign_in`, `__Host-tonesmith_oidc_flow`, `__Host-tonesmith_oidc_invite` | bind a sign-in that waits for a code, a sign-in in progress at a provider and an opened invite to the browser |
+| `__Host-tonesmith_browser` | marks a browser in which the account was signed in, whose failed sign-ins are counted apart; signs nobody in |
 | `Cf-Access-Jwt-Assertion` | the token of Cloudflare Access; read only when the external login is configured |
 | `Retry-After` | with every `throttled` and `busy` answer |
 

@@ -342,7 +342,7 @@ func TestLeakAuditAllowsACredentialCookieOnlyInTheHeaderThatSetsIt(t *testing.T)
 	t.Parallel()
 
 	for _, name := range []string{
-		"tonesmith_session", "tonesmith_sign_in", "tonesmith_oidc_flow", "tonesmith_oidc_invite",
+		"tonesmith_session", "tonesmith_sign_in", "tonesmith_oidc_flow", "tonesmith_oidc_invite", "tonesmith_browser",
 	} {
 		for _, prefix := range []string{"__Host-", ""} {
 			audit := newLeakAudit()

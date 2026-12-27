@@ -44,7 +44,7 @@ func newThrottleFixture(t *testing.T) *throttleFixture {
 	return &throttleFixture{
 		pool:     pool,
 		clock:    fakeClock,
-		throttle: auth.NewThrottle(store.NewDB(pool), fakeClock),
+		throttle: auth.NewThrottle(store.NewDB(pool), fakeClock, nil),
 	}
 }
 

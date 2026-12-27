@@ -106,7 +106,7 @@ Kinds: `sign_in_succeeded`, `sign_in_failed`, `signed_out`, `sessions_ended`, `i
 
 ## auth_throttle, recorded_refusals
 
-- `auth_throttle`: `bucket` (primary key; `email:…` or `ip:…`), `failures`, `window_started_at`, `blocked_until`.
+- `auth_throttle`: `bucket` (primary key; `email:…`, `ip:…` or `browser:<id of a session>`), `failures`, `window_started_at`, `blocked_until`.
 - `recorded_refusals`: `subject` (primary key), `period_ends_at`: a refusal that anybody can repeat is recorded as an
   event once per subject and period. For a throttled sign-in the subject is the bucket and the period its block;
   otherwise the period is a quarter of an hour.

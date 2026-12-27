@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/store"
@@ -35,6 +36,7 @@ const (
 
 	accountBucketPrefix = "email:"
 	sourceBucketPrefix  = "ip:"
+	browserBucketPrefix = "browser:"
 	// subscriberPrefixBits is the length of the IPv6 network that one subscriber holds.
 	subscriberPrefixBits = 64
 	// throttleLockClass is the first key of the advisory locks that serialise attempts on a bucket ("auth" in
@@ -57,7 +59,9 @@ func (e *ThrottledError) Error() string {
 }
 
 // Throttle limits repeated sign-in failures per account and per source, a source being a client address, or the /64
-// network of an IPv6 one. Failures are counted per bucket ([AccountBucket], [SourceBucket]) in the database, so every
+// network of an IPv6 one. An attempt from a browser that [KnownBrowsers] knows for the account counts for that browser
+// instead of the account, by the same rules, so that failures elsewhere do not refuse it. Failures are counted per
+// bucket ([AccountBucket], [SourceBucket]) in the database, so every
 // instance sees the same counts and a restart keeps them: within a 15-minute window, the fifth failure of an account
 // or the fiftieth of a source blocks the bucket for a minute, and each further one doubles the block, up to 15
 // minutes. The count starts afresh only after 15 quiet minutes since the last block ended, so waiting out each block
@@ -68,8 +72,9 @@ func (e *ThrottledError) Error() string {
 // failed. An attempt that did not fail is settled afterwards, by [Throttle.RecordSuccessIn], [Throttle.TakeBack] or
 // [Throttle.TakeBackIn], which undo what its [Reservation] did. It is safe for concurrent use.
 type Throttle struct {
-	db    *store.DB
-	clock clock.Clock
+	db       *store.DB
+	clock    clock.Clock
+	browsers *KnownBrowsers
 }
 
 // Reservation is what [Throttle.Reserve] counted for one attempt, so that settling the attempt undoes that and nothing
@@ -88,9 +93,10 @@ type countedBucket struct {
 	block, previous *time.Time
 }
 
-// NewThrottle returns a Throttle that keeps its counts in db and reads the time from clk.
-func NewThrottle(db *store.DB, clk clock.Clock) *Throttle {
-	return &Throttle{db: db, clock: clk}
+// NewThrottle returns a Throttle that keeps its counts in db, reads the time from clk and counts the browsers that
+// browsers knows apart; with nil it knows none.
+func NewThrottle(db *store.DB, clk clock.Clock, browsers *KnownBrowsers) *Throttle {
+	return &Throttle{db: db, clock: clk, browsers: browsers}
 }
 
 // AccountBucket returns the bucket of the account that a sign-in names: the email address, trimmed and lower-cased, so
@@ -210,7 +216,8 @@ func (t *Throttle) Reserve(ctx context.Context, buckets ...string) (Reservation,
 }
 
 // RecordSuccessIn settles an attempt that succeeded, in tx, which should be the transaction that stores the sign-in:
-// it forgets the failures and blocks of the account and takes the attempt back off the source, so that successes never
+// it forgets the failures and blocks of the account, or of the known browser that it came from, and takes the attempt
+// back off the source, so that successes never
 // count towards a block. Failures of the source counted since the attempt keep the blocks they set, which may be one
 // step longer than they would be without it; such a block goes only when the count falls below the blocking count.
 func (*Throttle) RecordSuccessIn(ctx context.Context, tx store.Tx, reservation Reservation) error {
@@ -221,7 +228,7 @@ func (*Throttle) RecordSuccessIn(ctx context.Context, tx store.Tx, reservation R
 	}
 
 	for _, counted := range reservation.counted {
-		if !strings.HasPrefix(counted.bucket, accountBucketPrefix) {
+		if strings.HasPrefix(counted.bucket, sourceBucketPrefix) {
 			if err := uncount(ctx, queries, counted); err != nil {
 				return err
 			}
@@ -269,6 +276,22 @@ func (*Throttle) TakeBackIn(ctx context.Context, tx store.Tx, reservation Reserv
 	}
 
 	return nil
+}
+
+// attemptBuckets returns the buckets that an attempt of client on the password or code of the account userID, which
+// email names, counts against. userID is [uuid.Nil] when email has no account.
+func (t *Throttle) attemptBuckets(userID uuid.UUID, email string, client ClientInfo) []string {
+	account, known := t.browsers.bucket(client.BrowserMark, userID)
+	if !known {
+		account = AccountBucket(email)
+	}
+
+	buckets := []string{account}
+	if source, ok := SourceBucket(client.IP); ok {
+		buckets = append(buckets, source)
+	}
+
+	return buckets
 }
 
 // buckets returns the buckets the reservation counted against.

@@ -77,7 +77,7 @@ func (f *authenticatorFixture) signInWithCodes(t *testing.T) *auth.PasswordSignI
 	signIn, err := auth.NewPasswordSignIn(t.Context(), auth.PasswordSignInConfig{
 		DB:             f.db,
 		Hasher:         f.hasher,
-		Throttle:       auth.NewThrottle(f.db, f.clock),
+		Throttle:       auth.NewThrottle(f.db, f.clock, nil),
 		Sessions:       f.sessions,
 		Authenticators: f.authenticators,
 		Clock:          f.clock,

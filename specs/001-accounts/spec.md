@@ -259,7 +259,8 @@ The operator supplies the key that protects stored secrets and can replace it wi
   disabled.
 - **FR-009**: After 5 failures for an account or 50 from one client address within 15 minutes, further attempts MUST be
   refused unchecked for a minute, doubling with each failure up to 15 minutes. The network of a home connection counts
-  as one address. The current password asked for elsewhere counts too.
+  as one address. The current password asked for elsewhere counts too. A browser in which the account was signed in
+  before MUST be counted apart from the account, so that failures elsewhere do not refuse it.
 - **FR-010**: The number of passwords checked at once MUST be bounded by the configuration; who gets no turn is told to
   try again, and that is no failure.
 - **FR-011**: A session MUST end after a configurable time without use (by default 14 days) and a configurable time after

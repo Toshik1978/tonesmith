@@ -105,7 +105,8 @@ trusted proxy`, once after a start, with the `peer`.
 
 **What to do.** List the proxy in `TRUSTED_PROXIES` ([Trusted proxies](CONFIGURATION.md#trusted-proxies)) and restart.
 The block on the old address ends by itself and no longer concerns anybody. One account that is refused while others
-sign in has had 5 failures of its own: wait as long as the header `Retry-After` of the answer says.
+sign in has had 5 failures of its own: wait as long as the header `Retry-After` of the answer says, or use a browser in
+which the account was signed in before, which has a count of its own.
 
 ## A password is forgotten
 

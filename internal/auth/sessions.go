@@ -90,6 +90,9 @@ type ClientInfo struct {
 	// IP is the client address as the HTTP layer resolved it (honouring trusted proxies); the zero Addr when
 	// unknown.
 	IP netip.Addr
+	// BrowserMark is the mark that the request carries in the cookie of a known browser ([KnownBrowsers]), unchecked;
+	// empty when it carries none.
+	BrowserMark string
 }
 
 // NewSessions returns a Sessions service built from cfg.

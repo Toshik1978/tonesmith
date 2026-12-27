@@ -342,7 +342,7 @@ func (f *fixture) signIn(t *testing.T) *auth.PasswordSignIn {
 	signIn, err := auth.NewPasswordSignIn(t.Context(), auth.PasswordSignInConfig{
 		DB:       store.NewDB(f.pool),
 		Hasher:   f.hasher,
-		Throttle: auth.NewThrottle(store.NewDB(f.pool), f.clock),
+		Throttle: auth.NewThrottle(store.NewDB(f.pool), f.clock, nil),
 		Sessions: f.sessions,
 		Clock:    f.clock,
 

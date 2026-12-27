@@ -21,7 +21,8 @@ database. This document describes the protections that exist today.
 - A password has 12 to 256 characters, is not one of the most common ones and is stored only as an argon2id hash. Only
   so many are checked at once (`PASSWORD_CHECKS`), so that a flood of sign-ins cannot take all the memory.
 - A failed sign-in does not tell whether the address has an account. After 5 failures for one address, or 50 from one
-  client address, within 15 minutes, further attempts are refused unchecked for a while
+  client address, within 15 minutes, further attempts are refused unchecked for a while. A browser in which the account
+  was signed in before has its own count of 5, so that whoever knows an address cannot keep its owner out there
   ([Trusted proxies](CONFIGURATION.md#trusted-proxies) says what the second limit needs).
 - A user can protect the password with an authenticator app ([Authentication](AUTHENTICATION.md#authenticator-app)).
   The password then gives no session by itself, only a sign-in that waits 10 minutes for a code, and a wrong code counts

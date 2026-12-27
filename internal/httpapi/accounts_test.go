@@ -50,6 +50,8 @@ type accountsFixture struct {
 	hasher   *auth.Hasher
 	policy   *auth.PasswordPolicy
 	sessions *auth.Sessions
+	// browsers marks the browsers of signed-in users; nil marks none.
+	browsers *auth.KnownBrowsers
 }
 
 func newAccountsFixture(t *testing.T) *accountsFixture {
@@ -101,7 +103,7 @@ func (f *accountsFixture) harness(t *testing.T, admins ...string) harness {
 func (f *accountsFixture) harnessWith(t *testing.T, adjust func(*httpapi.Options), admins ...string) harness {
 	t.Helper()
 
-	throttle := auth.NewThrottle(store.NewDB(f.pool), f.clock)
+	throttle := auth.NewThrottle(store.NewDB(f.pool), f.clock, f.browsers)
 
 	settingsService := f.settingsService(t)
 	authenticators := auth.NewAuthenticators(auth.AuthenticatorsConfig{
@@ -126,6 +128,7 @@ func (f *accountsFixture) harnessWith(t *testing.T, adjust func(*httpapi.Options
 		opts.Users = accounts.NewUsers(store.NewDB(f.pool), f.clock)
 		opts.Admins = accounts.NewAdmins(admins)
 		opts.PasswordSignIn = signIn
+		opts.KnownBrowsers = f.browsers
 		opts.Links = f.links(admins...)
 		opts.UserAdmin = accounts.NewUserAdmin(accounts.UserAdminConfig{
 			DB: store.NewDB(f.pool), Admins: opts.Admins, Authenticators: authenticators, Settings: settingsService,

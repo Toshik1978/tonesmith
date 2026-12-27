@@ -28,7 +28,7 @@ func TestAuthThrottleConstraints(t *testing.T) {
 		return err //nolint:wrapcheck // compared by constraint
 	}
 
-	for _, bucket := range []string{"email:ada@example.com", "ip:198.51.100.9", "ip:2001:db8::/64"} {
+	for _, bucket := range []string{"email:ada@example.com", "ip:198.51.100.9", "ip:2001:db8::/64", "browser:0"} {
 		if err := insert(bucket, 1); err != nil {
 			t.Errorf("inserting bucket %q: %v", bucket, err)
 		}

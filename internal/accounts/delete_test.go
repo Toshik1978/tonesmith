@@ -26,7 +26,7 @@ func (f *fixture) userAccount() *auth.Account {
 		DB:       store.NewDB(f.pool),
 		Hasher:   f.hasher,
 		Policy:   f.policy,
-		Throttle: auth.NewThrottle(store.NewDB(f.pool), f.clock),
+		Throttle: auth.NewThrottle(store.NewDB(f.pool), f.clock, nil),
 		Clock:    f.clock,
 	})
 }

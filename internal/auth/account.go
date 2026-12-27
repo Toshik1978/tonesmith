@@ -374,7 +374,7 @@ func (a *Account) admit(ctx context.Context, userID uuid.UUID, email string, cli
 	ctx, cancel := Settling(ctx)
 	defer cancel()
 
-	reservation, err := a.throttle.Reserve(ctx, signInBuckets(email, client.IP)...)
+	reservation, err := a.throttle.Reserve(ctx, a.throttle.attemptBuckets(userID, email, client)...)
 	if throttled, ok := errors.AsType[*ThrottledError](err); ok {
 		err = recordOnce(ctx, a.db, refusalPeriods{ends: throttled.blocks}, func(tx store.Tx) error {
 			return recordFailure(ctx, tx, a.clock, securitylog.Event{TargetUserID: userID, IP: client.IP},

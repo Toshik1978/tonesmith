@@ -536,7 +536,7 @@ func passwordUses() map[string]passwordUse {
 			}
 
 			signIn, err := auth.NewPasswordSignIn(t.Context(), auth.PasswordSignInConfig{
-				DB: store.NewDB(f.pool), Hasher: hasher, Throttle: auth.NewThrottle(store.NewDB(f.pool), f.clock),
+				DB: store.NewDB(f.pool), Hasher: hasher, Throttle: auth.NewThrottle(store.NewDB(f.pool), f.clock, nil),
 				Sessions: f.sessions, Clock: f.clock,
 				Authenticators: auth.NewAuthenticators(auth.AuthenticatorsConfig{
 					DB: store.NewDB(f.pool), Settings: f.settings, Clock: f.clock, Random: clock.NewFakeRandom(),
@@ -569,7 +569,7 @@ func passwordUses() map[string]passwordUse {
 
 			account := auth.NewAccount(auth.AccountConfig{
 				DB: store.NewDB(f.pool), Hasher: hasher, Policy: policy,
-				Throttle: auth.NewThrottle(store.NewDB(f.pool), f.clock), Clock: f.clock,
+				Throttle: auth.NewThrottle(store.NewDB(f.pool), f.clock, nil), Clock: f.clock,
 			})
 			session := f.session(t, f.user(t, "ada@example.com", false))
 

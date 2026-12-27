@@ -61,7 +61,7 @@ func (f *signInFixture) accountWith(t *testing.T, hasher *auth.Hasher) *auth.Acc
 		DB:       store.NewDB(f.pool),
 		Hasher:   hasher,
 		Policy:   policy,
-		Throttle: auth.NewThrottle(store.NewDB(f.pool), f.clock),
+		Throttle: auth.NewThrottle(store.NewDB(f.pool), f.clock, nil),
 		Clock:    f.clock,
 	})
 }

@@ -279,9 +279,9 @@ func (a *App) accountOptions(
 		IdleTimeout: a.cfg.SessionIdleTimeout, AbsoluteTimeout: a.cfg.SessionAbsoluteTimeout,
 	})
 
-	throttle := auth.NewThrottle(db, a.deps.Clock)
+	opts.Sessions, opts.KnownBrowsers = sessions, auth.NewKnownBrowsers(keyring)
+	throttle := auth.NewThrottle(db, a.deps.Clock, opts.KnownBrowsers)
 
-	opts.Sessions = sessions
 	opts.Users = accounts.NewUsers(db, a.deps.Clock)
 	opts.Admins = accounts.NewAdmins(a.cfg.AdminEmails)
 	opts.Links = accounts.NewLinks(accounts.LinksConfig{

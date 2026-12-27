@@ -493,7 +493,7 @@ func writeLeakReport(w io.Writer, leaks []leak) {
 // under its production (__Host-) or DEV name. A feature that adds a cookie with a credential adds its name here.
 func credentialCookie(name string) bool {
 	switch strings.TrimPrefix(name, "__Host-") {
-	case "tonesmith_session", "tonesmith_sign_in", "tonesmith_oidc_flow", "tonesmith_oidc_invite":
+	case "tonesmith_session", "tonesmith_sign_in", "tonesmith_oidc_flow", "tonesmith_oidc_invite", "tonesmith_browser":
 		return true
 	default:
 		return false

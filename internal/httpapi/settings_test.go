@@ -54,6 +54,20 @@ func (f *accountsFixture) settingsService(t *testing.T) *settings.Service {
 
 	testutil.RegisterSecret(t, settingSecret)
 
+	registry, err := settings.NewRegistry(userSettings()...)
+	if err != nil {
+		t.Fatalf("NewRegistry: %v", err)
+	}
+
+	return settings.NewService(settings.Config{
+		DB: store.NewDB(f.pool), Registry: registry, Keyring: newKeyring(t), Clock: f.clock,
+	})
+}
+
+// newKeyring returns a keyring with one made-up key, the same each time.
+func newKeyring(t *testing.T) *secrets.Keyring {
+	t.Helper()
+
 	key := sha256.Sum256([]byte("k1"))
 	keys := []config.EncryptionKey{{ID: "k1", Key: key[:]}}
 	testutil.RegisterEncryptionKeys(t, keys...)
@@ -63,14 +77,7 @@ func (f *accountsFixture) settingsService(t *testing.T) *settings.Service {
 		t.Fatalf("NewKeyring: %v", err)
 	}
 
-	registry, err := settings.NewRegistry(userSettings()...)
-	if err != nil {
-		t.Fatalf("NewRegistry: %v", err)
-	}
-
-	return settings.NewService(settings.Config{
-		DB: store.NewDB(f.pool), Registry: registry, Keyring: keyring, Clock: f.clock,
-	})
+	return keyring
 }
 
 func putSetting(c *testutil.Contract, key string, value any) *http.Response {

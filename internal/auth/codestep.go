@@ -122,7 +122,7 @@ func (s *PasswordSignIn) FinishWithCode(ctx context.Context, input CodeSignInInp
 	}
 
 	attempt := signInAttempt{
-		account: signInAccount{userID: started.UserID}, email: NormalizeEmail(started.Email), ip: input.Client.IP,
+		account: signInAccount{userID: started.UserID}, email: NormalizeEmail(started.Email), client: input.Client,
 	}
 
 	reservation, err := s.admitWhileOn(ctx, attempt)
