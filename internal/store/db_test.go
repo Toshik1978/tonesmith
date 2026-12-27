@@ -259,6 +259,7 @@ func TestOpenErrorsNeverContainThePassword(t *testing.T) {
 	for name, databaseURL := range map[string]string{
 		"unreachable": "postgres://tonesmith:" + password + "@127.0.0.1:1/tonesmith?sslmode=disable&connect_timeout=2",
 		"malformed":   "postgres://tonesmith:" + password + "@127.0.0.1:1/tonesmith?sslmode=bogus",
+		"malformed, with blanks around the equals sign": "host=127.0.0.1 password = " + password + " sslmode=bogus",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

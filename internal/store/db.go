@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -64,13 +65,17 @@ func MigrationsFingerprint() string {
 	return hex.EncodeToString(hash.Sum(nil))[:fingerprintLength]
 }
 
+// ErrDatabaseURL is returned by [Open] for a database URL that does not parse. It does not say why, as the URL holds
+// the password.
+var ErrDatabaseURL = errors.New("store: the database URL is not a valid PostgreSQL connection string")
+
 // Open creates a pool of at most maxConns connections to the database at databaseURL and verifies that the
 // database is reachable. The caller closes the pool. Errors never contain the password from the URL.
 func Open(ctx context.Context, databaseURL string, maxConns int) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
-		// pgx redacts the password in its parse errors; the URL itself is deliberately not repeated here.
-		return nil, fmt.Errorf("parsing the database URL: %w", err)
+		// The error of pgx is left out: it quotes the URL, and does not find the password in every form of it.
+		return nil, ErrDatabaseURL
 	}
 
 	cfg.MaxConns = int32(maxConns) //nolint:gosec // config.DBMaxConns is validated to fit an int32.
