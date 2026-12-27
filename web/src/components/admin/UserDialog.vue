@@ -12,6 +12,7 @@ import { useToasts } from '../../composables/useToasts'
 import { vUnavailable } from '../../directives/unavailable'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import DetailDialog from '../DetailDialog.vue'
+import SignInAgain from '../SignInAgain.vue'
 import ShownOnceLink from './ShownOnceLink.vue'
 
 type AdminUser = components['schemas']['AdminUser']
@@ -50,6 +51,8 @@ const busy = ref(false)
 const confirming = ref<Action | null>(null)
 const issuedReset = ref<IssuedReset | null>(null)
 const actionError = ref('')
+// Set when the server refused an action because the sign-in is too old.
+const tooOld = ref(false)
 const actionsHeading = ref<HTMLElement | null>(null)
 const actionsId = useId()
 
@@ -86,6 +89,7 @@ watch(open, (isOpen) => {
     confirming.value = null
     issuedReset.value = null
     actionError.value = ''
+    tooOld.value = false
   }
 })
 
@@ -191,6 +195,7 @@ async function perform(
 
   busy.value = true
   actionError.value = ''
+  tooOld.value = false
   const mine = showing
   const answer = await ask(send)
   if (answer.response?.status === 401) {
@@ -212,10 +217,12 @@ async function perform(
   }
   await reload()
   if (!accepted) {
-    if (mine === showing && user?.id === account.id) {
-      actionError.value = reasonOf(answer)
-    } else {
+    if (mine !== showing || user?.id !== account.id) {
       toasts.error(reasonOf(answer))
+    } else if (answer.error?.code === 'reconfirmation_required') {
+      tooOld.value = true
+    } else {
+      actionError.value = reasonOf(answer)
     }
   }
   busy.value = false
@@ -366,6 +373,7 @@ async function confirmed(account: AdminUser) {
 
       <section :aria-labelledby="actionsId" class="flex flex-col gap-3">
         <h3 :id="actionsId" ref="actionsHeading" tabindex="-1" class="font-semibold">Actions</h3>
+        <SignInAgain v-if="tooOld" action="This change" next="make it again" />
         <p v-if="actionError" role="alert" class="alert alert-error">{{ actionError }}</p>
         <p v-if="isOwn">This is your own account. You cannot disable or delete your own account.</p>
         <p v-if="isOwn && !session.isExternal.value">Change your own password under Account.</p>

@@ -273,6 +273,18 @@ describe('the instance settings page', () => {
     expect(document.activeElement).toBe(wrapper.get('h4').element)
   })
 
+  it('leads through a recent sign-in when the last one is too old', async () => {
+    const { wrapper } = await opened({
+      routes: { [setRoute]: () => problem(403, 'reconfirmation_required') },
+    })
+    await press(wrapper, 'Turn off password sign-in')
+    await press(question(wrapper), 'Turn it off')
+
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'Changing password sign-in needs a recent sign-in',
+    )
+  })
+
   it('says a refusal in a toast when the page was left meanwhile', async () => {
     let answer: (response: Response) => void = () => {}
     const { wrapper, router, messages } = await opened({

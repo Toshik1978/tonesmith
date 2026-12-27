@@ -270,7 +270,9 @@ The operator supplies the key that protects stored secrets and can replace it wi
   sessions; a reset ends all earlier ones, and afterwards shows the passkeys and linked identities that remain.
 - **FR-014**: Setting up, removing or renewing anything that signs a user in (authenticator app, recovery codes,
   passkeys, linked identities, removal of the password) MUST need a sign-in within the last 5 minutes. When it is older,
-  the page MUST offer to sign in again and return. Removing or renewing any of these MUST end the user's other sessions,
+  the page MUST offer to sign in again and return. The same holds for what an administrator does that could give
+  somebody a lasting way in: invites, reset links, enabling an account, removing an authenticator app, adding or changing
+  a provider, and the switch of password sign-in. Removing or renewing any of these MUST end the user's other sessions,
   and disabling or deleting a provider the sessions of the users linked through it, except the acting administrator's.
 - **FR-015**: A change sent from a page that was loaded for one user MUST be refused when another user is signed in in
   the same browser by then.

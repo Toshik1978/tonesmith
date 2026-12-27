@@ -451,6 +451,17 @@ describe('users page, invites', () => {
     )
   })
 
+  it('leads through a recent sign-in when the last one is too old', async () => {
+    const { wrapper } = await opened({
+      routes: { 'POST /api/v1/admin/invites': () => problem(403, 'reconfirmation_required') },
+    })
+    await invite(wrapper, 'new@example.com')
+
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'Inviting someone needs a recent sign-in',
+    )
+  })
+
   it('sends one request however often the form is submitted while it runs', async () => {
     const { wrapper, fetch } = await opened({
       routes: { 'POST /api/v1/admin/invites': () => new Promise<Response>(() => {}) },
@@ -617,6 +628,21 @@ describe('users page, one account', () => {
     expect(reopened.find('input[name="reset_url"]').exists()).toBe(false)
     expect(wrapper.html()).not.toContain(resetURL)
     expect(setItem).not.toHaveBeenCalled()
+  })
+
+  it('leads through a recent sign-in when the last one is too old for a reset link', async () => {
+    const { wrapper } = await opened({
+      others: [olive],
+      routes: {
+        [`POST /api/v1/admin/users/${olive.id}/reset-link`]: () =>
+          problem(403, 'reconfirmation_required'),
+      },
+    })
+    const dialog = await manage(wrapper, 'Olive Other')
+    await press(dialog, 'Issue reset link')
+
+    expect(dialog.get('[role="alert"]').text()).toContain('This change needs a recent sign-in')
+    expect(actions(dialog)).toContain('Sign out and sign in again')
   })
 
   it('does not show a link that arrives after its dialog was closed', async () => {

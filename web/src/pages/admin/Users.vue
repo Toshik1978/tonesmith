@@ -9,6 +9,7 @@ import UserDialog from '../../components/admin/UserDialog.vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import LoadFailure from '../../components/LoadFailure.vue'
 import LoadingMessage from '../../components/LoadingMessage.vue'
+import SignInAgain from '../../components/SignInAgain.vue'
 import { focusAfterAction } from '../../composables/focusAfterAction'
 import { latestLoad } from '../../composables/latestLoad'
 import { ask, reasonOf } from '../../composables/pageRequest'
@@ -48,6 +49,8 @@ const email = ref('')
 const inviting = ref(false)
 const emailError = ref('')
 const inviteError = ref('')
+// Set when the server refused the invite because the sign-in is too old.
+const tooOld = ref(false)
 const issued = ref<IssuedInvite | null>(null)
 
 const revoking = ref<Invite | null>(null)
@@ -115,6 +118,7 @@ async function invite() {
 
   inviting.value = true
   emailError.value = inviteError.value = ''
+  tooOld.value = false
   issued.value = null
 
   const invited = email.value
@@ -130,6 +134,8 @@ async function invite() {
     await load()
   } else if (answer.response?.status === 401) {
     await sessionEnded()
+  } else if (answer.error?.code === 'reconfirmation_required') {
+    tooOld.value = true
   } else {
     emailError.value =
       answer.error?.code === 'email_taken'
@@ -248,6 +254,7 @@ async function refresh() {
           </h4>
 
           <form class="flex flex-col gap-4" novalidate @submit.prevent="invite">
+            <SignInAgain v-if="tooOld" action="Inviting someone" next="create the invite" />
             <p v-if="inviteError" role="alert" class="alert alert-error">{{ inviteError }}</p>
 
             <div class="flex flex-col gap-1">

@@ -11,6 +11,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
@@ -280,7 +281,7 @@ func TestTheUserListShowsAccountDataOnly(t *testing.T) {
 	t.Parallel()
 
 	a := newAdministration(t)
-	a.f.clock.Advance(time.Hour)
+	a.f.clock.Advance(4 * time.Minute)
 	member, memberID := a.join(t, memberEmail)
 	link := shownLink(t, issueResetLink(a.admin, memberID))
 
@@ -307,9 +308,9 @@ func TestTheUserListShowsAccountDataOnly(t *testing.T) {
 			"is_admin":              false,
 			"has_authenticator":     false,
 			"sign_in_methods":       []any{"password"},
-			"created_at":            "2026-12-09T11:00:00Z",
-			"last_sign_in_at":       "2026-12-09T11:00:00Z",
-			"reset_link_expires_at": "2026-12-10T11:00:00Z",
+			"created_at":            "2026-12-09T10:04:00Z",
+			"last_sign_in_at":       "2026-12-09T10:04:00Z",
+			"reset_link_expires_at": "2026-12-10T10:04:00Z",
 		},
 	}
 
@@ -695,4 +696,45 @@ func TestTheUserListNamesAProviderAsAWayToSignIn(t *testing.T) {
 
 	a.f.exec(t, "UPDATE identity_providers SET enabled = false")
 	wantMethods("password")
+}
+
+// What could give a lasting way in asks an administrator for a recent sign-in, as their own changes of that kind do: a
+// session alone may be a stolen one. What takes access away does not, so that they can react at once.
+func TestAnAdministratorGivesAccessOnlyAfterARecentSignIn(t *testing.T) {
+	t.Parallel()
+
+	a := newAdministration(t)
+	_, memberID := a.join(t, memberEmail)
+	a.f.withAuthenticator(t, memberID)
+	a.f.clock.Advance(auth.ReconfirmationWindow + time.Second)
+
+	before := a.state(t)
+	provider := `{"slug":"eve","display_name":"Eve","client_id":"eve","enabled":true`
+	password := adminSettingsPath + "/auth.password_sign_in"
+
+	for name, resp := range map[string]*http.Response{
+		"issuing a reset link":     issueResetLink(a.admin, memberID),
+		"removing an app":          removeUserAuthenticator(a.admin, memberID),
+		"inviting":                 createInvite(a.admin, "eve@example.com"),
+		"enabling an account":      setStatus(a.admin, memberID, "active"),
+		"adding a provider":        a.admin.JSON(http.MethodPost, providersPath, json.RawMessage(provider+`,"issuer":"https://eve.example.com"}`)),
+		"changing a provider":      a.admin.JSON(http.MethodPut, providersPath+"/"+unknownID, json.RawMessage(provider+"}")),
+		"password sign-in":         a.admin.JSON(http.MethodPut, password, json.RawMessage(`{"value":true}`)),
+		"password sign-in default": a.admin.JSON(http.MethodDelete, password, nil),
+		"password sign-in among settings": a.admin.JSON(http.MethodPut, adminSettingsPath,
+			json.RawMessage(`{"changes":[{"key":"site.title","value":"x"},{"key":"auth.password_sign_in","value":true}]}`)),
+	} {
+		if p := wantProblem(t, resp, http.StatusForbidden, "reconfirmation_required"); p.Detail == "" {
+			t.Errorf("%s: the refusal does not explain itself", name)
+		}
+	}
+
+	if after := a.state(t); after != before {
+		t.Errorf("a refused operation changed something:\n%s\nwant\n%s", after, before)
+	}
+
+	wantStatus(t, a.admin.JSON(http.MethodPut, adminSettingsPath+"/site.title", json.RawMessage(`{"value":"x"}`)),
+		http.StatusOK)
+	wantStatus(t, endSessions(a.admin, memberID), http.StatusNoContent)
+	wantStatus(t, setStatus(a.admin, memberID, "disabled"), http.StatusNoContent)
 }

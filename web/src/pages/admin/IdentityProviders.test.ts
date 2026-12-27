@@ -384,6 +384,27 @@ describe('the identity providers page, adding', () => {
     )
   })
 
+  it('leads through a recent sign-in when the last one is too old', async () => {
+    const { wrapper } = await opened({
+      routes: {
+        'POST /api/v1/admin/identity-providers': () => problem(403, 'reconfirmation_required'),
+        [`PUT /api/v1/admin/identity-providers/${acme.id}`]: () =>
+          problem(403, 'reconfirmation_required'),
+      },
+    })
+    await press(card(wrapper, 'Acme ID'), 'Disable')
+    await press(question(wrapper), 'Disable')
+    expect(card(wrapper, 'Acme ID').get('[role="alert"]').text()).toContain(
+      'Changing an identity provider needs a recent sign-in',
+    )
+
+    await press(wrapper, 'Add identity provider')
+    await save(wrapper)
+    expect(dialog(wrapper).get('[role="alert"]').text()).toContain(
+      'Saving an identity provider needs a recent sign-in',
+    )
+  })
+
   it('says a refusal in a toast when the dialog was closed meanwhile', async () => {
     let answer: (response: Response) => void = () => {}
     const { wrapper, messages } = await opened({

@@ -16,6 +16,7 @@ import { vUnavailable } from '../../directives/unavailable'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import LoadFailure from '../LoadFailure.vue'
 import LoadingMessage from '../LoadingMessage.vue'
+import SignInAgain from '../SignInAgain.vue'
 
 // PasswordSignIn is the administrators' switch for password sign-in. The server says whether it is on, why it would
 // refuse to turn it off for this administrator, and how many users could not sign in while it is off; the question
@@ -33,6 +34,8 @@ const loadError = ref('')
 // Another try cannot help against a refusal.
 const forbidden = ref(false)
 const failure = ref('')
+// Set when the server refused the change because the sign-in is too old.
+const tooOld = ref(false)
 const busy = ref(false)
 const asking = ref(false)
 
@@ -103,6 +106,7 @@ async function set(value: boolean) {
 
   busy.value = true
   failure.value = ''
+  tooOld.value = false
   const answer = await ask(() =>
     api.PUT('/api/v1/admin/settings/{key}', {
       params: { path: { key: 'auth.password_sign_in' } },
@@ -124,6 +128,8 @@ async function set(value: boolean) {
     busy.value = false
 
     return
+  } else if (answer.error?.code === 'reconfirmation_required') {
+    tooOld.value = true
   } else {
     failure.value = reasonOf(answer)
   }
@@ -145,6 +151,7 @@ async function set(value: boolean) {
       @retry="retry"
     />
     <LoadingMessage v-else-if="!status" text="Loading how password sign-in is set…" />
+    <SignInAgain v-if="tooOld" action="Changing password sign-in" next="change it again" />
     <p v-if="failure" role="alert" class="alert alert-error">{{ failure }}</p>
 
     <template v-if="status">

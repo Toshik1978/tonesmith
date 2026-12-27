@@ -11,6 +11,7 @@ import { useSessionEnded } from '../../composables/useSessionEnded'
 import { useToasts } from '../../composables/useToasts'
 import { vUnavailable } from '../../directives/unavailable'
 import DetailDialog from '../DetailDialog.vue'
+import SignInAgain from '../SignInAgain.vue'
 import RedirectAddress from './RedirectAddress.vue'
 
 type Provider = components['schemas']['Provider']
@@ -57,6 +58,8 @@ const values = reactive<Record<Name, string>>({
 const enabled = ref(true)
 const errors = ref<Partial<Record<string, string>>>({})
 const failure = ref('')
+// Set when the server refused the change because the sign-in is too old.
+const tooOld = ref(false)
 const busy = ref(false)
 // Set when a refusal cost the client secret that was typed, which has to be typed again.
 const secretDropped = ref(false)
@@ -160,6 +163,7 @@ watch(
     enabled.value = true
     errors.value = {}
     failure.value = ''
+    tooOld.value = false
     secretDropped.value = false
   },
   { immediate: true },
@@ -181,6 +185,11 @@ async function refuse(answer: PageAnswer<unknown>) {
     open.value = false
     await reload()
     emit('gone')
+
+    return
+  }
+  if (code === 'reconfirmation_required') {
+    tooOld.value = true
 
     return
   }
@@ -214,6 +223,7 @@ async function save() {
   busy.value = true
   errors.value = {}
   failure.value = ''
+  tooOld.value = false
   secretDropped.value = false
   const mine = showing
   const secret = values.client_secret
@@ -270,6 +280,7 @@ async function save() {
     :title="provider ? `Edit ${provider.display_name}` : 'Add identity provider'"
   >
     <form ref="form" class="flex max-w-2xl flex-col gap-4" novalidate @submit.prevent="save">
+      <SignInAgain v-if="tooOld" action="Saving an identity provider" next="save it again" />
       <p v-if="failure" role="alert" class="alert alert-error">{{ failure }}</p>
 
       <div v-for="field in fields" :key="field.name" class="flex flex-col gap-1">

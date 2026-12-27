@@ -83,10 +83,14 @@ see its sessions or download its data.
 
 These changes need a sign-in within the last 5 minutes: a first password, the deletion of an account without a password
 (of any account while [password sign-in is off](#password-sign-in-turned-off)), every change of the authenticator app,
-adding and removing a passkey, and removing the password. When the sign-in is older, nothing is changed, and the page
-says what to do. A user who could sign in again, with their password, a passkey or an identity at an enabled provider,
-is offered to sign out, sign in and come back to the page, also by way of the provider; with an authenticator app the
-password takes a code too, which the page says.
+adding and removing a passkey, and removing the password. So do the changes of an administrator that could give somebody
+a lasting way in: an invite, a reset link, enabling an account, removing somebody's authenticator app, adding or changing
+an identity provider, and turning password sign-in on or off. Disabling or deleting an account and ending its sessions do
+not, so that an administrator can react at once.
+
+When the sign-in is older, nothing is changed, and the page says what to do. A user who could sign in again, with their
+password, a passkey or an identity at an enabled provider, is offered to sign out, sign in and come back to the page,
+also by way of the provider; with an authenticator app the password takes a code too, which the page says.
 
 A user without any such way, because their browser cannot use passkeys and they have neither a password that counts nor
 a linked identity at an enabled provider, could not sign in again there, so they are told to stay signed in and whom to

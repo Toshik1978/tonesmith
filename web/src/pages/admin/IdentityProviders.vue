@@ -10,6 +10,7 @@ import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import LoadFailure from '../../components/LoadFailure.vue'
 import LoadingMessage from '../../components/LoadingMessage.vue'
+import SignInAgain from '../../components/SignInAgain.vue'
 import { focusAfterAction } from '../../composables/focusAfterAction'
 import { latestLoad } from '../../composables/latestLoad'
 import { ask, reasonOf, type PageAnswer } from '../../composables/pageRequest'
@@ -78,7 +79,7 @@ function edit(provider?: Provider) {
 
 const busy = ref(false)
 // What the server refused to do with a provider, said at that provider.
-const failure = ref<{ id: string; reason: string; passwordOff: boolean } | null>(null)
+const failure = ref<{ id: string; reason: string; code?: string } | null>(null)
 
 // The question before a provider stops signing people in.
 const asking = ref(false)
@@ -129,7 +130,7 @@ async function perform(provider: Provider, send: () => Promise<PageAnswer<unknow
       failure.value = {
         id: provider.id,
         reason: reasonOf(answer),
-        passwordOff: answer.error?.code === 'password_sign_in_off',
+        code: answer.error?.code,
       }
     } else {
       toasts.error(reasonOf(answer))
@@ -233,15 +234,20 @@ function confirmed() {
           <h4 :id="titleId(provider)" class="font-semibold break-words">
             {{ provider.display_name }}
           </h4>
-          <p v-if="failure?.id === provider.id" role="alert" class="alert alert-error">
-            {{ failure.reason }}
-          </p>
-          <RouterLink
-            v-if="failure?.id === provider.id && failure.passwordOff"
-            :to="{ name: 'admin-instance' }"
-            class="link inline-flex min-h-11 items-center"
-            >Go to Instance settings</RouterLink
-          >
+          <template v-if="failure?.id === provider.id">
+            <SignInAgain
+              v-if="failure.code === 'reconfirmation_required'"
+              action="Changing an identity provider"
+              next="change it again"
+            />
+            <p v-else role="alert" class="alert alert-error">{{ failure.reason }}</p>
+            <RouterLink
+              v-if="failure.code === 'password_sign_in_off'"
+              :to="{ name: 'admin-instance' }"
+              class="link inline-flex min-h-11 items-center"
+              >Go to Instance settings</RouterLink
+            >
+          </template>
           <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
             <dt class="font-medium">Status</dt>
             <dd>{{ provider.enabled ? 'Enabled' : 'Disabled' }}</dd>

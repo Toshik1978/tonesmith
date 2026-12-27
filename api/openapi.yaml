@@ -850,8 +850,9 @@ paths:
       operationId: adminSetUserStatus
       summary: Enable or disable a user
       description: >
-        Disabling or enabling the administrator's own account is 409 own_account, and disabling the last administrator with an
-        active account is 409 last_admin.
+        Enabling needs a sign-in within the last 5 minutes (403 reconfirmation_required); disabling does not. The
+        administrator's own account is 409 own_account, and disabling the last administrator with an active account is
+        409 last_admin.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -874,7 +875,8 @@ paths:
       operationId: adminIssueResetLink
       summary: Issue a link that resets a password
       description: >
-        The link revokes the open reset link of the user, if any. 403 password_sign_in_off while password sign-in is
+        Needs a sign-in within the last 5 minutes (403 reconfirmation_required). The link revokes the open
+        reset link of the user, if any. 403 password_sign_in_off while password sign-in is
         off. For the administrator's own account it is 409 own_account: they change their password in their settings.
       parameters:
         - { $ref: "#/components/parameters/Id" }
@@ -929,7 +931,8 @@ paths:
       operationId: adminRemoveAuthenticator
       summary: Remove the authenticator app of a user
       description: >
-        Removes the authenticator app of the user with its recovery codes, and ends the sessions of the user and any
+        Needs a sign-in within the last 5 minutes (403 reconfirmation_required). Removes the
+        authenticator app of the user with its recovery codes, and ends the sessions of the user and any
         sign-in that waits for a code, when the user had one, and records an authenticator_removed security event.
         Without one, sessions stay and nothing is recorded; a setup that waits for its first code is deleted. For the
         administrator's own account it is 409 own_account: they remove it in their settings.
@@ -949,6 +952,7 @@ paths:
       tags: [admin]
       operationId: adminCreateInvite
       summary: Invite a user
+      description: Needs a sign-in within the last 5 minutes (403 reconfirmation_required).
       parameters:
         - { $ref: "#/components/parameters/ExpectedUser" }
       requestBody:
@@ -1004,6 +1008,7 @@ paths:
       tags: [admin]
       operationId: adminCreateProvider
       summary: Add an identity provider
+      description: Needs a sign-in within the last 5 minutes (403 reconfirmation_required).
       parameters:
         - { $ref: "#/components/parameters/ExpectedUser" }
       requestBody:
@@ -1029,6 +1034,7 @@ paths:
       operationId: adminPutProvider
       summary: Change an identity provider
       description: >
+        Needs a sign-in within the last 5 minutes (403 reconfirmation_required).
         Changes everything but the issuer, which is set when the provider is added: a provider at another issuer is
         another provider, added anew. The request takes only the fields of ProviderUpdate and refuses any other, the
         issuer included, with 400 invalid_request; a client that sends back a Provider it read leaves out id, issuer,
@@ -1132,7 +1138,8 @@ paths:
       operationId: adminPutSetting
       summary: Set an instance setting
       description: >
-        Turning auth.password_sign_in off is 409 no_enabled_provider while no identity provider is enabled,
+        Changing auth.password_sign_in needs a sign-in within the last 5 minutes (403 reconfirmation_required).
+        Turning it off is 409 no_enabled_provider while no identity provider is enabled,
         and 409 admin_identity_required unless the acting administrator has a linked identity at an enabled provider
         or a passkey.
         A provider's client secret (`oidc.<slug>.client_secret`) is not changed here: 404 not_found, as for an

@@ -22,6 +22,7 @@ test-results/
 
 # Scratch space for local tooling, and the personal overrides of the Claude Code settings
 .superpowers/
+.claude/skills/security-audit
 .claude/settings.local.json
 
 # Editors and operating systems

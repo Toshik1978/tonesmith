@@ -260,17 +260,24 @@ func NewHandler(opts Options) (http.Handler, error) {
 	return handler, nil
 }
 
-// operationMiddlewares returns the middlewares of the operations: the session, then what hands the cookies and headers
+// operationMiddlewares returns the middlewares of the operations: the recent sign-in, the session, then what hands the
+// cookies and headers
 // of a request to the operations that cannot see it. The last one runs first.
 func operationMiddlewares(
 	opts Options,
 	sessions sessionMiddleware,
 	startedCookie auth.SessionCookie,
 ) []gen.StrictMiddlewareFunc {
-	middlewares := []gen.StrictMiddlewareFunc{
+	middlewares := []gen.StrictMiddlewareFunc{}
+	// Behind a login in front of the service there is no session whose age could count.
+	if opts.External == nil {
+		middlewares = append(middlewares, requireRecentSignIn(opts.Clock))
+	}
+
+	middlewares = append(middlewares,
 		sessions.middleware, startedSignInToken(startedCookie), flowState(auth.NewFlowCookie(opts.Dev)),
 		inviteToken(auth.NewInviteCookie(opts.Dev)), tellOwnPage,
-	}
+	)
 
 	if opts.External != nil {
 		middlewares = append(middlewares, refuseBuiltInSignIn)

@@ -633,7 +633,7 @@ export interface paths {
         get?: never;
         /**
          * Enable or disable a user
-         * @description Disabling or enabling the administrator's own account is 409 own_account, and disabling the last administrator with an active account is 409 last_admin.
+         * @description Enabling needs a sign-in within the last 5 minutes (403 reconfirmation_required); disabling does not. The administrator's own account is 409 own_account, and disabling the last administrator with an active account is 409 last_admin.
          */
         put: operations["adminSetUserStatus"];
         post?: never;
@@ -654,7 +654,7 @@ export interface paths {
         put?: never;
         /**
          * Issue a link that resets a password
-         * @description The link revokes the open reset link of the user, if any. 403 password_sign_in_off while password sign-in is off. For the administrator's own account it is 409 own_account: they change their password in their settings.
+         * @description Needs a sign-in within the last 5 minutes (403 reconfirmation_required). The link revokes the open reset link of the user, if any. 403 password_sign_in_off while password sign-in is off. For the administrator's own account it is 409 own_account: they change their password in their settings.
          */
         post: operations["adminIssueResetLink"];
         /**
@@ -696,7 +696,7 @@ export interface paths {
         post?: never;
         /**
          * Remove the authenticator app of a user
-         * @description Removes the authenticator app of the user with its recovery codes, and ends the sessions of the user and any sign-in that waits for a code, when the user had one, and records an authenticator_removed security event. Without one, sessions stay and nothing is recorded; a setup that waits for its first code is deleted. For the administrator's own account it is 409 own_account: they remove it in their settings.
+         * @description Needs a sign-in within the last 5 minutes (403 reconfirmation_required). Removes the authenticator app of the user with its recovery codes, and ends the sessions of the user and any sign-in that waits for a code, when the user had one, and records an authenticator_removed security event. Without one, sessions stay and nothing is recorded; a setup that waits for its first code is deleted. For the administrator's own account it is 409 own_account: they remove it in their settings.
          */
         delete: operations["adminRemoveAuthenticator"];
         options?: never;
@@ -713,7 +713,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Invite a user */
+        /**
+         * Invite a user
+         * @description Needs a sign-in within the last 5 minutes (403 reconfirmation_required).
+         */
         post: operations["adminCreateInvite"];
         delete?: never;
         options?: never;
@@ -748,7 +751,10 @@ export interface paths {
         /** List the identity providers */
         get: operations["adminListProviders"];
         put?: never;
-        /** Add an identity provider */
+        /**
+         * Add an identity provider
+         * @description Needs a sign-in within the last 5 minutes (403 reconfirmation_required).
+         */
         post: operations["adminCreateProvider"];
         delete?: never;
         options?: never;
@@ -766,7 +772,7 @@ export interface paths {
         get?: never;
         /**
          * Change an identity provider
-         * @description Changes everything but the issuer, which is set when the provider is added: a provider at another issuer is another provider, added anew. The request takes only the fields of ProviderUpdate and refuses any other, the issuer included, with 400 invalid_request; a client that sends back a Provider it read leaves out id, issuer, client_secret_set and redirect_uri. Disabling the provider is 409 last_sign_in_method while it is the only way to sign in of some user with an active account, and 409 password_sign_in_off while it is the last enabled provider and password sign-in is off. Disabled accounts do not count. Disabling it ends the sessions of the users linked through it, but not those of the administrator who does it. A new slug takes the stored client secret along; one that cannot be read with the configured keys is 422 invalid_provider naming client_secret, and a new client secret is given with the change.
+         * @description Needs a sign-in within the last 5 minutes (403 reconfirmation_required). Changes everything but the issuer, which is set when the provider is added: a provider at another issuer is another provider, added anew. The request takes only the fields of ProviderUpdate and refuses any other, the issuer included, with 400 invalid_request; a client that sends back a Provider it read leaves out id, issuer, client_secret_set and redirect_uri. Disabling the provider is 409 last_sign_in_method while it is the only way to sign in of some user with an active account, and 409 password_sign_in_off while it is the last enabled provider and password sign-in is off. Disabled accounts do not count. Disabling it ends the sessions of the users linked through it, but not those of the administrator who does it. A new slug takes the stored client secret along; one that cannot be read with the configured keys is 422 invalid_provider naming client_secret, and a new client secret is given with the change.
          */
         put: operations["adminPutProvider"];
         post?: never;
@@ -814,7 +820,7 @@ export interface paths {
         get?: never;
         /**
          * Set an instance setting
-         * @description Turning auth.password_sign_in off is 409 no_enabled_provider while no identity provider is enabled, and 409 admin_identity_required unless the acting administrator has a linked identity at an enabled provider or a passkey. A provider's client secret (`oidc.<slug>.client_secret`) is not changed here: 404 not_found, as for an undeclared key; it is set with the provider.
+         * @description Changing auth.password_sign_in needs a sign-in within the last 5 minutes (403 reconfirmation_required). Turning it off is 409 no_enabled_provider while no identity provider is enabled, and 409 admin_identity_required unless the acting administrator has a linked identity at an enabled provider or a passkey. A provider's client secret (`oidc.<slug>.client_secret`) is not changed here: 404 not_found, as for an undeclared key; it is set with the provider.
          */
         put: operations["adminPutSetting"];
         post?: never;
