@@ -575,7 +575,7 @@ func TestSignInRefusesInputTheContractDoesNotAllow(t *testing.T) {
 	c := browser(t, h)
 
 	for body, fields := range map[string][]string{
-		`{}`: {"email", "password"},
+		`{}`: {"email"},
 		`{"email":"admin.example.com","password":"` + goodPassword + `"}`: {"email"},
 		// The document's pattern lets this through; the decoding of the body does not.
 		`{"email":"a..b@example.com","password":"` + goodPassword + `"}`:               {"email"},

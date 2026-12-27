@@ -111,7 +111,10 @@ func newContract(doc *openapi3.T) (*contract, error) {
 	return &contract{
 		router: router,
 		options: &openapi3filter.Options{
-			MultiError:              true,
+			// Validation stops at the first error: a body of 1 MiB can break the document hundreds of thousands of
+			// times,
+			// and collecting every error takes hundreds of megabytes, before anybody has signed in.
+			MultiError:              false,
 			SkipSettingDefaults:     true,
 			KeepValidatedValue:      true,
 			AuthenticationFunc:      openapi3filter.NoopAuthenticationFunc,
@@ -121,7 +124,7 @@ func newContract(doc *openapi3.T) (*contract, error) {
 }
 
 // middleware is the [gen.MiddlewareFunc] that refuses a request breaking the document with a 400 invalid_request
-// problem listing the fields at fault, or a 413 problem when its body is over the size limit. It runs after the
+// problem naming the first field at fault, or a 413 problem when its body is over the size limit. It runs after the
 // mux has routed the request and before the body is bound, and it works on the request itself, so the body it reads
 // is put back for the operation and the route pattern stays visible to the metrics.
 //

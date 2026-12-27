@@ -191,6 +191,21 @@ func TestARequestThatBreaksTheDocumentIsRefusedWithItsFields(t *testing.T) {
 	}
 }
 
+// A body can break the document in as many places as it has bytes, and anybody can send one. Only the first is
+// reported,
+// so that such a body costs no more than a valid one.
+func TestABodyFullOfErrorsGetsAShortAnswer(t *testing.T) {
+	t.Parallel()
+
+	body := `{"name":"Ada","guitars":[1` + strings.Repeat(",1", 1000) + `]}`
+	rec := httptest.NewRecorder()
+	sampleValidator(t).middleware(http.NotFoundHandler()).ServeHTTP(rec, sampleRequest(t, "/players", body))
+
+	if rec.Code != http.StatusBadRequest || rec.Body.Len() > 1000 {
+		t.Errorf("answer = %d with %d bytes, want 400 with one field", rec.Code, rec.Body.Len())
+	}
+}
+
 // A member that the schema of a request body does not declare is refused by the validator, in any spelling and at any
 // depth: the schemas say `additionalProperties: false`, and the validator in use honours it.
 func TestAMemberThatTheSchemaDoesNotDeclareIsRefused(t *testing.T) {
