@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 
+	oapitypes "github.com/oapi-codegen/runtime/types"
+
+	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 )
@@ -17,6 +20,9 @@ const problemContentType = "application/problem+json"
 // problemType is the RFC 9457 type of every problem. "about:blank" means the problem has no meaning beyond its
 // HTTP status, so its title is the status text; clients tell problems apart by the stable code instead.
 const problemType = "about:blank"
+
+// operationFailed is the log message of an operation that failed for no fault of the client.
+const operationFailed = "operation failed"
 
 // Stable machine-readable problem codes. Clients branch on them, so a code never changes meaning once released.
 const (
@@ -29,7 +35,23 @@ const (
 	codeUnsupportedMediaType = "unsupported_media_type"
 	codeRequestTooLarge      = "request_too_large"
 	codeNotReady             = "not_ready"
+	codeUnauthenticated      = "unauthenticated"
+	codeForbidden            = "forbidden"
+	codeOtherUserSignedIn    = "other_user_signed_in"
+	codeInvalidCredentials   = "invalid_credentials" //nolint:gosec // A problem code, not a credential.
+	codeThrottled            = "throttled"
+	codeBusy                 = "busy"
+	codeSignedIn             = "signed_in"
+	codeLinkGone             = "link_gone"
+	codeWeakPassword         = "weak_password"
+	codeInvalidDisplayName   = "invalid_display_name"
+	codeEmailTaken           = "email_taken"
 )
+
+// retryAfterBusy is the Retry-After, in seconds, of the answer to a password that got no turn. Passwords take turns of
+// a
+// fraction of a second, so a queue that was too long for one request has moved on by then.
+const retryAfterBusy = "10"
 
 // writeProblem sends an application/problem+json response with the given status, stable code and optional
 // detail, carrying the request's correlation ID. The detail is shown to the client, so it must never contain
@@ -76,16 +98,32 @@ func newProblem(ctx context.Context, status int, code, detail string) gen.Proble
 // and the response aborted with [http.ErrAbortHandler], so the client sees an incomplete response instead of one
 // that looks whole. A request that the client abandoned (see [clientAbandoned]) is answered in the same way, but its
 // error is logged at debug level only.
+//
+// A password that got no turn to be checked or hashed ([auth.ErrBusy]) is a 503 that asks to try again. It is not
+// logged, as anybody can cause it, unless the attempt stayed counted ([auth.ErrAttemptStillCounted]): that is a
+// failure of the service, which the operator has to hear of.
 func operationErrorHandler(logger *slog.Logger) func(w http.ResponseWriter, r *http.Request, err error) {
 	return func(w http.ResponseWriter, r *http.Request, err error) {
 		if responseStarted(r) {
-			logRequestFailure(r.Context(), logger, err, "operation failed",
+			logRequestFailure(r.Context(), logger, err, operationFailed,
 				slog.String("error", err.Error()), slog.Bool("response_started", true))
 
 			panic(http.ErrAbortHandler)
 		}
 
-		logRequestFailure(r.Context(), logger, err, "operation failed", slog.String("error", err.Error()))
+		if errors.Is(err, auth.ErrBusy) {
+			if errors.Is(err, auth.ErrAttemptStillCounted) {
+				logger.ErrorContext(r.Context(), operationFailed, slog.String("error", err.Error()))
+			}
+
+			w.Header().Set("Retry-After", retryAfterBusy)
+			writeProblem(w, r, http.StatusServiceUnavailable, codeBusy,
+				"Too many passwords are being checked right now. Try again in a moment.")
+
+			return
+		}
+
+		logRequestFailure(r.Context(), logger, err, operationFailed, slog.String("error", err.Error()))
 		writeProblem(w, r, http.StatusInternalServerError, codeInternalError, "")
 	}
 }
@@ -97,6 +135,14 @@ func operationErrorHandler(logger *slog.Logger) func(w http.ResponseWriter, r *h
 func requestErrorHandler(w http.ResponseWriter, r *http.Request, err error) {
 	if maxBytes := new(http.MaxBytesError); errors.As(err, &maxBytes) {
 		writeProblem(w, r, http.StatusRequestEntityTooLarge, codeRequestTooLarge, "")
+
+		return
+	}
+
+	// The document's pattern for an address is looser than the check made while the body is decoded. The email is the
+	// only field of the API that has that format.
+	if errors.Is(err, oapitypes.ErrValidationEmail) {
+		sendProblem(w, invalidRequest(r.Context(), []fieldError{{Field: "email", Message: "Enter an email address."}}))
 
 		return
 	}

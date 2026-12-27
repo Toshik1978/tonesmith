@@ -48,7 +48,7 @@ watch(
       v-if="retry"
       v-unavailable="busy"
       type="button"
-      class="btn btn-sm"
+      class="btn min-h-11"
       data-action="retry"
       @click="emit('retry', $event.currentTarget as HTMLElement)"
     >

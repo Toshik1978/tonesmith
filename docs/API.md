@@ -6,7 +6,11 @@ and only there. The web app uses the same API.
 
 ## Requests
 
-There are no accounts yet, so no operation asks who calls.
+An operation needs a session unless the document says that it has no security. A sign-in (`POST /api/v1/auth/sign-in`)
+or a completed link sets the session cookie, which a program sends back with its requests; the token is in no body. A
+request without a valid session is answered with `401` and the code `unauthenticated`. A request that changes something
+may name the user it is meant for in the header `ToneSmith-Expected-User`; when another user is signed in it is refused
+with `409` and the code `other_user_signed_in`.
 
 Every request goes to the host of `PUBLIC_URL`; a request for another host, such as the address of the listener behind
 the reverse proxy, is answered with `421` and the code `misdirected_request`. The health probes under `/healthz/` are
@@ -38,6 +42,7 @@ An error of an operation is a problem document (RFC 9457) with the type `applica
   contract lists every code that the service sends, in the enum of `Problem.code`. Codes may be added, so treat one that
   you do not know by the status.
 - Show `detail` to the user, when there is one.
+- `429` `throttled` and `503` `busy` carry the header `Retry-After`: the seconds to wait before trying again.
 - `errors`, when it is there, names the fields that were refused, each with a message.
 - Report `correlation_id` to the operator, who finds the log entries of the request with it. Every answer also carries
   it in the header `X-Request-ID`. A request can bring its own value in that header, see

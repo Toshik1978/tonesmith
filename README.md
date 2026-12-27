@@ -17,7 +17,9 @@ generator of guitar rigs, and your own notes, in one place that you run yourself
 
 The project is at its start. What runs today is the platform the features are built on: a Go service with its database
 migrations, health probes, metrics and structured logs, an API described by OpenAPI, and the shell of the web app with a
-light and a dark theme. Accounts and the features above are not built yet; the [roadmap](docs/ROADMAP.md) lists them.
+light and a dark theme. Accounts are being built: the administrator that the configuration names sets up their account
+with a setup link, signs in and signs out. There are no other accounts yet. The features above are not built yet; the
+[roadmap](docs/ROADMAP.md) lists them.
 
 What holds for all of them is in the [constitution](.specify/memory/constitution.md). In short: your files stay private
 to you, external catalogues are linked to and not copied, and what an AI made is marked as such.
@@ -48,7 +50,7 @@ Production is one container image plus configuration, pointed at a PostgreSQL se
 version 17 or newer. Releases are published as `ghcr.io/toshik1978/tonesmith:<version>`; there is none yet.
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) says how to run, back up and upgrade an instance.
 
-There are no accounts yet, so do not put an instance on the open internet.
+Accounts are not finished yet, so do not put an instance on the open internet.
 
 ## Documentation
 
@@ -58,6 +60,7 @@ The documents of [docs/](docs/README.md), one per topic:
 |---|---|
 | [Configuration](docs/CONFIGURATION.md) | Every setting with its default and limits, and secrets from files. |
 | [Deployment](docs/DEPLOYMENT.md) | Running, backing up, stopping and upgrading an instance. |
+| [Authentication](docs/AUTHENTICATION.md) | Signing in and out, sessions, and the limit on failed sign-ins. |
 | [Observability](docs/OBSERVABILITY.md) | Health endpoints, metrics, logs and correlation IDs. |
 | [Security](docs/SECURITY.md) | What the service protects, what it does not cover, and what the operator must do. |
 | [API](docs/API.md) | Using the API from a program, its errors, and changing it. |

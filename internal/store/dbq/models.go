@@ -5,15 +5,49 @@
 package dbq
 
 import (
+	"net/netip"
 	"time"
 
 	"uuid"
 )
 
+type AuthThrottle struct {
+	Bucket          string
+	Failures        int32
+	WindowStartedAt time.Time
+	BlockedUntil    *time.Time
+}
+
 type KeyCheck struct {
 	KeyID     string
 	Canary    []byte
 	CreatedAt time.Time
+}
+
+type OneTimeLink struct {
+	ID        uuid.UUID
+	Purpose   string
+	TokenHash []byte
+	Email     *string
+	UserID    *uuid.UUID
+	IssuedBy  *uuid.UUID
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+	RevokedAt *time.Time
+}
+
+type Session struct {
+	ID                uuid.UUID
+	TokenHash         []byte
+	UserID            uuid.UUID
+	CreatedAt         time.Time
+	AuthenticatedAt   time.Time
+	LastUsedAt        time.Time
+	IdleExpiresAt     time.Time
+	AbsoluteExpiresAt time.Time
+	UserAgent         string
+	Ip                *netip.Addr
 }
 
 type Setting struct {
@@ -25,4 +59,13 @@ type Setting struct {
 	KeyID      *string
 	UpdatedAt  time.Time
 	UpdatedBy  *uuid.UUID
+}
+
+type User struct {
+	ID           uuid.UUID
+	Email        string
+	DisplayName  string
+	Status       string
+	CreatedAt    time.Time
+	LastSignInAt *time.Time
 }

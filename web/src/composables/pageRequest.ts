@@ -16,10 +16,31 @@ export async function ask<T>(request: () => Promise<PageAnswer<T>>): Promise<Pag
   }
 }
 
+// whenToRetry says how long the server asks to wait (Retry-After, in whole seconds). Minutes are rounded up, so that
+// who waits as told is not refused once more.
+function whenToRetry(response: Response): string {
+  const seconds = Number(response.headers.get('retry-after'))
+  if (Number.isNaN(seconds) || seconds <= 0) {
+    return 'later'
+  }
+
+  const [count, unit] = seconds < 60 ? [seconds, 'second'] : [Math.ceil(seconds / 60), 'minute']
+
+  return `in ${count} ${unit}${count === 1 ? '' : 's'}`
+}
+
 // reasonOf says in words why a request did not work, and what helps.
 export function reasonOf({ response, error }: PageAnswer<unknown>) {
   if (!response) {
     return 'The server did not answer. Try again.'
+  }
+
+  // The detail of these two cannot say when to try again; the header does.
+  if (error?.code === 'throttled') {
+    return `Too many failed sign-ins. Try again ${whenToRetry(response)}.`
+  }
+  if (error?.code === 'busy') {
+    return `The service is busy right now. Try again ${whenToRetry(response)}.`
   }
 
   // A failure of the server has nothing to say to the user.

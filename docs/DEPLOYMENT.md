@@ -2,8 +2,7 @@
 
 How to run an instance of ToneSmith: what it needs, how to start, back up, stop and upgrade it.
 
-There are no accounts yet, so whoever reaches an instance reaches all of it. Keep it off the open internet until there
-are.
+Accounts are not finished yet. Keep an instance off the open internet until they are.
 
 ## What you need
 
@@ -156,6 +155,33 @@ tonesmith.example.com {
 
 When something does not start, `docker compose logs tonesmith` says why; see [Troubleshooting](TROUBLESHOOTING.md).
 
+### The first administrator
+
+A new instance has no accounts. The way to the first one is a one-time setup link for an address listed in
+`ADMIN_EMAILS`, which the operator prints on the command line:
+
+```bash
+docker compose exec tonesmith /tonesmith admin setup-link --email admin@example.com
+```
+
+The command is a plain subcommand of the binary, so it works in the image without a shell (`docker exec` and
+`kubectl exec` run it the same way). It uses the configuration of the container, works while the service runs and applies
+no migrations. The link is the only thing it writes to stdout; the log, on stderr, names the link by its ID and expiry,
+never by its address.
+
+Open the link in a browser. The page names the address and asks for a display name and a password of 12 to 256
+characters that is not one of the most common ones. **Create account** makes the account and signs you in. Later you
+sign in with the address and the password at `/sign-in`, where ToneSmith leads anybody who is not signed in; **Sign out**
+is in the menu under your name ([Authentication](AUTHENTICATION.md)). A browser that is signed in already cannot use a
+link: sign out first, or open it in one that is not, such as a private window.
+
+The part of the link after `#` is its secret. The browser does not send it to a server, so it is in no access log, and
+the page takes it out of the address bar as soon as it has read it. To open the page again, open the whole link again.
+
+The link is a credential. It is valid for 24 hours, printing another one for the same address revokes it, and it stops
+working when the address leaves `ADMIN_EMAILS`. The command exits 2 when the address is not listed there, and 1 when an
+account with that address exists or the database or its schema is not usable.
+
 ### Back up
 
 The database holds everything. Write a dump under another name until it is complete, so that one that broke off is never
@@ -227,7 +253,9 @@ The health probes under `/healthz/` are answered at any host, so an orchestrator
 address. The proxy must also pass `Origin` and `Sec-Fetch-Site` on as the browser sent them.
 
 List the address of the proxy in `TRUSTED_PROXIES` ([Trusted proxies](CONFIGURATION.md#trusted-proxies)): the service
-then takes the client's address from `X-Forwarded-For`. Nothing records or limits by that address yet.
+then takes the client's address from `X-Forwarded-For`. Sessions and security events record that address, and failed
+sign-ins are limited by it: without the entry every client counts as the proxy, so that the failures of all of them add
+up and can block the sign-in of everybody.
 
 The proxy must set that header itself, by appending the address it received the request from or by overwriting the header
 with it. Otherwise every client can choose its address, and the service cannot detect it:

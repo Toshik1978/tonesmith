@@ -375,10 +375,23 @@ tasks:
     desc: Run the development environment - database, service (restarts on changes) and Vite (live reload) - at http://localhost:5183
     # Open the printed address, not the service's: PUBLIC_URL of the development service is the Vite origin, so the
     # service accepts the state-changing requests of the live-reloading web app. Ctrl-C stops the service and Vite; the
-    # database keeps running (db:down).
+    # database keeps running (db:down). `task dev:setup-link` prints the link of the first administrator.
     deps:
       - dev:server
       - dev:web
+
+  dev:setup-link:
+    desc: Print a one-time setup link for the development administrator (task dev:setup-link EMAIL=admin@example.com)
+    # The command needs the migrated schema and does not migrate: run `task dev` once first, the service applies the
+    # migrations when it starts. It reads the settings of the development service from .env, so the link points at the
+    # Vite origin. The address must be in ADMIN_EMAILS, which holds admin@example.com. It does not depend on db:up,
+    # which prints the database address to stdout, where the link is to be alone.
+    vars:
+      EMAIL: '{{.EMAIL | default "admin@example.com"}}'
+    deps:
+      - env:file
+    cmds:
+      - go run ./cmd/tonesmith admin setup-link --email {{shellQuote .EMAIL}}
 
   dev:server:
     internal: true

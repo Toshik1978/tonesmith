@@ -7,12 +7,25 @@ To report a vulnerability, see the [security policy](../SECURITY.md).
 
 ## Trust model
 
-ToneSmith has no accounts yet. Whoever can reach an instance can use all of it, which today is its start page, its
-health and its version. Accounts come before any feature that stores data of a user ([ROADMAP](ROADMAP.md)).
+Accounts are being built. Today the API makes the account of a configured administrator from a one-time link, signs in
+and out, and shows the signed-in user their own account ([Authentication](AUTHENTICATION.md)). The files of the web
+app, the health and the version are open to whoever can reach the instance; its start page asks for a sign-in. Accounts
+come before any feature that stores data of a user ([ROADMAP](ROADMAP.md)).
 
 The model they will follow is in the constitution (`.specify/memory/constitution.md`, principles II, IV and V): users
 trust the operator, and the service protects users from each other, from outsiders, and stored credentials from a leaked
 copy of the database. This document describes each protection when it exists.
+
+## Passwords, sessions and links
+
+- A password has 12 to 256 characters, is not one of the most common ones and is stored only as an argon2id hash. Only
+  so many are checked at once (`PASSWORD_CHECKS`), so that a flood of sign-ins cannot take all the memory.
+- A failed sign-in does not tell whether the address has an account. After 5 failures for one address, or 50 from one
+  client address, within 15 minutes, further attempts are refused unchecked for a while
+  ([Trusted proxies](CONFIGURATION.md#trusted-proxies) says what the second limit needs).
+- A session is a random token in a cookie that scripts cannot read. The database keeps only its SHA-256. It ends after
+  the idle or the absolute timeout, at sign-out and when the account is disabled.
+- A setup link works once, for 24 hours. The database keeps only the SHA-256 of its token.
 
 ## Cross-site requests
 
@@ -58,13 +71,14 @@ never shown. The tests fail when one of the secrets they use turns up in the log
 
 ## What is not covered
 
-- There is no sign-in and no limit on how often somebody asks.
+- There is no limit on how often somebody asks, other than the one on failed sign-ins.
 - The database is not encrypted, and neither are your backups.
 - The service does not terminate TLS. Between your proxy and the service, traffic is not encrypted.
 
 ## What the operator must do
 
-- Keep the instance off the open internet as long as there are no accounts.
+- Keep the instance off the open internet as long as accounts are not finished.
+- List your reverse proxy in `TRUSTED_PROXIES`.
 - Serve the instance over HTTPS, and keep the port of the service reachable only for the proxy.
 - Do not publish the metrics port. It has no authentication.
 - Use an encrypted connection to the database when it is not on a trusted network.

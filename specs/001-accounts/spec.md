@@ -412,7 +412,8 @@ The operator supplies the key that protects stored secrets and can replace it wi
   nor change it.
 - **SC-005**: No sequence of actions in the web app leaves an instance without an active administrator account, or lets a
   user remove their own last way in; whatever else locks an administrator out, one command of the operator undoes.
-- **SC-006**: Somebody who guesses passwords gets no more than 20 tries an hour at one account.
+- **SC-006**: Somebody who guesses passwords gets no more than 20 tries at one account in the first hour, and about as
+  many in every later one.
 - **SC-007**: No secret used in the automated tests turns up in a log, a metric or an answer that is not meant to show it.
 - **SC-008**: A key rotation needs two restarts and no secret entered again.
 - **SC-009**: Every page passes the automated accessibility check at 360 px and on a wide screen, in both themes.

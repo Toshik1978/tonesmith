@@ -81,29 +81,29 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: On an empty instance, print the link, complete it, sign out and sign in again
 
-- [ ] T015 [P] [US1] Password rules and hashing in `internal/auth/password.go` with `internal/auth/commonpasswords.txt.gz`
+- [x] T015 [P] [US1] Password rules and hashing in `internal/auth/password.go` with `internal/auth/commonpasswords.txt.gz`
   - FR-007, FR-010; `password_credentials.hash` of data-model.md; research.md "Password hashing" and "Password rules"; the list is named in `NOTICE`.
-- [ ] T016 [P] [US1] Sessions and their cookie in `internal/auth/sessions.go` and `cookie.go`
+- [x] T016 [P] [US1] Sessions and their cookie in `internal/auth/sessions.go` and `cookie.go`
   - `sessions.token_hash`, `sessions.last_used_at`, `sessions.user_agent`, `sessions.idle_expires_at` and `sessions.absolute_expires_at` of data-model.md (FR-011).
-- [ ] T017 [US1] Throttling of failed sign-ins in `internal/auth/throttle.go` and `internal/store/queries/auth_throttle.sql`
+- [x] T017 [US1] Throttling of failed sign-ins in `internal/auth/throttle.go` and `internal/store/queries/auth_throttle.sql`
   - FR-009, SC-006; `auth_throttle.bucket`, `auth_throttle.failures` and `auth_throttle.blocked_until` of data-model.md; attempts at the same moment cannot pass together.
-- [ ] T018 [US1] Password sign-in in `internal/auth/signin.go` and `refusals.go`, with the sign-in metric in `internal/observability/signins.go`
+- [x] T018 [US1] Password sign-in in `internal/auth/signin.go` and `refusals.go`, with the sign-in metric in `internal/observability/signins.go`
   - One answer and equal work for each kind of failure (FR-008), repeated refusals recorded in bounded number (FR-043, `recorded_refusals.subject` of data-model.md), older hashes replaced; the metric of contracts/README.md (FR-058).
-- [ ] T019 [US1] Administrators and setup links in `internal/accounts/admins.go`, `users.go` and `links.go`
+- [x] T019 [US1] Administrators and setup links in `internal/accounts/admins.go`, `users.go` and `links.go`
   - Issue, inspect and complete a setup link; `one_time_links.purpose`, `one_time_links.token_hash`, `one_time_links.expires_at`, `users.email` and `users.display_name` of data-model.md; one of two simultaneous completions wins (FR-001 to FR-003, FR-005, FR-006).
-- [ ] T020 [US1] Command `tonesmith admin setup-link` in `cmd/tonesmith/admin.go` and `task dev:setup-link` in `Taskfile.yml`
+- [x] T020 [US1] Command `tonesmith admin setup-link` in `cmd/tonesmith/admin.go` and `task dev:setup-link` in `Taskfile.yml`
   - Output and exit codes of contracts/README.md "Command line".
-- [ ] T021 [US1] Session middleware, access check and expected user in `internal/httpapi/middleware_auth.go` and `security.go`
+- [x] T021 [US1] Session middleware, access check and expected user in `internal/httpapi/middleware_auth.go` and `security.go`
   - User status and administrator rights read on every request; `ToneSmith-Expected-User` (FR-015); the present checks of host and origin hold for the new operations (FR-016); no-store on answers.
-- [ ] T022 [US1] Operations to sign in and out, inspect and complete a link, and read `Me`, in `internal/httpapi/auth.go`, `links.go`, `me.go` and `problem.go`
+- [x] T022 [US1] Operations to sign in and out, inspect and complete a link, and read `Me`, in `internal/httpapi/auth.go`, `links.go`, `me.go` and `problem.go`
   - `signIn`, `signOut`, `getSignInOptions`, `inspectLink`, `completeLink`, `getMe`; `busy` and `throttled` with `Retry-After`.
-- [ ] T023 [US1] Session state of the web app in `web/src/composables/useSession.ts`, `useSessionEnded.ts`, `returnPath.ts`, `web/src/api/expectedUser.ts` and the guards of `web/src/router.ts`
+- [x] T023 [US1] Session state of the web app in `web/src/composables/useSession.ts`, `useSessionEnded.ts`, `returnPath.ts`, `web/src/api/expectedUser.ts` and the guards of `web/src/router.ts`
   - Signed out, any page leads to the sign-in and back; an ended session or another user is said on the open page.
-- [ ] T024 [US1] Sign-in page `web/src/pages/SignIn.vue` and link page `web/src/pages/LinkComplete.vue`
+- [x] T024 [US1] Sign-in page `web/src/pages/SignIn.vue` and link page `web/src/pages/LinkComplete.vue`
   - Follow docs/DESIGN.md; the token of a link leaves the address bar once it is read.
-- [ ] T025 [US1] Account menu in `web/src/components/TopBar.vue` and the web app's frame in `web/src/App.vue`
+- [x] T025 [US1] Account menu in `web/src/components/TopBar.vue` and the web app's frame in `web/src/App.vue`
   - Shows whose account it is, the theme and sign-out (FR-054).
-- [ ] T026 [US1] End-to-end tests of setup, sign-out and sign-in in `web/e2e/accounts.spec.ts` with `global-setup.ts`, `signUp.ts` and `database.ts`; first version of `docs/AUTHENTICATION.md`, "First administrator" in `docs/DEPLOYMENT.md`
+- [x] T026 [US1] End-to-end tests of setup, sign-out and sign-in in `web/e2e/accounts.spec.ts` with `global-setup.ts`, `signUp.ts` and `database.ts`; first version of `docs/AUTHENTICATION.md`, "First administrator" in `docs/DEPLOYMENT.md`
 
 **Checkpoint**: An administrator can set up an account and sign in.
 

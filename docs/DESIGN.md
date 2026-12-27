@@ -89,7 +89,7 @@ Both themes share the shapes: `--radius-box: 0.5rem` (cards, menus, dialogs: `ro
 Light is the default. With no choice stored, the CSS follows the device: `tonesmith-dark` has `prefersdark: true`. The
 user can override it per device in the menu of the top bar (`ThemePicker.vue`: System, Light, Dark).
 `composables/useTheme.ts` sets `data-theme` on `<html>` (`tonesmith-light` or `tonesmith-dark`) and keeps the choice
-in local storage under `tonesmith.theme`, the only thing the app stores in the browser; System removes both. `main.ts`
+in local storage under `tonesmith.theme`, the only thing the app keeps in local storage; System removes both. `main.ts`
 applies the stored choice before the app mounts, so the first paint is already right; there is no inline script, which
 the content security policy forbids. `web/index.html` sets `theme-color` to `#ffffff` and `#171717` for the browser's
 own frame.
@@ -121,9 +121,11 @@ lists use `list-disc ps-6` or `list-decimal ps-6`.
 `App.vue` frames every page with `AppShell.vue`.
 
 - **Top bar** (`TopBar.vue`): a `<header>` with `border-b border-base-300 bg-base-100`, its row `mx-auto max-w-[96rem]
-  px-4 py-2`. It holds the product name with `/icon.svg` (24 px, `alt=""`), linking to `/`, and the Menu button, which
-  opens a panel with the theme and the version. The first feature adds the navigation of the sections here
-  (`menu md:menu-horizontal`, the current one `menu-active` and `aria-current="page"`).
+  px-4 py-2`. It holds the product name with `/icon.svg` (24 px, `alt=""`), linking to `/`, and one menu button. Signed
+  in, the button shows the display name (cut when long) and is named "Account: …"; its panel has the name, the email
+  address, the theme, Sign out and the version. Signed out, the button is Menu, with the theme and the version. The
+  first feature adds the navigation of the sections here (`menu md:menu-horizontal`, the current one `menu-active` and
+  `aria-current="page"`).
 - **Main area**: `<main class="mx-auto max-w-[96rem] p-4">`. The page is at most 96 rem (1536 px) wide, and its content
   fills that width. What is read, not filled in, keeps short lines: a rule of `style.css` holds every `<p>` of `<main>`
   at 65 characters, except one that is itself a box (`alert`, `rounded-box`) and those of a dialog.
@@ -175,7 +177,7 @@ rather than writing the markup again.
 | Component | What it is for | Props, slots, events |
 |---|---|---|
 | `AppShell` | The frame of every page. Mounted by `App.vue` only. | Default slot: the page. |
-| `TopBar` | Product name, and the menu with the theme and the version. | None. |
+| `TopBar` | Product name, and the account menu: whose account it is, the theme, Sign out and the version. | None. |
 | `ThemePicker` | The System, Light and Dark radios. In the menu only. | None. |
 | `ToastHost` | Shows the toasts of `useToasts()`. Mounted once in `App.vue`. | None. |
 | `ConfirmDialog` | Asks before something is lost, or for consent. | `title`, `confirm` (button label), `cancel` (default "Cancel"), `consent`; `v-model:open`; event `confirm`; default slot: what is lost. |
@@ -307,7 +309,8 @@ text only (polite for success and info, assertive for errors). Dismissing gives 
 
 Use a toast to confirm an action whose result is not otherwise announced, above all one after which the control is
 gone or the page changes. Show a failure next to what failed, as an alert or a field error, not as a toast: the user has
-to act on it there.
+to act on it there. Only when that place is gone by the time of the answer, such as a menu that was closed, is the
+failure a toast.
 
 ### Lists, cards and tables
 
@@ -351,6 +354,9 @@ a button needs an `aria-label`.
 | Editing a document or an entry | Explicit save: the form is saved whole with Save. Typing is never sent by itself. |
 | What the screen shows after a change | What the server answered, never a guess: no optimistic update. |
 | A request runs | The button that started it gets `v-unavailable="busy"` and keeps the focus; text fields get `readonly`. A status says what runs where it takes time ("Saving…"). |
+| The server is throttling or busy | The codes `throttled` and `busy` get a sentence that says when to try again, from the `Retry-After` header (`composables/pageRequest.ts`). |
+| A page has just signed the user in | `composables/useEnterApp.ts` goes on to the application. When who is signed in cannot be read, the page says so and offers Try again. |
+| A request of the signed-in user is answered `401` | The page calls `useSessionEnded()` (`composables/useSessionEnded.ts`), which says that the session ended and leads to the sign-in page, to return afterwards. It does nothing when the same user is signed in again by then. |
 | The server refuses | The `detail` of the problem (`application/problem+json`) is shown as it is for a 4xx answer; the messages of `errors[]` go to their fields. A 5xx answer says "Something went wrong on the server. Try again.", no answer "The server did not answer. Try again." (`composables/pageRequest.ts`). |
 | After an action, whatever the answer | `focusAfterAction(() => button, () => heading)`: the focus stays on the control that started it, or goes to the heading of its section when that control is gone or disabled, unless the user moved it meanwhile. |
 | Unavailable controls | `v-unavailable` (`directives/unavailable.ts`) in place of `:disabled`: `aria-disabled="true"`, looks disabled (`style.css`), keeps the focus, ignores presses and Enter. Native `disabled` only for a control that stays unavailable for a reason the page explains. |

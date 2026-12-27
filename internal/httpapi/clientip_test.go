@@ -181,7 +181,8 @@ func TestClientIPWarnsOnceOfForwardedForFromAnUntrustedPeer(t *testing.T) {
 
 	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
 	if len(lines) != 1 || !strings.Contains(lines[0], "level=WARN") ||
-		!strings.Contains(lines[0], "TRUSTED_PROXIES") || !strings.Contains(lines[0], "peer=203.0.113.5") {
+		!strings.Contains(lines[0], "TRUSTED_PROXIES") || !strings.Contains(lines[0], "peer=203.0.113.5") ||
+		!strings.Contains(lines[0], "failed sign-ins") {
 		t.Errorf("log = %q, want one warning naming TRUSTED_PROXIES and the peer 203.0.113.5", logs.String())
 	}
 }

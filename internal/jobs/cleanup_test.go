@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
+	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/jobs"
 	"github.com/Toshik1978/tonesmith/internal/observability"
@@ -300,7 +301,7 @@ func TestCleanupKeepsThrottleRowsThatStillCount(t *testing.T) {
 	t.Parallel()
 
 	f := newCleanupFixture(t)
-	cutoff := cleanupNow().Add(-15 * time.Minute)
+	cutoff := cleanupNow().Add(-auth.ThrottleWindow)
 	longAgo := cleanupNow().Add(-24 * time.Hour)
 	ahead := cleanupNow().Add(time.Minute)
 	insideWindow, atCutoff, pastWindow := cutoff.Add(time.Second), cutoff, cutoff.Add(-time.Second)

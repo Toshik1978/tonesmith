@@ -1,12 +1,25 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
+import { adminPassword } from './global-setup'
 import { expectNoViolations, expectToFit } from './helpers'
+import { administrators } from './signUp'
 
 const publicURL = process.env.TONESMITH_PUBLIC_URL!
+
+// A token of the right shape that no link has.
+const noSuchToken = 'A'.repeat(43)
+
+// The button of the menu in the top bar: named after the account that is signed in, and Menu for a visitor.
+const account = 'Account: Ada Admin'
+
+// The pages of the application need a session: that of the administrator that global-setup.ts made.
+test.use({ storageState: process.env.TONESMITH_E2E_SESSION })
 
 const pages = [
   { path: '/', heading: 'Nothing here yet' },
   { path: '/no/such/page', heading: 'Page not found' },
+  // A link that is opened where somebody is signed in.
+  { path: `/link#${noSuchToken}`, heading: 'Someone is already signed in' },
 ]
 
 for (const { path, heading } of pages) {
@@ -20,7 +33,8 @@ for (const { path, heading } of pages) {
       await expectToFit(page, width)
       await expectNoViolations(page)
 
-      await page.getByRole('button', { name: 'Menu' }).click()
+      await page.getByRole('button', { name: account }).click()
+      await expect(page.locator('[data-menu]')).toContainText(administrators().shared)
       await expect(page.locator('[data-menu]')).toContainText('Version')
       await expectToFit(page, width)
       await expectNoViolations(page, { within: 'header' })
@@ -28,12 +42,133 @@ for (const { path, heading } of pages) {
   }
 }
 
+for (const width of [360, 1280]) {
+  test(`the menu fits ${width} px with a long name and a failed sign-out, in both themes`, async ({
+    page,
+  }) => {
+    const name = 'Maximiliane Alexandra Featherstonehaugh-Worthington'
+    await page.route('**/api/v1/me', async (route) => {
+      const answer = await route.fetch()
+      await route.fulfill({
+        response: answer,
+        json: { ...(await answer.json()), display_name: name },
+      })
+    })
+    await page.route('**/api/v1/auth/sign-out', (route) => route.fulfill({ status: 500 }))
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/')
+    await page.getByRole('button', { name: `Account: ${name}` }).click()
+
+    await page.getByRole('button', { name: 'Sign out' }).click()
+
+    await expect(page.getByRole('alert')).toHaveText('Signing out failed. Try again.')
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeFocused()
+    await expectToFit(page, width)
+    await expectNoViolations(page, { within: 'header' })
+  })
+}
+
+test.describe('signed out', () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  // A field's label is a line of text; the field is what a finger presses.
+  const fieldsAndButtons = (page: Page) => page.locator('a:visible, button:visible, input:visible')
+
+  for (const width of [360, 1280]) {
+    test(`the sign-in page fits ${width} px and is accessible in both themes, also with a refusal`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/')
+      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+      await expectToFit(page, width, fieldsAndButtons(page))
+      await expectNoViolations(page)
+
+      const menu = page.getByRole('button', { name: 'Menu' })
+      await menu.click()
+      await expect(page.locator('[data-menu]')).toContainText('Version')
+      await expectNoViolations(page, { within: 'header' })
+      await menu.click()
+
+      await page.getByLabel('Email').fill('nobody@example.com')
+      await page.getByLabel('Password').fill('not the right passphrase')
+      await page.getByRole('button', { name: 'Sign in' }).click()
+      await expect(page.getByRole('alert')).toHaveText('The email or password is not correct.')
+      await expectToFit(page, width, fieldsAndButtons(page))
+      await expectNoViolations(page)
+    })
+
+    test(`the page of a link fits ${width} px and is accessible in both themes`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 })
+      // The service knows no such link, and says so.
+      await page.goto(`/link#${noSuchToken}`)
+      await expect(page.getByRole('heading', { name: 'This link cannot be used' })).toBeVisible()
+      await expect(page).toHaveURL(`${publicURL}/link`)
+      expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(noSuchToken)
+      await expectToFit(page, width, fieldsAndButtons(page))
+      await expectNoViolations(page)
+
+      // The run has no open link to spare, so the answers about one are made up.
+      await page.route('**/api/v1/links/inspect', (route) =>
+        route.fulfill({
+          json: {
+            id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
+            purpose: 'setup',
+            email: 'a.rather.long.address.of.an.administrator@example.com',
+            expires_at: '2027-01-01T00:00:00Z',
+          },
+        }),
+      )
+      await page.route('**/api/v1/links/complete', (route) =>
+        route.fulfill({
+          status: 422,
+          contentType: 'application/problem+json',
+          json: { code: 'weak_password', detail: 'The password is too common; choose another.' },
+        }),
+      )
+      // A second link in the same tab: only the fragment changes.
+      await page.goto(`/link#${'B'.repeat(43)}`)
+      await expect(page.getByRole('heading', { name: 'Set up your account' })).toBeVisible()
+      await expect(page).toHaveURL(`${publicURL}/link`)
+      await expectToFit(page, width, fieldsAndButtons(page))
+      await expectNoViolations(page)
+
+      await page.getByRole('button', { name: 'Create account' }).click()
+      await expect(page.getByLabel('Password')).toHaveAttribute('aria-invalid', 'true')
+      await expectToFit(page, width, fieldsAndButtons(page))
+      await expectNoViolations(page)
+    })
+  }
+
+  test('a page leads to the sign-in page, to return to afterwards', async ({ page }) => {
+    await page.goto('/no/such/page')
+    await expect(page).toHaveURL(`${publicURL}/sign-in?redirect=/no/such/page`)
+  })
+
+  test('signing in returns to the page asked for, with its query and fragment', async ({
+    page,
+  }) => {
+    // The start page is the one page there is to return to; its query and fragment tell it from the fallback.
+    await page.goto('/?from=bookmark#top')
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+
+    await page.getByLabel('Email').fill(administrators().shared)
+    await page.getByLabel('Password').fill(adminPassword)
+    await page.getByRole('button', { name: 'Sign in' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Nothing here yet' })).toBeVisible()
+    await expect(page).toHaveURL(`${publicURL}/?from=bookmark#top`)
+  })
+})
+
 test('switches the theme from the menu, which is remembered', async ({ page }) => {
   await page.goto('/')
   const root = page.locator('html')
   await expect(root).not.toHaveAttribute('data-theme')
 
-  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.getByRole('button', { name: account }).click()
   await page.getByRole('radio', { name: 'Dark' }).check()
   await expect(root).toHaveAttribute('data-theme', 'tonesmith-dark')
 
@@ -43,7 +178,7 @@ test('switches the theme from the menu, which is remembered', async ({ page }) =
 
 test('closes the menu with Escape and when the keyboard focus leaves it', async ({ page }) => {
   await page.goto('/')
-  const button = page.getByRole('button', { name: 'Menu' })
+  const button = page.getByRole('button', { name: account })
   const menu = page.locator('[data-menu]')
 
   await button.press('Enter')

@@ -20,9 +20,10 @@ The rules that matter when deploying:
 
 ## Settings
 
-A duration is written like `336h`, `15m` or `30s`. ToneSmith has no accounts yet: the administrators,
-the session and link lifetimes and `PASSWORD_CHECKS` are read and checked at start, and nothing uses them yet. The
-encryption keys are checked against the database too.
+A duration is written like `336h`, `15m` or `30s`. `INVITE_TTL` and `RESET_LINK_TTL` are read and checked at start,
+and nothing uses them yet. The administrators are those for whom
+[`admin setup-link`](DEPLOYMENT.md#the-first-administrator) prints a link. The encryption keys are checked against the
+database too.
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
@@ -50,9 +51,11 @@ When a request comes from one of these networks, the client address is read from
 that is not itself a trusted proxy. When every entry of the header is a trusted proxy, the leftmost entry is used.
 Otherwise, or when that header is missing or malformed, the address of the connection is used.
 
-The service works the address out for every request, but nothing records it or limits by it yet. So far the one visible
-effect is a warning, logged once after a start, when `X-Forwarded-For` arrives from a peer that is not listed. Behind a
-proxy, list it now: without it every client has the proxy's address.
+Sessions and security events record this address, and failed sign-ins are limited by it: after 50 failures from one
+address within 15 minutes, its sign-ins are refused for a while. Behind a proxy that is not listed, every client has the
+proxy's address: the failures of all of them count together, a few people's typos or one guesser can block the sign-in
+of everybody, and the records name the proxy. The service logs a warning, once after a start, when `X-Forwarded-For`
+arrives from a peer that is not listed. With several proxies in a row, list every one of them.
 
 List only proxies you control: any other client could name an address of its choice. Every proxy you list must append
 the address it received the request from to `X-Forwarded-For`, or overwrite the header with that address. A proxy that

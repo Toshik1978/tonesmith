@@ -1,18 +1,40 @@
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { apiKey } from '../api/client'
+import { createSession, sessionKey } from '../composables/useSession'
 import { createTheme, themeKey } from '../composables/useTheme'
-import { problem, stubApi, versionResponse } from '../testing/apiStub'
+import { createToasts, toastsKey } from '../composables/useToasts'
+import { meResponse, problem, stubApi, versionResponse } from '../testing/apiStub'
 import { memoryStorage } from '../testing/memoryStorage'
 import { shellRouter } from '../testing/shellRouter'
 import TopBar from './TopBar.vue'
 
 enableAutoUnmount(afterEach)
 
-// topBar mounts the top bar on the start page, with version as the answer to the question for the version.
-async function topBar(version: () => Response = versionResponse) {
-  const { client } = stubApi({ 'GET /api/v1/version': version })
+type Options = {
+  version?: () => Response
+  signedIn?: boolean
+  signOut?: () => Response | Promise<Response>
+}
+
+// topBar mounts the top bar on the start page. version and signOut are the answers to those requests; signedIn says
+// whether the server knows a user to begin with, and server.signedIn whether it still does.
+async function topBar(options: Options = {}) {
+  // userId is whom the server answers with, when it is not the user the bar was mounted for.
+  const server: { signedIn: boolean; userId?: string } = { signedIn: options.signedIn ?? false }
+  const { client, fetch } = stubApi({
+    'GET /api/v1/me': () =>
+      server.signedIn
+        ? meResponse(server.userId ? { id: server.userId } : {})
+        : problem(401, 'unauthenticated'),
+    'GET /api/v1/version': options.version ?? versionResponse,
+    'POST /api/v1/auth/sign-out': options.signOut ?? (() => new Response(null, { status: 204 })),
+  })
+  const otherUser = vi.fn()
+  const session = createSession(client, otherUser)
+  await session.ensureLoaded()
+  const toasts = createToasts()
   const router = shellRouter()
   await router.push('/')
 
@@ -22,18 +44,21 @@ async function topBar(version: () => Response = versionResponse) {
       plugins: [router],
       provide: {
         [apiKey as symbol]: client,
+        [sessionKey as symbol]: session,
+        [toastsKey as symbol]: toasts,
         [themeKey as symbol]: createTheme(() => memoryStorage(), document.createElement('html')),
       },
     },
   })
   await flushPromises()
+  const messages = () => toasts.items.value.map(({ message }) => message)
 
-  return { wrapper, router }
+  return { wrapper, router, fetch, server, session, messages, otherUser }
 }
 
 // opened mounts the top bar and opens its menu.
 async function opened(version?: () => Response) {
-  const { wrapper, router } = await topBar(version)
+  const { wrapper, router } = await topBar({ version })
   await menuButton(wrapper).trigger('click')
 
   return { wrapper, router }
@@ -127,5 +152,162 @@ describe('top bar', () => {
     const { wrapper } = await opened(version)
 
     expect(wrapper.get('[data-menu]').text()).not.toContain('Version')
+  })
+})
+
+describe('account menu', () => {
+  const signOutButton = (wrapper: VueWrapper) =>
+    wrapper.findAll('[data-menu] button').find((button) => button.text() === 'Sign out')
+
+  // signedIn mounts the top bar for a signed-in user and opens the menu.
+  async function signedIn(options: Options = {}) {
+    const bar = await topBar({ ...options, signedIn: true })
+    await menuButton(bar.wrapper).trigger('click')
+
+    return bar
+  }
+
+  async function signOut(wrapper: VueWrapper) {
+    ;(signOutButton(wrapper)!.element as HTMLButtonElement).focus()
+    await signOutButton(wrapper)!.trigger('click')
+    await flushPromises()
+  }
+
+  it('has a button named after the user', async () => {
+    const { wrapper } = await topBar({ signedIn: true })
+
+    const button = menuButton(wrapper)
+    expect(button.text()).toBe('Ada Admin')
+    expect(button.attributes('aria-label')).toBe('Account: Ada Admin')
+    // The whole name is there for the pointer when it is cut, and is not read a second time.
+    expect(button.get('span').attributes('title')).toBe('Ada Admin')
+    expect(button.attributes('title')).toBeUndefined()
+    expect(button.attributes('aria-expanded')).toBe('false')
+    expect(isOpen(wrapper)).toBe(false)
+  })
+
+  it('shows whose account it is, the theme, sign-out and the version', async () => {
+    const { wrapper } = await signedIn()
+
+    const menu = wrapper.get(`#${menuButton(wrapper).attributes('aria-controls')}`)
+    expect(menu.text()).toContain('Ada Admin')
+    expect(menu.text()).toContain('admin@example.com')
+    expect(menu.get('fieldset legend').text()).toBe('Theme')
+    expect(menu.text()).toContain('Version 1.2.3')
+    expect(signOutButton(wrapper)?.attributes('type')).toBe('button')
+  })
+
+  it('names nobody and offers no sign-out to a visitor who is signed out', async () => {
+    const { wrapper } = await opened()
+
+    expect(menuButton(wrapper).attributes('aria-label')).toBeUndefined()
+    expect(signOutButton(wrapper)).toBeUndefined()
+  })
+
+  it('signs out and goes to the sign-in page, with the focus on the menu button', async () => {
+    const { wrapper, router, fetch, messages } = await signedIn()
+
+    await signOut(wrapper)
+
+    expect(fetch.mock.calls.map(([request]) => new URL(request.url).pathname)).toContain(
+      '/api/v1/auth/sign-out',
+    )
+    expect(router.currentRoute.value.fullPath).toBe('/sign-in')
+    expect(isOpen(wrapper)).toBe(false)
+    expect(menuButton(wrapper).text()).toBe('Menu')
+    expect(document.activeElement).toBe(menuButton(wrapper).element)
+    expect(messages()).toEqual([])
+  })
+
+  it('says so, stays and keeps the user when signing out fails', async () => {
+    const { wrapper, router, session, messages } = await signedIn({
+      signOut: () => problem(500, 'internal_error'),
+    })
+
+    await signOut(wrapper)
+
+    expect(wrapper.get('[data-menu] [role="alert"]').text()).toBe('Signing out failed. Try again.')
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(session.isSignedIn.value).toBe(true)
+    expect(document.activeElement).toBe(signOutButton(wrapper)!.element)
+    expect(messages()).toEqual([])
+
+    // The menu that is opened again starts clean.
+    await menuButton(wrapper).trigger('click')
+    await menuButton(wrapper).trigger('click')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('says in a toast that signing out failed when the menu was closed meanwhile', async () => {
+    let answer!: (response: Response) => void
+    const { wrapper, messages } = await signedIn({
+      signOut: () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    await signOut(wrapper)
+    await menuButton(wrapper).trigger('click')
+
+    answer(problem(500, 'internal_error'))
+    await flushPromises()
+
+    expect(messages()).toEqual(['Signing out failed. Try again.'])
+  })
+
+  it('sends one request however often Sign out is pressed while it runs', async () => {
+    let answer!: (response: Response) => void
+    const { wrapper, fetch } = await signedIn({
+      signOut: () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+
+    await signOut(wrapper)
+    await signOut(wrapper)
+
+    expect(signOutButton(wrapper)!.attributes('aria-disabled')).toBe('true')
+    expect(fetch.mock.calls.filter(([request]) => request.method === 'POST')).toHaveLength(1)
+    answer(new Response(null, { status: 204 }))
+    await flushPromises()
+  })
+
+  it('says that the session had ended when it had, and leads back after a sign-in', async () => {
+    // As after signing out in another tab.
+    const { wrapper, router, server, messages } = await signedIn({
+      signOut: () => problem(401, 'unauthenticated'),
+    })
+    await router.push('/other')
+    await menuButton(wrapper).trigger('click')
+    server.signedIn = false
+
+    await signOut(wrapper)
+
+    expect(router.currentRoute.value.fullPath).toBe('/sign-in?redirect=/other')
+    expect(messages()).toEqual(['Your session has ended. Sign in again.'])
+    expect(menuButton(wrapper).text()).toBe('Menu')
+    expect(document.activeElement).toBe(menuButton(wrapper).element)
+  })
+
+  // In both cases another tab signed in between the refusal and the question who is signed in.
+  it('loads the page anew, and does not go on, when another user is signed in by then', async () => {
+    const { wrapper, server, otherUser, messages } = await signedIn({
+      signOut: () => problem(401, 'unauthenticated'),
+    })
+    server.userId = '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa'
+
+    await signOut(wrapper)
+
+    expect(otherUser).toHaveBeenCalledOnce()
+    expect(messages()).toEqual([])
+  })
+
+  it('says that signing out failed when the same user is signed in again by then', async () => {
+    const { wrapper, router, otherUser, messages } = await signedIn({
+      signOut: () => problem(401, 'unauthenticated'),
+    })
+
+    await signOut(wrapper)
+
+    expect(wrapper.get('[data-menu] [role="alert"]').text()).toBe('Signing out failed. Try again.')
+    expect(document.activeElement).toBe(signOutButton(wrapper)!.element)
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(otherUser).not.toHaveBeenCalled()
+    expect(messages()).toEqual([])
   })
 })

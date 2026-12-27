@@ -23,11 +23,25 @@ describe('a request of a page', () => {
   it('tells the detail of a refusal, and nothing of a failure of the server', () => {
     const refused = new Response(null, { status: 409 })
     const failed = new Response(null, { status: 502 })
-    const error = { code: 'busy', detail: 'Try again in a moment.' } as never
+    const error = { code: 'email_taken', detail: 'The account exists.' } as never
 
-    expect(reasonOf({ response: refused, error })).toBe('Try again in a moment.')
+    expect(reasonOf({ response: refused, error })).toBe('The account exists.')
     expect(reasonOf({ response: failed, error })).toBe(
       'Something went wrong on the server. Try again.',
     )
+  })
+
+  it.each([
+    ['throttled', 429, '1', 'Too many failed sign-ins. Try again in 1 second.'],
+    ['throttled', 429, '59', 'Too many failed sign-ins. Try again in 59 seconds.'],
+    ['throttled', 429, '61', 'Too many failed sign-ins. Try again in 2 minutes.'],
+    ['throttled', 429, null, 'Too many failed sign-ins. Try again later.'],
+    ['busy', 503, '10', 'The service is busy right now. Try again in 10 seconds.'],
+    ['busy', 503, 'soon', 'The service is busy right now. Try again later.'],
+  ])('says when to try again after %s %i with Retry-After %s', (code, status, wait, said) => {
+    const headers = wait === null ? undefined : { 'retry-after': wait }
+    const response = new Response(null, { status, headers })
+
+    expect(reasonOf({ response, error: { code, detail: 'Later.' } as never })).toBe(said)
   })
 })

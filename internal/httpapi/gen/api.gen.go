@@ -16,32 +16,72 @@ import (
 	"path"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for LinkInfoPurpose.
+const (
+	Setup LinkInfoPurpose = "setup"
+)
+
+// Valid indicates whether the value is a known member of the LinkInfoPurpose enum.
+func (e LinkInfoPurpose) Valid() bool {
+	switch e {
+	case Setup:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for ProblemCode.
 const (
+	ProblemCodeBusy                 ProblemCode = "busy"
 	ProblemCodeCrossSiteRequest     ProblemCode = "cross_site_request"
+	ProblemCodeEmailTaken           ProblemCode = "email_taken"
+	ProblemCodeForbidden            ProblemCode = "forbidden"
 	ProblemCodeInternalError        ProblemCode = "internal_error"
+	ProblemCodeInvalidCredentials   ProblemCode = "invalid_credentials"
+	ProblemCodeInvalidDisplayName   ProblemCode = "invalid_display_name"
 	ProblemCodeInvalidRequest       ProblemCode = "invalid_request"
+	ProblemCodeLinkGone             ProblemCode = "link_gone"
 	ProblemCodeMethodNotAllowed     ProblemCode = "method_not_allowed"
 	ProblemCodeMisdirectedRequest   ProblemCode = "misdirected_request"
 	ProblemCodeNotFound             ProblemCode = "not_found"
 	ProblemCodeNotReady             ProblemCode = "not_ready"
+	ProblemCodeOtherUserSignedIn    ProblemCode = "other_user_signed_in"
 	ProblemCodeRequestTooLarge      ProblemCode = "request_too_large"
+	ProblemCodeSignedIn             ProblemCode = "signed_in"
+	ProblemCodeThrottled            ProblemCode = "throttled"
+	ProblemCodeUnauthenticated      ProblemCode = "unauthenticated"
 	ProblemCodeUnsupportedMediaType ProblemCode = "unsupported_media_type"
+	ProblemCodeWeakPassword         ProblemCode = "weak_password"
 )
 
 // Valid indicates whether the value is a known member of the ProblemCode enum.
 func (e ProblemCode) Valid() bool {
 	switch e {
+	case ProblemCodeBusy:
+		return true
 	case ProblemCodeCrossSiteRequest:
+		return true
+	case ProblemCodeEmailTaken:
+		return true
+	case ProblemCodeForbidden:
 		return true
 	case ProblemCodeInternalError:
 		return true
+	case ProblemCodeInvalidCredentials:
+		return true
+	case ProblemCodeInvalidDisplayName:
+		return true
 	case ProblemCodeInvalidRequest:
+		return true
+	case ProblemCodeLinkGone:
 		return true
 	case ProblemCodeMethodNotAllowed:
 		return true
@@ -51,13 +91,56 @@ func (e ProblemCode) Valid() bool {
 		return true
 	case ProblemCodeNotReady:
 		return true
+	case ProblemCodeOtherUserSignedIn:
+		return true
 	case ProblemCodeRequestTooLarge:
 		return true
+	case ProblemCodeSignedIn:
+		return true
+	case ProblemCodeThrottled:
+		return true
+	case ProblemCodeUnauthenticated:
+		return true
 	case ProblemCodeUnsupportedMediaType:
+		return true
+	case ProblemCodeWeakPassword:
 		return true
 	default:
 		return false
 	}
+}
+
+// CompleteLinkRequest defines model for CompleteLinkRequest.
+type CompleteLinkRequest struct {
+	// DisplayName Required for setup
+	DisplayName *string `json:"display_name,omitempty"`
+	Password    string  `json:"password"`
+	Token       string  `json:"token"`
+}
+
+// LinkInfo defines model for LinkInfo.
+type LinkInfo struct {
+	Email     string          `json:"email"`
+	ExpiresAt time.Time       `json:"expires_at"`
+	Id        uuid.UUID       `json:"id"`
+	Purpose   LinkInfoPurpose `json:"purpose"`
+}
+
+// LinkInfoPurpose defines model for LinkInfo.Purpose.
+type LinkInfoPurpose string
+
+// LinkToken defines model for LinkToken.
+type LinkToken struct {
+	Token string `json:"token"`
+}
+
+// Me defines model for Me.
+type Me struct {
+	CreatedAt   time.Time `json:"created_at"`
+	DisplayName string    `json:"display_name"`
+	Email       string    `json:"email"`
+	Id          uuid.UUID `json:"id"`
+	IsAdmin     bool      `json:"is_admin"`
 }
 
 // Problem defines model for Problem.
@@ -78,6 +161,18 @@ type Problem struct {
 // ProblemCode The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
 type ProblemCode string
 
+// SignInOptions defines model for SignInOptions.
+type SignInOptions struct {
+	// PasswordSignIn Whether password sign-in is on
+	PasswordSignIn bool `json:"password_sign_in"`
+}
+
+// SignInRequest defines model for SignInRequest.
+type SignInRequest struct {
+	Email    openapi_types.Email `json:"email"`
+	Password string              `json:"password"`
+}
+
 // Version defines model for Version.
 type Version struct {
 	BuiltAt time.Time `json:"built_at"`
@@ -85,14 +180,62 @@ type Version struct {
 	Version string    `json:"version"`
 }
 
+// ExpectedUser defines model for ExpectedUser.
+type ExpectedUser = uuid.UUID
+
+// Conflict defines model for Conflict.
+type Conflict = Problem
+
 // MisdirectedRequest defines model for MisdirectedRequest.
 type MisdirectedRequest = Problem
 
 // NotReady defines model for NotReady.
 type NotReady = Problem
 
+// Unauthenticated defines model for Unauthenticated.
+type Unauthenticated = Problem
+
+// SignOutParams defines parameters for SignOut.
+type SignOutParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// CompleteLinkParams defines parameters for CompleteLink.
+type CompleteLinkParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// SignInJSONRequestBody defines body for SignIn for application/json ContentType.
+type SignInJSONRequestBody = SignInRequest
+
+// CompleteLinkJSONRequestBody defines body for CompleteLink for application/json ContentType.
+type CompleteLinkJSONRequestBody = CompleteLinkRequest
+
+// InspectLinkJSONRequestBody defines body for InspectLink for application/json ContentType.
+type InspectLinkJSONRequestBody = LinkToken
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetSignInOptions Get what the sign-in page offers
+	// (GET /api/v1/auth/options)
+	GetSignInOptions(w http.ResponseWriter, r *http.Request)
+	// SignIn Sign in with a password
+	// (POST /api/v1/auth/sign-in)
+	SignIn(w http.ResponseWriter, r *http.Request)
+	// SignOut Sign out of this session
+	// (POST /api/v1/auth/sign-out)
+	SignOut(w http.ResponseWriter, r *http.Request, params SignOutParams)
+	// CompleteLink Complete a one-time link with a password
+	// (POST /api/v1/links/complete)
+	CompleteLink(w http.ResponseWriter, r *http.Request, params CompleteLinkParams)
+	// InspectLink Check a one-time link
+	// (POST /api/v1/links/inspect)
+	InspectLink(w http.ResponseWriter, r *http.Request)
+	// GetMe Get the signed-in user
+	// (GET /api/v1/me)
+	GetMe(w http.ResponseWriter, r *http.Request)
 	// GetVersion Get the version of the build
 	// (GET /api/v1/version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
@@ -112,6 +255,144 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetSignInOptions operation middleware
+func (siw *ServerInterfaceWrapper) GetSignInOptions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSignInOptions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SignIn operation middleware
+func (siw *ServerInterfaceWrapper) SignIn(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SignIn(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SignOut operation middleware
+func (siw *ServerInterfaceWrapper) SignOut(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SignOutParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SignOut(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CompleteLink operation middleware
+func (siw *ServerInterfaceWrapper) CompleteLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CompleteLinkParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompleteLink(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// InspectLink operation middleware
+func (siw *ServerInterfaceWrapper) InspectLink(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.InspectLink(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMe operation middleware
+func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetVersion operation middleware
 func (siw *ServerInterfaceWrapper) GetVersion(w http.ResponseWriter, r *http.Request) {
@@ -278,15 +559,476 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/healthz/live", wrapper.GetLiveness)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/healthz/ready", wrapper.GetReadiness)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/version", wrapper.GetVersion)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/auth/options", wrapper.GetSignInOptions)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/sign-in", wrapper.SignIn)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/sign-out", wrapper.SignOut)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/links/inspect", wrapper.InspectLink)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/links/complete", wrapper.CompleteLink)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/me", wrapper.GetMe)
 
 	return m
 }
+
+type ConflictApplicationProblemPlusJSONResponse Problem
 
 type MisdirectedRequestApplicationProblemPlusJSONResponse Problem
 
 type NotReadyApplicationProblemPlusJSONResponse Problem
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type UnauthenticatedApplicationProblemPlusJSONResponse Problem
+
+type GetSignInOptionsRequestObject struct {
+}
+
+type GetSignInOptionsResponseObject interface {
+	VisitGetSignInOptionsResponse(w http.ResponseWriter) error
+}
+
+type GetSignInOptions200JSONResponse SignInOptions
+
+func (response GetSignInOptions200JSONResponse) VisitGetSignInOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSignInOptions421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetSignInOptions421ApplicationProblemPlusJSONResponse) VisitGetSignInOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSignInOptionsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetSignInOptionsdefaultApplicationProblemPlusJSONResponse) VisitGetSignInOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignInRequestObject struct {
+	Body *SignInJSONRequestBody
+}
+
+type SignInResponseObject interface {
+	VisitSignInResponse(w http.ResponseWriter) error
+}
+
+type SignIn204Response struct {
+}
+
+func (response SignIn204Response) VisitSignInResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SignIn401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SignIn401ApplicationProblemPlusJSONResponse) VisitSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignIn421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response SignIn421ApplicationProblemPlusJSONResponse) VisitSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignIn429ApplicationProblemPlusJSONResponse Problem
+
+func (response SignIn429ApplicationProblemPlusJSONResponse) VisitSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignIndefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SignIndefaultApplicationProblemPlusJSONResponse) VisitSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignOutRequestObject struct {
+	Params SignOutParams
+}
+
+type SignOutResponseObject interface {
+	VisitSignOutResponse(w http.ResponseWriter) error
+}
+
+type SignOut204Response struct {
+}
+
+func (response SignOut204Response) VisitSignOutResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SignOut401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response SignOut401ApplicationProblemPlusJSONResponse) VisitSignOutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignOut409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response SignOut409ApplicationProblemPlusJSONResponse) VisitSignOutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignOut421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response SignOut421ApplicationProblemPlusJSONResponse) VisitSignOutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignOutdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SignOutdefaultApplicationProblemPlusJSONResponse) VisitSignOutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteLinkRequestObject struct {
+	Params CompleteLinkParams
+	Body   *CompleteLinkJSONRequestBody
+}
+
+type CompleteLinkResponseObject interface {
+	VisitCompleteLinkResponse(w http.ResponseWriter) error
+}
+
+type CompleteLink204Response struct {
+}
+
+func (response CompleteLink204Response) VisitCompleteLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CompleteLink409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CompleteLink409ApplicationProblemPlusJSONResponse) VisitCompleteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteLink410ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CompleteLink410ApplicationProblemPlusJSONResponse) VisitCompleteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteLink421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CompleteLink421ApplicationProblemPlusJSONResponse) VisitCompleteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteLink422ApplicationProblemPlusJSONResponse Problem
+
+func (response CompleteLink422ApplicationProblemPlusJSONResponse) VisitCompleteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteLinkdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CompleteLinkdefaultApplicationProblemPlusJSONResponse) VisitCompleteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectLinkRequestObject struct {
+	Body *InspectLinkJSONRequestBody
+}
+
+type InspectLinkResponseObject interface {
+	VisitInspectLinkResponse(w http.ResponseWriter) error
+}
+
+type InspectLink200JSONResponse LinkInfo
+
+func (response InspectLink200JSONResponse) VisitInspectLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectLink410ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response InspectLink410ApplicationProblemPlusJSONResponse) VisitInspectLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectLink421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response InspectLink421ApplicationProblemPlusJSONResponse) VisitInspectLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectLinkdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response InspectLinkdefaultApplicationProblemPlusJSONResponse) VisitInspectLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMeRequestObject struct {
+}
+
+type GetMeResponseObject interface {
+	VisitGetMeResponse(w http.ResponseWriter) error
+}
+
+type GetMe200JSONResponse Me
+
+func (response GetMe200JSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMe401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetMe401ApplicationProblemPlusJSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMe421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetMe421ApplicationProblemPlusJSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetMedefaultApplicationProblemPlusJSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetVersionRequestObject struct {
 }
@@ -424,6 +1166,24 @@ func (response GetReadinessdefaultApplicationProblemPlusJSONResponse) VisitGetRe
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetSignInOptions Get what the sign-in page offers
+	// (GET /api/v1/auth/options)
+	GetSignInOptions(ctx context.Context, request GetSignInOptionsRequestObject) (GetSignInOptionsResponseObject, error)
+	// SignIn Sign in with a password
+	// (POST /api/v1/auth/sign-in)
+	SignIn(ctx context.Context, request SignInRequestObject) (SignInResponseObject, error)
+	// SignOut Sign out of this session
+	// (POST /api/v1/auth/sign-out)
+	SignOut(ctx context.Context, request SignOutRequestObject) (SignOutResponseObject, error)
+	// CompleteLink Complete a one-time link with a password
+	// (POST /api/v1/links/complete)
+	CompleteLink(ctx context.Context, request CompleteLinkRequestObject) (CompleteLinkResponseObject, error)
+	// InspectLink Check a one-time link
+	// (POST /api/v1/links/inspect)
+	InspectLink(ctx context.Context, request InspectLinkRequestObject) (InspectLinkResponseObject, error)
+	// GetMe Get the signed-in user
+	// (GET /api/v1/me)
+	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
 	// GetVersion Get the version of the build
 	// (GET /api/v1/version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
@@ -475,6 +1235,175 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetSignInOptions operation middleware
+func (sh *strictHandler) GetSignInOptions(w http.ResponseWriter, r *http.Request) {
+	var request GetSignInOptionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSignInOptions(ctx, request.(GetSignInOptionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSignInOptions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSignInOptionsResponseObject); ok {
+		if err := validResponse.VisitGetSignInOptionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SignIn operation middleware
+func (sh *strictHandler) SignIn(w http.ResponseWriter, r *http.Request) {
+	var request SignInRequestObject
+
+	var body SignInJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SignIn(ctx, request.(SignInRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SignIn")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SignInResponseObject); ok {
+		if err := validResponse.VisitSignInResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SignOut operation middleware
+func (sh *strictHandler) SignOut(w http.ResponseWriter, r *http.Request, params SignOutParams) {
+	var request SignOutRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SignOut(ctx, request.(SignOutRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SignOut")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SignOutResponseObject); ok {
+		if err := validResponse.VisitSignOutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CompleteLink operation middleware
+func (sh *strictHandler) CompleteLink(w http.ResponseWriter, r *http.Request, params CompleteLinkParams) {
+	var request CompleteLinkRequestObject
+
+	request.Params = params
+
+	var body CompleteLinkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CompleteLink(ctx, request.(CompleteLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompleteLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CompleteLinkResponseObject); ok {
+		if err := validResponse.VisitCompleteLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// InspectLink operation middleware
+func (sh *strictHandler) InspectLink(w http.ResponseWriter, r *http.Request) {
+	var request InspectLinkRequestObject
+
+	var body InspectLinkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.InspectLink(ctx, request.(InspectLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "InspectLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(InspectLinkResponseObject); ok {
+		if err := validResponse.VisitInspectLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMe operation middleware
+func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
+	var request GetMeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMe(ctx, request.(GetMeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMe")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMeResponseObject); ok {
+		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GetVersion operation middleware
@@ -554,30 +1483,53 @@ func (sh *strictHandler) GetReadiness(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"vFffb9vGD/9XiPt+gbWbIrnN+uI8pVvXBuiPIEn70gbGWUdb10p32pGK5xX+3wfeSbJTO8kGbH2ydCJ5",
-	"5Ifkh/RXVfqm9Q4dk5p+VQGp9Y4wvryxZGzAktFc4O8dEstp6R2ji4+6bWtbarbeFW3w8xqbnz6Td/KN",
-	"ygobLU//D7hQU/W/YntVkb5ScZ601GazyZRBKoNtxZyaqp+fPoFm68EsJBemwBVC/wIrTaCNCUiEBtiD",
-	"dp4rDFB5YuBKuyge3/wCzt8/f332y+z9xesMFj4A/qGbtsakOBgSQVGqLTE6DOBDFACnGxSbDDVqQ3Jo",
-	"GeYdgyVwnqNW281rW4J3eCJnlXXL6KXxDnN4cYNhDb7FEFGLytFB1DVXICAiQSnOOFphAMv5J6c2mXrr",
-	"+QK1WX/PFDybHEsMsyAXJ+AJw40tUVyUiOV1zIaAsLoN7BxL3RFGVaNZzzUhGI8JrxRjDlcxo5q8EyRt",
-	"ylntl0Mm+kuzqNR/7nUTOEMM3xGbUwcYgg8ZSAlCbx+ML7sGHZ9Ar5uX3iCQXhOsKltWuRJb/QVy/47v",
-	"bZDKYJvaTxTl9/a9ghWxnteYQaPLyjo8kvzICcS7etB6jzKYr9PNoKGsLToGg6U1SDmcQsAatfROVP2C",
-	"2BJYJmhQO+uWJ/GcoNFrmKN0CJoMyG9tcUDNJPWeWsPyNr9fnF/J9Zx85o4kX5lC1zVq+lGVwRPNyDIO",
-	"3a0yZR1jcLqeRXjjwY2urdkRaZArb2ZSmrqu/QqNHO5zhcqUyCx850z/HEtZZaqXmLH3s1qHJapMdY66",
-	"tvVBLDRorJ7xukV1nan4O1XEwbqlFFzpQ8A6ltbMGsnSnohB1rY++ClGFnNsGRvaT/3CYn3YaoNEeokH",
-	"vm1SUDagEWyTia3CNgo//4wlq814oEPQa3lPOdqxLblYYoiylms86FI6eMif+HUwM16VpSrfA/SQtx8w",
-	"kPVuH615Z2ue6djzCx8aeVJGMx6xbVCNpnbT1zSWD0Zzs73l/oAGwdFatnVk333Rtm7hDzf0q6urczg9",
-	"P5PevfIOLxvL1UlsxBXOQbctdISUGkk3mAvPUHF6fpY3JpFL5VeJhpZBN0nacgbamfiJK0sjOcVTMd7H",
-	"AGWl3RLzTy7Np2G6Hp5Oj4r0/mfx42Ph61vz9/C0PQHt1pAm8yv5agkCLjpRWlmu4I5hD492SHncTYr9",
-	"xeRx4rKkFHkohURAXtjCumWWbhJHEn/E8F6+uMrg1YvTXyMm786vzt69vcyg6YgjhZW+QVgE34ybBVnG",
-	"KWiYB78iDD8QXGJ59BtyWR1dWkaJTXJ05INdWgc+gPMOM3nAmjAC/y59symlg+Q3kG23HHHcoU2bDWqD",
-	"YVg5kmuDMzGIVhMh7UK+h/bkGPa5N4czJph7s45Z3RmeMjTH4ojkFSX2hh48umvkZnD3dH3cJ6Yfa3Hi",
-	"pDlR2xIdRXKR3UtN1ZuzKyHqUKupqphbmhaFb9GR70KJuQ/LoleiQmS3xKXGvpJGUzuNrib5k3wiomJJ",
-	"t1ZN1XE+yY9VplrNVeSYQre2uHlS7NDDEiODjMvcmVFT9RL5w0gMt7bpp5PJPfvJP9tLhisO7CXPO1sb",
-	"sC4RYRTKZJe+y+R9XZXG2EJ3NT+svt2VMkVYdsHyWk0/XmeKuqbRYZ3QiQU/8E6/qghvyqxivSSh1sQv",
-	"6lpMjWRT2xu8D/bX9gYdEt2B+22UzoMvkSiWcTT8b0d6ga0PPRX129jtCx+INgy7/l3hyp8B+7fjvYyF",
-	"A9FqJIlxGQ+oy0r6TiB4Njl+OPzxn8h/hNmqwsha3/zd+Oa/xkEAo/Eg1aWmH7/2PFGozfUofGj69nPN",
-	"L6DuayhCFAaE0xS9q25zlQ3s1Duyud78NQA=",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

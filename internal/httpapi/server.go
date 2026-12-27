@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Toshik1978/tonesmith/internal/accounts"
+	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
@@ -26,7 +28,8 @@ type Options struct {
 	// PublicURL is the external base URL of the instance. Its host is the only one the handler answers, the health
 	// probes excepted, and its origin the only one trusted to change state.
 	PublicURL string
-	// Dev disables Strict-Transport-Security, so a development instance never pins its host to HTTPS.
+	// Dev disables Strict-Transport-Security, so a development instance never pins its host to HTTPS, and reads the
+	// session cookie that works without HTTPS.
 	Dev bool
 	// HSTS sends Strict-Transport-Security when the public URL is HTTPS and Dev is off (HSTS); false leaves the header
 	// to the edge, which may send its own.
@@ -44,6 +47,20 @@ type Options struct {
 	Readiness ReadinessChecker
 	// Build is reported by the version endpoint.
 	Build buildinfo.Info
+	// Sessions checks the session that a request carries, and records its use.
+	Sessions *auth.Sessions
+	// Users loads the account of the signed-in user.
+	Users *accounts.Users
+	// Admins are the configured administrators; the zero value means there are none.
+	Admins accounts.Admins
+	// Clock tells how long a throttled sign-in has to wait.
+	Clock clock.Clock
+	// PasswordSignIn signs users in with their email and password.
+	PasswordSignIn *auth.PasswordSignIn
+	// Links inspects and completes one-time links.
+	Links *accounts.Links
+	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
+	SignInMetrics *observability.SignInMetrics
 	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
 	// operation handles, except the server's own prefixes (/api, /healthz and /metrics) and the paths whose last
 	// segment has a file extension, which get a 404 problem. When nil, no web app is served.
@@ -55,6 +72,8 @@ type Options struct {
 // or that two handle, fails the build.
 type server struct {
 	healthAPI
+	signInAPI
+	accountAPI
 }
 
 // healthAPI tells the operator's probes and the web app about the process: whether it is alive and ready, and which
@@ -69,6 +88,21 @@ type healthAPI struct {
 	notReady atomic.Bool
 }
 
+// signInAPI signs users in with a password or a one-time link and signs them out, and tells the sign-in page what it
+// can offer.
+type signInAPI struct {
+	clock    clock.Clock
+	sessions *auth.Sessions
+	signIn   *auth.PasswordSignIn
+	links    *accounts.Links
+	signIns  *observability.SignInMetrics
+	cookie   auth.SessionCookie
+}
+
+// accountAPI is what the signed-in user does with their own account. All it needs so far the session middleware puts
+// into the context of the request.
+type accountAPI struct{}
+
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
 //
 //  1. correlation: assigns the correlation ID that logs and problems carry;
@@ -80,8 +114,8 @@ type healthAPI struct {
 //     still see its pattern;
 //  7. the mux with the generated operations, a 404 problem for unknown API paths and, when Options.Assets is set,
 //     the web app for every other path, except one whose last segment has a file extension: that gets a 404 problem.
-//     Each operation's request is checked against api/openapi.yaml before its body is bound, and then only an
-//     operation that its access class allows to be served runs.
+//     Each operation's request is checked against api/openapi.yaml before its body is bound, and then it runs only
+//     for whom its access class allows.
 //
 // The handler serves no metrics: those live on the separate metrics listener.
 func NewHandler(opts Options) (http.Handler, error) {
@@ -102,8 +136,15 @@ func NewHandler(opts Options) (http.Handler, error) {
 
 	mux := http.NewServeMux()
 
-	middlewares := []gen.StrictMiddlewareFunc{checkAccess}
-	operations := gen.NewStrictHandlerWithOptions(newServer(opts), middlewares, gen.StrictHTTPServerOptions{
+	cookie := auth.NewSessionCookie(opts.Dev)
+	sessions := sessionMiddleware{
+		sessions: opts.Sessions,
+		users:    opts.Users,
+		admins:   opts.Admins,
+		cookie:   cookie,
+	}
+	middlewares := []gen.StrictMiddlewareFunc{sessions.middleware}
+	operations := gen.NewStrictHandlerWithOptions(newServer(opts, cookie), middlewares, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestErrorHandler,
 		ResponseErrorHandlerFunc: operationErrorHandler(opts.Logger),
 	})
@@ -128,10 +169,14 @@ func NewHandler(opts Options) (http.Handler, error) {
 	return handler, nil
 }
 
-// newServer returns the operations' implementation, handing each area its services of opts.
-func newServer(opts Options) *server {
+// newServer returns the operations' implementation, handing each area its services of opts. It sets cookie as the
+// session cookie.
+func newServer(opts Options, cookie auth.SessionCookie) *server {
 	return &server{
 		logger: opts.Logger, readiness: opts.Readiness, version: versionOf(opts.Build),
+
+		clock: opts.Clock, sessions: opts.Sessions, signIn: opts.PasswordSignIn, links: opts.Links,
+		signIns: opts.SignInMetrics, cookie: cookie,
 	}
 }
 
@@ -164,6 +209,12 @@ func missingDependency(opts Options) string {
 		{"random source", opts.Random == nil},
 		{"metrics", opts.Metrics == nil},
 		{"readiness checker", opts.Readiness == nil},
+		{"session service", opts.Sessions == nil},
+		{"user service", opts.Users == nil},
+		{"clock", opts.Clock == nil},
+		{"sign-in service", opts.PasswordSignIn == nil},
+		{"link service", opts.Links == nil},
+		{"sign-in metrics", opts.SignInMetrics == nil},
 	}
 
 	for _, dependency := range dependencies {

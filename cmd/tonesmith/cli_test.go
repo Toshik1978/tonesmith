@@ -36,6 +36,7 @@ func TestOnlyTheCommandsThatNeedSettingsLoadThem(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
+		"tonesmith admin setup-link",
 		"tonesmith healthcheck",
 		"tonesmith migrate",
 		"tonesmith serve",
@@ -123,10 +124,26 @@ func TestHelpListsEveryCommand(t *testing.T) {
 			t.Errorf("%q: exit code %d, stderr %q; want 0 and nothing", args, code, stderr)
 		}
 
-		for _, want := range []string{"healthcheck", "migrate", "serve", "version"} {
+		for _, want := range []string{"admin", "healthcheck", "migrate", "serve", "version"} {
 			if !strings.Contains(stdout, "\n  "+want+" ") {
 				t.Errorf("%q does not list %s:\n%s", args, want, stdout)
 			}
+		}
+	}
+}
+
+func TestHelpForACommandNamesItsOperations(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{{"help", "admin"}, {"admin", "--help"}} {
+		code, stdout, stderr := execute(t, buildinfo.Info{}, args...)
+
+		if code != exitOK || stderr != "" {
+			t.Errorf("%q: exit code %d, stderr %q; want 0 and nothing", args, code, stderr)
+		}
+
+		if !strings.Contains(stdout, "setup-link") {
+			t.Errorf("%q does not name setup-link:\n%s", args, stdout)
 		}
 	}
 }
@@ -145,6 +162,8 @@ func TestHelpNeverReadsTheEnvironment(t *testing.T) {
 		{"help", "serve"},
 		{"serve", "--help"},
 		{"migrate", "-h"},
+		{"admin", "--help"},
+		{"admin", "setup-link", "-h"},
 	} {
 		code, stdout, stderr := executeWith(t, buildinfo.Info{}, malformed, args...)
 
@@ -253,7 +272,7 @@ func TestNoSubcommandTakesAConfigurationFile(t *testing.T) {
 	t.Parallel()
 
 	for _, args := range [][]string{
-		{"serve"}, {"migrate"}, {"healthcheck"},
+		{"serve"}, {"migrate"}, {"healthcheck"}, {"admin", "setup-link", "--email", "admin@example.com"},
 	} {
 		code, _, stderr := execute(t, buildinfo.Info{}, append(args, "--config", "/etc/tonesmith.yaml")...)
 

@@ -8,7 +8,7 @@
 # `task test:e2e` builds the binary, starts the development database and installs the browser first. The service runs
 # against a database of its own that the script creates on the development database server and drops at exit, so the
 # development data stays untouched. The service runs in DEV mode on plain http://localhost, with
-# admin@example.com as its administrator and a throwaway encryption key that every run generates and never writes
+# made-up administrators on example.com and a throwaway encryption key that every run generates and never writes
 # anywhere; the tests read its configuration from the environment.
 # Environment:
 #   TONESMITH_DB_PORT   host port of the development database (default 5434, as in compose.dev.yaml)
@@ -89,9 +89,14 @@ export TONESMITH_PUBLIC_URL="http://localhost:${listen_port}"
 export TONESMITH_DEV=true
 TONESMITH_ENCRYPTION_KEYS="e2e:$(head -c 32 /dev/urandom | base64)"
 export TONESMITH_ENCRYPTION_KEYS
-export TONESMITH_ADMIN_EMAILS=admin@example.com
+# Each has one use in the tests (web/e2e/signUp.ts).
+export TONESMITH_ADMIN_EMAILS=admin@example.com,second@example.com,spare@example.com
 export TONESMITH_LISTEN_ADDR="127.0.0.1:${listen_port}"
 export TONESMITH_METRICS_ADDR="127.0.0.1:${metrics_port}"
+# The tests run the operator's commands of the same binary (web/e2e/global-setup.ts) and keep the session that they
+# make in the scratch directory.
+export TONESMITH_E2E_BINARY="$binary"
+export TONESMITH_E2E_SESSION="${work}/session.json"
 # The service runs in the scratch directory, not in the repository: it reads a .env file from its working directory,
 # and the .env of a developer must not change the settings of the run.
 (cd "$work" && exec "$binary" serve) >"$server_log" 2>&1 &

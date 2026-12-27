@@ -1,16 +1,48 @@
-import { createRouter, createWebHistory, type RouterHistory } from 'vue-router'
+import {
+  createRouter,
+  createWebHistory,
+  type RouteLocationNormalized,
+  type RouteLocationRaw,
+  type RouterHistory,
+} from 'vue-router'
 
+import { returnPath } from './composables/returnPath'
+import { appSession, type Session } from './composables/useSession'
+import LinkComplete from './pages/LinkComplete.vue'
 import NotFound from './pages/NotFound.vue'
+import SignIn from './pages/SignIn.vue'
 import StartPage from './pages/StartPage.vue'
 
-// createAppRouter returns the application's router.
-export function createAppRouter(history: RouterHistory = createWebHistory()) {
-  return createRouter({
+declare module 'vue-router' {
+  interface RouteMeta {
+    // public routes need no session.
+    public?: boolean
+  }
+}
+
+// toSignIn sends a signed-out visitor to sign in, and back to the page they asked for, to, afterwards. The start page
+// is where a sign-in leads anyway, so asking for it, with nothing after it, leaves no return address.
+function toSignIn(to: RouteLocationNormalized): RouteLocationRaw {
+  return to.fullPath === '/'
+    ? { name: 'sign-in' }
+    : { name: 'sign-in', query: { redirect: to.fullPath } }
+}
+
+// createAppRouter returns the application's router. Every route needs a signed-in user unless it is public; the session
+// says who is signed in.
+export function createAppRouter(
+  history: RouterHistory = createWebHistory(),
+  session: Session = appSession,
+) {
+  const router = createRouter({
     history,
     // The last segment of a client route must not contain a dot: the service answers such a path with 404 when it is
     // loaded directly, not with the app. A value that may contain a dot goes into the query.
     routes: [
       { path: '/', name: 'home', component: StartPage },
+      { path: '/sign-in', name: 'sign-in', component: SignIn, meta: { public: true } },
+      // Where a one-time link leads; its token is in the fragment, which no server sees.
+      { path: '/link', name: 'link-complete', component: LinkComplete, meta: { public: true } },
       // The end-to-end tests of the shared components (web/e2e/components.spec.ts) run against the Vite development
       // server and open this page, for what the end-to-end tests of the feature pages do not reach. Nothing of it is in
       // the built application.
@@ -20,10 +52,24 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
               path: '/__harness/dialog',
               name: 'dev-dialog-harness',
               component: () => import('./pages/dev/DialogHarness.vue'),
+              meta: { public: true },
             },
           ]
         : []),
       { path: '/:path(.*)*', name: 'not-found', component: NotFound },
     ],
   })
+
+  router.beforeEach(async (to) => {
+    await session.ensureLoaded()
+
+    if (to.name === 'sign-in' && session.isSignedIn.value) {
+      // There is nothing to sign in to; the page that the address names is what was wanted.
+      return returnPath(router, to.query.redirect)
+    }
+
+    return to.meta.public || session.isSignedIn.value ? true : toSignIn(to)
+  })
+
+  return router
 }

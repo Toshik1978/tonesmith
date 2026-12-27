@@ -10,6 +10,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
@@ -24,10 +25,6 @@ const (
 
 	// securityEventRetention is how long security events are kept.
 	securityEventRetention = 180 * 24 * time.Hour
-
-	// throttleWindow is the time within which failed sign-ins are counted together, and for which the count of a
-	// blocked client is remembered after its block.
-	throttleWindow = 15 * time.Minute
 
 	// cleanupAttempts bounds the retries of a failing run. The schedule is the lasting retry: with River's default of
 	// 25 attempts and its growing waits, a failing run would hold the next ones back for days.
@@ -73,7 +70,7 @@ func (w *CleanupWorker) Work(ctx context.Context, _ *river.Job[CleanupArgs]) err
 	flows, flowsErr := queries.DeleteExpiredOidcFlows(ctx, now)
 	started, startedErr := queries.DeleteExpiredStartedSignIns(ctx, now)
 	ceremonies, ceremoniesErr := queries.DeleteExpiredPasskeyCeremonies(ctx, now)
-	throttles, throttlesErr := queries.DeleteQuietAuthThrottles(ctx, now.Add(-throttleWindow))
+	throttles, throttlesErr := queries.DeleteQuietAuthThrottles(ctx, now.Add(-auth.ThrottleWindow))
 	marks, marksErr := queries.DeleteEndedRecordedRefusals(ctx, now)
 	events, eventsErr := queries.DeleteSecurityEventsBefore(ctx, now.Add(-securityEventRetention))
 

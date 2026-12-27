@@ -14,6 +14,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Toshik1978/tonesmith/internal/accounts"
+	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
@@ -72,7 +74,9 @@ func TestEveryContractOperationIsClassified(t *testing.T) {
 }
 
 // classesAllowed returns the classes that what the document says of operation leaves open: the paths of
-// administrators and of one's own account have their class, and elsewhere the security requirement decides.
+// administrators and of one's own account have their class, and elsewhere the security requirement decides. An
+// operation that needs no session is for anyone when it takes the expected user, as that is compared with the session,
+// and public, never looking at one, when it does not.
 func classesAllowed(operation testutil.ContractOperation) []access {
 	switch {
 	case strings.HasPrefix(operation.Path, "/api/v1/admin/"):
@@ -81,8 +85,32 @@ func classesAllowed(operation testutil.ContractOperation) []access {
 		return []access{accessUser}
 	case operation.NeedsSession:
 		return []access{accessUser}
+	case takesExpectedUser(operation):
+		return []access{accessAnyone}
 	default:
-		return []access{accessPublic, accessAnyone}
+		return []access{accessPublic}
+	}
+}
+
+// takesExpectedUser reports whether operation declares the header that names the user a request is meant for.
+func takesExpectedUser(operation testutil.ContractOperation) bool {
+	return slices.Contains(operation.Parameters, "ExpectedUser")
+}
+
+// Whoever changes something for the signed-in user takes the header that says whom the change is meant for, so that a
+// value that names nobody is refused like any other parameter.
+func TestChangesForTheSignedInUserTakeTheExpectedUser(t *testing.T) {
+	t.Parallel()
+
+	for _, operation := range testutil.ContractOperations(t) {
+		class := operationAccess[generatedName(operation.ID)]
+		if class == accessPublic || operation.Method == http.MethodGet {
+			continue
+		}
+
+		if !takesExpectedUser(operation) {
+			t.Errorf("operation %s does not take ToneSmith-Expected-User", operation.ID)
+		}
 	}
 }
 
@@ -102,64 +130,58 @@ func TestClassificationAgreesWithTheContract(t *testing.T) {
 	}
 }
 
-// The document has only public operations so far, so the rule is tried on made-up ones as well.
+// The rule is tried on made-up operations as well, as the document does not have every kind of them.
 func TestClassesThatTheContractAllows(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
 		path         string
 		needsSession bool
+		parameters   []string
 		want         []access
 	}{
-		{"/api/v1/version", false, []access{accessPublic, accessAnyone}},
-		{"/api/v1/auth/sign-out", true, []access{accessUser}},
-		{"/api/v1/me", true, []access{accessUser}},
-		{"/api/v1/me/sessions", false, []access{accessUser}},
-		{"/api/v1/admin/users", true, []access{accessAdmin}},
-		{"/api/v1/admin/users", false, []access{accessAdmin}},
-		{"/api/v1/menu", false, []access{accessPublic, accessAnyone}},
+		{"/api/v1/version", false, nil, []access{accessPublic}},
+		{"/api/v1/links/complete", false, []string{"ExpectedUser"}, []access{accessAnyone}},
+		{"/api/v1/auth/sign-out", true, []string{"ExpectedUser"}, []access{accessUser}},
+		{"/api/v1/me", true, nil, []access{accessUser}},
+		{"/api/v1/me/sessions", false, nil, []access{accessUser}},
+		{"/api/v1/admin/users", true, nil, []access{accessAdmin}},
+		{"/api/v1/admin/users", false, nil, []access{accessAdmin}},
+		{"/api/v1/menu", false, nil, []access{accessPublic}},
 	}
 
 	for _, c := range cases {
-		got := classesAllowed(testutil.ContractOperation{Path: c.path, NeedsSession: c.needsSession})
+		got := classesAllowed(testutil.ContractOperation{
+			Path: c.path, NeedsSession: c.needsSession, Parameters: c.parameters,
+		})
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s (session required: %t) allows %v, want %v", c.path, c.needsSession, got, c.want)
 		}
 	}
 }
 
-// Only a public operation is served: one without a class is refused, and so is one whose class needs the session,
-// which nothing checks yet. The test changes the table that every handler reads, so it must not run in parallel.
-func TestOnlyPublicOperationsAreServed(t *testing.T) {
-	const (
-		operation    = "GetVersion"
-		unclassified = "operation has no access classification: " + operation
-		noSession    = "operation needs a session and sessions are not checked yet: " + operation
-	)
-
-	original := operationAccess[operation]
-	t.Cleanup(func() { operationAccess[operation] = original })
+// An operation without a class is refused. The test changes the table that every handler reads, so it must not run in
+// parallel.
+func TestAnOperationWithoutAClassIsNotServed(t *testing.T) {
+	const logged = "operation has no access classification: " + testOperation
 
 	cases := []struct {
 		name  string
 		class access
 		// absent removes the operation from the table instead of giving it a class.
 		absent bool
-		logged string
 	}{
-		{name: "not listed", absent: true, logged: unclassified},
-		{name: "unclassified", class: accessUnclassified, logged: unclassified},
-		{name: "anyone", class: accessAnyone, logged: noSession},
-		{name: "user", class: accessUser, logged: noSession},
-		{name: "administrator", class: accessAdmin, logged: noSession},
-		{name: "unknown class", class: accessAdmin + 1, logged: unclassified},
+		{name: "not listed", absent: true},
+		{name: "unclassified", class: accessUnclassified},
+		{name: "unknown class", class: accessAdmin + 1},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			operationAccess[operation] = c.class
+			classify(t, c.class)
+
 			if c.absent {
-				delete(operationAccess, operation)
+				delete(operationAccess, testOperation)
 			}
 
 			logs := testutil.NewLogCapture(t, observability.WithCorrelation)
@@ -175,8 +197,8 @@ func TestOnlyPublicOperationsAreServed(t *testing.T) {
 				t.Errorf("answer = %d %s, want a 500 internal_error problem without a detail", rec.Code, rec.Body)
 			}
 
-			if !logs.Contains(c.logged) {
-				t.Errorf("the log does not say %q: %s", c.logged, logs.String())
+			if !logs.Contains(logged) {
+				t.Errorf("the log does not say %q: %s", logged, logs.String())
 			}
 		})
 	}
@@ -193,6 +215,13 @@ func getVersionWith(t *testing.T, logger *slog.Logger) *httptest.ResponseRecorde
 		Metrics:   observability.NewMetrics(clock.NewFakeClock(time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC))),
 		Readiness: readyAlways{},
 		Build:     buildinfo.Info{Version: "1.2.3"},
+		Sessions:  auth.NewSessions(auth.SessionsConfig{}),
+		Users:     accounts.NewUsers(nil),
+
+		Clock:          clock.NewFakeClock(time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)),
+		PasswordSignIn: &auth.PasswordSignIn{},
+		Links:          accounts.NewLinks(accounts.LinksConfig{}),
+		SignInMetrics:  &observability.SignInMetrics{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

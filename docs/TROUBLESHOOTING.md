@@ -92,6 +92,20 @@ too slowly (the error then ends with `context deadline exceeded`).
 - A script that sends `Origin` or `Sec-Fetch-Site` must send what a page of the instance would. Without either it passes.
 - A reverse proxy in front: check that it passes both headers on as the browser sent them.
 
+## Everybody is refused with `throttled`
+
+**What you see.** Signing in is answered with `429` and the code `throttled` for people who did not get their password
+wrong. `auth_sign_in_total` counts `throttled`.
+
+**Why.** After 50 failed sign-ins from one address within 15 minutes, that address is blocked, for a minute at first and
+up to 15 minutes. Behind a reverse proxy that is not in `TRUSTED_PROXIES`, every client has the address of the proxy,
+so the failures of all of them count together. The log then has `ignoring X-Forwarded-For from a peer that is not a
+trusted proxy`, once after a start, with the `peer`.
+
+**What to do.** List the proxy in `TRUSTED_PROXIES` ([Trusted proxies](CONFIGURATION.md#trusted-proxies)) and restart.
+The block on the old address ends by itself and no longer concerns anybody. One account that is refused while others
+sign in has had 5 failures of its own: wait as long as the header `Retry-After` of the answer says.
+
 ## Asking for help
 
 ToneSmith is a personal project without guaranteed [support](../README.md#support), so an answer may take long or not

@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest'
+
+import { meResponse, problem, stubApi } from '../testing/apiStub'
+import { createSession } from './useSession'
+
+describe('session', () => {
+  it('starts without a user and loads the signed-in user once, however many callers ask', async () => {
+    const { client, fetch } = stubApi({ 'GET /api/v1/me': () => meResponse() })
+    const session = createSession(client)
+    expect(session.user.value).toBeNull()
+
+    await Promise.all([session.ensureLoaded(), session.ensureLoaded()])
+    await session.ensureLoaded()
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(session.user.value?.display_name).toBe('Ada Admin')
+    expect(session.isSignedIn.value).toBe(true)
+  })
+
+  it('is signed out when the server answers unauthenticated', async () => {
+    const { client } = stubApi({ 'GET /api/v1/me': () => problem(401, 'unauthenticated') })
+    const session = createSession(client)
+
+    await session.ensureLoaded()
+
+    expect(session.user.value).toBeNull()
+    expect(session.isSignedIn.value).toBe(false)
+  })
+
+  it('is signed out when the server cannot be reached', async () => {
+    const { client } = stubApi({
+      'GET /api/v1/me': () => {
+        throw new TypeError('network down')
+      },
+    })
+    const session = createSession(client)
+
+    await session.ensureLoaded()
+
+    expect(session.isSignedIn.value).toBe(false)
+  })
+
+  it('loads the user again on refresh, for example after signing in', async () => {
+    let signedIn = false
+    const { client, fetch } = stubApi({
+      'GET /api/v1/me': () => (signedIn ? meResponse() : problem(401, 'unauthenticated')),
+    })
+    const session = createSession(client)
+    await session.ensureLoaded()
+    expect(session.isSignedIn.value).toBe(false)
+
+    signedIn = true
+    await session.refresh()
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(session.isSignedIn.value).toBe(true)
+  })
+
+  it('signs out through the API and forgets the user', async () => {
+    const { client, fetch } = stubApi({
+      'GET /api/v1/me': () => meResponse(),
+      'POST /api/v1/auth/sign-out': () => new Response(null, { status: 204 }),
+    })
+    const session = createSession(client)
+    await session.ensureLoaded()
+
+    await expect(session.signOut()).resolves.toBe(true)
+
+    expect(fetch.mock.calls[1]![0].method).toBe('POST')
+    expect(session.user.value).toBeNull()
+    await session.ensureLoaded()
+    expect(fetch).toHaveBeenCalledTimes(2) // signing out is known, so the user is not asked for again
+  })
+
+  it('keeps the user when the refusal has no body, as of a proxy in front of the service', async () => {
+    const { client } = stubApi({
+      'GET /api/v1/me': () => meResponse(),
+      'POST /api/v1/auth/sign-out': () =>
+        new Response(null, { status: 502, headers: { 'content-length': '0' } }),
+    })
+    const session = createSession(client)
+    await session.ensureLoaded()
+
+    await expect(session.signOut()).rejects.toThrow('502')
+    expect(session.isSignedIn.value).toBe(true)
+  })
+
+  it('says that the session had already ended, and leaves the user for the page to bring up to date', async () => {
+    const { client } = stubApi({
+      'GET /api/v1/me': () => meResponse(),
+      'POST /api/v1/auth/sign-out': () => problem(401, 'unauthenticated'),
+    })
+    const session = createSession(client)
+    await session.ensureLoaded()
+
+    await expect(session.signOut()).resolves.toBe(false)
+
+    expect(session.isSignedIn.value).toBe(true)
+  })
+
+  it('stays signed in and tells the caller when signing out fails', async () => {
+    const { client } = stubApi({
+      'GET /api/v1/me': () => meResponse(),
+      'POST /api/v1/auth/sign-out': () => problem(500, 'internal_error'),
+    })
+    const session = createSession(client)
+    await session.ensureLoaded()
+
+    await expect(session.signOut()).rejects.toThrow()
+
+    expect(session.isSignedIn.value).toBe(true)
+  })
+})

@@ -47,6 +47,21 @@ The service runs on your machine, not in Docker, and gets its settings from `.en
   database URL with `TONESMITH_DB_PORT`, the public address with `DEV_WEB_PORT`, and the listen address with
   `DEV_API_ADDR`.
 
+### The setup link of the administrator
+
+A new development database has no account. This prints the one-time setup link of the first administrator, and nothing
+else, to stdout:
+
+```sh
+task dev:setup-link EMAIL=admin@example.com
+```
+
+`EMAIL` defaults to `admin@example.com`, and the address must be one of `TONESMITH_ADMIN_EMAILS` in `.env`. The command
+applies no migrations, so the service must have started on the database once (`task dev`); before that it says
+`the database schema is not current`. Open the link in a browser, choose a display name and a password, and you are
+signed in. What the page asks and the rules of the link are in
+[The first administrator](DEPLOYMENT.md#the-first-administrator).
+
 ### Starting the database from nothing
 
 `task db:reset` stops the development database and deletes its volume: everything you stored, and the databases the
@@ -131,14 +146,17 @@ A double written by hand needs a reason that a mock or a recorded answer does no
 `web/e2e` against it in Chromium. It creates a database of its own on the development server, named
 `tonesmith_e2e_` and a number, and drops it at exit, so your development data stays as it is. The service listens on a
 free port in development mode, and its settings are in the environment of the script, not in `.env`.
+The service has three made-up administrators (`web/e2e/signUp.ts` says what each is for). `web/e2e/global-setup.ts`
+makes the account of one once, with a setup link, and a spec of pages that need a signed-in user starts its browser with
+that session. `web/e2e/accounts.spec.ts` sets up another in the browser, then signs out and in.
 
 `web/e2e/shell.spec.ts` opens each screen once and checks it there in both themes at the widths of a phone and a
 desktop; a failure names the screen, the theme and the width. Two specs run at the same time at most. Those that use the
 service run one after the other, and only the specs listed as independent in `web/e2e/playwright.config.ts` run next to
 them. A new spec is not independent until you add it there.
 
-`web/e2e/helpers.ts` holds what the specs share: the themes, the width of the screen, the accessibility check and moving
-with Tab. The accessibility check also fails on a text whose contrast axe could not measure.
+`web/e2e/helpers.ts` holds what the specs share: the themes, the width of the screen and the accessibility check. The
+accessibility check also fails on a text whose contrast axe could not measure.
 
 Arguments after `--` go to Playwright: `task test:e2e -- --headed`. When a test fails, the script prints the log of the
 service. `E2E_READY_TIMEOUT` changes the 30 seconds the service gets to become ready.

@@ -16,7 +16,8 @@ const harnessPort = process.env.TONESMITH_E2E_HARNESS_PORT ?? '5199'
 const harnessURL = `http://127.0.0.1:${harnessPort}`
 
 // The specs that change nothing in the service, because they open only harness pages or answer the API themselves. They
-// may run next to the others. A spec belongs here only if it neither changes nor counts what is in the database.
+// may run next to the others. A spec belongs here only if it signs nobody in and neither changes nor counts what is in
+// the database.
 const independent = ['components.spec.ts']
 
 const chromium = { ...devices['Desktop Chrome'] }
@@ -25,6 +26,7 @@ export default defineConfig({
   testDir: '.',
   // Traces and failure context of failed tests (git-ignored).
   outputDir: './test-results',
+  globalSetup: './global-setup.ts',
   // Two workers, one for each project below, and the tests of a file in their order: they build on earlier steps.
   fullyParallel: false,
   workers: 2,

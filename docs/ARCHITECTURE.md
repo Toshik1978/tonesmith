@@ -75,7 +75,10 @@ A request to the public listener passes these steps in this order:
    404 problem, not the web app's HTML.
 9. For an operation, the request is checked against the OpenAPI document.
 10. The access class of the operation is checked. Every operation has one, and an operation without one is not served.
-    Sessions are not checked yet, so only a public operation runs.
+    Unless the operation is public, the session of the request is checked, its use is recorded, and the status of the
+    account and its administrator rights are read, afresh for each request. An operation for users is refused without a
+    session, one for administrators also to anybody else, and a change that names in `ToneSmith-Expected-User` another
+    user than the signed-in one is refused before anything happens.
 11. The handler of the area answers.
 
 Steps 1 to 7 apply to the web app as well as to the API. A refusal at a later step still has the correlation ID and the
@@ -117,7 +120,19 @@ deleted meanwhile, the error is `store.ErrUserGone`.
 The web app is a single-page application in `web/`. Its build is embedded in the binary, so one image holds both the app
 and the API it was built for. It uses only the API of `api/openapi.yaml`, on its own origin.
 The rules are in the server; the app shows what the server decided. It loads nothing from other sites, fonts included,
-and the only thing it keeps in the browser's storage is the chosen theme.
+and keeps two things in the browser's storage: the chosen theme and, in the tab's session storage, the message to show
+after a reload for another account.
+
+Every page but the sign-in page and the page of a one-time link (`/link`) needs a signed-in user; the app asks the
+server who that is (`GET /api/v1/me`), sends a signed-out visitor to sign in and afterwards back to the page asked for,
+if it is a page of the app. A request that changes something names the user the page was loaded for. When the server
+answers that another one is signed in by then, the page is reloaded and says so. When it answers that the session has
+ended, the page says so and leads to the sign-in page. The menu in the top bar shows whose account is signed in and
+signs out.
+
+The token of a link is in the fragment of its address, which a browser sends to no server. The page takes it out of the
+address bar and the history entry as soon as it has read it, keeps it in memory and sends it only in the body of its
+requests.
 
 Files whose names change with their content are cached for a long time, and everything else is checked again on each
 visit, so an upgrade reaches the browser with the next page load.
@@ -150,8 +165,10 @@ another name for an icon.
 
 | Path | What it holds |
 |---|---|
-| `cmd/tonesmith` | The command line: `serve`, `migrate`, `healthcheck` and `version`. |
+| `cmd/tonesmith` | The command line: `serve`, `migrate`, `healthcheck`, `version` and `admin setup-link`. |
+| `internal/accounts` | The accounts, who is an administrator, and the one-time setup link that creates an administrator's account. |
 | `internal/app` | The wiring: starts and stops the parts of the service. |
+| `internal/auth` | The rules for new passwords; the hashing and checking of passwords, only so many at once; server-side sessions, their cookie and signing out; the throttling of failed sign-ins; signing in with a password. |
 | `internal/buildinfo` | The version, commit and time of the build. |
 | `internal/clock` | Time and randomness, with fakes for the tests. |
 | `internal/config` | The settings from the environment. |

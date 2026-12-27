@@ -12,7 +12,7 @@ every request.
 | Field | Notes |
 |---|---|
 | `id` | primary key |
-| `email` | unique without regard to case; the spelling is kept for display; at most 254 characters |
+| `email` | unique without regard to case; stored trimmed and in lower case, the spelling that sign-in looks up; at most 254 characters |
 | `display_name` | 1 to 80 characters |
 | `status` | `active` or `disabled` |
 | `created_at`, `last_sign_in_at` | the latter may be empty |
@@ -97,7 +97,8 @@ Kinds: `sign_in_succeeded`, `sign_in_failed`, `signed_out`, `sessions_ended`, `i
 
 - `auth_throttle`: `bucket` (primary key; `email:…` or `ip:…`), `failures`, `window_started_at`, `blocked_until`.
 - `recorded_refusals`: `subject` (primary key), `period_ends_at`: a refusal that anybody can repeat is recorded as an
-  event once per subject and quarter of an hour.
+  event once per subject and period. For a throttled sign-in the subject is the bucket and the period its block;
+  otherwise the period is a quarter of an hour.
 
 ## Ways to sign in
 

@@ -22,5 +22,7 @@ rules:
     then:
       field: summary
       function: truthy
+  # /api/v1/auth/options names the options of signing in: the word is a noun, and the path is part of the API.
+  no-http-verbs-in-path: off
   # oapi-codegen turns a null in an enum into a value "<nil>"; nullable: true alone says that null is allowed.
   nullable-enum-contains-null: off

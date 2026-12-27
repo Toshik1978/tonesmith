@@ -9,18 +9,29 @@ info:
     The HTTP API of ToneSmith; its web app uses the same. docs/API.md says how a program uses it, and how this
     document and its version change.
 
-    Every request but the health probes (/healthz/*) is addressed to the host of PUBLIC_URL; any other Host is refused
-    with 421 misdirected_request (components/responses/MisdirectedRequest). A request that changes something, with any
-    method but GET, HEAD and OPTIONS, must not come from another site: a browser's Sec-Fetch-Site is same-origin or
-    none, or else its Origin is the origin of PUBLIC_URL; a request with neither header is not from a browser and
-    passes; any other is refused with 403 cross_site_request. Its body is application/json.
+    Every operation needs a session cookie unless it declares no security. Every request but the health probes
+    (/healthz/*) is addressed to the host of PUBLIC_URL; any other Host is refused with 421 misdirected_request
+    (components/responses/MisdirectedRequest). A request that changes something, with any method but GET, HEAD and
+    OPTIONS, must not come from another site: a browser's Sec-Fetch-Site is same-origin or none, or else its Origin is
+    the origin of PUBLIC_URL; a request with neither header is not from a browser and passes; any other is refused with
+    403 cross_site_request. Its body is application/json. Such a request may name the user it is meant for in the
+    header ToneSmith-Expected-User (components/parameters/ExpectedUser).
 
-    Every error is a problem document (application/problem+json, components/schemas/Problem) with a stable code.
+    Every error is a problem document (application/problem+json, components/schemas/Problem) with a stable code. A
+    429 throttled and a 503 busy say in Retry-After how many seconds to wait before trying again.
 servers:
   - url: /
+security:
+  - session: []
 tags:
   - name: health
     description: The probes of liveness and readiness, and the version of the build.
+  - name: auth
+    description: Signing in and out.
+  - name: links
+    description: The one-time link that sets up the account of an administrator.
+  - name: me
+    description: The signed-in user's own account.
 
 paths:
   /healthz/live:
@@ -58,7 +69,129 @@ paths:
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /api/v1/auth/options:
+    get:
+      tags: [auth]
+      operationId: getSignInOptions
+      summary: Get what the sign-in page offers
+      security: []
+      responses:
+        "200":
+          description: Sign-in options
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignInOptions" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/sign-in:
+    post:
+      tags: [auth]
+      operationId: signIn
+      summary: Sign in with a password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignInRequest" }
+      responses:
+        "204": { description: Signed in; session cookie set }
+        "401": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/sign-out:
+    post:
+      tags: [auth]
+      operationId: signOut
+      summary: Sign out of this session
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: Session ended; cookie cleared }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /api/v1/links/inspect:
+    post:
+      tags: [links]
+      operationId: inspectLink
+      summary: Check a one-time link
+      security: []
+      description: The web app reads the token from the URL fragment and posts it here.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkToken" }
+      responses:
+        "200":
+          description: Open link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LinkInfo" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/links/complete:
+    post:
+      tags: [links]
+      operationId: completeLink
+      summary: Complete a one-time link with a password
+      security: []
+      description: >
+        A request with a valid session is 409 signed_in, and the link stays open: completing it would replace the
+        session of whoever is signed in in that browser.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CompleteLinkRequest" }
+      responses:
+        "204": { description: Account created; signed in }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /api/v1/me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: Get the signed-in user
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-tonesmith_session
+  parameters:
+    ExpectedUser:
+      name: ToneSmith-Expected-User
+      in: header
+      required: false
+      description: >
+        The id of the user (Me.id) that a request which changes something is meant for: the web app sends the user
+        its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in
+        (components/responses/Conflict) and nothing is changed. A value that is no UUID is refused with 400
+        invalid_request. Without the header the request is served as it is. Every operation that changes something
+        for the signed-in user takes it.
+      schema: { type: string, format: uuid }
   responses:
     Problem:
       description: An error, as a problem document; Problem.code says which.
@@ -70,6 +203,22 @@ components:
         421 misdirected_request: the request was addressed to another host than the host of
         PUBLIC_URL, for example to an address of the listener or to a name that leads to it but is
         not the public one; nothing was done. Every operation but the health probes can answer it.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Conflict:
+      description: >
+        409: the request conflicts with the state of the service, and nothing was changed; Problem.code says which
+        conflict. Every operation that answers it takes the header ToneSmith-Expected-User and answers
+        other_user_signed_in when the header names another user than the one signed in. An operation may also answer
+        conflicts of its own here, such as signed_in or email_taken.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthenticated:
+      description: >
+        401 unauthenticated: the request carries no valid session; the session expired, ended or was never there.
+        Every operation that needs a session can answer it.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -95,15 +244,26 @@ components:
             The stable, machine-readable code of the problem, by which a client decides. A released code keeps its
             meaning; codes may be added, so a client treats one that it does not know by the status.
           enum:
+            - busy
             - cross_site_request
+            - email_taken
+            - forbidden
             - internal_error
+            - invalid_credentials
+            - invalid_display_name
             - invalid_request
+            - link_gone
             - method_not_allowed
             - misdirected_request
             - not_found
             - not_ready
+            - other_user_signed_in
             - request_too_large
+            - signed_in
+            - throttled
+            - unauthenticated
             - unsupported_media_type
+            - weak_password
         correlation_id: { type: string }
         errors:
           type: array
@@ -120,3 +280,46 @@ components:
         version: { type: string }
         commit: { type: string }
         built_at: { type: string, format: date-time }
+    SignInOptions:
+      type: object
+      required: [password_sign_in]
+      properties:
+        password_sign_in: { type: boolean, description: Whether password sign-in is on }
+    SignInRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, maxLength: 256 }
+    LinkToken:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: { type: string, minLength: 43, maxLength: 64 }
+    LinkInfo:
+      type: object
+      required: [id, purpose, email, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        purpose: { type: string, enum: [setup] }
+        email: { type: string }
+        expires_at: { type: string, format: date-time }
+    CompleteLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [token, password]
+      properties:
+        token: { type: string, minLength: 43, maxLength: 64 }
+        display_name: { type: string, minLength: 1, maxLength: 80, description: Required for setup }
+        password: { type: string, minLength: 12, maxLength: 256 }
+    Me:
+      type: object
+      required: [id, email, display_name, is_admin, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        display_name: { type: string }
+        is_admin: { type: boolean }
+        created_at: { type: string, format: date-time }

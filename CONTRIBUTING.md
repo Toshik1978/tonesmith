@@ -100,6 +100,7 @@ The rest:
 | `task generate:icons` | Render the icons in `web/public` from `docs/assets/logo.svg` and `web/public/icon.svg`; commit the result (not part of `generate`: the bytes of a PNG change with the version of Chromium) |
 | `task test:scripts` | Run the shell tests of the scripts |
 | `task test:changed` | Run the tests of what changed since the branch left `origin/main`, or since the commit after `--`: the changed Go packages without the race detector, the web tests that a change reaches, and the script tests when anything else changed |
+| `task dev:setup-link` | Print a one-time setup link for the development administrator (`EMAIL=admin@example.com` is the default); `task dev` must have run once on the database |
 | `task db:up` | Start the development PostgreSQL and wait until it is healthy |
 | `task db:down` | Stop it and keep its data |
 | `task db:reset` | Stop it and delete its data |

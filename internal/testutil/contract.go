@@ -432,6 +432,9 @@ type ContractOperation struct {
 	// NeedsSession tells whether the operation has a security requirement: its own or the document's, rather than
 	// opting out with an empty list.
 	NeedsSession bool
+	// Parameters are the names of the parameters of components/parameters that the operation refers to, in the
+	// document's order.
+	Parameters []string
 }
 
 // ContractOperations returns every operation of api/openapi.yaml, read from disk, not from the generated embedded
@@ -459,11 +462,20 @@ func operationsOf(doc *openapi3.T) []ContractOperation {
 				requirements = *operation.Security
 			}
 
+			var parameters []string
+
+			for _, parameter := range operation.Parameters {
+				if name, ok := strings.CutPrefix(parameter.Ref, "#/components/parameters/"); ok {
+					parameters = append(parameters, name)
+				}
+			}
+
 			operations = append(operations, ContractOperation{
 				ID:           operation.OperationID,
 				Method:       method,
 				Path:         path,
 				NeedsSession: len(requirements) > 0,
+				Parameters:   parameters,
 			})
 		}
 	}

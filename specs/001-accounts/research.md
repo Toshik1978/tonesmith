@@ -13,8 +13,8 @@ Each decision says what was chosen, why, and what was not. Versions are those th
 
 ## Password rules
 
-- **Decision**: 12 to 256 characters and not among the 10,000 most common, from a list in the binary (SecLists, MIT,
-  named in `NOTICE`). No rules on kinds of characters.
+- **Decision**: 12 to 256 characters and not among the 10,000 most common of that length, from a list in the binary
+  (SecLists, MIT, named in `NOTICE`). No rules on kinds of characters.
 - **Rationale**: Length and a block list help; composition rules do not.
 - **Alternatives**: Asking an online service for leaked passwords (network, privacy); a strength meter (a dependency and
   a second opinion in the browser).

@@ -64,3 +64,29 @@ func TestIsForeignKeyViolation(t *testing.T) {
 		}
 	}
 }
+
+func TestIsSchemaMissing(t *testing.T) {
+	t.Parallel()
+
+	pool := openPool(t, testutil.ScratchDatabase(t), 1)
+
+	_, missingTable := pool.Exec(t.Context(), "SELECT 1 FROM users")
+	_, unknownColumn := pool.Exec(t.Context(), "SELECT nothing")
+
+	tests := map[string]struct {
+		err  error
+		want bool
+	}{
+		"a missing table":         {missingTable, true},
+		"a wrapped missing table": {fmt.Errorf("reading the users: %w", missingTable), true},
+		"an unknown column":       {unknownColumn, false},
+		"another error":           {errors.New("relation \"users\" does not exist"), false},
+		"no error":                {nil, false},
+	}
+
+	for name, tc := range tests {
+		if got := store.IsSchemaMissing(tc.err); got != tc.want {
+			t.Errorf("%s: %t, want %t", name, got, tc.want)
+		}
+	}
+}

@@ -18,6 +18,8 @@ const (
 	serializationFailureCode = "40001"
 	// deadlockDetectedCode is the code of a transaction that was ended because it and another waited for each other.
 	deadlockDetectedCode = "40P01"
+	// undefinedTableCode is the code of a query on a table that does not exist.
+	undefinedTableCode = "42P01"
 )
 
 // IsUniqueViolation reports whether err, or an error it wraps, is a violation of the named unique constraint or
@@ -34,6 +36,14 @@ func IsForeignKeyViolation(err error, constraint string) bool {
 	pgErr, ok := errors.AsType[*pgconn.PgError](err)
 
 	return ok && pgErr.Code == foreignKeyViolationCode && pgErr.ConstraintName == constraint
+}
+
+// IsSchemaMissing reports whether err, or an error it wraps, is a query on a table that does not exist: the
+// migrations have not been applied to the database.
+func IsSchemaMissing(err error) bool {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+
+	return ok && pgErr.Code == undefinedTableCode
 }
 
 // SQLState returns the code with which PostgreSQL names the kind of err, or of an error it wraps, or an empty string

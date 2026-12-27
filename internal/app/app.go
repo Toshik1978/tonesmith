@@ -18,6 +18,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Toshik1978/tonesmith/internal/accounts"
+	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/config"
@@ -227,6 +229,45 @@ func (a *App) startMetrics(ctx context.Context, svc *services) error {
 	return nil
 }
 
+// accountOptions sets the services of accounts of opts, on db: the sessions, the users, signing in with a password and
+// its counter on the metrics of opts, and the one-time links. They share one password hasher, so that
+// PASSWORD_CHECKS bounds the passwords the whole process checks and hashes at once.
+func (a *App) accountOptions(ctx context.Context, opts *httpapi.Options, db *store.DB) error {
+	policy, err := auth.NewPasswordPolicy()
+	if err != nil {
+		return fmt.Errorf("setting up the accounts: %w", err)
+	}
+
+	hasher := auth.NewHasher(a.deps.Random, auth.DefaultHashParams(), a.cfg.PasswordChecks)
+	sessions := auth.NewSessions(auth.SessionsConfig{
+		DB: db, Clock: a.deps.Clock, Random: a.deps.Random,
+		IdleTimeout: a.cfg.SessionIdleTimeout, AbsoluteTimeout: a.cfg.SessionAbsoluteTimeout,
+	})
+
+	opts.Sessions = sessions
+	opts.Users = accounts.NewUsers(db)
+	opts.Admins = accounts.NewAdmins(a.cfg.AdminEmails)
+	opts.Links = accounts.NewLinks(accounts.LinksConfig{
+		DB: db, Admins: opts.Admins, Hasher: hasher, Policy: policy, Sessions: sessions,
+		PublicURL: a.cfg.PublicURL, Clock: a.deps.Clock, Random: a.deps.Random,
+	})
+
+	opts.PasswordSignIn, err = auth.NewPasswordSignIn(ctx, auth.PasswordSignInConfig{
+		DB: db, Hasher: hasher, Throttle: auth.NewThrottle(db, a.deps.Clock), Sessions: sessions,
+		Clock: a.deps.Clock,
+	})
+	if err != nil {
+		return fmt.Errorf("setting up password sign-in: %w", err)
+	}
+
+	opts.SignInMetrics, err = observability.NewSignInMetrics(opts.Metrics.Registry())
+	if err != nil {
+		return fmt.Errorf("setting up password sign-in: %w", err)
+	}
+
+	return nil
+}
+
 // startPublic binds the public listener and serves the HTTP API and the web app on it.
 func (a *App) startPublic(ctx context.Context, svc *services) error {
 	opts := httpapi.Options{
@@ -240,6 +281,11 @@ func (a *App) startPublic(ctx context.Context, svc *services) error {
 		Readiness:      httpapi.NewDatabaseReadiness(svc.pool),
 		Build:          a.deps.Build,
 		Assets:         a.deps.Assets,
+		Clock:          a.deps.Clock,
+	}
+
+	if err := a.accountOptions(ctx, &opts, store.NewDB(svc.pool)); err != nil {
+		return err
 	}
 
 	handler, err := httpapi.NewHandler(opts)

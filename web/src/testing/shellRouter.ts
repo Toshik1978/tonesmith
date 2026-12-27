@@ -8,6 +8,10 @@ const Page = defineComponent({ render: () => h('p', 'page') })
 export function shellRouter() {
   return createRouter({
     history: createMemoryHistory(),
-    routes: ['/', '/other'].map((path) => ({ path, component: Page })),
+    routes: [
+      { path: '/', component: Page },
+      { path: '/other', component: Page },
+      { path: '/sign-in', name: 'sign-in', component: Page },
+    ],
   })
 }

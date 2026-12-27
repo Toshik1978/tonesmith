@@ -19,6 +19,8 @@ import (
 	dto "github.com/prometheus/client_model/go"
 	"go.uber.org/mock/gomock"
 
+	"github.com/Toshik1978/tonesmith/internal/accounts"
+	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
@@ -61,6 +63,11 @@ func newHarness(t *testing.T, adjust func(opts *httpapi.Options)) harness {
 	fakeClock := clock.NewFakeClock(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
 	metrics := observability.NewMetrics(fakeClock)
 
+	signInMetrics, err := observability.NewSignInMetrics(metrics.Registry())
+	if err != nil {
+		t.Fatalf("NewSignInMetrics: %v", err)
+	}
+
 	opts := httpapi.Options{
 		PublicURL: publicURL,
 		Logger:    logs.Logger(),
@@ -68,6 +75,13 @@ func newHarness(t *testing.T, adjust func(opts *httpapi.Options)) harness {
 		Metrics:   metrics,
 		Readiness: alwaysReady(),
 		Build:     buildinfo.Info{Version: "1.2.3", Commit: "abc123", BuildTime: "2026-12-01T08:30:00Z"},
+		Sessions:  auth.NewSessions(auth.SessionsConfig{}),
+		Users:     accounts.NewUsers(nil),
+
+		Clock:          fakeClock,
+		PasswordSignIn: &auth.PasswordSignIn{},
+		Links:          accounts.NewLinks(accounts.LinksConfig{}),
+		SignInMetrics:  signInMetrics,
 	}
 
 	if adjust != nil {
@@ -187,6 +201,13 @@ func TestNewHandlerRejectsIncompleteOptions(t *testing.T) {
 		Random:    clock.NewFakeRandom(),
 		Metrics:   observability.NewMetrics(clock.RealClock{}),
 		Readiness: alwaysReady(),
+		Sessions:  auth.NewSessions(auth.SessionsConfig{}),
+		Users:     accounts.NewUsers(nil),
+
+		Clock:          clock.RealClock{},
+		PasswordSignIn: &auth.PasswordSignIn{},
+		Links:          accounts.NewLinks(accounts.LinksConfig{}),
+		SignInMetrics:  &observability.SignInMetrics{},
 	}
 
 	tests := map[string]func(opts *httpapi.Options){
@@ -194,6 +215,12 @@ func TestNewHandlerRejectsIncompleteOptions(t *testing.T) {
 		"no random source":     func(opts *httpapi.Options) { opts.Random = nil },
 		"no metrics":           func(opts *httpapi.Options) { opts.Metrics = nil },
 		"no readiness checker": func(opts *httpapi.Options) { opts.Readiness = nil },
+		"no session service":   func(opts *httpapi.Options) { opts.Sessions = nil },
+		"no user service":      func(opts *httpapi.Options) { opts.Users = nil },
+		"no clock":             func(opts *httpapi.Options) { opts.Clock = nil },
+		"no sign-in service":   func(opts *httpapi.Options) { opts.PasswordSignIn = nil },
+		"no link service":      func(opts *httpapi.Options) { opts.Links = nil },
+		"no sign-in metrics":   func(opts *httpapi.Options) { opts.SignInMetrics = nil },
 		"empty public URL":     func(opts *httpapi.Options) { opts.PublicURL = "" },
 		"relative public URL":  func(opts *httpapi.Options) { opts.PublicURL = "/tonesmith" },
 		"non-HTTP public URL":  func(opts *httpapi.Options) { opts.PublicURL = "ftp://tonesmith.example.com" },

@@ -1,18 +1,29 @@
 <script setup lang="ts">
-import { onMounted, ref, useId, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, onMounted, ref, useId, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { useApi } from '../api/client'
+import { focusAfterAction } from '../composables/focusAfterAction'
 import { useMenu } from '../composables/useMenu'
+import { useSession } from '../composables/useSession'
+import { useSessionEnded } from '../composables/useSessionEnded'
+import { useToasts } from '../composables/useToasts'
+import { vUnavailable } from '../directives/unavailable'
 import ThemePicker from './ThemePicker.vue'
 
 const api = useApi()
 const route = useRoute()
+const router = useRouter()
+const session = useSession()
+const sessionEnded = useSessionEnded()
+const toasts = useToasts()
+
+const user = computed(() => session.user.value)
 
 const menuId = useId()
 const area = ref<HTMLElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
-const { open, listeners } = useMenu(area, button)
+const { open, close, listeners } = useMenu(area, button)
 
 // Going to another page closes the menu.
 watch(
@@ -21,6 +32,66 @@ watch(
     open.value = false
   },
 )
+
+const signOutButton = ref<HTMLButtonElement | null>(null)
+const signingOut = ref(false)
+const signOutFailed = ref(false)
+const signOutFailure = 'Signing out failed. Try again.'
+
+watch(open, (isOpen) => {
+  if (!isOpen) {
+    signOutFailed.value = false
+  }
+})
+
+async function signOut() {
+  if (signingOut.value) {
+    return
+  }
+
+  signingOut.value = true
+  signOutFailed.value = false
+  const signedIn = user.value?.id
+  try {
+    if (await session.signOut()) {
+      // The menu gives the focus back to its button, which stays on every page.
+      close()
+      await router.push({ name: 'sign-in' })
+
+      return
+    }
+
+    // It had ended before, as after a sign-out in another tab.
+    await sessionEnded()
+    // The same user has signed in again meanwhile, so nothing was signed out.
+    if (signedIn !== undefined && user.value?.id === signedIn) {
+      await sayFailed()
+
+      return
+    }
+    close()
+    await focusAfterAction(() => button.value)
+  } catch {
+    await sayFailed()
+  } finally {
+    signingOut.value = false
+  }
+}
+
+// sayFailed says it in the menu, or where it can be read when the menu was closed meanwhile.
+async function sayFailed() {
+  if (!open.value) {
+    toasts.error(signOutFailure)
+
+    return
+  }
+
+  signOutFailed.value = true
+  await focusAfterAction(
+    () => signOutButton.value,
+    () => button.value,
+  )
+}
 
 // version is the version of the running service. It is a courtesy: when it cannot be fetched the menu
 // simply leaves it out.
@@ -53,16 +124,22 @@ const focusRing =
         </RouterLink>
       </h1>
 
-      <div ref="area" class="relative ml-auto" v-on="listeners">
+      <div ref="area" class="relative ml-auto min-w-0" v-on="listeners">
         <button
           ref="button"
           type="button"
-          class="btn btn-ghost min-h-11"
+          class="btn btn-ghost min-h-11 max-w-full"
+          :aria-label="user ? `Account: ${user.display_name}` : undefined"
           :aria-expanded="open"
           :aria-controls="menuId"
           @click="open = !open"
         >
-          Menu
+          <!-- A name can be long. The title shows one that is cut; it is on the text, not on the button, because a
+            screen reader would read it after the name of the button, which says it already. -->
+          <span v-if="user" class="max-w-40 truncate" :title="user.display_name">{{
+            user.display_name
+          }}</span>
+          <template v-else>Menu</template>
         </button>
         <div
           v-if="open"
@@ -70,7 +147,23 @@ const focusRing =
           data-menu
           class="absolute top-full right-0 z-20 mt-2 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-box border border-base-300 bg-base-100 p-4"
         >
+          <div v-if="user">
+            <p class="font-medium break-words">{{ user.display_name }}</p>
+            <p class="text-sm break-all">{{ user.email }}</p>
+          </div>
           <ThemePicker />
+          <template v-if="user">
+            <p v-if="signOutFailed" role="alert" class="alert alert-error">{{ signOutFailure }}</p>
+            <button
+              ref="signOutButton"
+              v-unavailable="signingOut"
+              type="button"
+              class="btn min-h-11"
+              @click="signOut"
+            >
+              Sign out
+            </button>
+          </template>
           <p v-if="version" class="text-xs">Version {{ version }}</p>
         </div>
       </div>

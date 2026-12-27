@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,8 +18,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
+	"github.com/Toshik1978/tonesmith/internal/accounts"
 	"github.com/Toshik1978/tonesmith/internal/app"
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
 	"github.com/Toshik1978/tonesmith/internal/clock"
@@ -26,6 +29,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/jobs"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/secrets"
+	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
@@ -724,7 +728,8 @@ func TestRunBelievesXForwardedForOnlyFromTheTrustedProxies(t *testing.T) {
 	t.Parallel()
 
 	const warning = "ignoring X-Forwarded-For from a peer that is not a trusted proxy; " +
-		"if a reverse proxy is in front, list it in TRUSTED_PROXIES, or every client has its address (logged once)"
+		"if a reverse proxy is in front, list it in TRUSTED_PROXIES, or every client has its address " +
+		"and failed sign-ins are limited for all of them together (logged once)"
 
 	for name, tt := range map[string]struct {
 		trusted []netip.Prefix
@@ -949,4 +954,100 @@ func TestRunWorksUnderARoleThatOnlyReadsAndWritesData(t *testing.T) {
 			t.Errorf("logged under the restricted role: %v", entry)
 		}
 	}
+}
+
+// The service wires the account operations: a setup link signs its administrator in on the public listener, and the
+// sign-ins are counted on the metrics listener.
+func TestRunServesTheAccountOperations(t *testing.T) {
+	t.Parallel()
+
+	const password = "correct horse battery staple"
+
+	databaseURL := testutil.MigratedDatabase(t)
+	cfg := testConfig(databaseURL)
+
+	r := start(t, cfg)
+	r.waitListening(t)
+
+	pool, err := pgxpool.New(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatalf("connecting: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	links := accounts.NewLinks(accounts.LinksConfig{
+		DB: store.NewDB(pool), Admins: accounts.NewAdmins(cfg.AdminEmails), PublicURL: cfg.PublicURL,
+		Clock: clock.RealClock{}, Random: clock.RealRandom{},
+	})
+
+	_, link, err := links.IssueSetupLink(t.Context(), "admin@example.com")
+	if err != nil {
+		t.Fatalf("IssueSetupLink: %v", err)
+	}
+
+	_, token, _ := strings.Cut(link, "#")
+	testutil.RegisterSecret(t, token, password)
+
+	resp, body := sendJSON(t, r, http.MethodPost, "/api/v1/links/complete",
+		map[string]string{"token": token, "display_name": "Ada Lovelace", "password": password}, nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("completing the link = %d %s, want 204", resp.StatusCode, body)
+	}
+
+	resp, body = sendJSON(t, r, http.MethodGet, "/api/v1/me", nil, resp.Cookies())
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"is_admin":true`) {
+		t.Errorf("GET /me = %d %s, want the administrator", resp.StatusCode, body)
+	}
+
+	resp, body = sendJSON(t, r, http.MethodPost, "/api/v1/auth/sign-in",
+		map[string]string{"email": "admin@example.com", "password": password}, nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Errorf("signing in = %d %s, want 204", resp.StatusCode, body)
+	}
+
+	_, body = testutil.Fetch(t, http.MethodGet, "http://"+r.app.MetricsAddr()+"/metrics")
+	if !strings.Contains(body, `auth_sign_in_total{method="password",outcome="success"} 1`) {
+		t.Error("the metrics do not count the sign-in")
+	}
+
+	if _, err := r.stop(t); err != nil {
+		t.Errorf("Run after cancellation = %v, want nil", err)
+	}
+}
+
+// sendJSON sends body as JSON, with cookies, to the public listener of r, and returns the response with its body.
+func sendJSON(
+	t *testing.T,
+	r *running,
+	method, path string,
+	body map[string]string,
+	cookies []*http.Cookie,
+) (*http.Response, string) {
+	t.Helper()
+
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("encoding: %v", err)
+	}
+
+	req, err := http.NewRequestWithContext(t.Context(), method, "http://"+r.app.Addr()+path, bytes.NewReader(encoded))
+	if err != nil {
+		t.Fatalf("building the request: %v", err)
+	}
+
+	req.Host = publicHost
+	req.Header.Set("Content-Type", "application/json")
+
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+
+	resp := testutil.Send(t, req)
+
+	text, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("reading the body: %v", err)
+	}
+
+	return resp, string(text)
 }

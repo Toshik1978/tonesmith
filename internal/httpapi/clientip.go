@@ -27,8 +27,9 @@ const forwardedForHeader = "X-Forwarded-For"
 // peer is used instead.
 //
 // The header from a peer that is not trusted is ignored. That is also what happens when a reverse proxy in front is
-// missing from TRUSTED_PROXIES: then every client has the proxy's address, so the first such request is logged as a
-// warning; later ones are not, so a client cannot flood the log.
+// missing from TRUSTED_PROXIES: then every client has the proxy's address, and the limit on failed sign-ins of one
+// address counts them all as one. So the first such request is logged as a warning; later ones are not, so a client
+// cannot flood the log.
 type clientIPResolver struct {
 	trusted []netip.Prefix
 	logger  *slog.Logger
@@ -55,7 +56,8 @@ func (c clientIPResolver) clientIP(r *http.Request) netip.Addr {
 		if len(hops) > 0 && c.warned.CompareAndSwap(false, true) {
 			c.logger.WarnContext(r.Context(), "ignoring X-Forwarded-For from a peer that is not a trusted proxy; "+
 				"if a reverse proxy is in front, list it in TRUSTED_PROXIES, "+
-				"or every client has its address (logged once)",
+				"or every client has its address and failed sign-ins are limited for all of them together "+
+				"(logged once)",
 				"peer", peer.String())
 		}
 
@@ -86,6 +88,16 @@ func (c clientIPResolver) clientIP(r *http.Request) netip.Addr {
 
 // clientAddrKey is the context key under which the middleware stores the address of the request's client.
 type clientAddrKey struct{}
+
+// clientAddrFrom returns the address of the client of the request of ctx, or the zero Addr when it is unknown.
+func clientAddrFrom(ctx context.Context) netip.Addr {
+	addr, ok := ctx.Value(clientAddrKey{}).(netip.Addr)
+	if !ok {
+		return netip.Addr{}
+	}
+
+	return addr
+}
 
 // middleware puts the address of each request's client into its context. It copies the request, so it must run
 // outside the metrics middleware, which has to see the request that the mux routes.

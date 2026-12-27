@@ -7,8 +7,142 @@ package dbq
 
 import (
 	"context"
+	"net/netip"
 	"time"
+
+	"uuid"
 )
+
+const countUsersByEmail = `-- name: CountUsersByEmail :one
+SELECT count(*) FROM users WHERE lower(email) = lower($1)
+`
+
+// CountUsersByEmail tells whether an email has an account, ignoring case (the same rule as the unique index).
+func (q *Queries) CountUsersByEmail(ctx context.Context, lower string) (int64, error) {
+	row := q.db.QueryRow(ctx, countUsersByEmail, lower)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createOneTimeLink = `-- name: CreateOneTimeLink :exec
+INSERT INTO one_time_links (id, purpose, token_hash, email, created_at, expires_at)
+VALUES ($1, $2, $3, $6::text, $4, $5)
+`
+
+type CreateOneTimeLinkParams struct {
+	ID        uuid.UUID
+	Purpose   string
+	TokenHash []byte
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	Email     string
+}
+
+// CreateOneTimeLink stores a link for an email address by the hash of its token. The caller revokes the open link of
+// the same purpose and address first, in the same transaction.
+func (q *Queries) CreateOneTimeLink(ctx context.Context, arg CreateOneTimeLinkParams) error {
+	_, err := q.db.Exec(ctx, createOneTimeLink,
+		arg.ID,
+		arg.Purpose,
+		arg.TokenHash,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+		arg.Email,
+	)
+	return err
+}
+
+const createPasswordCredential = `-- name: CreatePasswordCredential :exec
+INSERT INTO password_credentials (user_id, hash, updated_at)
+VALUES ($1, $2, $3)
+`
+
+type CreatePasswordCredentialParams struct {
+	UserID    uuid.UUID
+	Hash      string
+	UpdatedAt time.Time
+}
+
+// CreatePasswordCredential sets the password of a user who has none yet.
+func (q *Queries) CreatePasswordCredential(ctx context.Context, arg CreatePasswordCredentialParams) error {
+	_, err := q.db.Exec(ctx, createPasswordCredential, arg.UserID, arg.Hash, arg.UpdatedAt)
+	return err
+}
+
+const createSession = `-- name: CreateSession :one
+INSERT INTO sessions (
+    id, token_hash, user_id, created_at, authenticated_at, last_used_at, idle_expires_at, absolute_expires_at,
+    user_agent, ip
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, token_hash, user_id, created_at, authenticated_at, last_used_at, idle_expires_at, absolute_expires_at, user_agent, ip
+`
+
+type CreateSessionParams struct {
+	ID                uuid.UUID
+	TokenHash         []byte
+	UserID            uuid.UUID
+	CreatedAt         time.Time
+	AuthenticatedAt   time.Time
+	LastUsedAt        time.Time
+	IdleExpiresAt     time.Time
+	AbsoluteExpiresAt time.Time
+	UserAgent         string
+	Ip                *netip.Addr
+}
+
+func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
+	row := q.db.QueryRow(ctx, createSession,
+		arg.ID,
+		arg.TokenHash,
+		arg.UserID,
+		arg.CreatedAt,
+		arg.AuthenticatedAt,
+		arg.LastUsedAt,
+		arg.IdleExpiresAt,
+		arg.AbsoluteExpiresAt,
+		arg.UserAgent,
+		arg.Ip,
+	)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.UserID,
+		&i.CreatedAt,
+		&i.AuthenticatedAt,
+		&i.LastUsedAt,
+		&i.IdleExpiresAt,
+		&i.AbsoluteExpiresAt,
+		&i.UserAgent,
+		&i.Ip,
+	)
+	return i, err
+}
+
+const createUser = `-- name: CreateUser :exec
+INSERT INTO users (id, email, display_name, status, created_at)
+VALUES ($1, $2, $3, 'active', $4)
+`
+
+type CreateUserParams struct {
+	ID          uuid.UUID
+	Email       string
+	DisplayName string
+	CreatedAt   time.Time
+}
+
+// CreateUser adds an active user. The caller gives the email in the spelling that sign-in looks up.
+func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
+	_, err := q.db.Exec(ctx, createUser,
+		arg.ID,
+		arg.Email,
+		arg.DisplayName,
+		arg.CreatedAt,
+	)
+	return err
+}
 
 const deleteExpiredOneTimeLinks = `-- name: DeleteExpiredOneTimeLinks :execrows
 DELETE FROM one_time_links WHERE expires_at <= $1::timestamptz
@@ -32,6 +166,267 @@ DELETE FROM sessions WHERE idle_expires_at <= $1::timestamptz OR absolute_expire
 // DeleteExpiredSessions removes the sessions that are past their idle or absolute expiry at the given time.
 func (q *Queries) DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredSessions, now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteSession = `-- name: DeleteSession :execrows
+DELETE FROM sessions WHERE id = $1 AND user_id = $2
+`
+
+type DeleteSessionParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// DeleteSession ends one session of the given user, and only theirs; it returns how many rows were deleted.
+func (q *Queries) DeleteSession(ctx context.Context, arg DeleteSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSession, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getOneTimeLinkByTokenHash = `-- name: GetOneTimeLinkByTokenHash :one
+SELECT id, purpose, token_hash, email, user_id, issued_by, created_at, expires_at, used_at, revoked_at FROM one_time_links WHERE token_hash = $1
+`
+
+// GetOneTimeLinkByTokenHash returns the link whatever its state; the caller judges it against its clock.
+func (q *Queries) GetOneTimeLinkByTokenHash(ctx context.Context, tokenHash []byte) (OneTimeLink, error) {
+	row := q.db.QueryRow(ctx, getOneTimeLinkByTokenHash, tokenHash)
+	var i OneTimeLink
+	err := row.Scan(
+		&i.ID,
+		&i.Purpose,
+		&i.TokenHash,
+		&i.Email,
+		&i.UserID,
+		&i.IssuedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.UsedAt,
+		&i.RevokedAt,
+	)
+	return i, err
+}
+
+const getPasswordSignInByEmail = `-- name: GetPasswordSignInByEmail :one
+SELECT users.id, users.status, password_credentials.hash
+FROM users
+LEFT JOIN password_credentials ON password_credentials.user_id = users.id
+WHERE lower(users.email) = lower($1)
+`
+
+type GetPasswordSignInByEmailRow struct {
+	ID     uuid.UUID
+	Status string
+	Hash   *string
+}
+
+// GetPasswordSignInByEmail returns what a password sign-in needs of the user an email names, ignoring case: the ID,
+// the status and the password hash, NULL when the user has no password. It is one round trip whether or not the
+// user has a password, so the time it takes reveals no more than the lookup itself.
+func (q *Queries) GetPasswordSignInByEmail(ctx context.Context, lower string) (GetPasswordSignInByEmailRow, error) {
+	row := q.db.QueryRow(ctx, getPasswordSignInByEmail, lower)
+	var i GetPasswordSignInByEmailRow
+	err := row.Scan(&i.ID, &i.Status, &i.Hash)
+	return i, err
+}
+
+const getSessionAndUserStatusByTokenHash = `-- name: GetSessionAndUserStatusByTokenHash :one
+SELECT sessions.id, sessions.token_hash, sessions.user_id, sessions.created_at, sessions.authenticated_at, sessions.last_used_at, sessions.idle_expires_at, sessions.absolute_expires_at, sessions.user_agent, sessions.ip, users.status AS user_status
+FROM sessions
+JOIN users ON users.id = sessions.user_id
+WHERE sessions.token_hash = $1
+`
+
+type GetSessionAndUserStatusByTokenHashRow struct {
+	Session    Session
+	UserStatus string
+}
+
+// GetSessionAndUserStatusByTokenHash returns the session with its user's status, which validating a session needs
+// on every request, in one round trip. It returns expired sessions too: the caller judges both expiry times against
+// its clock.
+func (q *Queries) GetSessionAndUserStatusByTokenHash(ctx context.Context, tokenHash []byte) (GetSessionAndUserStatusByTokenHashRow, error) {
+	row := q.db.QueryRow(ctx, getSessionAndUserStatusByTokenHash, tokenHash)
+	var i GetSessionAndUserStatusByTokenHashRow
+	err := row.Scan(
+		&i.Session.ID,
+		&i.Session.TokenHash,
+		&i.Session.UserID,
+		&i.Session.CreatedAt,
+		&i.Session.AuthenticatedAt,
+		&i.Session.LastUsedAt,
+		&i.Session.IdleExpiresAt,
+		&i.Session.AbsoluteExpiresAt,
+		&i.Session.UserAgent,
+		&i.Session.Ip,
+		&i.UserStatus,
+	)
+	return i, err
+}
+
+const getUserByID = `-- name: GetUserByID :one
+SELECT id, email, display_name, status, created_at, last_sign_in_at FROM users WHERE id = $1
+`
+
+func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByID, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.Status,
+		&i.CreatedAt,
+		&i.LastSignInAt,
+	)
+	return i, err
+}
+
+const lockOneTimeLinkTarget = `-- name: LockOneTimeLinkTarget :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+// LockOneTimeLinkTarget takes a transaction-scoped lock on a name, so that issuing links for one target is
+// serialised: of two concurrent issues the later one revokes the earlier one's link instead of colliding with it
+// on the open-link unique index.
+func (q *Queries) LockOneTimeLinkTarget(ctx context.Context, target string) error {
+	_, err := q.db.Exec(ctx, lockOneTimeLinkTarget, target)
+	return err
+}
+
+const lockPasswordHash = `-- name: LockPasswordHash :one
+SELECT hash FROM password_credentials WHERE user_id = $1 FOR UPDATE
+`
+
+// LockPasswordHash returns a user's password hash as it is now and locks it, so that it stays so until the
+// transaction ends. The caller has locked the user's row already.
+func (q *Queries) LockPasswordHash(ctx context.Context, userID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lockPasswordHash, userID)
+	var hash string
+	err := row.Scan(&hash)
+	return hash, err
+}
+
+const markOneTimeLinkUsed = `-- name: MarkOneTimeLinkUsed :execrows
+UPDATE one_time_links
+SET used_at = $2::timestamptz
+WHERE id = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > $2::timestamptz
+`
+
+type MarkOneTimeLinkUsedParams struct {
+	ID     uuid.UUID
+	UsedAt time.Time
+}
+
+// MarkOneTimeLinkUsed completes a link: it changes a row only while the link is open (not used, not revoked, not
+// expired at the given time), and then for exactly one of the callers that try.
+func (q *Queries) MarkOneTimeLinkUsed(ctx context.Context, arg MarkOneTimeLinkUsedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markOneTimeLinkUsed, arg.ID, arg.UsedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const rehashPasswordCredential = `-- name: RehashPasswordCredential :execrows
+UPDATE password_credentials
+SET hash = $1, updated_at = $2
+WHERE user_id = $3 AND hash = $4::text
+`
+
+type RehashPasswordCredentialParams struct {
+	Hash         string
+	UpdatedAt    time.Time
+	UserID       uuid.UUID
+	VerifiedHash string
+}
+
+// RehashPasswordCredential replaces a user's password hash with one of the same password under the current
+// parameters, but only while the stored hash is still the one that was verified, so it never undoes a password change
+// made meanwhile. It returns how many rows changed.
+func (q *Queries) RehashPasswordCredential(ctx context.Context, arg RehashPasswordCredentialParams) (int64, error) {
+	result, err := q.db.Exec(ctx, rehashPasswordCredential,
+		arg.Hash,
+		arg.UpdatedAt,
+		arg.UserID,
+		arg.VerifiedHash,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeOpenOneTimeLinksForEmail = `-- name: RevokeOpenOneTimeLinksForEmail :exec
+UPDATE one_time_links
+SET revoked_at = $2::timestamptz
+WHERE purpose = $1 AND lower(email) = lower($3::text) AND used_at IS NULL AND revoked_at IS NULL
+`
+
+type RevokeOpenOneTimeLinksForEmailParams struct {
+	Purpose   string
+	RevokedAt time.Time
+	Email     string
+}
+
+// RevokeOpenOneTimeLinksForEmail revokes the link of the purpose that is still unused for the address, ignoring
+// case. An expired link that was never used counts too: it would otherwise still occupy the unique index.
+func (q *Queries) RevokeOpenOneTimeLinksForEmail(ctx context.Context, arg RevokeOpenOneTimeLinksForEmailParams) error {
+	_, err := q.db.Exec(ctx, revokeOpenOneTimeLinksForEmail, arg.Purpose, arg.RevokedAt, arg.Email)
+	return err
+}
+
+const setUserLastSignIn = `-- name: SetUserLastSignIn :execrows
+UPDATE users SET last_sign_in_at = $2::timestamptz WHERE id = $1 AND status = 'active'
+`
+
+type SetUserLastSignInParams struct {
+	ID           uuid.UUID
+	LastSignInAt time.Time
+}
+
+// SetUserLastSignIn records a sign-in of an active user and returns how many rows changed: 0 when the user is unknown
+// or not active. The update locks the user's row, so a sign-in and a concurrent disable are ordered: the sign-in
+// either sees the user disabled, or commits first and its session is ended by the disable.
+func (q *Queries) SetUserLastSignIn(ctx context.Context, arg SetUserLastSignInParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setUserLastSignIn, arg.ID, arg.LastSignInAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const touchSession = `-- name: TouchSession :execrows
+UPDATE sessions
+SET last_used_at = $3, idle_expires_at = $4, ip = $5
+WHERE id = $1 AND user_id = $2 AND idle_expires_at > $3
+`
+
+type TouchSessionParams struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	LastUsedAt    time.Time
+	IdleExpiresAt time.Time
+	Ip            *netip.Addr
+}
+
+// TouchSession records a use of the session: last use, the idle expiry that follows it, and the client address.
+// The absolute expiry never moves. It changes only a session of the given user that has not passed its idle expiry, which
+// never lies beyond the absolute one, and returns how many rows changed: 0 when the session is gone.
+func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, touchSession,
+		arg.ID,
+		arg.UserID,
+		arg.LastUsedAt,
+		arg.IdleExpiresAt,
+		arg.Ip,
+	)
 	if err != nil {
 		return 0, err
 	}

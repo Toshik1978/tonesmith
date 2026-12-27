@@ -1,0 +1,19 @@
+openapi: 3.0.3
+info: { title: Sample, version: 1.0.0 }
+security: [{ session: [] }]
+paths:
+  /b:
+    get:
+      operationId: inherits
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+        - { name: page, in: query, schema: { type: string } }
+      responses: { "200": { description: ok } }
+    post: { operationId: optsOut, security: [], responses: { "200": { description: ok } } }
+  /a:
+    get: { operationId: declares, security: [{ session: [] }], responses: { "200": { description: ok } } }
+components:
+  parameters:
+    ExpectedUser: { name: X-Expected-User, in: header, schema: { type: string } }
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: session }

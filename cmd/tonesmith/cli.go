@@ -86,6 +86,7 @@ func newRootCommand(info buildinfo.Info, assets fs.FS, dotenv string) *cobra.Com
 
 	root.SetHelpCommand(newHelpCommand())
 	root.AddCommand(
+		newAdminCommand(cfg),
 		newHealthcheckCommand(cfg),
 		newMigrateCommand(cfg),
 		newServeCommand(cfg, info, assets),

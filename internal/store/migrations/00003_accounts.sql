@@ -7,7 +7,8 @@
 -- Admin status is not stored: a user is an administrator when their email is in the configured list, evaluated on
 -- each request, so there is no role column.
 
--- Email is unique ignoring case (users_email_lower_key); the stored spelling is kept for display.
+-- Email is unique ignoring case (users_email_lower_key). It is stored trimmed and lower-cased by the application, the
+-- spelling that sign-in looks up.
 CREATE TABLE users (
     id uuid PRIMARY KEY,
     email text NOT NULL,
