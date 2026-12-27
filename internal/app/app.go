@@ -163,15 +163,16 @@ func (a *App) startMetrics(ctx context.Context, svc *services) error {
 // startPublic binds the public listener and serves the HTTP API and the web app on it.
 func (a *App) startPublic(ctx context.Context, svc *services) error {
 	opts := httpapi.Options{
-		PublicURL: a.cfg.PublicURL,
-		Dev:       a.cfg.Dev,
-		HSTS:      a.cfg.HSTS,
-		Logger:    a.deps.Logger,
-		Random:    a.deps.Random,
-		Metrics:   svc.registry,
-		Readiness: httpapi.NewDatabaseReadiness(svc.pool),
-		Build:     a.deps.Build,
-		Assets:    a.deps.Assets,
+		PublicURL:      a.cfg.PublicURL,
+		Dev:            a.cfg.Dev,
+		HSTS:           a.cfg.HSTS,
+		TrustedProxies: a.cfg.TrustedProxies,
+		Logger:         a.deps.Logger,
+		Random:         a.deps.Random,
+		Metrics:        svc.registry,
+		Readiness:      httpapi.NewDatabaseReadiness(svc.pool),
+		Build:          a.deps.Build,
+		Assets:         a.deps.Assets,
 	}
 
 	handler, err := httpapi.NewHandler(opts)

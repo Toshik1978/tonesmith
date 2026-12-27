@@ -1,18 +1,21 @@
 package main
 
 import (
+	"bytes"
+	"encoding/base64"
 	"strings"
 	"testing"
 
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
+	"github.com/Toshik1978/tonesmith/internal/config"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
 const unreachableDatabaseURL = "postgres://tonesmith:hunter2secret@127.0.0.1:1/tonesmith?sslmode=disable&connect_timeout=2"
 
-// migrateEnv returns a valid configuration pointing at databaseURL. Its secret, the database URL, is
-// registered with the leak audit.
+// migrateEnv returns a valid configuration pointing at databaseURL. Its secrets, the database URL and the
+// encryption key, are registered with the leak audit.
 func migrateEnv(t *testing.T, databaseURL string) map[string]string {
 	t.Helper()
 
@@ -20,9 +23,14 @@ func migrateEnv(t *testing.T, databaseURL string) map[string]string {
 		testutil.RegisterSecret(t, databaseURL)
 	}
 
+	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, config.EncryptionKeyLength))
+	testutil.RegisterSecret(t, key)
+
 	return map[string]string{
-		"TONESMITH_DATABASE_URL": databaseURL,
-		"TONESMITH_PUBLIC_URL":   "https://tonesmith.example.com",
+		"TONESMITH_DATABASE_URL":    databaseURL,
+		"TONESMITH_PUBLIC_URL":      "https://tonesmith.example.com",
+		"TONESMITH_ENCRYPTION_KEYS": "k1:" + key,
+		"TONESMITH_ADMIN_EMAILS":    "admin@example.com",
 	}
 }
 
@@ -94,7 +102,7 @@ func TestMigrateReportsEveryConfigurationProblemWithExitCode2(t *testing.T) {
 		t.Errorf("exit code = %d, want 2", code)
 	}
 
-	for _, name := range []string{"DATABASE_URL", "PUBLIC_URL"} {
+	for _, name := range []string{"DATABASE_URL", "PUBLIC_URL", "ENCRYPTION_KEYS", "ADMIN_EMAILS"} {
 		if !strings.Contains(stderr, name) {
 			t.Errorf("stderr does not mention %s: %q", name, stderr)
 		}

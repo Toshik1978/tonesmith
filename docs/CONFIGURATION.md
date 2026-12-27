@@ -14,23 +14,50 @@ The rules that matter when deploying:
   mistake.
 - A variable with the prefix that is not a setting is ignored: check the spelling of a setting that
   seems to have no effect.
-- Problems are reported together, one per line, naming the variable. The value of `DATABASE_URL`
-  is never shown; a message about another value that does not parse, such as a duration, may quote it.
+- Problems are reported together, one per line, naming the variable. The values of `DATABASE_URL` and
+  `ENCRYPTION_KEYS` are never shown; a message about another value that does not parse, such as a duration, may quote it.
   An invalid or incomplete configuration makes the command exit with code 2.
 
 ## Settings
+
+A duration is written like `336h`, `15m` or `30s`. ToneSmith has no accounts yet: the encryption keys, the
+administrators, the session and link lifetimes and `PASSWORD_CHECKS` are read and checked at start, and nothing uses them
+yet.
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
 | `DATABASE_URL` | yes | — | PostgreSQL connection URL (`postgres://user@host/db` or `postgresql://`) or a `key=value` string. Supply it as a secret; add `sslmode=require` (or stricter) when the database is not on a trusted network. |
 | `PUBLIC_URL` | yes | — | The external base URL, for example `https://tonesmith.example.com`. It must be HTTPS, without credentials, path, query or fragment: the service needs a host (or subdomain) of its own. The service answers only requests for its host (and port), the health probes excepted, so a reverse proxy must pass that host on ([DEPLOYMENT](DEPLOYMENT.md#reverse-proxy)). A trailing slash is dropped, and `http://` is accepted only when `DEV` is `true`. |
+| `ENCRYPTION_KEYS` | yes | — | Keys for encrypting secrets: comma-separated `id:base64key` entries, the first being the primary key. Each key is 32 random bytes in standard base64 (`openssl rand -base64 32` makes one). An ID is 1 to 64 letters, digits, `.`, `_` or `-`, and may not repeat. Supply it as a secret. |
+| `ADMIN_EMAILS` | yes | — | Comma-separated email addresses of the administrators, compared case-insensitively. Plain addresses only, without a display name, of at most 254 characters each; at least one. |
 | `LISTEN_ADDR` | no | `:8080` | Public HTTP listener. A `host:port` address with a numeric port. |
 | `METRICS_ADDR` | no | empty | Internal metrics listener, a `host:port` address with a numeric port such as `:9090`. Unset or empty, there is no metrics listener. See [Observability](OBSERVABILITY.md). |
 | `LOG_LEVEL` | no | `info` | `debug`, `info`, `warn` or `error`. Upper-case spellings are accepted. |
-| `SHUTDOWN_TIMEOUT` | no | `30s` | Time allowed for a graceful stop; see [Stopping](DEPLOYMENT.md#stopping). A positive duration, written like `30s` or `2m`. |
+| `TRUSTED_PROXIES` | no | empty | Networks of your reverse proxies, comma-separated CIDRs such as `10.0.0.0/8`; a single address needs `/32` (IPv4) or `/128` (IPv6). See [Trusted proxies](#trusted-proxies). |
+| `SESSION_IDLE_TIMEOUT` | no | `336h` | How long a session may go unused; 1 h to 720 h. |
+| `SESSION_ABSOLUTE_TIMEOUT` | no | `720h` | How long a session may last after sign-in; at least the idle timeout, at most 2160 h. |
+| `INVITE_TTL` | no | `168h` | How long an invite link stays valid; 1 h to 720 h. |
+| `RESET_LINK_TTL` | no | `24h` | How long a password-reset link stays valid; 15 m to 72 h. |
+| `SHUTDOWN_TIMEOUT` | no | `30s` | Time allowed for a graceful stop; see [Stopping](DEPLOYMENT.md#stopping). A positive duration. |
 | `DB_MAX_CONNS` | no | `10` | Size of the database connection pool. A whole number from 1 to 2147483647. |
+| `PASSWORD_CHECKS` | no | `4` | How many passwords one instance may check at once. A whole number from 1 to 1000. |
 | `HSTS` | no | `true` | Send `Strict-Transport-Security` for a year when `PUBLIC_URL` is HTTPS and `DEV` is off. Set `false` when your reverse proxy or CDN sends the header itself, so that one place decides. |
 | `DEV` | no | `false` | Local development only. Allows an `http://` `PUBLIC_URL`. Never set it in production. |
+
+### Trusted proxies
+
+When a request comes from one of these networks, the client address is read from `X-Forwarded-For`: the rightmost entry
+that is not itself a trusted proxy. When every entry of the header is a trusted proxy, the leftmost entry is used.
+Otherwise, or when that header is missing or malformed, the address of the connection is used.
+
+The service works the address out for every request, but nothing records it or limits by it yet. So far the one visible
+effect is a warning, logged once after a start, when `X-Forwarded-For` arrives from a peer that is not listed. Behind a
+proxy, list it now: without it every client has the proxy's address.
+
+List only proxies you control: any other client could name an address of its choice. Every proxy you list must append
+the address it received the request from to `X-Forwarded-For`, or overwrite the header with that address. A proxy that
+passes the client's own header on unchanged lets every client choose its address, and the service cannot detect it.
+[Reverse proxy](DEPLOYMENT.md#reverse-proxy) says what Caddy and nginx need.
 
 ## The optional .env file
 

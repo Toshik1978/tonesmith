@@ -41,9 +41,11 @@ The service runs on your machine, not in Docker, and gets its settings from `.en
   end-to-end script starts the service in a scratch directory, so your `.env` cannot change a run. The rules of the
   file, such as a variable of the process winning over it, are in [Configuration](CONFIGURATION.md#the-optional-env-file).
 - `.env.example` sets what a development service needs: `TONESMITH_DEV=true` (which allows the `http://` public
-  address), the database address, the public address (the Vite origin) and the two listen addresses. Its comments say
-  which of them must stay in step: the port of the database URL with `TONESMITH_DB_PORT`, the public address with
-  `DEV_WEB_PORT`, and the listen address with `DEV_API_ADDR`.
+  address), the database address, the public address (the Vite origin), a made-up encryption key, the administrator
+  `admin@example.com` and the two listen addresses. A `.env` of your own that lacks the key or the administrator stops
+  the start: copy the two lines from `.env.example`. Its comments say which of them must stay in step: the port of the
+  database URL with `TONESMITH_DB_PORT`, the public address with `DEV_WEB_PORT`, and the listen address with
+  `DEV_API_ADDR`.
 
 ### Starting the database from nothing
 

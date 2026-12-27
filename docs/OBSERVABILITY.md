@@ -50,5 +50,9 @@ A request that fails because of the service is logged as an error, `operation fa
 that the client gave up, by closing the connection, is logged at `debug` level only, because anybody can cause that
 again and again.
 
+The first time after a start that `X-Forwarded-For` arrives from a peer that is not a trusted proxy, the service logs a
+warning, `ignoring X-Forwarded-For from a peer that is not a trusted proxy; ...`: a proxy may be missing in
+[`TRUSTED_PROXIES`](CONFIGURATION.md#trusted-proxies).
+
 Secrets and tokens are not logged. The value of an attribute whose name contains `password`, `token`, `secret`,
 `cookie` or `authorization` is replaced by `[REDACTED]`.

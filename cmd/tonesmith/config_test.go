@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,6 +41,9 @@ func noSettings() map[string]string {
 	return map[string]string{
 		"TONESMITH_DATABASE_URL": "",
 		"TONESMITH_PUBLIC_URL":   "",
+
+		"TONESMITH_ENCRYPTION_KEYS": "",
+		"TONESMITH_ADMIN_EMAILS":    "",
 	}
 }
 
@@ -185,5 +189,10 @@ func TestExampleEnvironmentIsValid(t *testing.T) {
 	if !cfg.Dev || cfg.PublicURL != "http://localhost:5173" || cfg.ListenAddr != "127.0.0.1:8080" {
 		t.Errorf("config = dev %v, public URL %q, listen %q; want the development values",
 			cfg.Dev, cfg.PublicURL, cfg.ListenAddr)
+	}
+
+	if len(cfg.EncryptionKeys) != 1 || !slices.Equal(cfg.AdminEmails, []string{"admin@example.com"}) {
+		t.Errorf("config = %d encryption keys, administrators %q; want one key and admin@example.com",
+			len(cfg.EncryptionKeys), cfg.AdminEmails)
 	}
 }

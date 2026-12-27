@@ -7,7 +7,8 @@
 #   scripts/smoke-image.sh [IMAGE]       IMAGE defaults to tonesmith:local, the tag `task build:image` produces
 #
 # The development database must be running (`task db:up`). The service runs against a database of its own that
-# the script creates on that server and drops at exit, so the development data stays untouched.
+# the script creates on that server and drops at exit, so the development data stays untouched. Its encryption
+# key is generated on every run and never written anywhere.
 # Environment:
 #   TONESMITH_DB_PORT      host port of the development database (default 5433, as in compose.dev.yaml)
 #   SMOKE_READY_TIMEOUT     seconds the service gets to become ready (default 30)
@@ -104,6 +105,7 @@ ok "the binary runs (tonesmith version)"
 listen_port="$(free_port)" || die "no free port for the service"
 metrics_port="$(free_port)"
 while [[ "$metrics_port" == "$listen_port" ]]; do metrics_port="$(free_port)"; done
+encryption_key="$(head -c 32 /dev/urandom | base64)"
 
 psql "CREATE DATABASE ${smoke_database}" || die "could not create a database on the development server (is it running? task db:up)"
 database_created=true
@@ -113,6 +115,8 @@ docker run --detach --name "$container" --network host \
 	--health-interval 1s --health-start-period 0s \
 	-e "TONESMITH_DATABASE_URL=${server_url}/${smoke_database}?sslmode=disable" \
 	-e "TONESMITH_PUBLIC_URL=https://tonesmith.example.com" \
+	-e "TONESMITH_ENCRYPTION_KEYS=smoke:${encryption_key}" \
+	-e "TONESMITH_ADMIN_EMAILS=admin@example.com" \
 	-e "TONESMITH_LISTEN_ADDR=127.0.0.1:${listen_port}" \
 	-e "TONESMITH_METRICS_ADDR=127.0.0.1:${metrics_port}" \
 	"$image" >/dev/null || die "the container did not start"

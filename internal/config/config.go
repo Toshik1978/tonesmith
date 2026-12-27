@@ -3,7 +3,7 @@
 // Each setting is a field of [Config]. Its struct tags give the variable, after the prefix TONESMITH_, its default and
 // whether it is required; github.com/caarlos0/env reads them. Any variable may instead be given as NAME_FILE, naming a
 // file that holds the value, which is how secrets are supplied. An empty variable counts as unset. Errors never show
-// the value of a secret, nor the path of a file.
+// the two secrets, DATABASE_URL and ENCRYPTION_KEYS, nor the path of a file.
 package config
 
 import (
@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"os"
 	"reflect"
 	"slices"
@@ -30,23 +31,39 @@ const (
 	maxFileSize = 1 << 20
 )
 
-// Config is the validated ToneSmith configuration. Printing or logging it never reveals secrets: [Secret] redacts
-// itself.
+// Config is the validated ToneSmith configuration. Printing or logging it never reveals secrets: [Secret] and
+// [EncryptionKey] redact themselves, and [Config.String] and [Config.LogValue] show key IDs only.
 type Config struct {
 	// DatabaseURL is the PostgreSQL connection string.
 	DatabaseURL Secret `env:"DATABASE_URL,required,notEmpty"`
 	// PublicURL is the external base URL, without a trailing slash.
 	PublicURL string `env:"PUBLIC_URL,required,notEmpty"`
+	// EncryptionKeys is the key list in configured order; the first key is primary.
+	EncryptionKeys []EncryptionKey `env:"ENCRYPTION_KEYS,required,notEmpty"`
+	// AdminEmails are the administrator email addresses, lower-cased and de-duplicated.
+	AdminEmails []string `env:"ADMIN_EMAILS,required,notEmpty"`
 	// ListenAddr is the public HTTP listener address.
 	ListenAddr string `env:"LISTEN_ADDR" envDefault:":8080"`
 	// MetricsAddr is the internal metrics listener address; empty, the default, disables it.
 	MetricsAddr string `env:"METRICS_ADDR"`
 	// LogLevel is the minimum level to log.
 	LogLevel slog.Level `env:"LOG_LEVEL" envDefault:"info"`
+	// TrustedProxies are the networks whose X-Forwarded-For header is honoured.
+	TrustedProxies []netip.Prefix `env:"TRUSTED_PROXIES"`
+	// SessionIdleTimeout ends a session after this long without use.
+	SessionIdleTimeout time.Duration `env:"SESSION_IDLE_TIMEOUT" envDefault:"336h"`
+	// SessionAbsoluteTimeout ends a session this long after sign-in.
+	SessionAbsoluteTimeout time.Duration `env:"SESSION_ABSOLUTE_TIMEOUT" envDefault:"720h"`
+	// InviteTTL is how long an invitation stays valid.
+	InviteTTL time.Duration `env:"INVITE_TTL" envDefault:"168h"`
+	// ResetLinkTTL is how long a password-reset link stays valid.
+	ResetLinkTTL time.Duration `env:"RESET_LINK_TTL" envDefault:"24h"`
 	// ShutdownTimeout is the graceful-stop budget.
 	ShutdownTimeout time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"30s"`
 	// DBMaxConns is the database pool size.
 	DBMaxConns int `env:"DB_MAX_CONNS" envDefault:"10"`
+	// PasswordChecks is how many passwords may be hashed or verified at once, each with 64 MiB of memory.
+	PasswordChecks int `env:"PASSWORD_CHECKS" envDefault:"4"`
 	// HSTS sends Strict-Transport-Security when the public URL is https outside development; false leaves it to
 	// the edge.
 	HSTS bool `env:"HSTS" envDefault:"true"`
@@ -70,6 +87,10 @@ func load(environ []string) (Config, error) {
 	problems = append(problems, libraryProblems(env.ParseWithOptions(&cfg, env.Options{
 		Prefix:      prefix,
 		Environment: vars,
+		FuncMap: map[reflect.Type]env.ParserFunc{
+			reflect.TypeFor[[]EncryptionKey](): parseEncryptionKeys,
+			reflect.TypeFor[[]netip.Prefix]():  parseTrustedProxies,
+		},
 	}))...)
 
 	// A setting with a problem is reported once, and the bounds are checked on the settings that have none.
@@ -86,7 +107,7 @@ func load(environ []string) (Config, error) {
 	}
 
 	cfg.PublicURL = strings.TrimRight(cfg.PublicURL, "/")
-
+	cfg.AdminEmails = normalizeEmails(cfg.AdminEmails)
 	if err := errors.Join(append(errs, cfg.validate(failed))...); err != nil {
 		return Config{}, fmt.Errorf("invalid configuration:\n%w", err)
 	}

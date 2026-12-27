@@ -1,10 +1,12 @@
 package app_test
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -32,12 +34,21 @@ const publicHost = "tonesmith.example.com"
 // testConfig is a valid configuration for databaseURL with both listeners on free loopback ports.
 func testConfig(databaseURL string) config.Config {
 	return config.Config{
-		DatabaseURL:     config.Secret(databaseURL),
-		PublicURL:       "https://" + publicHost,
-		ListenAddr:      "127.0.0.1:0",
-		MetricsAddr:     "127.0.0.1:0",
-		ShutdownTimeout: shutdownTimeout,
-		DBMaxConns:      5,
+		DatabaseURL: config.Secret(databaseURL),
+		PublicURL:   "https://" + publicHost,
+		EncryptionKeys: []config.EncryptionKey{
+			{ID: "k1", Key: bytes.Repeat([]byte{1}, config.EncryptionKeyLength)},
+		},
+		AdminEmails:            []string{"admin@example.com"},
+		ListenAddr:             "127.0.0.1:0",
+		MetricsAddr:            "127.0.0.1:0",
+		SessionIdleTimeout:     336 * time.Hour,
+		SessionAbsoluteTimeout: 720 * time.Hour,
+		InviteTTL:              168 * time.Hour,
+		ResetLinkTTL:           24 * time.Hour,
+		ShutdownTimeout:        shutdownTimeout,
+		DBMaxConns:             5,
+		PasswordChecks:         4,
 	}
 }
 
@@ -521,5 +532,50 @@ func waitRefusing(t *testing.T, addr string) {
 		}
 
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// The configured trusted proxies reach the public listener: X-Forwarded-For from one of them is taken as it comes,
+// from anybody else it is warned about.
+func TestRunBelievesXForwardedForOnlyFromTheTrustedProxies(t *testing.T) {
+	t.Parallel()
+
+	const warning = "ignoring X-Forwarded-For from a peer that is not a trusted proxy; " +
+		"if a reverse proxy is in front, list it in TRUSTED_PROXIES, or every client has its address (logged once)"
+
+	for name, tt := range map[string]struct {
+		trusted []netip.Prefix
+		warns   bool
+	}{
+		"peer listed":     {trusted: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}},
+		"peer not listed": {warns: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := testConfig(testutil.MigratedDatabase(t))
+			cfg.TrustedProxies = tt.trusted
+
+			r := start(t, cfg)
+			r.waitListening(t)
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+				"http://"+r.app.Addr()+"/healthz/live", http.NoBody)
+			if err != nil {
+				t.Fatalf("building the request: %v", err)
+			}
+
+			req.Header.Set("X-Forwarded-For", "198.51.100.9")
+
+			testutil.Send(t, req)
+
+			if _, err := r.stop(t); err != nil {
+				t.Errorf("Run after cancellation = %v, want nil", err)
+			}
+
+			if got := hasEntry(r.logs, warning); got != tt.warns {
+				t.Errorf("warning logged = %v, want %v:\n%s", got, tt.warns, r.logs.String())
+			}
+		})
 	}
 }

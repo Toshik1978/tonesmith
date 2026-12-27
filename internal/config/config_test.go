@@ -2,9 +2,11 @@ package config_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,11 +22,18 @@ const (
 	dbURL      = "postgres://tonesmith:" + dbPassword + "@db.example.com/tonesmith"
 )
 
-// minimalEnv returns the two required variables, without the prefix.
+// keyB64 returns the base64 encoding of 32 bytes that all hold fill.
+func keyB64(fill byte) string {
+	return base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{fill}, config.EncryptionKeyLength))
+}
+
+// minimalEnv returns the four required variables, without the prefix.
 func minimalEnv() map[string]string {
 	return map[string]string{
-		"DATABASE_URL": dbURL,
-		"PUBLIC_URL":   "https://tonesmith.example.com",
+		"DATABASE_URL":    dbURL,
+		"PUBLIC_URL":      "https://tonesmith.example.com",
+		"ENCRYPTION_KEYS": "k1:" + keyB64(1),
+		"ADMIN_EMAILS":    "admin@example.com",
 	}
 }
 
@@ -93,14 +102,21 @@ func TestLoadAppliesDefaults(t *testing.T) {
 	t.Parallel()
 
 	want := config.Config{
-		DatabaseURL:     dbURL,
-		PublicURL:       "https://tonesmith.example.com",
-		ListenAddr:      ":8080",
-		MetricsAddr:     "",
-		LogLevel:        slog.LevelInfo,
-		ShutdownTimeout: 30 * time.Second,
-		DBMaxConns:      10,
-		HSTS:            true,
+		DatabaseURL:            dbURL,
+		PublicURL:              "https://tonesmith.example.com",
+		EncryptionKeys:         []config.EncryptionKey{{ID: "k1", Key: bytes.Repeat([]byte{1}, 32)}},
+		AdminEmails:            []string{"admin@example.com"},
+		ListenAddr:             ":8080",
+		MetricsAddr:            "",
+		LogLevel:               slog.LevelInfo,
+		SessionIdleTimeout:     336 * time.Hour,
+		SessionAbsoluteTimeout: 720 * time.Hour,
+		InviteTTL:              168 * time.Hour,
+		ResetLinkTTL:           24 * time.Hour,
+		ShutdownTimeout:        30 * time.Second,
+		DBMaxConns:             10,
+		PasswordChecks:         4,
+		HSTS:                   true,
 	}
 
 	if got := mustLoad(t, minimalEnv()); !reflect.DeepEqual(got, want) {
@@ -110,7 +126,9 @@ func TestLoadAppliesDefaults(t *testing.T) {
 	// An empty variable counts as unset: the default applies.
 	empty := minimalEnv()
 	for _, name := range []string{
-		"LISTEN_ADDR", "METRICS_ADDR", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "HSTS", "DEV",
+		"LISTEN_ADDR", "METRICS_ADDR", "LOG_LEVEL", "TRUSTED_PROXIES", "SESSION_IDLE_TIMEOUT",
+		"SESSION_ABSOLUTE_TIMEOUT", "INVITE_TTL", "RESET_LINK_TTL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS",
+		"PASSWORD_CHECKS", "HSTS", "DEV",
 	} {
 		empty[name] = ""
 	}
@@ -126,24 +144,43 @@ func TestLoadParsesEveryVariable(t *testing.T) {
 	env := with(
 		"PUBLIC_URL", "http://localhost:5173/",
 		"DEV", "true",
+		"ENCRYPTION_KEYS", "k2:"+keyB64(2)+", k1:"+keyB64(1),
+		"ADMIN_EMAILS", "Admin@Example.com, ops@example.com,admin@example.com",
 		"LISTEN_ADDR", "127.0.0.1:9000",
 		"METRICS_ADDR", "127.0.0.1:9090",
 		"LOG_LEVEL", "DEBUG",
+		"TRUSTED_PROXIES", "10.0.0.0/8, fd00::/8",
+		"SESSION_IDLE_TIMEOUT", "2h",
+		"SESSION_ABSOLUTE_TIMEOUT", "48h",
+		"INVITE_TTL", "1h",
+		"RESET_LINK_TTL", "15m",
 		"SHUTDOWN_TIMEOUT", "5s",
 		"DB_MAX_CONNS", "25",
+		"PASSWORD_CHECKS", "2",
 		"HSTS", "false",
 	)
 
 	want := config.Config{
-		DatabaseURL:     dbURL,
-		PublicURL:       "http://localhost:5173",
-		ListenAddr:      "127.0.0.1:9000",
-		MetricsAddr:     "127.0.0.1:9090",
-		LogLevel:        slog.LevelDebug,
-		ShutdownTimeout: 5 * time.Second,
-		DBMaxConns:      25,
-		HSTS:            false,
-		Dev:             true,
+		DatabaseURL: dbURL,
+		PublicURL:   "http://localhost:5173",
+		EncryptionKeys: []config.EncryptionKey{
+			{ID: "k2", Key: bytes.Repeat([]byte{2}, 32)},
+			{ID: "k1", Key: bytes.Repeat([]byte{1}, 32)},
+		},
+		AdminEmails:            []string{"admin@example.com", "ops@example.com"},
+		ListenAddr:             "127.0.0.1:9000",
+		MetricsAddr:            "127.0.0.1:9090",
+		LogLevel:               slog.LevelDebug,
+		TrustedProxies:         []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fd00::/8")},
+		SessionIdleTimeout:     2 * time.Hour,
+		SessionAbsoluteTimeout: 48 * time.Hour,
+		InviteTTL:              time.Hour,
+		ResetLinkTTL:           15 * time.Minute,
+		ShutdownTimeout:        5 * time.Second,
+		DBMaxConns:             25,
+		PasswordChecks:         2,
+		Dev:                    true,
+		HSTS:                   false,
 	}
 
 	if got := mustLoad(t, env); !reflect.DeepEqual(got, want) {
@@ -151,10 +188,10 @@ func TestLoadParsesEveryVariable(t *testing.T) {
 	}
 }
 
-func TestLoadRequiresTheRequiredSettings(t *testing.T) {
+func TestLoadRequiresTheFourSettings(t *testing.T) {
 	t.Parallel()
 
-	required := []string{"DATABASE_URL", "PUBLIC_URL"}
+	required := []string{"DATABASE_URL", "PUBLIC_URL", "ENCRYPTION_KEYS", "ADMIN_EMAILS"}
 
 	// Every missing setting is reported at once.
 	got := loadError(t, map[string]string{})
@@ -167,6 +204,13 @@ func TestLoadRequiresTheRequiredSettings(t *testing.T) {
 	for _, name := range required {
 		if got := loadError(t, with(name, "")); !strings.Contains(got, `"TONESMITH_`+name+`" should not be empty`) {
 			t.Errorf("empty %s: error %q, want it reported as empty", name, got)
+		}
+	}
+
+	// A list of separators only holds no entry.
+	for _, name := range []string{"ENCRYPTION_KEYS", "ADMIN_EMAILS"} {
+		if got := loadError(t, with(name, " , ")); !strings.Contains(got, name) {
+			t.Errorf("%s of separators only: error %q, want one that names it", name, got)
 		}
 	}
 }
@@ -226,15 +270,15 @@ func TestLoadRefusesAnUnusableFileWithoutShowingItsPath(t *testing.T) {
 	large := writeFile(t, strings.Repeat("k", 1<<20+1))
 
 	tests := map[string]struct{ path, want string }{
-		"missing":   {"/run/secrets/" + dbPassword, "no such file or directory"},
+		"missing":   {"/run/secrets/k1:" + keyB64(9), "no such file or directory"},
 		"directory": {t.TempDir(), "is a directory"},
 		"too large": {large, "larger than 1 MiB"},
 	}
 
 	for name, tc := range tests {
-		got := loadError(t, with("DATABASE_URL", "-", "DATABASE_URL_FILE", tc.path))
+		got := loadError(t, with("ENCRYPTION_KEYS", "-", "ENCRYPTION_KEYS_FILE", tc.path))
 
-		if !strings.Contains(got, "TONESMITH_DATABASE_URL_FILE") || !strings.Contains(got, tc.want) {
+		if !strings.Contains(got, "TONESMITH_ENCRYPTION_KEYS_FILE") || !strings.Contains(got, tc.want) {
 			t.Errorf("%s: error %q, want one that names the variable and says %q", name, got, tc.want)
 		}
 
@@ -244,20 +288,32 @@ func TestLoadRefusesAnUnusableFileWithoutShowingItsPath(t *testing.T) {
 	}
 }
 
-// DATABASE_URL is the secret among the settings: no error shows it, whether it comes from the variable or from a file.
+// DATABASE_URL and ENCRYPTION_KEYS are the two secrets among the settings: no error shows them, whether they come from
+// the variable or from a file.
 func TestLoadNeverShowsTheSecrets(t *testing.T) {
 	t.Parallel()
 
 	const marker = "TOPSECRET"
+
+	markedKey := base64.StdEncoding.EncodeToString([]byte(marker + marker + marker)) // 27 bytes: not a key
 
 	for name, env := range map[string]map[string]string{
 		"database URL of another scheme": with("DATABASE_URL", "mysql://user:"+marker+"@db.example.com/x"),
 		"database URL without a form":    with("DATABASE_URL", marker),
 		"database URL with other errors": with("DATABASE_URL", marker, "LOG_LEVEL", "loud", "DEV", "maybe"),
 		"database URL from a file":       with("DATABASE_URL", "-", "DATABASE_URL_FILE", writeFile(t, marker)),
+		"key of the wrong length":        with("ENCRYPTION_KEYS", "k1:"+markedKey),
+		"key that is not base64":         with("ENCRYPTION_KEYS", "k1:"+marker+"!"),
+		"key without an ID":              with("ENCRYPTION_KEYS", marker),
+		"key with a bad ID":              with("ENCRYPTION_KEYS", marker+" x:"+keyB64(1)),
+		"keys from a file":               with("ENCRYPTION_KEYS", "-", "ENCRYPTION_KEYS_FILE", writeFile(t, marker)),
 	} {
-		if got := loadError(t, env); strings.Contains(got, marker) {
-			t.Errorf("%s: error %q shows the secret", name, got)
+		got := loadError(t, env)
+
+		for _, secret := range []string{marker, markedKey} {
+			if strings.Contains(got, secret) {
+				t.Errorf("%s: error %q shows the secret", name, got)
+			}
 		}
 	}
 }
@@ -279,17 +335,19 @@ func TestLoadReportsEveryProblemInOneList(t *testing.T) {
 	t.Parallel()
 
 	got := loadError(t, with(
-		"DATABASE_URL", "-", "DATABASE_URL_FILE", filepath.Join(t.TempDir(), "missing"),
+		"ENCRYPTION_KEYS", "-", "ENCRYPTION_KEYS_FILE", filepath.Join(t.TempDir(), "missing"),
+		"ADMIN_EMAILS", "-",
 		"SHUTDOWN_TIMEOUT", "soon",
 		"DEV", "maybe", "PUBLIC_URL", "http://localhost:8080",
-		"DB_MAX_CONNS", "0",
+		"INVITE_TTL", "1m",
 	))
 
 	want := []string{
-		"TONESMITH_DATABASE_URL_FILE: cannot read the file",
+		"TONESMITH_ENCRYPTION_KEYS_FILE: cannot read the file",
+		`"TONESMITH_ADMIN_EMAILS" is not set`,
 		"TONESMITH_SHUTDOWN_TIMEOUT: ",
 		"TONESMITH_DEV: ",
-		"TONESMITH_DB_MAX_CONNS must be",
+		"TONESMITH_INVITE_TTL must be between",
 	}
 
 	lines := strings.Split(got, "\n")[1:]
@@ -312,10 +370,31 @@ func TestLoadBounds(t *testing.T) {
 		kv   []string
 		want string // the setting the error must name; empty means the load must succeed
 	}{
+		{"idle at lower bound", []string{"SESSION_IDLE_TIMEOUT", "1h"}, ""},
+		{"idle below lower bound", []string{"SESSION_IDLE_TIMEOUT", "59m"}, "SESSION_IDLE_TIMEOUT"},
+		{"idle at upper bound", []string{"SESSION_IDLE_TIMEOUT", "720h", "SESSION_ABSOLUTE_TIMEOUT", "720h"}, ""},
+		{
+			"idle above upper bound",
+			[]string{"SESSION_IDLE_TIMEOUT", "721h", "SESSION_ABSOLUTE_TIMEOUT", "2160h"},
+			"SESSION_IDLE_TIMEOUT",
+		},
+		{"absolute equal to idle", []string{"SESSION_IDLE_TIMEOUT", "100h", "SESSION_ABSOLUTE_TIMEOUT", "100h"}, ""},
+		{"absolute below idle", []string{"SESSION_ABSOLUTE_TIMEOUT", "335h"}, "SESSION_ABSOLUTE_TIMEOUT"},
+		{"absolute at upper bound", []string{"SESSION_ABSOLUTE_TIMEOUT", "2160h"}, ""},
+		{"absolute above upper bound", []string{"SESSION_ABSOLUTE_TIMEOUT", "2161h"}, "SESSION_ABSOLUTE_TIMEOUT"},
+		{"invite below lower bound", []string{"INVITE_TTL", "59m"}, "INVITE_TTL"},
+		{"invite above upper bound", []string{"INVITE_TTL", "721h"}, "INVITE_TTL"},
+		{"reset at lower bound", []string{"RESET_LINK_TTL", "15m"}, ""},
+		{"reset below lower bound", []string{"RESET_LINK_TTL", "14m"}, "RESET_LINK_TTL"},
+		{"reset above upper bound", []string{"RESET_LINK_TTL", "73h"}, "RESET_LINK_TTL"},
 		{"shutdown not positive", []string{"SHUTDOWN_TIMEOUT", "0s"}, "SHUTDOWN_TIMEOUT"},
 		{"one connection", []string{"DB_MAX_CONNS", "1"}, ""},
 		{"no connections", []string{"DB_MAX_CONNS", "0"}, "DB_MAX_CONNS"},
 		{"more connections than pgx takes", []string{"DB_MAX_CONNS", "2147483648"}, "DB_MAX_CONNS"},
+		{"one password check", []string{"PASSWORD_CHECKS", "1"}, ""},
+		{"no password check", []string{"PASSWORD_CHECKS", "0"}, "PASSWORD_CHECKS"},
+		{"most password checks", []string{"PASSWORD_CHECKS", "1000"}, ""},
+		{"too many password checks", []string{"PASSWORD_CHECKS", "1001"}, "PASSWORD_CHECKS"},
 		{"log level warn", []string{"LOG_LEVEL", "warn"}, ""},
 		{"log level with an offset", []string{"LOG_LEVEL", "info+2"}, "LOG_LEVEL"},
 		{"https public URL with a slash", []string{"PUBLIC_URL", "https://example.com/"}, ""},
@@ -330,6 +409,13 @@ func TestLoadBounds(t *testing.T) {
 		{"listen address with a named port", []string{"LISTEN_ADDR", "0.0.0.0:http"}, "LISTEN_ADDR"},
 		{"listen address with a large port", []string{"LISTEN_ADDR", ":70000"}, "LISTEN_ADDR"},
 		{"metrics address without a port", []string{"METRICS_ADDR", "9090"}, "METRICS_ADDR"},
+		{"trusted proxy bare address", []string{"TRUSTED_PROXIES", "10.0.0.0/8,10.0.0.1"}, "TRUSTED_PROXIES"},
+		{"admin email with a display name", []string{"ADMIN_EMAILS", "Admin <admin@example.com>"}, "ADMIN_EMAILS"},
+		{"admin email not an address", []string{"ADMIN_EMAILS", "admin@example.com,admin"}, "ADMIN_EMAILS"},
+		{"admin email of 254 characters", []string{"ADMIN_EMAILS", strings.Repeat("a", 242) + "@example.com"}, ""},
+		{"admin email too long", []string{"ADMIN_EMAILS", strings.Repeat("a", 243) + "@example.com"}, "ADMIN_EMAILS"},
+		{"key ID repeated", []string{"ENCRYPTION_KEYS", "k1:" + keyB64(1) + ",k1:" + keyB64(2)}, "ENCRYPTION_KEYS"},
+		{"key ID too long", []string{"ENCRYPTION_KEYS", strings.Repeat("k", 65) + ":" + keyB64(1)}, "ENCRYPTION_KEYS"},
 	}
 
 	for _, tc := range tests {
@@ -355,6 +441,7 @@ func TestValidateReportsEveryProblemAtOnce(t *testing.T) {
 	cfg := mustLoad(t, minimalEnv())
 	cfg.PublicURL = "http://tonesmith.example.com"
 	cfg.ListenAddr = "nonsense"
+	cfg.InviteTTL = time.Minute
 	cfg.DBMaxConns = 0
 
 	err := cfg.Validate()
@@ -362,24 +449,45 @@ func TestValidateReportsEveryProblemAtOnce(t *testing.T) {
 		t.Fatal("Validate() = nil, want the problems")
 	}
 
-	for _, name := range []string{"PUBLIC_URL", "LISTEN_ADDR", "DB_MAX_CONNS"} {
+	for _, name := range []string{"PUBLIC_URL", "LISTEN_ADDR", "INVITE_TTL", "DB_MAX_CONNS"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("Validate() = %q, does not name %s", err, name)
 		}
 	}
 }
 
+// The configuration is made to be logged, and logs hold no email address (001/FR-057).
+func TestConfigLeavesAddressesOutOfWhatItPrints(t *testing.T) {
+	t.Parallel()
+
+	cfg := mustLoad(t, with("ADMIN_EMAILS", "admin@example.com,ops@example.com"))
+
+	var jsonLog bytes.Buffer
+
+	slog.New(slog.NewJSONHandler(&jsonLog, nil)).Info("config", "config", cfg)
+
+	for name, out := range map[string]string{"String": cfg.String(), "json handler": jsonLog.String()} {
+		if strings.Contains(out, "@example.com") {
+			t.Errorf("%s output contains an address: %s", name, out)
+		}
+	}
+
+	if !strings.Contains(jsonLog.String(), `"admin_emails":2`) {
+		t.Errorf("log %s, want the number of administrators", jsonLog.String())
+	}
+}
+
 func TestConfigIsRedactedWhenPrinted(t *testing.T) {
 	t.Parallel()
 
-	cfg := mustLoad(t, minimalEnv())
+	cfg := mustLoad(t, with("ENCRYPTION_KEYS", "k2:"+keyB64(2)+",k1:"+keyB64(1)))
 
 	var jsonLog, textLog bytes.Buffer
 
-	slog.New(slog.NewJSONHandler(&jsonLog, nil)).Info("config", "config", cfg)
+	slog.New(slog.NewJSONHandler(&jsonLog, nil)).Info("config", "config", cfg, "keys", cfg.EncryptionKeys)
 	slog.New(slog.NewTextHandler(&textLog, nil)).Info("config", "config", cfg, "db", cfg.DatabaseURL)
 
-	marshalled, err := json.Marshal(map[string]any{"config": cfg})
+	marshalled, err := json.Marshal(map[string]any{"config": cfg, "keys": cfg.EncryptionKeys})
 	if err != nil {
 		t.Fatalf("json.Marshal() error = %v", err)
 	}
@@ -390,6 +498,7 @@ func TestConfigIsRedactedWhenPrinted(t *testing.T) {
 		"%+v":          fmt.Sprintf("%+v", cfg),
 		"%#v":          fmt.Sprintf("%#v", cfg),
 		"%v pointer":   fmt.Sprintf("<%v>", &cfg),
+		"%#v key":      fmt.Sprintf("%#v", cfg.EncryptionKeys[0]),
 		"%s database":  fmt.Sprintf("<%s>", cfg.DatabaseURL),
 		"json handler": jsonLog.String(),
 		"text handler": textLog.String(),
@@ -397,13 +506,15 @@ func TestConfigIsRedactedWhenPrinted(t *testing.T) {
 	}
 
 	for name, out := range outputs {
-		if strings.Contains(out, dbPassword) {
-			t.Errorf("%s output contains the password: %s", name, out)
+		for _, secret := range []string{dbPassword, keyB64(2), keyB64(1)} {
+			if strings.Contains(out, secret) {
+				t.Errorf("%s output contains a secret: %s", name, out)
+			}
 		}
 	}
 
-	if got := cfg.String(); !strings.Contains(got, "https://tonesmith.example.com") {
-		t.Errorf("String() = %q, want the values that are no secret", got)
+	if got := cfg.String(); !strings.Contains(got, "k2") || !strings.Contains(got, "https://tonesmith.example.com") {
+		t.Errorf("String() = %q, want the key IDs and the values that are no secret", got)
 	}
 
 	if got := cfg.DatabaseURL.Reveal(); got != dbURL {

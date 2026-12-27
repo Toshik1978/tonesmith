@@ -13,8 +13,8 @@ The command exits, and its exit code says which kind of problem it is (see [Exit
 **What you see.** `tonesmith serve: invalid configuration:` and a list with one line for every problem, each naming the
 variable, for example `required environment variable "TONESMITH_DATABASE_URL" is not set`.
 
-**What to do.** Fix each line. The service reports all problems together and never shows the value of `DATABASE_URL`.
-[Configuration](CONFIGURATION.md) has the settings with their limits.
+**What to do.** Fix each line. The service reports all problems together and never shows the values of `DATABASE_URL` and
+`ENCRYPTION_KEYS`. [Configuration](CONFIGURATION.md) has the settings with their limits.
 
 ### Exit code 2: a secret file cannot be read
 

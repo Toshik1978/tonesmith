@@ -1,16 +1,24 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math"
 	"net"
+	"net/mail"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 )
+
+// maxEmailLength is the most characters of an address: the longest an account's email may be.
+const maxEmailLength = 254
 
 // Validate checks the bounds of every setting and returns all problems, joined. No problem shows a value.
 func (c Config) Validate() error { return c.validate(nil) }
@@ -35,13 +43,21 @@ func (c Config) validate(failed map[string]bool) error {
 			"must be a host:port address such as :9090",
 		},
 		{"LOG_LEVEL", slices.Contains(levels, c.LogLevel), "must be one of debug, info, warn, error"},
+		{
+			"SESSION_IDLE_TIMEOUT",
+			between(c.SessionIdleTimeout, time.Hour, 720*time.Hour),
+			"must be between 1h and 720h",
+		},
+		{
+			"SESSION_ABSOLUTE_TIMEOUT", between(c.SessionAbsoluteTimeout, c.SessionIdleTimeout, 2160*time.Hour),
+			"must be between SESSION_IDLE_TIMEOUT and 2160h",
+		},
+		{"INVITE_TTL", between(c.InviteTTL, time.Hour, 720*time.Hour), "must be between 1h and 720h"},
+		{"RESET_LINK_TTL", between(c.ResetLinkTTL, 15*time.Minute, 72*time.Hour), "must be between 15m and 72h"},
 		{"SHUTDOWN_TIMEOUT", c.ShutdownTimeout > 0, "must be a positive duration such as 30s"},
 		// pgxpool takes an int32.
-		{
-			"DB_MAX_CONNS",
-			1 <= c.DBMaxConns && c.DBMaxConns <= math.MaxInt32,
-			"must be a whole number between 1 and 2147483647",
-		},
+		{"DB_MAX_CONNS", between(c.DBMaxConns, 1, math.MaxInt32), "must be a whole number between 1 and 2147483647"},
+		{"PASSWORD_CHECKS", between(c.PasswordChecks, 1, 1000), "must be a whole number between 1 and 1000"},
 	}
 
 	var errs []error
@@ -57,7 +73,34 @@ func (c Config) validate(failed map[string]bool) error {
 		errs = append(errs, fmt.Errorf("%sPUBLIC_URL %s", prefix, problem))
 	}
 
+	if !failed[prefix+"ADMIN_EMAILS"] {
+		errs = append(errs, emailErrors("ADMIN_EMAILS", c.AdminEmails)...)
+	}
+
 	return errors.Join(errs...)
+}
+
+func between[T int | time.Duration](v, lo, hi T) bool { return lo <= v && v <= hi }
+
+// emailErrors requires at least one address in the setting name, each a plain one no longer than an account's email may
+// be.
+func emailErrors(name string, emails []string) []error {
+	if len(emails) == 0 {
+		return []error{fmt.Errorf("%s%s must hold at least one address", prefix, name)}
+	}
+
+	var errs []error
+
+	for i, email := range emails {
+		if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email {
+			errs = append(errs, fmt.Errorf("%s%s entry %d must be a plain email address", prefix, name, i+1))
+		} else if utf8.RuneCountInString(email) > maxEmailLength {
+			errs = append(errs, fmt.Errorf("%s%s entry %d must be at most %d characters long",
+				prefix, name, i+1, maxEmailLength))
+		}
+	}
+
+	return errs
 }
 
 func validDatabaseURL(v string) bool {
@@ -95,4 +138,83 @@ func validAddress(v string) bool {
 	}
 
 	return err == nil
+}
+
+// normalizeEmails trims, lower-cases and de-duplicates the addresses of a setting, and drops empty entries.
+func normalizeEmails(entries []string) []string {
+	var emails []string
+
+	for _, entry := range trimEntries(entries) {
+		if email := strings.ToLower(entry); !slices.Contains(emails, email) {
+			emails = append(emails, email)
+		}
+	}
+
+	return emails
+}
+
+// trimEntries trims blanks from the entries of a comma-separated list and drops the empty ones.
+func trimEntries(entries []string) []string {
+	var trimmed []string
+
+	for _, entry := range entries {
+		if entry = strings.TrimSpace(entry); entry != "" {
+			trimmed = append(trimmed, entry)
+		}
+	}
+
+	return trimmed
+}
+
+// parseTrustedProxies parses TRUSTED_PROXIES: comma-separated CIDRs.
+func parseTrustedProxies(raw string) (any, error) {
+	var prefixes []netip.Prefix
+
+	for i, entry := range trimEntries(strings.Split(raw, ",")) {
+		prefix, err := netip.ParsePrefix(entry)
+		if err != nil {
+			return nil, fmt.Errorf("entry %d is not a CIDR such as 10.0.0.0/8: %w", i+1, err)
+		}
+
+		prefixes = append(prefixes, prefix)
+	}
+
+	return prefixes, nil
+}
+
+// parseEncryptionKeys parses ENCRYPTION_KEYS: comma-separated id:base64 entries of 32-byte keys, the first primary.
+// Its errors never quote an entry, which holds a key.
+func parseEncryptionKeys(raw string) (any, error) {
+	var keys []EncryptionKey
+
+	for i, entry := range trimEntries(strings.Split(raw, ",")) {
+		id, encoded, _ := strings.Cut(entry, ":")
+		key, err := base64.StdEncoding.DecodeString(encoded)
+
+		switch {
+		case !validKeyID(id):
+			return nil, fmt.Errorf("entry %d must have the form id:base64, "+
+				"where the ID is 1 to 64 letters, digits, '.', '_' or '-'", i+1)
+		case err != nil || len(key) != EncryptionKeyLength:
+			return nil, fmt.Errorf("entry %d must hold a key of %d bytes in standard base64", i+1, EncryptionKeyLength)
+		case slices.ContainsFunc(keys, func(k EncryptionKey) bool { return k.ID == id }):
+			return nil, fmt.Errorf("entry %d repeats the ID of an earlier entry", i+1)
+		}
+
+		keys = append(keys, EncryptionKey{ID: id, Key: key})
+	}
+
+	if len(keys) == 0 {
+		return nil, errors.New("must hold at least one key")
+	}
+
+	return keys, nil
+}
+
+func validKeyID(id string) bool {
+	const allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+
+	return id != "" && len(id) <= 64 && !strings.ContainsFunc(id, func(r rune) bool {
+		return !strings.ContainsRune(allowed, r)
+	})
 }

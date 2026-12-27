@@ -163,7 +163,7 @@ func TestServeReportsEveryConfigurationProblemWithExitCode2(t *testing.T) {
 		t.Errorf("exit code = %d, want 2", code)
 	}
 
-	for _, name := range []string{"DATABASE_URL", "PUBLIC_URL", "SHUTDOWN_TIMEOUT"} {
+	for _, name := range []string{"DATABASE_URL", "PUBLIC_URL", "ENCRYPTION_KEYS", "ADMIN_EMAILS", "SHUTDOWN_TIMEOUT"} {
 		if !strings.Contains(stderr, name) {
 			t.Errorf("stderr does not mention %s: %q", name, stderr)
 		}

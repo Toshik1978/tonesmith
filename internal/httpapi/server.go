@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"sync/atomic"
 	"time"
@@ -30,6 +31,9 @@ type Options struct {
 	// HSTS sends Strict-Transport-Security when the public URL is HTTPS and Dev is off (HSTS); false leaves the header
 	// to the edge, which may send its own.
 	HSTS bool
+	// TrustedProxies are the networks of the reverse proxies whose X-Forwarded-For header names the client
+	// (TRUSTED_PROXIES); empty means the client is the peer of the connection.
+	TrustedProxies []netip.Prefix
 	// Logger receives request-scoped entries; it should add correlation IDs (observability.WithCorrelation).
 	Logger *slog.Logger
 	// Random generates correlation IDs for requests that arrive without a valid one.
@@ -70,10 +74,11 @@ type healthAPI struct {
 //  1. correlation: assigns the correlation ID that logs and problems carry;
 //  2. security headers;
 //  3. panic recovery: turns a panic into a logged 500 problem, or aborts a response that has started;
-//  4. metrics, which must see the request the mux routes to label it by route pattern;
-//  5. the host of the public URL, the CSRF rule and the limit of the body, which never copy the request, so the metrics
+//  4. the client's address, honouring the trusted proxies, put into the request's context;
+//  5. metrics, which must see the request the mux routes to label it by route pattern;
+//  6. the host of the public URL, the CSRF rule and the limit of the body, which never copy the request, so the metrics
 //     still see its pattern;
-//  6. the mux with the generated operations, a 404 problem for unknown API paths and, when Options.Assets is set,
+//  7. the mux with the generated operations, a 404 problem for unknown API paths and, when Options.Assets is set,
 //     the web app for every other path, except one whose last segment has a file extension: that gets a 404 problem.
 //     Each operation's request is checked against api/openapi.yaml before its body is bound.
 //
@@ -113,6 +118,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 
 	handler := guard(limitBodies(mux))
 	handler = opts.Metrics.Middleware()(handler)
+	handler = newClientIPResolver(opts.TrustedProxies, opts.Logger).middleware(handler)
 	handler = recoverPanics(opts.Logger)(handler)
 	handler = securityHeaders(opts.HSTS && publicURL.Scheme == schemeHTTPS && !opts.Dev)(handler)
 	handler = observability.Correlation(opts.Random)(handler)

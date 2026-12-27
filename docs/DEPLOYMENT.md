@@ -34,7 +34,7 @@ once the service is up.
 ## Install on one machine
 
 ToneSmith and PostgreSQL with Docker Compose. Run the commands as root, in one shell, and replace
-`tonesmith.example.com` with your own host.
+`tonesmith.example.com` and `admin@example.com` with your own host and address.
 
 ### Write the secrets
 
@@ -49,8 +49,9 @@ chmod 0755 . secrets
 DB_PASSWORD="$(openssl rand -hex 32)"
 openssl rand -hex 32 >secrets/postgres_password
 printf 'postgres://tonesmith:%s@postgres:5432/tonesmith?sslmode=disable\n' "$DB_PASSWORD" >secrets/database_url
+printf 'k1:%s\n' "$(openssl rand -base64 32)" >secrets/encryption_keys
 chown 70 secrets/postgres_password
-chown 65532 secrets/database_url
+chown 65532 secrets/database_url secrets/encryption_keys
 chmod 0400 secrets/*
 ```
 
@@ -74,8 +75,12 @@ services:
     environment:
       TONESMITH_PUBLIC_URL: https://tonesmith.example.com
       TONESMITH_DATABASE_URL_FILE: /run/secrets/database_url
+      TONESMITH_ENCRYPTION_KEYS_FILE: /run/secrets/encryption_keys
+      TONESMITH_ADMIN_EMAILS: admin@example.com
+      TONESMITH_TRUSTED_PROXIES: 10.80.80.1/32 # the gateway of the network web, below
     volumes:
       - ./secrets/database_url:/run/secrets/database_url:ro
+      - ./secrets/encryption_keys:/run/secrets/encryption_keys:ro
     ports:
       - "127.0.0.1:8080:8080"
     networks: [web, internal]
@@ -97,7 +102,12 @@ services:
       retries: 30
 
 networks:
-  web: {}
+  # A proxy on this machine reaches the service from the gateway, so its address is fixed.
+  web:
+    ipam:
+      config:
+        - subnet: 10.80.80.0/24
+          gateway: 10.80.80.1
   # No way out and no published port: only the containers of this file reach each other here.
   internal:
     internal: true
@@ -106,7 +116,10 @@ volumes:
   postgres-data:
 ```
 
-Port 8080 is published on `127.0.0.1` alone, so only programs on this machine reach it.
+Port 8080 is published on `127.0.0.1` alone, so only programs on this machine reach it. They all arrive from the gateway
+of the network `web`, which is why that address is the [trusted proxy](CONFIGURATION.md#trusted-proxies): without it all
+visitors would count as one client, and one stranger's wrong passwords could block the sign-in of everybody. If the
+subnet is taken on your machine, choose another and change all three addresses.
 
 ### Create the database
 
@@ -186,7 +199,8 @@ five minutes. Migrations use up to two connections of their own, in addition to 
 
 ### Secrets from files
 
-The database address holds a password, so use `TONESMITH_DATABASE_URL_FILE` instead of putting it on a command line.
+The encryption keys are a secret, and the database address holds a password, so use `TONESMITH_ENCRYPTION_KEYS_FILE`
+and `TONESMITH_DATABASE_URL_FILE` instead of putting them on a command line.
 The service runs as the user `65532`, so it can read a secret file only when that user owns it or the mode lets that
 user in. Otherwise the start fails with exit code 2 and
 `TONESMITH_DATABASE_URL_FILE: cannot read the file: permission denied`. With a bind mount, give the file on the host to
@@ -206,6 +220,16 @@ sent, not put the address of the container in its place:
 
 The health probes under `/healthz/` are answered at any host, so an orchestrator can ask the listener at its own
 address. The proxy must also pass `Origin` and `Sec-Fetch-Site` on as the browser sent them.
+
+List the address of the proxy in `TRUSTED_PROXIES` ([Trusted proxies](CONFIGURATION.md#trusted-proxies)): the service
+then takes the client's address from `X-Forwarded-For`. Nothing records or limits by that address yet.
+
+The proxy must set that header itself, by appending the address it received the request from or by overwriting the header
+with it. Otherwise every client can choose its address, and the service cannot detect it:
+
+- Caddy does this by default: its `reverse_proxy` replaces the header a client sent with the client's address, and appends
+  only to one from a proxy that Caddy itself is told to trust.
+- nginx passes a client's own header on unchanged; add `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
 
 ### Migrations as a separate step
 

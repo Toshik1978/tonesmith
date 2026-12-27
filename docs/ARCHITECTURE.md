@@ -128,6 +128,7 @@ another name for an icon.
 | `internal/clock` | Time and randomness, with fakes for the tests. |
 | `internal/config` | The settings from the environment. |
 | `internal/httpapi` | The handlers of the API, the middleware and the delivery of the web app. |
+| `internal/keyset` | The cursors of the lists that are read page by page. |
 | `internal/observability` | Logs, correlation IDs and metrics. |
 | `internal/store` | Migrations, queries and transactions: the only place with SQL. |
 | `internal/testutil` | Helpers of the tests: databases, the contract check, captured logs. |
