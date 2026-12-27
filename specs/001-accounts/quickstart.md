@@ -9,7 +9,7 @@ The tools of `.mise.toml`, Docker for the development database, and `.env` made 
 and `admin@example.com` as the administrator).
 
 ```text
-task dev                 # http://localhost:5173
+task dev                 # http://localhost:5183
 task dev:setup-link      # prints the link of the first administrator
 ```
 

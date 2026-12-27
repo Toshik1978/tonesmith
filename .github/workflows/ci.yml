@@ -201,7 +201,7 @@ jobs:
           POSTGRES_DB: tonesmith
           POSTGRES_INITDB_ARGS: "-c max_connections=300 -c fsync=off -c full_page_writes=off"
         ports:
-          - 127.0.0.1:5433:5432
+          - 127.0.0.1:5434:5432
         options: >-
           --health-cmd "pg_isready --host 127.0.0.1 --username tonesmith --dbname tonesmith"
           --health-interval 2s
@@ -210,7 +210,7 @@ jobs:
           --health-start-period 5s
     env:
       # `task cover` uses this server as it is instead of starting the development database.
-      TONESMITH_TEST_DATABASE_URL: postgres://tonesmith:tonesmith@127.0.0.1:5433/tonesmith?sslmode=disable
+      TONESMITH_TEST_DATABASE_URL: postgres://tonesmith:tonesmith@127.0.0.1:5434/tonesmith?sslmode=disable
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -366,7 +366,7 @@ jobs:
           POSTGRES_DB: tonesmith
           POSTGRES_INITDB_ARGS: "-c max_connections=300 -c fsync=off -c full_page_writes=off"
         ports:
-          - 127.0.0.1:5433:5432
+          - 127.0.0.1:5434:5432
         options: >-
           --health-cmd "pg_isready --host 127.0.0.1 --username tonesmith --dbname tonesmith"
           --health-interval 2s
@@ -376,7 +376,7 @@ jobs:
     env:
       CI: "1"
       # The host port of the service container, where scripts/e2e.sh looks for the database server.
-      TONESMITH_DB_PORT: "5433"
+      TONESMITH_DB_PORT: "5434"
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7

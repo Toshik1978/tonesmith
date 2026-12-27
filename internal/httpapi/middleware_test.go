@@ -85,7 +85,7 @@ func TestRequestsForAnotherHostAreRefused(t *testing.T) {
 		"a name that starts with the public": "tonesmith.example.com.evil.example.net",
 		"the public host on another port":    "tonesmith.example.com:8443",
 		"the public host with a final dot":   "tonesmith.example.com.",
-		"an address of the listener":         "127.0.0.1:8080",
+		"an address of the listener":         "127.0.0.1:8180",
 		"no host":                            "",
 	}
 
@@ -125,15 +125,15 @@ func TestTheHostCheckKeepsThePortOfThePublicURL(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t, func(opts *httpapi.Options) {
-		opts.PublicURL = "http://localhost:5173"
+		opts.PublicURL = "http://localhost:5183"
 		opts.Dev = true
 	})
 
 	for host, want := range map[string]int{
-		"localhost:5173": http.StatusOK,
+		"localhost:5183": http.StatusOK,
 		"localhost":      http.StatusMisdirectedRequest,
 		"localhost:80":   http.StatusMisdirectedRequest,
-		"localhost:8080": http.StatusMisdirectedRequest,
+		"localhost:8180": http.StatusMisdirectedRequest,
 	} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/version", http.NoBody)
 		req.Host = host

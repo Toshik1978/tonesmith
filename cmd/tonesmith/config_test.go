@@ -186,9 +186,15 @@ func TestExampleEnvironmentIsValid(t *testing.T) {
 		t.Fatalf("config.Load: %v", err)
 	}
 
-	if !cfg.Dev || cfg.PublicURL != "http://localhost:5173" || cfg.ListenAddr != "127.0.0.1:8080" {
-		t.Errorf("config = dev %v, public URL %q, listen %q; want the development values",
-			cfg.Dev, cfg.PublicURL, cfg.ListenAddr)
+	got := [...]string{cfg.DatabaseURL.Reveal(), cfg.PublicURL, cfg.ListenAddr, cfg.MetricsAddr}
+	want := [...]string{
+		"postgres://tonesmith:tonesmith@127.0.0.1:5434/tonesmith?sslmode=disable",
+		"http://localhost:5183", "127.0.0.1:8180", "127.0.0.1:9190",
+	}
+
+	if !cfg.Dev || got != want {
+		t.Errorf("config = dev %v, database, public URL, listen and metrics %q; want the development values %q",
+			cfg.Dev, got, want)
 	}
 
 	if len(cfg.EncryptionKeys) != 1 || !slices.Equal(cfg.AdminEmails, []string{"admin@example.com"}) {

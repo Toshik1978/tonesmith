@@ -142,12 +142,12 @@ func TestLoadParsesEveryVariable(t *testing.T) {
 	t.Parallel()
 
 	env := with(
-		"PUBLIC_URL", "http://localhost:5173/",
+		"PUBLIC_URL", "http://localhost:5183/",
 		"DEV", "true",
 		"ENCRYPTION_KEYS", "k2:"+keyB64(2)+", k1:"+keyB64(1),
 		"ADMIN_EMAILS", "Admin@Example.com, ops@example.com,admin@example.com",
 		"LISTEN_ADDR", "127.0.0.1:9000",
-		"METRICS_ADDR", "127.0.0.1:9090",
+		"METRICS_ADDR", "127.0.0.1:9190",
 		"LOG_LEVEL", "DEBUG",
 		"TRUSTED_PROXIES", "10.0.0.0/8, fd00::/8",
 		"SESSION_IDLE_TIMEOUT", "2h",
@@ -162,14 +162,14 @@ func TestLoadParsesEveryVariable(t *testing.T) {
 
 	want := config.Config{
 		DatabaseURL: dbURL,
-		PublicURL:   "http://localhost:5173",
+		PublicURL:   "http://localhost:5183",
 		EncryptionKeys: []config.EncryptionKey{
 			{ID: "k2", Key: bytes.Repeat([]byte{2}, 32)},
 			{ID: "k1", Key: bytes.Repeat([]byte{1}, 32)},
 		},
 		AdminEmails:            []string{"admin@example.com", "ops@example.com"},
 		ListenAddr:             "127.0.0.1:9000",
-		MetricsAddr:            "127.0.0.1:9090",
+		MetricsAddr:            "127.0.0.1:9190",
 		LogLevel:               slog.LevelDebug,
 		TrustedProxies:         []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fd00::/8")},
 		SessionIdleTimeout:     2 * time.Hour,

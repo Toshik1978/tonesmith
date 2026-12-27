@@ -63,7 +63,7 @@ jobs:
           POSTGRES_DB: tonesmith
           POSTGRES_INITDB_ARGS: "-c max_connections=300 -c fsync=off -c full_page_writes=off"
         ports:
-          - 127.0.0.1:5433:5432
+          - 127.0.0.1:5434:5432
         options: >-
           --health-cmd "pg_isready --host 127.0.0.1 --username tonesmith --dbname tonesmith"
           --health-interval 2s
@@ -72,7 +72,7 @@ jobs:
           --health-start-period 5s
     env:
       # The host port of the service container, where scripts/smoke-image.sh looks for the database server.
-      TONESMITH_DB_PORT: "5433"
+      TONESMITH_DB_PORT: "5434"
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7

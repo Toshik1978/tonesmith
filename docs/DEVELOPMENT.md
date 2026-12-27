@@ -8,7 +8,7 @@ need installed, the list of commands, the commit conventions and the test-first 
 
 `task dev` starts three things and stops two of them when you press Ctrl-C:
 
-- **The database.** PostgreSQL in Docker (`compose.dev.yaml`), published on `127.0.0.1:5433` (`TONESMITH_DB_PORT`
+- **The database.** PostgreSQL in Docker (`compose.dev.yaml`), published on `127.0.0.1:5434` (`TONESMITH_DB_PORT`
   changes the port). Its data lives in a Docker volume, so it survives a restart of the computer and `task db:down`. The
   database keeps running when `task dev` ends. It is tuned for the tests (`fsync` is off), so it is for development
   only.
@@ -17,16 +17,16 @@ need installed, the list of commands, the commit conventions and the test-first 
   excluded), `go.mod` or `go.sum`. After a change it builds again; when that works it stops the running service with
   `SIGTERM` and starts the new one, and when it fails it prints the compiler output and leaves the running service
   alone until the next change. It needs nothing but bash and the Go toolchain.
-- **The web app.** The Vite development server at <http://localhost:5173> with live reload. Vite serves the web app in
+- **The web app.** The Vite development server at <http://localhost:5183> with live reload. Vite serves the web app in
   development; changes under `web/` reach the browser through it, not through the script above.
 
-Open the address on port 5173, not the one of the service. There is one origin because Vite passes the
+Open the address on port 5183, not the one of the service. There is one origin because Vite passes the
 paths that belong to the service (`/api` and `/healthz`, listed in `web/vite.config.ts`) on to it, and the
 service is told that its public address is the Vite one (`TONESMITH_PUBLIC_URL` in `.env`). So the requests the app sends are from the origin
 that the service accepts (see [Cross-site requests](SECURITY.md#cross-site-requests)). Vite passes on the host the
 browser asked for, and the service answers only the host of its public address, so open exactly
-<http://localhost:5173>: at <http://127.0.0.1:5173> the page loads, but every request to the service is answered with
-`421 misdirected_request`. The ports are variables of the Taskfile: `task dev DEV_WEB_PORT=5174` and `DEV_API_ADDR`
+<http://localhost:5183>: at <http://127.0.0.1:5183> the page loads, but every request to the service is answered with
+`421 misdirected_request`. The ports are variables of the Taskfile: `task dev DEV_WEB_PORT=5184` and `DEV_API_ADDR`
 move them. Move the same values in `.env`, see below.
 
 ### The settings of the development service

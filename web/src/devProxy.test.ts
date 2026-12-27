@@ -2,7 +2,7 @@
 import { createServer as createHttpServer, request, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createServer, type ViteDevServer } from 'vite'
+import { createServer, resolveConfig, type ViteDevServer } from 'vite'
 
 // The development server proxies the paths the Go service owns, so the browser talks to one origin and the
 // service sees the origin it was configured with (PUBLIC_URL). This starts a real Vite dev server on web/vite.config.ts
@@ -49,7 +49,7 @@ describe('the Vite dev server', () => {
     await new Promise<void>((resolve, reject) => {
       const outgoing = request(
         base + '/api/v1/sessions',
-        { method: 'POST', headers: { origin: 'http://localhost:5173' } },
+        { method: 'POST', headers: { origin: 'http://localhost:5183' } },
         (res) => {
           res.resume()
           res.on('end', resolve)
@@ -59,7 +59,7 @@ describe('the Vite dev server', () => {
       outgoing.end()
     })
 
-    expect(seen.at(-1)?.origin).toBe('http://localhost:5173')
+    expect(seen.at(-1)?.origin).toBe('http://localhost:5183')
   })
 
   it('serves the web app itself for every other path', async () => {
@@ -69,5 +69,17 @@ describe('the Vite dev server', () => {
 
     expect(await response.text()).toContain('<div id="app"></div>')
     expect(seen).toHaveLength(before)
+  })
+})
+
+describe('the Vite dev server without the variables of `task dev`', () => {
+  it('listens on the development port and proxies to the development service', async () => {
+    const { server } = await resolveConfig(
+      { configFile: 'vite.config.ts', logLevel: 'silent' },
+      'serve',
+    )
+
+    expect(server.port).toBe(5183)
+    expect(server.proxy?.['/api']).toMatchObject({ target: 'http://127.0.0.1:8180' })
   })
 })

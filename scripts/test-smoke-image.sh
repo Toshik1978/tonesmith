@@ -89,6 +89,9 @@ if grep -q 'docker rm --force' "$work/calls"; then pass "the container is remove
 if grep -q 'docker run --detach' "$work/calls" && grep -q -- '--network host' "$work/calls"; then pass "the container joins the host network"; else fail "the container joins the host network"; fi
 
 if grep -q 'CREATE DATABASE tonesmith_smoke_' "$work/calls" && grep -q 'DROP DATABASE IF EXISTS tonesmith_smoke_.* WITH (FORCE)' "$work/calls"; then pass "a database of its own is created and dropped"; else fail "a database of its own is created and dropped"; fi
+unset TONESMITH_DB_PORT
+expect_pass "the image passes with the default database port"
+if grep -q '@127.0.0.1:5434/' "$work/calls"; then pass "the database is expected on port 5434"; else fail "the database is expected on port 5434"; fi
 STUB_PSQL_FAILS=1 expect_fail "a database server that cannot be reached fails" 'could not create a database'
 
 STUB_USER="" expect_fail "an image without a user fails" 'run(s)? as root'

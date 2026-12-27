@@ -40,7 +40,7 @@ task setup   # Go modules, web dependencies, tool check, git hooks, .env
 task dev     # PostgreSQL, the service and the web app with live reload
 ```
 
-Open <http://localhost:5173>.
+Open <http://localhost:5183>.
 
 ## Running it for real
 

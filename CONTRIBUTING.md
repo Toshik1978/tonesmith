@@ -50,7 +50,7 @@ task dev
 ```
 
 `task dev` runs the database, the service (restarted on changes) and the web app with live
-reload at <http://localhost:5173>.
+reload at <http://localhost:5183>.
 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains how the development environment works: what `task dev` starts, the
 `.env` file that holds the settings of the development service, how to start the database from nothing, how the tests

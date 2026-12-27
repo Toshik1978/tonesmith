@@ -5,8 +5,8 @@
 #   task db:down       stop it, keeping the data volume
 #   task db:reset      stop it and delete the data volume
 #
-# Connection URL (the default port is 5433 so that a PostgreSQL already listening on 5432 is left alone):
-#   postgres://tonesmith:tonesmith@127.0.0.1:5433/tonesmith?sslmode=disable
+# Connection URL (the default port is 5434 so that a PostgreSQL already listening on 5432 is left alone):
+#   postgres://tonesmith:tonesmith@127.0.0.1:5434/tonesmith?sslmode=disable
 # Set TONESMITH_DB_PORT to publish a different host port.
 name: tonesmith-dev
 
@@ -31,7 +31,7 @@ services:
       POSTGRES_PASSWORD: tonesmith
       POSTGRES_DB: tonesmith
     ports:
-      - "127.0.0.1:${TONESMITH_DB_PORT:-5433}:5432"
+      - "127.0.0.1:${TONESMITH_DB_PORT:-5434}:5432"
     volumes:
       # PostgreSQL 18 and later images keep the versioned data directory under /var/lib/postgresql.
       - postgres-data:/var/lib/postgresql

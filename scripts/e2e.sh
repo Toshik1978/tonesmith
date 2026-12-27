@@ -11,7 +11,7 @@
 # admin@example.com as its administrator and a throwaway encryption key that every run generates and never writes
 # anywhere; the tests read its configuration from the environment.
 # Environment:
-#   TONESMITH_DB_PORT   host port of the development database (default 5433, as in compose.dev.yaml)
+#   TONESMITH_DB_PORT   host port of the development database (default 5434, as in compose.dev.yaml)
 #   E2E_READY_TIMEOUT    seconds the service gets to become ready (default 30)
 #   E2E_PSQL_IMAGE       image that provides psql (default postgres:19-alpine, the one compose.dev.yaml uses)
 #
@@ -23,7 +23,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 binary="$(realpath "${1:-${repo}/bin/tonesmith}")"
 shift || true
 ready_timeout="${E2E_READY_TIMEOUT:-30}"
-db_port="${TONESMITH_DB_PORT:-5433}"
+db_port="${TONESMITH_DB_PORT:-5434}"
 psql_image="${E2E_PSQL_IMAGE:-postgres:19-alpine}"
 # The credentials are the public development values of compose.dev.yaml.
 server_url="postgres://tonesmith:tonesmith@127.0.0.1:${db_port}"

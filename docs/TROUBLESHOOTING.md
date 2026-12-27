@@ -74,7 +74,7 @@ too slowly (the error then ends with `context deadline exceeded`).
 - The address of the container or of the machine, such as `10.0.0.5:8080`: the reverse proxy puts its upstream in place
   of the host the browser asked for. Make it pass the host on ([Reverse proxy](DEPLOYMENT.md#reverse-proxy)).
 - Another name or port: open the instance at `PUBLIC_URL`, or correct `PUBLIC_URL` and restart.
-- In development, `127.0.0.1:5173`: open <http://localhost:5173>, the address of `TONESMITH_PUBLIC_URL` in `.env`.
+- In development, `127.0.0.1:5183`: open <http://localhost:5183>, the address of `TONESMITH_PUBLIC_URL` in `.env`.
 
 ## Every change is refused with `cross_site_request`
 

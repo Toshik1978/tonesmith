@@ -17,7 +17,7 @@ const keepEmbedPlaceholder = (): Plugin => ({
 // `task dev` runs the Go service next to the Vite dev server and passes the service's address on in
 // TONESMITH_DEV_SERVER_URL. The service owns these path prefixes (the API and the health probes); the browser reaches them through the Vite origin, so there is one origin and
 // the service's PUBLIC_URL is the address the developer opens.
-const serviceUrl = process.env.TONESMITH_DEV_SERVER_URL ?? 'http://127.0.0.1:8080'
+const serviceUrl = process.env.TONESMITH_DEV_SERVER_URL ?? 'http://127.0.0.1:8180'
 const proxiedPaths = ['/api', '/healthz']
 
 // The service answers only requests for the host of its PUBLIC_URL. The proxy passes on the host the browser asked
@@ -33,6 +33,8 @@ const proxyOptions = {
 export default defineConfig({
   plugins: [vue(), tailwindcss(), keepEmbedPlaceholder()],
   server: {
+    // `task dev` passes its own port (DEV_WEB_PORT); this one is for `npm run dev` without the Taskfile.
+    port: 5183,
     proxy: Object.fromEntries(proxiedPaths.map((path) => [path, proxyOptions])),
   },
   build: {

@@ -10,7 +10,7 @@
 # the script creates on that server and drops at exit, so the development data stays untouched. Its encryption
 # key is generated on every run and never written anywhere.
 # Environment:
-#   TONESMITH_DB_PORT      host port of the development database (default 5433, as in compose.dev.yaml)
+#   TONESMITH_DB_PORT      host port of the development database (default 5434, as in compose.dev.yaml)
 #   SMOKE_READY_TIMEOUT     seconds the service gets to become ready (default 30)
 #   SMOKE_PSQL_IMAGE        image that provides psql (default postgres:19-alpine, the one compose.dev.yaml uses)
 #
@@ -20,7 +20,7 @@ set -euo pipefail
 
 image="${1:-tonesmith:local}"
 ready_timeout="${SMOKE_READY_TIMEOUT:-30}"
-db_port="${TONESMITH_DB_PORT:-5433}"
+db_port="${TONESMITH_DB_PORT:-5434}"
 psql_image="${SMOKE_PSQL_IMAGE:-postgres:19-alpine}"
 # The credentials are the public development values of compose.dev.yaml.
 server_url="postgres://tonesmith:tonesmith@127.0.0.1:${db_port}"
