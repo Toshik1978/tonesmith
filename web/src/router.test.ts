@@ -195,3 +195,22 @@ describe('a kept return address and a later way to the start page', () => {
     expect(router.currentRoute.value.fullPath).toBe('/')
   })
 })
+
+describe('router guards behind a login in front of the service', () => {
+  it.each([
+    '/sign-in',
+    '/link#some-token',
+    '/settings/security',
+    '/settings/sessions',
+    '/settings/identities',
+    '/settings/admin/providers',
+    '/settings/admin/instance',
+  ])('has no page %s', async (path) => {
+    const { client } = stubApi({ 'GET /api/v1/me': () => meResponse({ external_auth: true }) })
+    const router = createAppRouter(createMemoryHistory(), createSession(client))
+
+    await router.push(path)
+
+    expect(router.currentRoute.value.name).toBe('home')
+  })
+})

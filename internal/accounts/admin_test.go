@@ -997,6 +997,9 @@ type accountChange struct {
 	refused error
 	// endsSession says that the change ends the session of the user, who then cannot delete the account from it.
 	endsSession bool
+	// ofDisabled says that the account is disabled before the change, so its user cannot delete it unless the change
+	// comes first.
+	ofDisabled bool
 	// deletes says that the change deletes the account itself.
 	deletes bool
 }
@@ -1044,7 +1047,7 @@ func administrationChanges() map[string]accountChange {
 			a.f.exec(t, "UPDATE users SET status = 'disabled' WHERE id = $1", a.user)
 
 			return func() error { return a.f.userAdmin().Enable(ctx, a.admin, a.user, issuerClient()) }
-		}, refused: accounts.ErrUserNotFound},
+		}, refused: accounts.ErrUserNotFound, ofDisabled: true},
 		"an administrator ending its sessions": {prepare: plainly(func(a raceAccount) error {
 			return a.f.userAdmin().EndSessions(ctx, a.admin, a.user, issuerClient())
 		}), refused: accounts.ErrUserNotFound, endsSession: true},
@@ -1501,6 +1504,10 @@ func raceDeletion(t *testing.T, remover removal, change accountChange, deletionF
 	}
 
 	wantChanged, wantRemoved := raceOutcome(remover, change, deletionFirst)
+	if deletionFirst && change.ofDisabled && !remover.byAdmin {
+		wantChanged, wantRemoved = nil, auth.ErrNoSession
+	}
+
 	if !errors.Is(changed, wantChanged) {
 		t.Errorf("the change: %v, want %v", changed, wantChanged)
 	}

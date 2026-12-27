@@ -1,7 +1,8 @@
 # Authentication
 
-How people sign in to a ToneSmith instance. It describes what works today; accounts are not finished
-([ROADMAP](ROADMAP.md)).
+How people sign in to a ToneSmith instance, also to one that has no login of its own, because
+[Cloudflare Access](#cloudflare-access-as-the-login) stands in front of it. It describes what works today; accounts are
+not finished ([ROADMAP](ROADMAP.md)).
 
 ## Accounts
 
@@ -350,6 +351,73 @@ A page that was left open learns of a change with its next request, such as **Si
 
 A browser that is signed in cannot use a one-time link: the page of the link names the account and asks you to sign out
 first, then to open the link again.
+
+## Cloudflare Access as the login
+
+An instance that only a few people use, behind a Cloudflare Tunnel, can leave the login to
+[Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/). People then sign in once, at
+Access, and are in ToneSmith. It is off by default and meant for an instance that is not public: for an open one, use
+the built-in login, which is also the only one that has invites.
+
+### Turning it on
+
+1. Put the hostname of the instance behind the tunnel ([Cloudflare Tunnel](DEPLOYMENT.md#cloudflare-tunnel)).
+2. In Access, add a self-hosted application for the whole hostname, without a path, and a policy that allows the people
+   who may use it. Add no policy with the action Bypass or Service Auth: such requests carry no person and are refused.
+3. Set these and restart the service:
+
+```text
+TONESMITH_EXTERNAL_AUTH=cloudflare-access
+TONESMITH_EXTERNAL_AUTH_TEAM=example
+TONESMITH_EXTERNAL_AUTH_AUDIENCE=<the AUD tag of the application>
+TONESMITH_EXTERNAL_AUTH_USERS=admin@example.com,member@example.com
+```
+
+The service does not start while one of them is missing or an address of `ADMIN_EMAILS` is not among the users. It needs
+to reach `https://<team>.cloudflareaccess.com` over HTTPS, for the keys that Access signs with.
+
+### What changes
+
+- **Every request needs the token of Access**, those for pages and files too; only the two health probes do not. The
+  service checks its signature, team, application and expiry itself, so a request that reaches the service past Access
+  is refused. The header with the plain email address is ignored, because anybody could write it.
+- **Who may use the instance is in `EXTERNAL_AUTH_USERS`**, on top of the policy in Access: a person needs both. The
+  account is found by the email address, or created with the first visit. Somebody who is not in the list, or whose
+  account is disabled, sees a page that says they have no access.
+- **The built-in login does not exist**: no password, passkeys, authenticator app, linked identities, sessions, invites,
+  reset links or identity providers. The app hides them and the server refuses them. There is no "Sign out" either:
+  signing out of Access would end the sessions of all your applications there. The instance setting for password sign-in
+  can still be changed through the API; it has no effect until the instance goes back to the built-in login.
+- **Deleting your own account** takes the typed `DELETE` alone. The next visit of somebody who is still in the list
+  creates a new, empty account.
+- **When the session at Access ends**, an open page says so. Signing in again in another tab is enough to go on with it;
+  reloading it works as well, but loses what is not saved. How long a session lasts is set in Access.
+- Administrators are still those of `ADMIN_EMAILS`.
+
+The security events record a sign-in (`sign_in_succeeded` with the method `cloudflare_access`) when a request brings a
+token that is newer than the last one recorded. Refused people are not recorded there: Access has its own log, and the
+service logs them ([OBSERVABILITY](OBSERVABILITY.md#logs)).
+
+### Adding and removing people
+
+Change `EXTERNAL_AUTH_USERS`, and the policy in Access, and restart. Removing a person locks them out and deletes
+nothing: their account and their data stay. Disable or delete the account under **Settings**, **Users** to end that too.
+
+An email address is the account. When a person gets another address, they get another, empty account.
+
+### Going back to the built-in login
+
+Remove `EXTERNAL_AUTH` and restart. Accounts and data stay, and everything of the built-in login is as it was before:
+passwords and passkeys work again, and so do sessions and invites that have not expired. An account that was created
+through Access has no password yet. The operator prints a link that sets one:
+
+```bash
+docker compose exec tonesmith /tonesmith admin reset-link --email member@example.com
+```
+
+The link works once, for `RESET_LINK_TTL`, and is a credential. When password sign-in was turned off before, the command
+says so: turn it on first ([Nobody can sign in](TROUBLESHOOTING.md#nobody-can-sign-in)). Remove the application in
+Access when the instance is to be reachable without it.
 
 ## Security events
 

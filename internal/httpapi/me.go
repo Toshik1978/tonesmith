@@ -542,6 +542,7 @@ func (a *accountAPI) describe(ctx context.Context, p principal, user accounts.Us
 		HasAuthenticator: addedAt != nil,
 		HasPasskey:       len(passkeys) > 0,
 		CanSignInAgain:   canSignInAgain,
+		ExternalAuth:     a.external,
 		CreatedAt:        user.CreatedAt,
 	}, nil
 }

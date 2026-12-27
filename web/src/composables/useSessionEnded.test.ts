@@ -15,13 +15,15 @@ const secondUser = '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa'
 
 // opened mounts a page that has sessionEnded, on the path, with a server that no longer knows the user. signedIn is
 // what the server says of /me, which the test may change, and meRequests counts the asks.
-async function opened(path = '/somewhere') {
+async function opened(path = '/somewhere', external = false) {
   const state = { signedIn: true, meRequests: 0, userId: firstUser }
   const { client } = stubApi({
     'GET /api/v1/me': () => {
       state.meRequests++
 
-      return state.signedIn ? meResponse({ id: state.userId }) : problem(401, 'unauthenticated')
+      return state.signedIn
+        ? meResponse({ id: state.userId, external_auth: external })
+        : problem(401, 'unauthenticated')
     },
   })
   const otherUser = vi.fn()
@@ -178,5 +180,18 @@ describe('a session that has ended', () => {
     await session.refresh()
 
     expect(session.ends.value).toBe(0)
+  })
+})
+
+describe('the end of a login in front of the service', () => {
+  it('leaves the page where it is, because there is no sign-in page to lead to', async () => {
+    const { state, router, messages, ended } = await opened('/somewhere', true)
+    state.signedIn = false
+
+    await ended()
+
+    expect(state.meRequests).toBe(0)
+    expect(router.currentRoute.value.fullPath).toBe('/somewhere')
+    expect(messages()).toEqual([])
   })
 })

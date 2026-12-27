@@ -20,6 +20,9 @@ import (
 // maxEmailLength is the most characters of an address: the longest an account's email may be.
 const maxEmailLength = 254
 
+// maxLabelLength is the most characters of one label of a host name.
+const maxLabelLength = 63
+
 // Validate checks the bounds of every setting and returns all problems, joined. No problem shows a value.
 func (c Config) Validate() error { return c.validate(nil) }
 
@@ -77,7 +80,69 @@ func (c Config) validate(failed map[string]bool) error {
 		errs = append(errs, emailErrors("ADMIN_EMAILS", c.AdminEmails)...)
 	}
 
-	return errors.Join(errs...)
+	return errors.Join(append(errs, c.externalAuthErrors(failed)...)...)
+}
+
+// externalAuthErrors checks the settings of the external login, when there is one. They are for the whole login, so
+// one that is missing refuses the start rather than leave out a check.
+func (c Config) externalAuthErrors(failed map[string]bool) []error {
+	switch c.ExternalAuth {
+	case "":
+		return nil
+	case ExternalAuthCloudflareAccess:
+	default:
+		return []error{fmt.Errorf("%sEXTERNAL_AUTH must be %s, or empty for the built-in login",
+			prefix, ExternalAuthCloudflareAccess)}
+	}
+
+	var errs []error
+
+	if !failed[prefix+"EXTERNAL_AUTH_TEAM"] && !validTeam(c.ExternalAuthTeam) {
+		errs = append(errs, errors.New(prefix+"EXTERNAL_AUTH_TEAM must be the name of the Cloudflare Access team: "+
+			"example-team for example-team.cloudflareaccess.com"))
+	}
+
+	if !failed[prefix+"EXTERNAL_AUTH_AUDIENCE"] && c.ExternalAuthAudience == "" {
+		errs = append(errs, errors.New(prefix+"EXTERNAL_AUTH_AUDIENCE must be the ID (AUD tag) of the application in "+
+			"Cloudflare Access"))
+	}
+
+	if failed[prefix+"EXTERNAL_AUTH_USERS"] {
+		return errs
+	}
+
+	return append(errs, c.externalUserErrors(failed)...)
+}
+
+// externalUserErrors requires a list of addresses that names every administrator, so that nobody configures an
+// instance that they cannot administer.
+func (c Config) externalUserErrors(failed map[string]bool) []error {
+	errs := emailErrors("EXTERNAL_AUTH_USERS", c.ExternalAuthUsers)
+	if errs != nil || failed[prefix+"ADMIN_EMAILS"] {
+		return errs
+	}
+
+	for i, admin := range c.AdminEmails {
+		if !slices.Contains(c.ExternalAuthUsers, admin) {
+			errs = append(errs, fmt.Errorf(
+				"%sEXTERNAL_AUTH_USERS must list every administrator; ADMIN_EMAILS entry %d is missing", prefix, i+1,
+			))
+		}
+	}
+
+	return errs
+}
+
+// validTeam accepts one label of a host name. The keys that the tokens are checked with come from a host named after
+// the team, so nothing else may get into that name.
+func validTeam(v string) bool {
+	if v == "" || len(v) > maxLabelLength || strings.HasPrefix(v, "-") || strings.HasSuffix(v, "-") {
+		return false
+	}
+
+	return !strings.ContainsFunc(v, func(r rune) bool {
+		return r != '-' && (r < '0' || r > '9') && (r < 'a' || r > 'z')
+	})
 }
 
 func between[T int | time.Duration](v, lo, hi T) bool { return lo <= v && v <= hi }

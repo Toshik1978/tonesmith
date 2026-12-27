@@ -20,6 +20,9 @@ flowchart LR
     end
     db[("PostgreSQL")]
 
+    access["Cloudflare Access, optional"]
+
+    process -.->|"its keys"| access
     browser -->|"HTTPS, through your proxy"| public
     public --> spa
     public --> api
@@ -69,19 +72,22 @@ A request to the public listener passes these steps in this order:
 5. A request for another host than the one of `PUBLIC_URL` is refused, except the health probes under `/healthz/`.
 6. A request with any method other than `GET`, `HEAD` and `OPTIONS` is refused when it comes from another site.
    [SECURITY](SECURITY.md#cross-site-requests) says what both rules leave open.
-7. The size of the body is limited.
-8. The router picks an operation of the API, or else the web app. An unknown path under `/api/` or `/auth/` is an error,
+7. With Cloudflare Access as the login, a request without its valid token, or of a person who may not use the instance,
+   is refused, except the two health probes. Otherwise this step does nothing.
+8. The size of the body is limited.
+9. The router picks an operation of the API, or else the web app. An unknown path under `/api/` or `/auth/` is an error,
    not a page. A path outside the API whose last segment has a file extension, such as a missing image, is an error too:
    it gets a 404 problem, not the web app's HTML.
-9. For an operation, the request is checked against the OpenAPI document.
-10. The access class of the operation is checked. Every operation has one, and an operation without one is not served.
+10. For an operation, the request is checked against the OpenAPI document.
+11. The access class of the operation is checked. Every operation has one, and an operation without one is not served.
     Unless the operation is public, the session of the request is checked, its use is recorded, and the status of the
     account and its administrator rights are read, afresh for each request. An operation for users is refused without a
     session, one for administrators also to anybody else, and a change, or the download of the user's data, that names
-    in `ToneSmith-Expected-User` another user than the signed-in one is refused before anything happens.
-11. The handler of the area answers.
+    in `ToneSmith-Expected-User` another user than the signed-in one is refused before anything happens. With Cloudflare
+    Access as the login the user is the one of step 7, and an operation of the built-in login is refused.
+12. The handler of the area answers.
 
-Steps 1 to 7 apply to the web app as well as to the API. A refusal at a later step still has the correlation ID and the
+Steps 1 to 8 apply to the web app as well as to the API. A refusal at a later step still has the correlation ID and the
 security headers.
 
 Each area of the API is a handler type of its own in `internal/httpapi`, embedded in `server`, and holds only the
@@ -128,9 +134,10 @@ Every page but the sign-in page and the page of a one-time link (`/link`) needs 
 server who that is (`GET /api/v1/me`), sends a signed-out visitor to sign in and afterwards back to the page asked for,
 if it is a page of the app. A request that changes something, and the download of the user's data, names the user the
 page was loaded for. When the server answers that another one is signed in by then, the page is reloaded and says so.
-When it answers that the session has ended, the page says so and leads to the sign-in page. The menu in the top bar
-shows whose account is signed in and signs out. It leads to the settings, where everybody has the pages of their account;
-the pages of administration the app opens to administrators only.
+When it answers that the session has ended, the page says so and leads to the sign-in page. With Cloudflare Access as
+the login there is no sign-in page: a notice above the page says that the access ended, and the page stays. The menu in
+the top bar shows whose account is signed in and signs out. It leads to the settings, where everybody has the pages of
+their account; the pages of administration the app opens to administrators only.
 
 The token of a link is in the fragment of its address, which a browser sends to no server. The page takes it out of the
 address bar and the history entry as soon as it has read it, keeps it in memory and sends it only in the body of its
@@ -151,6 +158,8 @@ another name for an icon.
 - **Time and randomness** come from `internal/clock`. The code takes a clock and a source of random bytes instead of
   asking the system, and the tests give it fakes.
 - **The database** is a real PostgreSQL. The tests run on databases of their own, copied from a migrated template.
+- **Cloudflare Access** is `internal/testutil/fakeaccess` in the tests: a team with keys of its own, which signs tokens
+  and answers the real verifier through its transport.
 - **The interfaces that a package owns** have mocks generated with `go.uber.org/mock` in a package beside it, such as
   `internal/httpapi/httpapimock` (`task generate:mocks`). An integration gets such an interface in the domain, and its
   adapter is tested against recorded answers ([Development](DEVELOPMENT.md#test-doubles)).
@@ -168,10 +177,11 @@ another name for an icon.
 | Path | What it holds |
 |---|---|
 | `cmd/tonesmith` | The command line: `serve`, `migrate`, `healthcheck`, `version`, `admin setup-link`, `admin reset-link`, `admin remove-authenticator` and `admin enable-password-sign-in`. |
-| `internal/accounts` | The accounts, who is an administrator, and the one-time links that create or recover them: the setup link of an administrator, invites, and reset links; what administrators do to accounts, the removal of a lost authenticator app among them; what users change about their account: its name, and its deletion. |
+| `internal/accounts` | The accounts, who is an administrator, and the one-time links that create or recover them: the setup link of an administrator, invites, and reset links; what administrators do to accounts, the removal of a lost authenticator app among them; what users change about their account: its name, and its deletion; the account of a person whom a login in front of the service let in. |
 | `internal/app` | The wiring: starts and stops the parts of the service. |
 | `internal/auth` | The rules for new passwords; the hashing and checking of passwords, only so many at once; server-side sessions, their cookie and signing out; the throttling of failed sign-ins; signing in with a password; what users do to their own account: changing the password, listing and ending their sessions, and confirming who they are before a sensitive action; authenticator apps, their codes and recovery codes; what counts as a way to sign in, and removing the password while another remains; the step of the code that follows a right password or a reset link of an account with such an app. |
 | `internal/buildinfo` | The version, commit and time of the build. |
+| `internal/cfaccess` | The check of the token of Cloudflare Access, with the keys of the team, which it fetches and keeps. |
 | `internal/clock` | Time and randomness, with fakes for the tests. |
 | `internal/config` | The settings from the environment. |
 | `internal/export` | The archive of what the service stores about one user ([DATA-EXPORT.md](DATA-EXPORT.md)). |
@@ -186,7 +196,7 @@ another name for an icon.
 | `internal/securitylog` | Records the security events, in the transaction of the change they describe, and lists them page by page for administrators. |
 | `internal/settings` | Declares the settings of the instance and of users, checks their values, and stores them. |
 | `internal/store` | Migrations, queries and transactions: the only place with SQL. |
-| `internal/testutil` | Helpers of the tests: databases, the contract check, captured logs, an OpenID provider. |
+| `internal/testutil` | Helpers of the tests: databases, the contract check, captured logs, an OpenID provider, a team of Cloudflare Access. |
 | `web` | The web app, and the Go file that embeds its build. |
 
 A feature adds a domain package of its own under `internal/`, which knows neither HTTP nor the PostgreSQL driver, and

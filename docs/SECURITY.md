@@ -9,9 +9,10 @@ To report a vulnerability, see the [security policy](../SECURITY.md).
 
 Accounts are being built. Today the API makes accounts from one-time links, signs in and out, also through identity
 providers, shows the signed-in user their own account, and lets administrators invite, disable and delete users
-([Authentication](AUTHENTICATION.md)). Administrators are given the data of an account only. The files of the web
-app, the health and the version are open to whoever can reach the instance; its start page asks for a sign-in. Accounts
-come before any feature that stores data of a user ([ROADMAP](ROADMAP.md)).
+([Authentication](AUTHENTICATION.md)). Administrators are given the data of an account only. The files of the web app,
+the health and the version are open to whoever can reach the instance; its start page asks for a sign-in. With
+[Cloudflare Access as the login](#cloudflare-access-as-the-login) only the health is. Accounts come before any feature
+that stores data of a user ([ROADMAP](ROADMAP.md)).
 
 The model they will follow is in the constitution (`.specify/memory/constitution.md`, principles II, IV and V): users
 trust the operator, and the service protects users from each other, from outsiders, and stored credentials from a leaked
@@ -64,6 +65,25 @@ at an identity provider are `GET`s that do, because the browser navigates to the
 
 The browser is sent only to the authorization endpoint of a configured provider or to fixed pages of the instance.
 
+## Cloudflare Access as the login
+
+With [`EXTERNAL_AUTH`](AUTHENTICATION.md#cloudflare-access-as-the-login) the instance has no login of its own, and the
+sections above about passwords, sessions and links and about the sign-in at an identity provider do not apply. You trust
+Cloudflare and the identity provider that you use there: whoever controls one of them can sign in as any user, and an
+email address is all that names a user.
+
+- The token of Access is checked on every request, before anything else of the app is reached: an RS256 signature by a
+  key of your team, the issuer, the audience, the expiry and that it belongs to a person. The keys are fetched from
+  Cloudflare over HTTPS and kept for up to a day while it cannot be reached; without a key, everybody is refused.
+- The email address must be in `EXTERNAL_AUTH_USERS`, compared without regard to the case of the letters A to Z only, so
+  that no look-alike letter passes for another.
+- A disabled account is refused from the next request on. A person who is removed in Access keeps the token they have
+  until it expires, unless you revoke their session there; removing them from `EXTERNAL_AUTH_USERS` and restarting works
+  at once.
+- The rules about the host and about [cross-site requests](#cross-site-requests) stay in force. They matter here,
+  because Access signs a request by a cookie of the browser.
+- Whoever takes over an open browser can delete the account without a password, because there is none to ask for.
+
 ## Headers
 
 Every page and file of the web app and every answer of the API carries these headers:
@@ -100,7 +120,8 @@ never shown. The tests fail when one of the secrets they use turns up in the log
 
 - Keep the instance off the open internet as long as accounts are not finished.
 - List your reverse proxy in `TRUSTED_PROXIES`.
-- Serve the instance over HTTPS, and keep the port of the service reachable only for the proxy.
+- Serve the instance over HTTPS, and keep the port of the service reachable only for the proxy, also with Cloudflare
+  Access as the login.
 - Do not publish the metrics port. It has no authentication.
 - Use an encrypted connection to the database when it is not on a trusted network.
 - Make backups of the database, and protect them like the database.

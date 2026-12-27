@@ -61,7 +61,7 @@ Both themes share the shapes: `--radius-box: 0.5rem` (cards, menus, dialogs: `ro
 
 | Colour | Form | Used for |
 |---|---|---|
-| Error | `alert alert-error` with `role="alert"` | A failure of a form or an action, the failure of a load (`LoadFailure`). |
+| Error | `alert alert-error` with `role="alert"` | A failure of a form or an action, the failure of a load (`LoadFailure`), the end of the login in front of the service (`AccessNotice`). |
 | Error | `text-error` on a `<p>` | The message of a refused field, a counter over its limit. |
 | Error | `btn btn-error` | The button that confirms a loss. |
 | Warning | `rounded-box border border-warning px-4 py-2` | A notice that something keeps a feature from working, or that something is missing. |
@@ -124,10 +124,9 @@ lists use `list-disc ps-6` or `list-decimal ps-6`.
 - **Top bar** (`TopBar.vue`): a `<header>` with `border-b border-base-300 bg-base-100`, its row `mx-auto max-w-[96rem]
   px-4 py-2`. It holds the product name with `/icon.svg` (24 px, `alt=""`), linking to `/`, and one menu button. Signed
   in, the button shows the display name (cut when long) and is named "Account: …"; its panel has the name, the email
-  address, the link to [Settings](#settings), the theme, Sign out and the version. Signed out, the
-  button is Menu, with the theme and the version. The
-  first feature adds the navigation of the sections here (`menu md:menu-horizontal`, the current one `menu-active` and
-  `aria-current="page"`).
+  address, the link to [Settings](#settings), the theme, Sign out (not with a login in front of the service) and the
+  version. Signed out, the button is Menu, with the theme and the version. The first feature adds the navigation of the
+  sections here (`menu md:menu-horizontal`, the current one `menu-active` and `aria-current="page"`).
 - **Main area**: `<main class="mx-auto max-w-[96rem] p-4">`. The page is at most 96 rem (1536 px) wide, and its content
   fills that width. What is read, not filled in, keeps short lines: a rule of `style.css` holds every `<p>` of `<main>`
   at 65 characters, except one that is itself a box (`alert`, `rounded-box`) and those of a dialog.
@@ -135,12 +134,13 @@ lists use `list-disc ps-6` or `list-decimal ps-6`.
 ### Settings
 
 `pages/settings/SettingsLayout.vue` frames every page under `/settings`. Its `<h2>` is "Settings", the `<h2>` of all of
-them, above a `<nav aria-label="Settings sections">`: a menu that runs across on a phone and down a column of `w-56` from
-`lg`, the current section `menu-active` and `aria-current="page"`. The section stands beside or below it. Its title is an
-`<h3 class="text-lg font-semibold">` that can take the focus, and its parts are `<h4 class="font-semibold">`. A new
-section is a child route of `/settings` in `router.ts` with a `settingsSection` label, which the navigation lists, and
-`/settings` opens the first, the account of whoever is signed in. A route for administrators has `admin: true`: it is
-listed to them only, and whoever else opens its address is led to the start page.
+them, above a `<nav aria-label="Settings sections">`: a menu that runs across on a phone and down a column of `w-56`
+from `lg`, the current section `menu-active` and `aria-current="page"`. The section stands beside or below it. Its title
+is an `<h3 class="text-lg font-semibold">` that can take the focus, and its parts are `<h4 class="font-semibold">`. A
+new section is a child route of `/settings` in `router.ts` with a `settingsSection` label, which the navigation lists,
+and `/settings` opens the first, the account of whoever is signed in. A route for administrators has `admin: true`: it
+is listed to them only, and whoever else opens its address is led to the start page. A route of the built-in login has
+`builtInLogin: true`: it does not exist while a login in front of the service replaces that.
 
 ### Page structure
 
@@ -190,6 +190,8 @@ rather than writing the markup again.
 |---|---|---|
 | `AppShell` | The frame of every page. Mounted by `App.vue` only. | Default slot: the page. |
 | `TopBar` | Product name, and the account menu: whose account it is, Settings, the theme, Sign out and the version. | None. |
+| `AccessNotice` | Above every page: the login in front of the service (Cloudflare Access) ended or refuses the user; offers to reload. Mounted once in `App.vue`. | None. |
+| `AccountDeleted` | In place of every page once a user of such a login deleted their account. Mounted once in `App.vue`. | None. |
 | `ProviderLinks` | The identity providers as links that start a sign-in at one: a navigation of the browser, never a form post. | `providers`, `intent` (`signin`, `link` or `invite`), `action` (the words before the name); event `follow(slug)`. |
 | `AccountExport`, `AccountDeletion` | The parts of the Account page that download the user's data and delete the account. | None. |
 | `CodeStep` | The second step of a sign-in to an account with an authenticator app, on the sign-in and link pages. | `note` (what happened before); events `done`, `expired(reason, passwordOff)`. |

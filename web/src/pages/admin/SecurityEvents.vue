@@ -9,6 +9,7 @@ import LoadingMessage from '../../components/LoadingMessage.vue'
 import { focusAfterAction } from '../../composables/focusAfterAction'
 import { ask, reasonOf } from '../../composables/pageRequest'
 import { useRetryLoad } from '../../composables/useRetryLoad'
+import { useSession } from '../../composables/useSession'
 import { useSessionEnded } from '../../composables/useSessionEnded'
 import { vUnavailable } from '../../directives/unavailable'
 
@@ -17,6 +18,7 @@ defineOptions({ name: 'AdminSecurityEvents' })
 type SecurityEvent = components['schemas']['SecurityEvent']
 
 const api = useApi()
+const session = useSession()
 const sessionEnded = useSessionEnded()
 
 const loaded = ref(false)
@@ -160,7 +162,8 @@ async function fetchPage(cursor: string) {
     return data
   }
 
-  if (response?.status === 401) {
+  // A login in front of the service leads nowhere from here when it ended, so the page says that it failed.
+  if (response?.status === 401 && !session.isExternal.value) {
     await sessionEnded()
 
     return undefined

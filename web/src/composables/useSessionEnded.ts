@@ -14,6 +14,9 @@ const underway = new WeakMap<object, Promise<void>>()
 // By the time of the answer somebody may be signed in again, in another tab. There is nothing to say to the same user,
 // and a page of another one is loaded anew, as when a change of its was refused (api/expectedUser.ts).
 //
+// A login in front of the service has no sign-in page here, so the page stays, and AccessNotice.vue tells the user how
+// to go on.
+//
 // A page can ask for several things at once, and each of them meets the end. The user is told once: a request that is
 // answered while the telling runs joins it, and one that is answered after it finds the user on the sign-in page.
 export function useSessionEnded() {
@@ -23,6 +26,10 @@ export function useSessionEnded() {
   const toasts = useToasts()
 
   return async function sessionEnded(): Promise<void> {
+    if (session.isExternal.value) {
+      return
+    }
+
     const running = underway.get(session)
     if (running) {
       return running

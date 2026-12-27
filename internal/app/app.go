@@ -21,6 +21,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/accounts"
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
+	"github.com/Toshik1978/tonesmith/internal/cfaccess"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/config"
 	"github.com/Toshik1978/tonesmith/internal/export"
@@ -59,6 +60,9 @@ type Deps struct {
 	// Jobs holds background workers and periodic jobs that Run starts besides those of the service, which it adds to
 	// it. Nil means an empty registry.
 	Jobs *jobs.Registry
+	// AccessTransport reaches Cloudflare for the keys of Access, when it is the login of the instance. Nil means the
+	// default transport.
+	AccessTransport http.RoundTripper
 }
 
 // App is the ToneSmith service: the public HTTP listener, the metrics listener and the background jobs on one
@@ -238,7 +242,7 @@ func (a *App) startMetrics(ctx context.Context, svc *services) error {
 // accountOptions sets the services of accounts of opts, on db: the sessions, the users and their administration,
 // signing in with a password and with a passkey and the counter of both on the metrics of opts, the one-time links, and
 // what users do with their own account: its security, its deletion, its settings, whose secrets keyring encrypts, and
-// the export of its data.
+// the export of its data. opts.External must be set before, when there is a login in front of the service.
 // They share one password hasher, so that PASSWORD_CHECKS bounds the passwords the whole process checks and hashes at
 // once.
 func (a *App) accountOptions(
@@ -274,6 +278,7 @@ func (a *App) accountOptions(
 	})
 	opts.AccountDeletion = accounts.NewAccountDeletion(accounts.AccountDeletionConfig{
 		DB: db, Admins: opts.Admins, Account: opts.Account, Clock: a.deps.Clock,
+		WithoutReconfirmation: opts.External != nil,
 	})
 	opts.Settings = settings.NewService(settings.Config{
 		DB: db, Registry: settings.Default(), Keyring: keyring, Clock: a.deps.Clock,
@@ -346,6 +351,31 @@ func (a *App) passkeys(db *store.DB, sessions *auth.Sessions, instance *settings
 	return passkeys, nil
 }
 
+// setExternalAuth sets the login in front of the service of opts, on db, when the configuration has one. Nothing of the
+// built-in login is taken away here: the handler refuses it, and it is back as soon as the setting is gone.
+func (a *App) setExternalAuth(opts *httpapi.Options, db *store.DB) error {
+	if a.cfg.ExternalAuth != config.ExternalAuthCloudflareAccess {
+		return nil
+	}
+
+	tokens, err := cfaccess.New(cfaccess.Config{
+		Team: a.cfg.ExternalAuthTeam, Audience: a.cfg.ExternalAuthAudience, Clock: a.deps.Clock,
+		Logger: a.deps.Logger, Transport: a.deps.AccessTransport,
+	})
+	if err != nil {
+		return fmt.Errorf("setting up the external login: %w", err)
+	}
+
+	opts.External = &httpapi.ExternalAuth{
+		Tokens: tokens, Users: a.cfg.ExternalAuthUsers,
+		Accounts: accounts.NewExternalSignIn(accounts.ExternalSignInConfig{
+			DB: db, Clock: a.deps.Clock, Method: "cloudflare_access",
+		}),
+	}
+
+	return nil
+}
+
 // startPublic binds the public listener and serves the HTTP API and the web app on it.
 func (a *App) startPublic(ctx context.Context, svc *services, keyring *secrets.Keyring) error {
 	opts := httpapi.Options{
@@ -362,7 +392,13 @@ func (a *App) startPublic(ctx context.Context, svc *services, keyring *secrets.K
 		Clock:          a.deps.Clock,
 	}
 
-	if err := a.accountOptions(ctx, &opts, store.NewDB(svc.pool), keyring); err != nil {
+	db := store.NewDB(svc.pool)
+
+	if err := a.setExternalAuth(&opts, db); err != nil {
+		return err
+	}
+
+	if err := a.accountOptions(ctx, &opts, db, keyring); err != nil {
 		return err
 	}
 

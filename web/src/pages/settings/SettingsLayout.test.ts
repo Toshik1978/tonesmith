@@ -10,9 +10,9 @@ import { meResponse, stubApi } from '../../testing/apiStub'
 
 // settingsAt mounts the application's routes at path for an administrator or a plain user. The layout is the
 // route's component, so the test renders the router's own view.
-async function settingsAt(path: string, isAdmin: boolean) {
+async function settingsAt(path: string, isAdmin: boolean, external = false) {
   const { client } = stubApi({
-    'GET /api/v1/me': () => meResponse({ is_admin: isAdmin }),
+    'GET /api/v1/me': () => meResponse({ is_admin: isAdmin, external_auth: external }),
     'GET /api/v1/admin/users': () => Response.json({ users: [], invites: [] }),
   })
   const session = createSession(client)
@@ -92,4 +92,13 @@ describe('settings layout', () => {
       expect(wrapper.find('nav[aria-label="Settings sections"]').exists()).toBe(false)
     },
   )
+})
+
+describe('settings layout behind a login in front of the service', () => {
+  it('lists no section of the built-in login', async () => {
+    const { wrapper } = await settingsAt('/settings', true, true)
+
+    const labels = wrapper.findAll('nav[aria-label="Settings sections"] a').map((a) => a.text())
+    expect(labels).toEqual(['Account', 'Users', 'Security events'])
+  })
 })

@@ -36,6 +36,8 @@ authentication, so do not publish its port: expose it only to your monitoring sy
 | `jobs_collection_errors_total` | Scrapes that could not read the jobs from the database. Such a scrape has no `jobs` series. |
 | `auth_sign_in_total` | Sign-in attempts, by `method` (`password`; `code` for its second step, with a code of an authenticator app or a recovery code; `passkey`; or `oidc`, a sign-in or an invite through an identity provider) and `outcome`: `success`, `code_required` (the password is right and a code is needed, so nobody is signed in yet), `invalid_credentials`, `throttled`, `busy` (no turn to be checked, see `PASSWORD_CHECKS`), `refused` (not looked at: a code for which no sign-in was waiting, or a password or code while password sign-in is off) or `error` (not completed: a failure of the service, or the client hung up first; also an attempt that got no turn and could not be taken off the count of failures, which is logged as an error). A request that breaks the contract is no attempt. Of `passkey`, `invalid_credentials` is an answer of a device that was refused and `throttled` a sign-in that could not start because the address has too many in progress; a start is not counted otherwise. Of `oidc`, `invalid_credentials` is an answer of the provider that did not verify, `refused` a sign-in that was not allowed or a callback that matched none in progress, `provider_unavailable` a provider that could not be reached or used, and `throttled` a start over the limit; linking an identity is not counted ([Linked sign-in](AUTHENTICATION.md#linked-sign-in)). |
 
+With Cloudflare Access as the login there are no sign-ins to count.
+
 The collectors of the Go runtime and the process are there too. No label may name a user or anything a user wrote.
 
 ## Logs
@@ -68,6 +70,12 @@ browser sent.
 The first time after a start that `X-Forwarded-For` arrives from a peer that is not a trusted proxy, the service logs a
 warning, `ignoring X-Forwarded-For from a peer that is not a trusted proxy; ...`: a proxy may be missing in
 [`TRUSTED_PROXIES`](CONFIGURATION.md#trusted-proxies), and then failed sign-ins are limited for all clients together.
+
+With Cloudflare Access as the login, a refused request is logged without the address or the token:
+`request without a valid token of Cloudflare Access refused`, with the `reason`, and
+`request of a person who is not in the list of users refused`, each at most once a minute. When Cloudflare does not give
+its keys, the entry is `fetching the keys of Cloudflare Access failed`; the service goes on with those it has for up to
+a day.
 
 Secrets and tokens are not logged. The value of an attribute whose name contains `password`, `token`, `secret`,
 `cookie` or `authorization` is replaced by `[REDACTED]`.

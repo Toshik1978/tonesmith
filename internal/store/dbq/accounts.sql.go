@@ -13,6 +13,27 @@ import (
 	"uuid"
 )
 
+const advanceUserLastSignIn = `-- name: AdvanceUserLastSignIn :execrows
+UPDATE users SET last_sign_in_at = $2::timestamptz
+WHERE id = $1 AND status = 'active'
+    AND (last_sign_in_at IS NULL OR last_sign_in_at < $2::timestamptz)
+`
+
+type AdvanceUserLastSignInParams struct {
+	ID           uuid.UUID
+	LastSignInAt time.Time
+}
+
+// AdvanceUserLastSignIn records a sign-in of an active user like SetUserLastSignIn, unless one of the same time or later
+// is recorded: every request of a sign-in outside the service names its time, and only the first of them is news.
+func (q *Queries) AdvanceUserLastSignIn(ctx context.Context, arg AdvanceUserLastSignInParams) (int64, error) {
+	result, err := q.db.Exec(ctx, advanceUserLastSignIn, arg.ID, arg.LastSignInAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const canSignIn = `-- name: CanSignIn :one
 SELECT (
     ($1::boolean

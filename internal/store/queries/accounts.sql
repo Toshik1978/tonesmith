@@ -52,6 +52,13 @@ WHERE lower(users.email) = lower($1);
 -- either sees the user disabled, or commits first and its session is ended by the disable.
 UPDATE users SET last_sign_in_at = sqlc.arg(last_sign_in_at)::timestamptz WHERE id = $1 AND status = 'active';
 
+-- name: AdvanceUserLastSignIn :execrows
+-- AdvanceUserLastSignIn records a sign-in of an active user like SetUserLastSignIn, unless one of the same time or later
+-- is recorded: every request of a sign-in outside the service names its time, and only the first of them is news.
+UPDATE users SET last_sign_in_at = sqlc.arg(last_sign_in_at)::timestamptz
+WHERE id = $1 AND status = 'active'
+    AND (last_sign_in_at IS NULL OR last_sign_in_at < sqlc.arg(last_sign_in_at)::timestamptz);
+
 -- name: RehashPasswordCredential :execrows
 -- RehashPasswordCredential replaces a user's password hash with one of the same password under the current
 -- parameters, but only while the stored hash is still the one that was verified, so it never undoes a password change

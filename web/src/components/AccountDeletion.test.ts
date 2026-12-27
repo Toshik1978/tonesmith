@@ -488,3 +488,32 @@ describe('the dialog before it is known how the deletion is confirmed', () => {
     expect(document.activeElement).toBe(wrapper.get('[data-action="retry"]').element)
   })
 })
+
+describe('account deletion behind a login in front of the service', () => {
+  it('asks for DELETE only and says that the next visit starts anew', async () => {
+    const { wrapper } = await opened({ external_auth: true, has_password: false })
+    await openDialog(wrapper)
+
+    const dialog = wrapper.get('dialog')
+    expect(dialog.find('input[name="password"]').exists()).toBe(false)
+    expect(dialog.text()).not.toContain('password')
+    expect(dialog.text()).not.toContain('sign')
+    expect(dialog.text()).toContain('your next visit creates a new, empty account')
+  })
+
+  it('does not ask who is signed in afterwards, which would create the account anew', async () => {
+    const { wrapper, session, fetch } = await opened(
+      { external_auth: true },
+      { 'POST /api/v1/me/delete': () => new Response(null, { status: 204 }) },
+    )
+    const asked = () =>
+      fetch.mock.calls.filter(([request]) => request.url.endsWith('/api/v1/me')).length
+    const before = asked()
+    await openDialog(wrapper)
+    await submit(wrapper, { confirm: 'DELETE' })
+
+    expect(await deletions(fetch)).toEqual([{ confirm: 'DELETE' }])
+    expect(session.access.value).toBe('deleted')
+    expect(asked()).toBe(before)
+  })
+})

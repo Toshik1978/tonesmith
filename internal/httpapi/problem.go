@@ -66,6 +66,10 @@ const (
 	codePasskeyExists        = "passkey_exists"
 	codePasskeyRefused       = "passkey_refused"
 	codePasskeysUnavailable  = "passkeys_unavailable"
+	codeNoAccess             = "no_access"
+	codeExternalSignIn       = "external_sign_in"
+	codeExternalRequired     = "external_sign_in_required"
+	codeExternalUnavailable  = "external_sign_in_unavailable"
 )
 
 // retryAfterBusy is the Retry-After, in seconds, of the answer to a password that got no turn. Passwords take turns of

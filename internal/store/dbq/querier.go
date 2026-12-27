@@ -12,6 +12,9 @@ import (
 )
 
 type Querier interface {
+	// AdvanceUserLastSignIn records a sign-in of an active user like SetUserLastSignIn, unless one of the same time or later
+	// is recorded: every request of a sign-in outside the service names its time, and only the first of them is news.
+	AdvanceUserLastSignIn(ctx context.Context, arg AdvanceUserLastSignInParams) (int64, error)
 	// CanSignIn returns whether a user has a way to sign in: a password while @passwords_count is true, which the caller
 	// passes as whether password sign-in is on; a passkey; or an identity whose provider is enabled. It is the one
 	// definition of a way to sign in.

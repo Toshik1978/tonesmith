@@ -23,7 +23,8 @@ import SignInAgain from './SignInAgain.vue'
 // user types a word and gives their password; a user without a password, and everybody while password sign-in is off,
 // is not asked for one, and the server says whether their sign-in is recent enough. Whether it is off is read first, so
 // the dialog has no form until then. The server ends the session with the account, so the page brings the client up to
-// date, leads to the sign-in page and says that the account is gone.
+// date, leads to the sign-in page and says that the account is gone. With a login in front of the service there is
+// nothing to confirm with but the word, and no sign-in page: the application then shows only that the account is deleted.
 const api = useApi()
 const router = useRouter()
 const session = useSession()
@@ -70,7 +71,9 @@ let showing = 0
 // Closing the dialog forgets what was typed, the password above all, and what was refused.
 watch(open, (isOpen) => {
   if (isOpen) {
-    void loadOptions()
+    if (!session.isExternal.value) {
+      void loadOptions()
+    }
   } else {
     showing++
     password.value = confirm.value = ''
@@ -155,6 +158,11 @@ async function deleteAccount() {
     // Closed first, so that it does not show a user who is gone.
     open.value = false
     await nextTick()
+    if (session.isExternal.value) {
+      session.markDeleted()
+
+      return
+    }
     await session.refresh()
     await router.replace({ name: 'sign-in' })
     toasts.success('Your account and its data are deleted. You are signed out.')
@@ -195,11 +203,11 @@ async function deleteAccount() {
 
     <DetailDialog v-model:open="open" title="Delete your account">
       <LoadingMessage
-        v-if="optionsStatus === 'loading'"
+        v-if="!session.isExternal.value && optionsStatus === 'loading'"
         text="Checking how to confirm the deletion…"
       />
       <LoadFailure
-        v-else-if="optionsStatus === 'failed'"
+        v-else-if="!session.isExternal.value && optionsStatus === 'failed'"
         ref="loadFailure"
         message="Whether a password is needed could not be loaded."
         :busy="optionsRetry.retrying.value"
@@ -207,8 +215,14 @@ async function deleteAccount() {
       />
       <form v-else class="flex max-w-xl flex-col gap-4" novalidate @submit.prevent="deleteAccount">
         <p>
-          This deletes your account and all your data at once and signs you out everywhere. It
-          cannot be undone.
+          This deletes your account and all your data at once<template
+            v-if="!session.isExternal.value"
+          >
+            and signs you out everywhere</template
+          >. It cannot be undone.
+        </p>
+        <p v-if="session.isExternal.value">
+          You can still open ToneSmith afterwards: your next visit creates a new, empty account.
         </p>
         <SignInAgain
           v-if="needsSignIn"

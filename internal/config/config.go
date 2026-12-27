@@ -31,6 +31,9 @@ const (
 	maxFileSize = 1 << 20
 )
 
+// ExternalAuthCloudflareAccess is the value of EXTERNAL_AUTH that makes Cloudflare Access the only login.
+const ExternalAuthCloudflareAccess = "cloudflare-access"
+
 // Config is the validated ToneSmith configuration. Printing or logging it never reveals secrets: [Secret] and
 // [EncryptionKey] redact themselves, and [Config.String] and [Config.LogValue] show key IDs only.
 type Config struct {
@@ -67,6 +70,17 @@ type Config struct {
 	// HSTS sends Strict-Transport-Security when the public URL is https outside development; false leaves it to
 	// the edge.
 	HSTS bool `env:"HSTS" envDefault:"true"`
+	// ExternalAuth is the login in front of the service that replaces the built-in one:
+	// [ExternalAuthCloudflareAccess], or empty, the default, for the built-in login. The three settings below are used
+	// only with it.
+	ExternalAuth string `env:"EXTERNAL_AUTH"`
+	// ExternalAuthTeam is the name of the Cloudflare Access team, the first label of its cloudflareaccess.com address.
+	ExternalAuthTeam string `env:"EXTERNAL_AUTH_TEAM"`
+	// ExternalAuthAudience is the ID (AUD tag) of the application in Cloudflare Access.
+	ExternalAuthAudience string `env:"EXTERNAL_AUTH_AUDIENCE"`
+	// ExternalAuthUsers are the email addresses of everyone who may use the service, administrators included,
+	// lower-cased and de-duplicated.
+	ExternalAuthUsers []string `env:"EXTERNAL_AUTH_USERS"`
 	// Dev enables development mode: an HTTP public URL.
 	Dev bool `env:"DEV" envDefault:"false"`
 }
@@ -108,6 +122,9 @@ func load(environ []string) (Config, error) {
 
 	cfg.PublicURL = strings.TrimRight(cfg.PublicURL, "/")
 	cfg.AdminEmails = normalizeEmails(cfg.AdminEmails)
+	cfg.ExternalAuthUsers = normalizeEmails(cfg.ExternalAuthUsers)
+	cfg.ExternalAuthAudience = strings.TrimSpace(cfg.ExternalAuthAudience)
+
 	if err := errors.Join(append(errs, cfg.validate(failed))...); err != nil {
 		return Config{}, fmt.Errorf("invalid configuration:\n%w", err)
 	}

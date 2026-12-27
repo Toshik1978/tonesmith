@@ -61,6 +61,9 @@ type Options struct {
 	Users *accounts.Users
 	// Admins are the configured administrators; the zero value means there are none.
 	Admins accounts.Admins
+	// External is the login in front of the service that replaces the built-in one; nil, the default, means that there
+	// is none.
+	External *ExternalAuth
 	// Clock tells how long a throttled sign-in has to wait.
 	Clock clock.Clock
 	// PasswordSignIn signs users in with their email and password.
@@ -167,6 +170,8 @@ type accountAPI struct {
 	export         *export.Builder
 	settings       *settings.Service
 	ownSession     auth.SessionCookie
+	// external is whether a login in front of the service replaces the built-in one.
+	external bool
 }
 
 // adminAPI is what administrators do to users, invites, reset links, identity providers and the instance settings, and
@@ -187,9 +192,11 @@ type adminAPI struct {
 //  3. panic recovery: turns a panic into a logged 500 problem, or aborts a response that has started;
 //  4. the client's address, honouring the trusted proxies, put into the request's context;
 //  5. metrics, which must see the request the mux routes to label it by route pattern;
-//  6. the host of the public URL, the CSRF rule and the limit of the body, which never copy the request, so the metrics
-//     still see its pattern;
-//  7. the mux with the generated operations, a 404 problem for unknown paths under /api and /auth and, when
+//  6. the host of the public URL, the CSRF rule and, after 7, the limit of the body, which never copy the request, so
+//     the metrics still see its pattern;
+//  7. the check of the token of the login in front of the service, when Options.External is set: without a valid one
+//     only the health probes get further. It hands on a copy of the request and gives the metrics its pattern;
+//  8. the mux with the generated operations, a 404 problem for unknown paths under /api and /auth and, when
 //     Options.Assets is set, the web app for every other path, except one whose last segment has a file extension:
 //     that gets a 404 problem. Each operation's request is checked against api/openapi.yaml before its body is bound,
 //     and then it runs only for whom its access class allows.
@@ -219,18 +226,18 @@ func NewHandler(opts Options) (http.Handler, error) {
 		users:    opts.Users,
 		admins:   opts.Admins,
 		cookie:   cookie,
+		external: opts.External != nil,
 	}
 	startedCookie := auth.NewStartedSignInCookie(opts.Dev)
-	flowCookie, inviteCookie := auth.NewFlowCookie(opts.Dev), auth.NewInviteCookie(opts.Dev)
-	middlewares := []gen.StrictMiddlewareFunc{
-		sessions.middleware, startedSignInToken(startedCookie), flowState(flowCookie), inviteToken(inviteCookie),
-		tellOwnPage,
-	}
 	implementation := newServer(opts, cookie, startedCookie)
-	operations := gen.NewStrictHandlerWithOptions(implementation, middlewares, gen.StrictHTTPServerOptions{
-		RequestErrorHandlerFunc:  requestErrorHandler,
-		ResponseErrorHandlerFunc: operationErrorHandler(opts.Logger),
-	})
+	operations := gen.NewStrictHandlerWithOptions(
+		implementation,
+		operationMiddlewares(opts, sessions, startedCookie),
+		gen.StrictHTTPServerOptions{
+			RequestErrorHandlerFunc:  requestErrorHandler,
+			ResponseErrorHandlerFunc: operationErrorHandler(opts.Logger),
+		},
+	)
 	gen.HandlerWithOptions(operations, gen.StdHTTPServerOptions{
 		BaseRouter: mux,
 		// The last one runs first.
@@ -243,7 +250,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		mux.Handle("/", newSPA(opts.Assets))
 	}
 
-	handler := guard(limitBodies(mux))
+	handler := guard(guardExternally(opts)(limitBodies(mux)))
 	handler = opts.Metrics.Middleware()(handler)
 	handler = newClientIPResolver(opts.TrustedProxies, opts.Logger).middleware(handler)
 	handler = recoverPanics(opts.Logger)(handler)
@@ -251,6 +258,25 @@ func NewHandler(opts Options) (http.Handler, error) {
 	handler = observability.Correlation(opts.Random)(handler)
 
 	return handler, nil
+}
+
+// operationMiddlewares returns the middlewares of the operations: the session, then what hands the cookies and headers
+// of a request to the operations that cannot see it. The last one runs first.
+func operationMiddlewares(
+	opts Options,
+	sessions sessionMiddleware,
+	startedCookie auth.SessionCookie,
+) []gen.StrictMiddlewareFunc {
+	middlewares := []gen.StrictMiddlewareFunc{
+		sessions.middleware, startedSignInToken(startedCookie), flowState(auth.NewFlowCookie(opts.Dev)),
+		inviteToken(auth.NewInviteCookie(opts.Dev)), tellOwnPage,
+	}
+
+	if opts.External != nil {
+		middlewares = append(middlewares, refuseBuiltInSignIn)
+	}
+
+	return middlewares
 }
 
 // newServer returns the operations' implementation, handing each area its services of opts. It sets cookie as the
@@ -265,7 +291,7 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 
 		now: opts.Clock, users: opts.Users, account: opts.Account, deletion: opts.AccountDeletion,
 		export: opts.Export, settings: opts.Settings, ownSession: cookie, authenticators: opts.Authenticators,
-		passkeys: opts.Passkeys, accountLog: opts.Logger,
+		passkeys: opts.Passkeys, accountLog: opts.Logger, external: opts.External != nil,
 
 		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links, adminProviders: opts.Providers,
 		adminSettings: opts.Settings, events: opts.SecurityEvents,

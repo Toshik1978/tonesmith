@@ -1,5 +1,6 @@
 import { computed, inject, readonly, ref, type InjectionKey } from 'vue'
 
+import { reportAccess, type Access } from '../api/access'
 import { api, type ApiClient } from '../api/client'
 import { expectedUser, otherUserSignedIn } from '../api/expectedUser'
 import type { components } from '../api/schema'
@@ -19,6 +20,18 @@ export function createSession(client: ApiClient, otherUser = () => otherUserSign
   const user = ref<Me | null>(null)
   // One session per client: each call adds the middleware to client once more.
   client.use(expectedUser(() => user.value?.id, otherUser))
+  // access is whether a login in front of the service still lets the page through, or that the account is deleted,
+  // which no later answer takes back.
+  const access = ref<Access | 'deleted'>('open')
+  client.use(
+    reportAccess((reported) => {
+      if (access.value !== 'deleted') {
+        access.value = reported
+      }
+    }),
+  )
+  // isExternal is whether a login in front of the service replaces the built-in one.
+  const isExternal = computed(() => user.value?.external_auth === true)
   let loading: Promise<void> | undefined
   // How many sessions this page has seen end, by signing out or as the server said. A user who is gone from memory is
   // not one of them: refresh drops them also when it cannot read the account, while the session goes on.
@@ -29,7 +42,8 @@ export function createSession(client: ApiClient, otherUser = () => otherUserSign
   }
 
   // refresh asks the server who is signed in. Any answer but a user, an unauthenticated problem or an
-  // unreachable server alike, leaves the visitor signed out: the sign-in page is where they can retry.
+  // unreachable server alike, leaves the visitor signed out: the sign-in page is where they can retry. With a login in
+  // front of the service there is no such page, so the user stays, and access says what happened.
   async function refresh() {
     let answer: Me | undefined
     try {
@@ -38,7 +52,16 @@ export function createSession(client: ApiClient, otherUser = () => otherUserSign
       // The server is unreachable.
     }
 
-    user.value = answer ?? null
+    if (access.value !== 'deleted' && (answer || !isExternal.value)) {
+      user.value = answer ?? null
+    }
+  }
+
+  // markDeleted forgets the user, whose account is deleted, without asking the server: with a login in front of the
+  // service any request would create a new account for them.
+  function markDeleted() {
+    access.value = 'deleted'
+    user.value = null
   }
 
   // ensureLoaded asks once, however many callers need to know, and answers from memory after that.
@@ -103,6 +126,9 @@ export function createSession(client: ApiClient, otherUser = () => otherUserSign
   return {
     user: readonly(user),
     isSignedIn: computed(() => user.value !== null),
+    isExternal,
+    access: readonly(access),
+    markDeleted,
     ensureLoaded,
     refresh,
     signOut,

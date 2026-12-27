@@ -37,10 +37,10 @@ var operationAccess = map[string]access{
 	"InspectLink":      accessPublic,
 	// Whatever session the browser has, a sign-in ends it for the new one, so these need to see it; they take the
 	// expected user, which is compared with that session.
-	"SignIn":               accessAnyone,
-	"FinishSignInWithCode": accessAnyone,
-	"StartPasskeySignIn":   accessAnyone,
-	"FinishPasskeySignIn":  accessAnyone,
+	"SignIn":              accessAnyone,
+	operationFinishSignIn: accessAnyone,
+	"StartPasskeySignIn":  accessAnyone,
+	"FinishPasskeySignIn": accessAnyone,
 	// A signed-in browser gets a 409, so this one needs to see the session.
 	"CompleteLink": accessAnyone,
 	"SignOut":      accessUser,

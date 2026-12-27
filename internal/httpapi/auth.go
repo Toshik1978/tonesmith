@@ -119,6 +119,9 @@ func (s *signInAPI) codeRefusal(ctx context.Context, err error) (gen.FinishSignI
 	return nil, fmt.Errorf("signing in with a code: %w", err)
 }
 
+// operationFinishSignIn is the generated name of the second step of a password sign-in.
+const operationFinishSignIn = "FinishSignInWithCode"
+
 // startedTokenKey is the context key of the token in the cookie of a started sign-in.
 type startedTokenKey struct{}
 
@@ -137,7 +140,7 @@ func startedTokenFrom(ctx context.Context) string {
 // the second step, whose operation does not see the request.
 func startedSignInToken(cookie auth.SessionCookie) gen.StrictMiddlewareFunc {
 	return func(next gen.StrictHandlerFunc, operationID string) gen.StrictHandlerFunc {
-		if operationID != "FinishSignInWithCode" {
+		if operationID != operationFinishSignIn {
 			return next
 		}
 

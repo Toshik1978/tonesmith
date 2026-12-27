@@ -149,6 +149,22 @@ missing or a setting is wrong, and 1 when no account has that address or the dat
 records names nobody who acted. An administrator can remove the app of somebody else on the Users page
 ([Authenticator app](AUTHENTICATION.md#authenticator-app)).
 
+## Cloudflare Access is the login and lets nobody in
+
+**What you see.** After the login at Access a plain page says `Sign in to continue`, `You have no access` or
+`Try again in a moment`, or the app says that your sign-in has ended again and again.
+
+**Why and what to do**, by the page:
+
+| The page says | Log entry | What to do |
+|---|---|---|
+| Sign in to continue | `request without a valid token of Cloudflare Access refused`, with the `reason` | The request came past Access, or with a token of another team or application. Compare `EXTERNAL_AUTH_TEAM` and `EXTERNAL_AUTH_AUDIENCE` with the application in Access: the AUD tag changes when the application is created anew. The application must cover the whole hostname, and none of its policies may have the action Bypass or Service Auth. Check the clock of the host too, because expiry is checked against it. |
+| You have no access | `request of a person who is not in the list of users refused`, or none for a disabled account | Add the address with which the person signs in at Access to `EXTERNAL_AUTH_USERS` and restart, or enable the account under **Settings**, **Users**. |
+| Try again in a moment | `fetching the keys of Cloudflare Access failed`, with the `error` | The service cannot fetch the keys of Access. From its host, open `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`; check DNS and outbound HTTPS. |
+
+Each entry is written at most once a minute. To get in without Access, go
+[back to the built-in login](AUTHENTICATION.md#going-back-to-the-built-in-login).
+
 ## Asking for help
 
 ToneSmith is a personal project without guaranteed [support](../README.md#support), so an answer may take long or not

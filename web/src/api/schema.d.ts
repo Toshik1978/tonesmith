@@ -577,7 +577,7 @@ export interface paths {
         put?: never;
         /**
          * Delete the account of the user
-         * @description Requires the current password (a missing one is 400 invalid_request, a wrong one 403 invalid_credentials), or, for a user without one or while password sign-in is off, a sign-in within the last 5 minutes (403 reconfirmation_required); a password sent while it is off is ignored. Refused with 409 last_admin for the last administrator with an active account.
+         * @description Requires the current password (a missing one is 400 invalid_request, a wrong one 403 invalid_credentials), or, for a user without one or while password sign-in is off, a sign-in within the last 5 minutes (403 reconfirmation_required); a password sent while it is off is ignored. With external_auth (getMe) the typed confirmation is enough. Refused with 409 last_admin for the last administrator with an active account.
          */
         post: operations["deleteMyAccount"];
         delete?: never;
@@ -878,7 +878,7 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "admin_identity_required" | "authenticator_exists" | "busy" | "cross_site_request" | "email_taken" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "admin_identity_required" | "authenticator_exists" | "busy" | "cross_site_request" | "email_taken" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
             correlation_id: string;
             errors?: {
                 field: string;
@@ -1073,6 +1073,8 @@ export interface components {
             has_passkey: boolean;
             /** @description Whether the user could sign in after signing out now: with their password while password sign-in is on, or with an identity at an enabled provider, or with a passkey. While it is false, signing out locks the user out. */
             can_sign_in_again: boolean;
+            /** @description Whether a login in front of the service replaces the built-in one, so that there is no sign-out, password, passkey, session, linked identity, invite or identity provider to offer */
+            external_auth: boolean;
             /** Format: date-time */
             created_at: string;
         };

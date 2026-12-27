@@ -13,6 +13,7 @@ import { focusAfterAction } from '../../composables/focusAfterAction'
 import { latestLoad } from '../../composables/latestLoad'
 import { ask, reasonOf } from '../../composables/pageRequest'
 import { useRetryLoad } from '../../composables/useRetryLoad'
+import { useSession } from '../../composables/useSession'
 import { useSessionEnded } from '../../composables/useSessionEnded'
 import { useSignInProviders } from '../../composables/useSignInProviders'
 import { useToasts } from '../../composables/useToasts'
@@ -33,6 +34,7 @@ interface IssuedInvite {
 }
 
 const api = useApi()
+const session = useSession()
 const sessionEnded = useSessionEnded()
 const toasts = useToasts()
 
@@ -97,8 +99,14 @@ onMounted(load)
 const { retrying, retry } = useRetryLoad(load, () => heading.value)
 
 // Whether password sign-in is on decides what the dialog of an account offers. It is asked for when a dialog opens, as
-// it may have been switched meanwhile.
-const { passwordSignIn, load: loadOptions } = useSignInProviders()
+// it may have been switched meanwhile. Behind a login in front of the service there is nothing to ask for.
+const { passwordSignIn, load: loadProviders } = useSignInProviders()
+
+async function loadOptions() {
+  if (!session.isExternal.value) {
+    await loadProviders()
+  }
+}
 
 async function invite() {
   if (inviting.value) {
@@ -228,90 +236,99 @@ async function refresh() {
     <LoadingMessage v-if="!list && !loadError" text="Loading the users…" />
 
     <template v-if="list">
-      <section aria-labelledby="invite-heading" class="flex flex-col gap-4">
-        <h4 id="invite-heading" ref="inviteHeading" tabindex="-1" class="font-semibold">
-          Invite someone
-        </h4>
+      <p v-if="session.isExternal.value">
+        People sign in through Cloudflare Access. Whoever runs this instance decides who may use it,
+        with the setting <code class="break-all">TONESMITH_EXTERNAL_AUTH_USERS</code>; an account
+        appears here with the first visit.
+      </p>
+      <template v-else>
+        <section aria-labelledby="invite-heading" class="flex flex-col gap-4">
+          <h4 id="invite-heading" ref="inviteHeading" tabindex="-1" class="font-semibold">
+            Invite someone
+          </h4>
 
-        <form class="flex flex-col gap-4" novalidate @submit.prevent="invite">
-          <p v-if="inviteError" role="alert" class="alert alert-error">{{ inviteError }}</p>
+          <form class="flex flex-col gap-4" novalidate @submit.prevent="invite">
+            <p v-if="inviteError" role="alert" class="alert alert-error">{{ inviteError }}</p>
 
-          <div class="flex flex-col gap-1">
-            <label :for="ids.email" class="font-medium"
-              >Email<span aria-hidden="true" class="font-normal"> (required)</span></label
-            >
-            <input
-              :id="ids.email"
-              ref="emailInput"
-              v-model="email"
-              name="email"
-              type="email"
-              autocomplete="off"
-              required
-              class="input min-h-11 w-full"
-              :readonly="inviting"
-              :aria-invalid="emailError ? 'true' : undefined"
-              :aria-describedby="emailError ? ids.emailError : undefined"
-            />
-            <p v-if="emailError" :id="ids.emailError" class="text-error">{{ emailError }}</p>
-          </div>
+            <div class="flex flex-col gap-1">
+              <label :for="ids.email" class="font-medium"
+                >Email<span aria-hidden="true" class="font-normal"> (required)</span></label
+              >
+              <input
+                :id="ids.email"
+                ref="emailInput"
+                v-model="email"
+                name="email"
+                type="email"
+                autocomplete="off"
+                required
+                class="input min-h-11 w-full"
+                :readonly="inviting"
+                :aria-invalid="emailError ? 'true' : undefined"
+                :aria-describedby="emailError ? ids.emailError : undefined"
+              />
+              <p v-if="emailError" :id="ids.emailError" class="text-error">{{ emailError }}</p>
+            </div>
 
-          <div>
-            <button
-              ref="inviteButton"
-              v-unavailable="inviting"
-              type="submit"
-              class="btn btn-primary min-h-11"
-            >
-              Create invite
-            </button>
-          </div>
-        </form>
-
-        <ShownOnceLink
-          v-if="issued"
-          kind="invite"
-          label="Invite link"
-          :url="issued.url"
-          :expires-at="issued.expiresAt"
-          dismissible
-          @dismiss="dismiss"
-        >
-          Invite for <strong class="wrap-anywhere">{{ issued.email }}</strong>,
-        </ShownOnceLink>
-      </section>
-
-      <section aria-labelledby="pending-heading" class="flex flex-col gap-2">
-        <h4 id="pending-heading" ref="pendingHeading" tabindex="-1" class="font-semibold">
-          Pending invites
-        </h4>
-        <p v-if="revokeError" role="alert" class="alert alert-error">{{ revokeError }}</p>
-        <p v-if="list.invites.length === 0">No pending invites.</p>
-        <ul v-else role="list" class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
-          <li
-            v-for="pending in list.invites"
-            :key="pending.id"
-            class="flex flex-col gap-2 rounded-box border border-base-300 p-4"
-          >
-            <p :id="`${id}-${pending.id}`" class="font-medium wrap-anywhere">{{ pending.email }}</p>
-            <p class="text-sm">
-              Valid until
-              <time :datetime="pending.expires_at">{{ formatted(pending.expires_at) }}</time>
-            </p>
             <div>
               <button
-                v-unavailable="revokeBusy"
-                type="button"
-                class="btn min-h-11"
-                :aria-describedby="`${id}-${pending.id}`"
-                @click="revoking = pending"
+                ref="inviteButton"
+                v-unavailable="inviting"
+                type="submit"
+                class="btn btn-primary min-h-11"
               >
-                Revoke invite
+                Create invite
               </button>
             </div>
-          </li>
-        </ul>
-      </section>
+          </form>
+
+          <ShownOnceLink
+            v-if="issued"
+            kind="invite"
+            label="Invite link"
+            :url="issued.url"
+            :expires-at="issued.expiresAt"
+            dismissible
+            @dismiss="dismiss"
+          >
+            Invite for <strong class="wrap-anywhere">{{ issued.email }}</strong>,
+          </ShownOnceLink>
+        </section>
+
+        <section aria-labelledby="pending-heading" class="flex flex-col gap-2">
+          <h4 id="pending-heading" ref="pendingHeading" tabindex="-1" class="font-semibold">
+            Pending invites
+          </h4>
+          <p v-if="revokeError" role="alert" class="alert alert-error">{{ revokeError }}</p>
+          <p v-if="list.invites.length === 0">No pending invites.</p>
+          <ul v-else role="list" class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
+            <li
+              v-for="pending in list.invites"
+              :key="pending.id"
+              class="flex flex-col gap-2 rounded-box border border-base-300 p-4"
+            >
+              <p :id="`${id}-${pending.id}`" class="font-medium wrap-anywhere">
+                {{ pending.email }}
+              </p>
+              <p class="text-sm">
+                Valid until
+                <time :datetime="pending.expires_at">{{ formatted(pending.expires_at) }}</time>
+              </p>
+              <div>
+                <button
+                  v-unavailable="revokeBusy"
+                  type="button"
+                  class="btn min-h-11"
+                  :aria-describedby="`${id}-${pending.id}`"
+                  @click="revoking = pending"
+                >
+                  Revoke invite
+                </button>
+              </div>
+            </li>
+          </ul>
+        </section>
+      </template>
 
       <section aria-labelledby="accounts-heading" class="flex flex-col gap-2">
         <h4 id="accounts-heading" ref="accountsHeading" tabindex="-1" class="font-semibold">

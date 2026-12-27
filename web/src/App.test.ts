@@ -8,15 +8,16 @@ import { otherUserNote, otherUserSignedIn, takeOtherUserNote } from './api/expec
 import { createSession, sessionKey } from './composables/useSession'
 import { createToasts, toastsKey } from './composables/useToasts'
 import { createAppRouter } from './router'
-import { meResponse, stubApi, versionResponse } from './testing/apiStub'
+import { meResponse, problem, stubApi, versionResponse } from './testing/apiStub'
 
 enableAutoUnmount(afterEach)
 
 // appFor mounts the application at path.
-async function appFor(path: string) {
+async function appFor(path: string, me = () => meResponse(), version = versionResponse) {
+  const server = { me }
   const { client } = stubApi({
-    'GET /api/v1/me': () => meResponse(),
-    'GET /api/v1/version': versionResponse,
+    'GET /api/v1/me': () => server.me(),
+    'GET /api/v1/version': version,
   })
   const toasts = createToasts()
   const session = createSession(client)
@@ -35,7 +36,7 @@ async function appFor(path: string) {
   })
   await flushPromises()
 
-  return { wrapper, toasts }
+  return { wrapper, toasts, session, server }
 }
 
 describe('App', () => {
@@ -79,5 +80,55 @@ describe('App', () => {
 
     expect(wrapper.get('[aria-live="polite"]').text()).toContain(otherUserNote)
     expect(takeOtherUserNote()).toBeNull()
+  })
+})
+
+describe('App behind a login in front of the service', () => {
+  const external = () => meResponse({ external_auth: true })
+
+  it.each([
+    ['ended', () => new Response('', { status: 401 }), 'Your sign-in has ended.'],
+    ['is refused', () => problem(403, 'no_access'), 'You have no access to this ToneSmith.'],
+  ])('says above the page that the access %s, and keeps the page', async (_, answer, message) => {
+    const { wrapper, session, server } = await appFor('/', external)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+    server.me = answer
+    await session.refresh()
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain(message)
+    expect(wrapper.get('[data-action="reload"]').text()).toBe('Reload the page')
+    expect(wrapper.get('main h2').text()).toBe('Nothing here yet')
+  })
+
+  it('takes the message away once the user signed in again in another tab', async () => {
+    const { wrapper, session, server } = await appFor('/', external)
+    server.me = () => new Response('', { status: 401 })
+    await session.refresh()
+
+    server.me = external
+    await session.refresh()
+    await flushPromises()
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('shows the message alone when the first request is refused already', async () => {
+    const refused = () => problem(403, 'no_access')
+    const { wrapper } = await appFor('/', refused, refused)
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('You have no access')
+    expect(wrapper.get('main').text()).toBe('')
+  })
+
+  it('shows nothing but the deletion after the account is deleted', async () => {
+    const { wrapper, session } = await appFor('/', external)
+
+    session.markDeleted()
+    await flushPromises()
+
+    expect(wrapper.get('main').text()).toContain('Your account and its data are deleted.')
+    expect(wrapper.find('main h2').text()).toBe('Your account is deleted')
   })
 })

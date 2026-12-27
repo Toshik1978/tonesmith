@@ -16,6 +16,15 @@ cookie with the code and sets the session cookie. A request without a valid sess
 `ToneSmith-Expected-User`; when another user is signed in it is refused with
 `409` and the code `other_user_signed_in`.
 
+While [Cloudflare Access is the login](AUTHENTICATION.md#cloudflare-access-as-the-login) (`external_auth` of `Me`),
+there is no session cookie: every request but the health probes needs the token of a person that Access adds in the
+header `Cf-Access-Jwt-Assertion`. Without a valid one the answer is `401` with the code `external_sign_in_required`, for
+a person who may not use the instance `403` with `no_access`, and while the service has no keys to check a token with
+`503` with `external_sign_in_unavailable` and `Retry-After`. A browser that asks for a page gets a page instead of the
+problem. The operations of the built-in login answer `409` with the code `external_sign_in`. When Access itself refuses
+a request, the answer is its own and no problem document; the web app sends `X-Requested-With: XMLHttpRequest`, so that
+this is a `401` and not a redirect to the login page.
+
 Every request goes to the host of `PUBLIC_URL`; a request for another host, such as the address of the listener behind
 the reverse proxy, is answered with `421` and the code `misdirected_request`. The health probes under `/healthz/` are
 the exception.
@@ -46,7 +55,8 @@ An error of an operation is a problem document (RFC 9457) with the type `applica
   contract lists every code that the service sends, in the enum of `Problem.code`. Codes may be added, so treat one that
   you do not know by the status.
 - Show `detail` to the user, when there is one.
-- `429` `throttled` and `503` `busy` carry the header `Retry-After`: the seconds to wait before trying again.
+- `429` `throttled`, `503` `busy` and `503` `external_sign_in_unavailable` carry the header `Retry-After`: the seconds
+  to wait before trying again.
 - `errors`, when it is there, names the fields that were refused, each with a message.
 - Report `correlation_id` to the operator, who finds the log entries of the request with it. Every answer also carries
   it in the header `X-Request-ID`. A request can bring its own value in that header, see

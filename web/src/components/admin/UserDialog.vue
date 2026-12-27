@@ -19,7 +19,8 @@ type AdminUser = components['schemas']['AdminUser']
 // UserDialog is where an administrator looks at one account and acts on it: disable or enable it, issue or revoke its
 // reset link, end its sessions, remove its authenticator app, delete it. It shows account metadata only. The page owns
 // the list and which account is open; the dialog has it load the list again after each action, whatever the answer,
-// because a refusal often means that the list was stale.
+// because a refusal often means that the list was stale. Behind a login in front of the service only disabling,
+// enabling and deleting are left.
 const { user, passwordSignIn, reload } = defineProps<{
   // user is the account to show; the dialog has nothing to show without one.
   user: AdminUser | undefined
@@ -118,12 +119,22 @@ const questions: Record<Action, { title: (name: string) => string; says: string;
 
 const question = computed(() => questions[confirming.value ?? 'delete'])
 
+// externalSays is what the questions say behind a login in front of the service.
+const externalSays: Partial<Record<Action, string>> = {
+  disable: 'They have no access until the account is enabled again.',
+  delete: `${questions.delete.says} While they are in the list of users, their next visit creates a new, empty account.`,
+}
+
 // A link that is revoked can be replaced only while reset links are issued.
-const asks = computed(() =>
-  confirming.value === 'revoke-link' && passwordSignIn === false
+const asks = computed(() => {
+  if (session.isExternal.value) {
+    return externalSays[confirming.value ?? 'delete'] ?? question.value.says
+  }
+
+  return confirming.value === 'revoke-link' && passwordSignIn === false
     ? 'The link stops working.'
-    : question.value.says,
-)
+    : question.value.says
+})
 
 // On one's own account the question speaks to the reader, who is the one signed out.
 const says = computed(() => {
@@ -336,11 +347,13 @@ async function confirmed(account: AdminUser) {
         <dd>{{ user.is_admin ? 'Administrator' : 'User' }}</dd>
         <dt class="font-medium">Status</dt>
         <dd>{{ user.status === 'active' ? 'Active' : 'Disabled' }}</dd>
-        <dt class="font-medium">Ways to sign in</dt>
-        <dd>{{ waysOf(user) }}</dd>
-        <dt class="font-medium">Authenticator app</dt>
-        <dd>{{ user.has_authenticator ? 'Set up' : 'Not set up' }}</dd>
-        <template v-if="user.reset_link_expires_at">
+        <template v-if="!session.isExternal.value">
+          <dt class="font-medium">Ways to sign in</dt>
+          <dd>{{ waysOf(user) }}</dd>
+          <dt class="font-medium">Authenticator app</dt>
+          <dd>{{ user.has_authenticator ? 'Set up' : 'Not set up' }}</dd>
+        </template>
+        <template v-if="user.reset_link_expires_at && !session.isExternal.value">
           <dt class="font-medium">Open reset link</dt>
           <dd>
             valid until
@@ -355,8 +368,8 @@ async function confirmed(account: AdminUser) {
         <h3 :id="actionsId" ref="actionsHeading" tabindex="-1" class="font-semibold">Actions</h3>
         <p v-if="actionError" role="alert" class="alert alert-error">{{ actionError }}</p>
         <p v-if="isOwn">This is your own account. You cannot disable or delete your own account.</p>
-        <p v-if="isOwn">Change your own password under Account.</p>
-        <p v-if="isOwn && user.has_authenticator">
+        <p v-if="isOwn && !session.isExternal.value">Change your own password under Account.</p>
+        <p v-if="isOwn && user.has_authenticator && !session.isExternal.value">
           Remove your own authenticator app under Security.
         </p>
         <div class="flex flex-wrap gap-2">
@@ -369,41 +382,43 @@ async function confirmed(account: AdminUser) {
           >
             {{ user.status === 'active' ? 'Disable' : 'Enable' }}
           </button>
-          <button
-            v-if="!isOwn && passwordSignIn !== false"
-            v-unavailable="busy"
-            type="button"
-            class="btn min-h-11"
-            @click="issueResetLink(user, $event)"
-          >
-            Issue reset link
-          </button>
-          <button
-            v-if="user.reset_link_expires_at"
-            v-unavailable="busy"
-            type="button"
-            class="btn min-h-11"
-            @click="confirmFirst('revoke-link', $event)"
-          >
-            Revoke reset link
-          </button>
-          <button
-            v-unavailable="busy"
-            type="button"
-            class="btn min-h-11"
-            @click="confirmFirst('end-sessions', $event)"
-          >
-            End sessions
-          </button>
-          <button
-            v-if="!isOwn && user.has_authenticator"
-            v-unavailable="busy"
-            type="button"
-            class="btn min-h-11"
-            @click="confirmFirst('remove-authenticator', $event)"
-          >
-            Remove authenticator app
-          </button>
+          <template v-if="!session.isExternal.value">
+            <button
+              v-if="!isOwn && passwordSignIn !== false"
+              v-unavailable="busy"
+              type="button"
+              class="btn min-h-11"
+              @click="issueResetLink(user, $event)"
+            >
+              Issue reset link
+            </button>
+            <button
+              v-if="user.reset_link_expires_at"
+              v-unavailable="busy"
+              type="button"
+              class="btn min-h-11"
+              @click="confirmFirst('revoke-link', $event)"
+            >
+              Revoke reset link
+            </button>
+            <button
+              v-unavailable="busy"
+              type="button"
+              class="btn min-h-11"
+              @click="confirmFirst('end-sessions', $event)"
+            >
+              End sessions
+            </button>
+            <button
+              v-if="!isOwn && user.has_authenticator"
+              v-unavailable="busy"
+              type="button"
+              class="btn min-h-11"
+              @click="confirmFirst('remove-authenticator', $event)"
+            >
+              Remove authenticator app
+            </button>
+          </template>
           <button
             v-if="!isOwn"
             v-unavailable="busy"
@@ -414,7 +429,7 @@ async function confirmed(account: AdminUser) {
             Delete account
           </button>
         </div>
-        <div v-if="passwordSignIn === false">
+        <div v-if="!session.isExternal.value && passwordSignIn === false">
           <p>Password sign-in is turned off, so no reset link can be issued.</p>
           <RouterLink
             :to="{ name: 'admin-instance' }"
@@ -422,7 +437,9 @@ async function confirmed(account: AdminUser) {
             >Go to Instance settings</RouterLink
           >
         </div>
-        <p v-else-if="!isOwn" class="text-sm">A new reset link ends the one that is open.</p>
+        <p v-else-if="!isOwn && !session.isExternal.value" class="text-sm">
+          A new reset link ends the one that is open.
+        </p>
       </section>
 
       <ShownOnceLink

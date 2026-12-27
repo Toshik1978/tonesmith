@@ -179,7 +179,7 @@ const focusRing =
             >Settings</RouterLink
           >
           <ThemePicker />
-          <template v-if="user">
+          <template v-if="user && !session.isExternal.value">
             <p v-if="signOutFailed" role="alert" class="alert alert-error">{{ signOutFailure }}</p>
             <button
               ref="signOutButton"

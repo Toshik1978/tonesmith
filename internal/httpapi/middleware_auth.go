@@ -90,12 +90,17 @@ func clientFrom(ctx context.Context) auth.ClientInfo {
 // that passes all of this records the use of its session and runs. A failure to find out
 // is an error, a 500 problem, never a request that is nobody's.
 //
+// While a login in front of the service replaces the built-in one, there are no sessions: the user is the one that
+// [externalGuard] found, and [refuseBuiltInSignIn] keeps the operations of the built-in login from getting here.
+//
 // The session token is never logged.
 type sessionMiddleware struct {
 	sessions *auth.Sessions
 	users    *accounts.Users
 	admins   accounts.Admins
 	cookie   auth.SessionCookie
+	// external is whether a login in front of the service replaces the built-in one.
+	external bool
 }
 
 // middleware is the [gen.StrictMiddlewareFunc] of the session middleware.
@@ -150,6 +155,10 @@ func (m sessionMiddleware) admit(ctx context.Context, r *http.Request, required 
 		return principal{}, refused, nil
 	}
 
+	if m.external {
+		return p, nil, nil
+	}
+
 	p.Session, err = m.sessions.Touch(ctx, p.Session, clientFrom(ctx))
 	if err != nil {
 		return principal{}, nil, fmt.Errorf("recording the session use: %w", err)
@@ -159,8 +168,18 @@ func (m sessionMiddleware) admit(ctx context.Context, r *http.Request, required 
 }
 
 // identify returns the principal of the session that r carries, or [auth.ErrNoSession] when it carries no valid
-// session or the session's user no longer exists. It only reads.
+// session or the session's user no longer exists. It only reads. Behind a login in front of the service it returns the
+// user that [externalGuard] found, without a session.
 func (m sessionMiddleware) identify(ctx context.Context, r *http.Request) (principal, error) {
+	if m.external {
+		user, ok := externalUserFrom(ctx)
+		if !ok {
+			return principal{}, auth.ErrNoSession
+		}
+
+		return principal{User: user, IsAdmin: m.admins.IsAdmin(user.Email)}, nil
+	}
+
 	token, ok := m.cookie.Token(r)
 	if !ok {
 		return principal{}, auth.ErrNoSession

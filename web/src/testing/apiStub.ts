@@ -71,6 +71,7 @@ export function meResponse(overrides: Partial<Me> = {}): Response {
     has_authenticator: false,
     has_passkey: false,
     can_sign_in_again: true,
+    external_auth: false,
     created_at: '2026-01-02T03:04:05Z',
     ...overrides,
   }

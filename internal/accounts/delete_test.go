@@ -347,3 +347,59 @@ func TestTheOnlyActiveAdministratorCannotDeleteTheirOwnAccount(t *testing.T) {
 		t.Errorf("Delete with another administrator: %v", err)
 	}
 }
+
+// Where a login in front of the service replaces the built-in one, there is no password to ask for and no session whose
+// age could tell when the user signed in; typing the confirmation is what is left.
+func TestDeleteAccountWithoutReconfirmationAsksForTheConfirmationOnly(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	user := f.member(t, userEmail)
+
+	deletion := accounts.NewAccountDeletion(accounts.AccountDeletionConfig{
+		DB: store.NewDB(f.pool), Admins: accounts.NewAdmins([]string{adminEmail}), Clock: f.clock,
+		WithoutReconfirmation: true,
+	})
+
+	err := deletion.Delete(context.Background(), accounts.DeleteAccountInput{UserID: user, Confirmation: "delete"})
+	if !errors.Is(err, accounts.ErrDeletionNotConfirmed) {
+		t.Errorf("Delete with another text: error %v, want ErrDeletionNotConfirmed", err)
+	}
+
+	f.requireNotDeleted(t, user)
+
+	err = deletion.Delete(context.Background(), accounts.DeleteAccountInput{UserID: user, Confirmation: "DELETE"})
+	if err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	if n := f.count(t, "SELECT count(*) FROM users WHERE id = $1", user); n != 0 {
+		t.Error("the account is still there")
+	}
+}
+
+// The status is read when the request arrives, so a deletion whose account is disabled meanwhile must not go through:
+// the
+// next visit would open a new, active account.
+func TestADisabledUserCannotDeleteTheirAccount(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	user := f.member(t, userEmail)
+
+	if err := f.userAdmin().Disable(t.Context(), f.issuer(t), user, issuerClient()); err != nil {
+		t.Fatalf("Disable: %v", err)
+	}
+
+	deletion := accounts.NewAccountDeletion(accounts.AccountDeletionConfig{
+		DB: store.NewDB(f.pool), Admins: accounts.NewAdmins([]string{adminEmail}), Clock: f.clock,
+		WithoutReconfirmation: true,
+	})
+
+	err := deletion.Delete(t.Context(), accounts.DeleteAccountInput{UserID: user, Confirmation: "DELETE"})
+	if !errors.Is(err, auth.ErrNoSession) {
+		t.Errorf("Delete of a disabled account: error %v, want ErrNoSession", err)
+	}
+
+	f.requireNotDeleted(t, user)
+}

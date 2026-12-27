@@ -7,7 +7,7 @@ import { useSession } from '../../composables/useSession'
 // SettingsLayout is the Settings page: a navigation of its sections and, beside it on large screens and above it on
 // phones, the section that is open. The sections are the child routes of this layout that carry a settingsSection label
 // in their meta (router.ts), in the order the router lists them, so adding a section is adding such a route. A section
-// for administrators is listed to them only.
+// for administrators is listed to them only, and one of the built-in login only while that is the login.
 const route = useRoute()
 const session = useSession()
 
@@ -15,7 +15,12 @@ const sections = computed(() => {
   const layout = route.matched.find((record) => record.children.length > 0)
 
   return (layout?.children ?? [])
-    .filter(({ meta }) => meta?.settingsSection && (!meta.admin || session.user.value?.is_admin))
+    .filter(
+      ({ meta }) =>
+        meta?.settingsSection &&
+        (!meta.admin || session.user.value?.is_admin) &&
+        !(meta.builtInLogin && session.isExternal.value),
+    )
     .map(({ name, meta }) => ({ name: name!, label: meta!.settingsSection! }))
 })
 </script>

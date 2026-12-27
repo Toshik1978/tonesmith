@@ -30,6 +30,10 @@ type AccountDeletionConfig struct {
 	Account *auth.Account
 	// Clock times the security events.
 	Clock clock.Clock
+	// WithoutReconfirmation leaves the re-confirmation out, so that the typed confirmation is all it takes. It is for
+	// an instance whose users sign in outside it: they have no password here and no session whose age could count.
+	// Account is not used then.
+	WithoutReconfirmation bool
 }
 
 // AccountDeletion deletes accounts at the request of their own users. It is safe for concurrent use.
@@ -38,6 +42,8 @@ type AccountDeletion struct {
 	admins  Admins
 	account *auth.Account
 	clock   clock.Clock
+	// withoutReconfirmation is [AccountDeletionConfig.WithoutReconfirmation].
+	withoutReconfirmation bool
 }
 
 // DeleteAccountInput is a signed-in user's request to delete their own account.
@@ -57,7 +63,10 @@ type DeleteAccountInput struct {
 
 // NewAccountDeletion returns an AccountDeletion service built from cfg.
 func NewAccountDeletion(cfg AccountDeletionConfig) *AccountDeletion {
-	return &AccountDeletion{db: cfg.DB, admins: cfg.Admins, account: cfg.Account, clock: cfg.Clock}
+	return &AccountDeletion{
+		db: cfg.DB, admins: cfg.Admins, account: cfg.Account, clock: cfg.Clock,
+		withoutReconfirmation: cfg.WithoutReconfirmation,
+	}
 }
 
 // Delete deletes the account of input's user, with everything that belongs to the person, which signs them out
@@ -66,17 +75,16 @@ func NewAccountDeletion(cfg AccountDeletionConfig) *AccountDeletion {
 // The confirmation text is looked at first ([ErrDeletionNotConfirmed]). The user then confirms who they are as
 // [auth.Account.Reconfirm] and [auth.Reconfirmation.CompleteIn] describe, whose errors are returned: with their
 // password, or, when they have none or password sign-in is off, with a recent sign-in. It returns
-// [ErrLastAdministrator] for the last active administrator, and [auth.ErrNoSession] when the user is gone or the
-// session is not, or no longer, one of theirs. A refused deletion changes nothing.
+// [ErrLastAdministrator] for the last active administrator, and [auth.ErrNoSession] when the user is gone or disabled
+// or the session is not, or no longer, one of theirs. A refused deletion changes nothing. With
+// [AccountDeletionConfig.WithoutReconfirmation] the confirmation text is enough, and there is no session to check.
 func (d *AccountDeletion) Delete(ctx context.Context, input DeleteAccountInput) error {
 	if input.Confirmation != DeletionConfirmation {
 		return ErrDeletionNotConfirmed
 	}
 
 	// The password is verified before the transaction, which must not hold its locks for that long.
-	reconfirmation, err := d.account.Reconfirm(ctx, auth.ReconfirmInput{
-		UserID: input.UserID, SessionID: input.SessionID, Password: input.Password, Client: input.Client,
-	})
+	completeIn, err := d.reconfirm(ctx, input)
 	if err != nil {
 		return fmt.Errorf("deleting one's account: %w", err)
 	}
@@ -92,7 +100,12 @@ func (d *AccountDeletion) Delete(ctx context.Context, input DeleteAccountInput) 
 			return txErr
 		}
 
-		if txErr = reconfirmation.CompleteIn(ctx, tx); txErr != nil {
+		// Disabled since the request was let in: an account that is deleted could be opened anew.
+		if user.Status != StatusActive {
+			return auth.ErrNoSession
+		}
+
+		if txErr = completeIn(ctx, tx); txErr != nil {
 			return fmt.Errorf("confirming: %w", txErr)
 		}
 
@@ -105,6 +118,26 @@ func (d *AccountDeletion) Delete(ctx context.Context, input DeleteAccountInput) 
 	}
 
 	return nil
+}
+
+// reconfirm confirms that it is input's user who asks, and returns what completes the confirmation in the transaction
+// of the deletion.
+func (d *AccountDeletion) reconfirm(
+	ctx context.Context,
+	input DeleteAccountInput,
+) (func(ctx context.Context, tx store.Tx) error, error) {
+	if d.withoutReconfirmation {
+		return func(context.Context, store.Tx) error { return nil }, nil
+	}
+
+	reconfirmation, err := d.account.Reconfirm(ctx, auth.ReconfirmInput{
+		UserID: input.UserID, SessionID: input.SessionID, Password: input.Password, Client: input.Client,
+	})
+	if err != nil {
+		return nil, err //nolint:wrapcheck // wrapped once, by the caller
+	}
+
+	return reconfirmation.CompleteIn, nil
 }
 
 // deleteAccount deletes user, whose row tx has locked, with everything that belongs to the person, and records event

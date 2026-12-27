@@ -15,8 +15,9 @@ paths:
   come from `internal/clock` fakes (`docs/ARCHITECTURE.md`, "Testing seams").
 - **Integrations are mocks or data**: interfaces of the domain are mocked with mockgen (`task generate:mocks`); adapters
   are tested with recorded answers, JSON files in `testdata/` (`docs/DEVELOPMENT.md`, "Test doubles"). Do not write a
-  fake service. The one exception is the OpenID Connect provider in `internal/testutil/fakeoidc`, which signs each
-  token for one request.
+  fake service. The two exceptions sign what they answer: the OpenID Connect provider in
+  `internal/testutil/fakeoidc`, each token for one request, and the team of Cloudflare Access in
+  `internal/testutil/fakeaccess`, each for a person and a time.
 - **The database is a real PostgreSQL**: a database of its own per test, cloned from a migrated template by
   `internal/testutil`. No mocks of the store.
 - **Data is synthetic**: made-up names, addresses on `example.com`, no real person.

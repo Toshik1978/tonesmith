@@ -24,7 +24,8 @@ A duration is written like `336h`, `15m` or `30s`. `INVITE_TTL` applies to the i
 ([Accounts](AUTHENTICATION.md#accounts)), `RESET_LINK_TTL` to reset links, theirs and those that
 [`admin reset-link`](DEPLOYMENT.md#a-forgotten-password) prints. The administrators are those for whom
 [`admin setup-link`](DEPLOYMENT.md#the-first-administrator) prints a link, and who may use the operations for
-administrators. The encryption keys are checked against the database too.
+administrators. A change of any setting, `EXTERNAL_AUTH_USERS` among them, takes effect when the service restarts. The
+encryption keys are checked against the database too.
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
@@ -43,6 +44,10 @@ administrators. The encryption keys are checked against the database too.
 | `SHUTDOWN_TIMEOUT` | no | `30s` | Time allowed for a graceful stop; see [Stopping](DEPLOYMENT.md#stopping). A positive duration. |
 | `DB_MAX_CONNS` | no | `10` | Size of the database connection pool. A whole number from 1 to 2147483647. |
 | `PASSWORD_CHECKS` | no | `4` | How many passwords one instance may check at once. A whole number from 1 to 1000. |
+| `EXTERNAL_AUTH` | no | empty | `cloudflare-access` lets Cloudflare Access in front of the service replace the built-in login; it then needs the three settings below. Empty, the built-in login is used and the three are ignored. Read [Cloudflare Access as the login](AUTHENTICATION.md#cloudflare-access-as-the-login) first. |
+| `EXTERNAL_AUTH_TEAM` | with `EXTERNAL_AUTH` | — | The name of your team at Cloudflare Access: `example` for `example.cloudflareaccess.com`. |
+| `EXTERNAL_AUTH_AUDIENCE` | with `EXTERNAL_AUTH` | — | The Application Audience (AUD) tag of the application in Access. Tokens of your other applications are refused by it. |
+| `EXTERNAL_AUTH_USERS` | with `EXTERNAL_AUTH` | — | Comma-separated email addresses of everybody who may use the instance, under the rules of `ADMIN_EMAILS`, whose addresses must all be in it. |
 | `HSTS` | no | `true` | Send `Strict-Transport-Security` for a year when `PUBLIC_URL` is HTTPS and `DEV` is off. Set `false` when your reverse proxy or CDN sends the header itself, so that one place decides. |
 | `DEV` | no | `false` | Local development only. Allows an `http://` `PUBLIC_URL`. Never set it in production. |
 

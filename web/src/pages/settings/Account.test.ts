@@ -523,3 +523,14 @@ describe('the password form before it is known whether password sign-in is on', 
     expect(wrapper.find('input[type="password"]').exists()).toBe(true)
   })
 })
+
+describe('Account section behind a login in front of the service', () => {
+  it('says nothing of a password, and does not ask for the ways to sign in', async () => {
+    const { wrapper, fetch } = await opened({ external_auth: true })
+
+    expect(wrapper.find('form[aria-labelledby="password-heading"]').exists()).toBe(false)
+    expect(wrapper.text().toLowerCase()).not.toContain('password')
+    expect(wrapper.find('form[aria-labelledby="name-heading"]').exists()).toBe(true)
+    expect(fetch.mock.calls.some(([request]) => request.url.includes('/auth/'))).toBe(false)
+  })
+})

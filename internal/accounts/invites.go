@@ -154,7 +154,7 @@ func (l *Links) CreateInvitedAccountIn(
 
 	link := Link{ID: id, Purpose: PurposeInvite, Email: email}
 
-	return l.claimAccount(ctx, tx, link, invitedName(name, email), client)
+	return l.claimAccount(ctx, tx, link, nameFor(name, email), client)
 }
 
 // recordInviteUsed records, in tx, that userID's account was made from the invite linkID. The new user is actor and

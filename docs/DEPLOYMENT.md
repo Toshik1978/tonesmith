@@ -157,6 +157,9 @@ When something does not start, `docker compose logs tonesmith` says why; see [Tr
 
 ### The first administrator
 
+With [Cloudflare Access as the login](AUTHENTICATION.md#cloudflare-access-as-the-login) skip this section: the account
+of an administrator is created with their first visit.
+
 A new instance has no accounts. The way to the first one is a one-time setup link for an address listed in
 `ADMIN_EMAILS`, which the operator prints on the command line:
 
@@ -281,7 +284,7 @@ address. The proxy must also pass `Origin` and `Sec-Fetch-Site` on as the browse
 List the address of the proxy in `TRUSTED_PROXIES` ([Trusted proxies](CONFIGURATION.md#trusted-proxies)): the service
 then takes the client's address from `X-Forwarded-For`. Sessions and security events record that address, and failed
 sign-ins are limited by it: without the entry every client counts as the proxy, so that the failures of all of them add
-up and can block the sign-in of everybody.
+up and can block the sign-in of everybody. Behind a Cloudflare Tunnel read [Cloudflare Tunnel](#cloudflare-tunnel).
 
 The proxy must set that header itself, by appending the address it received the request from or by overwriting the header
 with it. Otherwise every client can choose its address, and the service cannot detect it:
@@ -289,6 +292,45 @@ with it. Otherwise every client can choose its address, and the service cannot d
 - Caddy does this by default: its `reverse_proxy` replaces the header a client sent with the client's address, and appends
   only to one from a proxy that Caddy itself is told to trust.
 - nginx passes a client's own header on unchanged; add `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
+
+### Cloudflare Tunnel
+
+`cloudflared` runs next to the service, takes the requests that Cloudflare receives for your hostname and sends them to
+the service over a connection that it opens itself. Nothing needs to listen on the Internet. The settings below make the
+service and Cloudflare agree on who the client is, which host is asked for and who sends which header.
+
+- **`PUBLIC_URL` is the hostname of the tunnel, exactly**, such as `https://tonesmith.example.com`. The tunnel passes on
+  the `Host` of that hostname unless `originRequest.httpHostHeader` is set; leave that unset, or set it to the host of
+  `PUBLIC_URL`. This was not tested against a running tunnel: when every request but the health probes is answered with
+  `misdirected_request`, the tunnel puts another host in, and the log entry names it.
+- **`TRUSTED_PROXIES` lists the address of `cloudflared` and nothing else.** Give `cloudflared` a fixed address, for
+  example `ipv4_address` in a compose network of your own, and list it as `/32`, or list the small subnet that only your
+  tunnels use. Never list the ranges of Cloudflare: `cloudflared` is the peer of the service, not Cloudflare, and a
+  Cloudflare Worker (anyone's, on any account) can send a request with an `X-Forwarded-For` of its choice from those
+  ranges. Cloudflare puts the address of the real client in `X-Forwarded-For`, which the service then reads from the one
+  trusted peer ([Trusted proxies](CONFIGURATION.md#trusted-proxies)).
+- **Do not publish port 8080 on the host.** Docker's `docker-proxy` relays every connection to a published port from the
+  gateway address of the container's network. If that address is trusted (because `cloudflared` runs on the host and
+  reaches the port through it), so is everybody else who can reach the port, and any of them can name an address of
+  their choice in `X-Forwarded-For`. Put the service and `cloudflared` on one network, let `cloudflared` reach
+  `http://tonesmith:8080` there, and publish nothing.
+- **Turn off what rewrites pages**, because the Content-Security-Policy of the service (no inline script, scripts from
+  the instance only) blocks what they add and the app then fails or logs violations: Rocket Loader, Email Address
+  Obfuscation, the automatic setup of Web Analytics (the beacon) and Zaraz.
+- **Cache nothing under `/api/` and `/auth/`.** The service marks those answers `Cache-Control: no-store` and Cloudflare
+  honours it by default; do not add a Cache Rule (for example "Cache Everything") that reaches them, because an answer
+  cached there is one user's data handed to another. The files of the web app under `/assets/` are fine to cache.
+- **Consider blocking `/healthz/*` and `/api/v1/version` at the edge** (a WAF custom rule that blocks those paths for
+  every request that is not yours). They answer without a session and at any host, and the version names the build of
+  the service. The probes of a container runtime reach the service at its own address and do not pass the edge.
+- **HSTS has one source.** The service sends `Strict-Transport-Security` (`max-age=31536000`) by default. The same
+  setting of Cloudflare (SSL/TLS, Edge Certificates, HTTP Strict Transport Security) replaces the header of the service
+  with its own values, so two places decide, and the one that wins is the one you may not remember. Choose: keep
+  `TONESMITH_HSTS` at its default and leave Cloudflare's off, or set `TONESMITH_HSTS=false` and configure it at
+  Cloudflare. Turning it on is hard to undo, because a browser keeps the policy for the whole `max-age`: check that
+  every subdomain of the hostname answers over HTTPS first.
+- **Access can be the login.** Cloudflare Access in front of the tunnel is a second login before the one of ToneSmith,
+  unless you let it replace that: [Cloudflare Access as the login](AUTHENTICATION.md#cloudflare-access-as-the-login).
 
 ### Migrations as a separate step
 

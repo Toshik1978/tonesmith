@@ -92,10 +92,14 @@ async function refuseName(answer: PageAnswer<unknown>) {
 }
 
 // The password. A user who has none sets one without a current password. While password sign-in is off none is set or
-// changed, and the one the user has is kept.
+// changed, and the one the user has is kept. Behind a login in front of the service there is no password at all.
 const { status: optionsStatus, passwordSignIn, load: loadOptions } = useSignInProviders()
 const optionsRetry = useRetryLoad(loadOptions, () => heading.value)
-onMounted(loadOptions)
+onMounted(() => {
+  if (!session.isExternal.value) {
+    void loadOptions()
+  }
+})
 const hasPassword = computed(() => session.user.value?.has_password === true)
 const currentPassword = ref('')
 const newPassword = ref('')
@@ -251,7 +255,11 @@ async function refusePassword(answer: PageAnswer<unknown>, id: string | undefine
         </div>
       </form>
 
-      <LoadingMessage v-if="optionsStatus === 'loading'" text="Loading the password settings…" />
+      <template v-if="session.isExternal.value" />
+      <LoadingMessage
+        v-else-if="optionsStatus === 'loading'"
+        text="Loading the password settings…"
+      />
       <LoadFailure
         v-else-if="optionsStatus === 'failed'"
         message="The password settings could not be loaded."

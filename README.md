@@ -20,8 +20,8 @@ migrations, health probes, metrics and structured logs, an API described by Open
 light and a dark theme. Accounts are being built: the administrator that the configuration names sets up their account
 with a setup link, signs in and signs out, and under Settings invites others, resets their passwords and disables or
 deletes accounts. Everybody signed in changes their name and password there, sees their sessions and can sign out
-everywhere, downloads their data and can delete their account. The features above are not built yet; the
-[roadmap](docs/ROADMAP.md) lists them.
+everywhere, downloads their data and can delete their account. An instance behind Cloudflare Access can leave the login
+to it. The features above are not built yet; the [roadmap](docs/ROADMAP.md) lists them.
 
 What holds for all of them is in the [constitution](.specify/memory/constitution.md). In short: your files stay private
 to you, external catalogues are linked to and not copied, and what an AI made is marked as such.
@@ -62,7 +62,7 @@ The documents of [docs/](docs/README.md), one per topic:
 |---|---|
 | [Configuration](docs/CONFIGURATION.md) | Every setting with its default and limits, and secrets from files. |
 | [Deployment](docs/DEPLOYMENT.md) | Running, backing up, stopping and upgrading an instance. |
-| [Authentication](docs/AUTHENTICATION.md) | Signing in and out, sessions, and the limit on failed sign-ins. |
+| [Authentication](docs/AUTHENTICATION.md) | Signing in and out, sessions, the limit on failed sign-ins, and Cloudflare Access as the login. |
 | [Data export](docs/DATA-EXPORT.md) | What the archive of a user's data holds, file by file. |
 | [Observability](docs/OBSERVABILITY.md) | Health endpoints, metrics, logs and correlation IDs. |
 | [Security](docs/SECURITY.md) | What the service protects, what it does not cover, and what the operator must do. |

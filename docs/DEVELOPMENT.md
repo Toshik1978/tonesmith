@@ -142,6 +142,9 @@ The double follows from what a test covers. A call or a request that has no answ
   carry the nonce of a new request, and a mock of the interface would leave the adapter untested. It listens on
   loopback only, makes its own keys, and misbehaves when a test tells it to. The
   [end-to-end tests](#end-to-end-tests), where the service is a process of its own, run the same provider as a program.
+- **Cloudflare Access** is the second exception, for the same reason: `internal/testutil/fakeaccess` is a team that signs
+  tokens for any person and time, with keys that a test can replace, and hands the keys to the verifier through its
+  transport, without a socket.
 
 A double written by hand needs a reason that a mock or a recorded answer does not meet: `clock.FakeClock` and
 `clock.FakeRandom` move only as the test says, and a body, a writer or a `testing.TB` that must fail does so on demand.

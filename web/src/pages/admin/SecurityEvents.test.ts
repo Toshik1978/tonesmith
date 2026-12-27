@@ -553,4 +553,13 @@ describe('Security events page', () => {
     expect(router.currentRoute.value.name).toBe('home')
     expect(fetch.mock.calls.map(([r]) => new URL(r.url).pathname)).not.toContain(path)
   })
+
+  it('says that it failed when a login in front of the service, which has no sign-in page here, has ended', async () => {
+    const { wrapper } = await opened({
+      me: () => meResponse({ external_auth: true }),
+      respond: () => new Response('', { status: 401 }),
+    })
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('could not be loaded')
+  })
 })

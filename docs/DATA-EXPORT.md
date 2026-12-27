@@ -61,8 +61,9 @@ A signed-in user downloads the archive of their own data in the web app, under *
   - `detail`: an object with further facts, empty when an event has none. It never holds the ID of an account. Its keys
     are:
     - `method`, of a sign-in: `password`, `passkey`, `oidc` (an identity provider, also when an invite was joined with
-      one), or `setup_link`, `invite_link` or `reset_link` for a sign-in that followed the use of such a link. A sign-in
-      that was finished with a code has `password`, also after a reset link.
+      one), `cloudflare_access` ([Cloudflare Access as the login](AUTHENTICATION.md#cloudflare-access-as-the-login)), or
+      `setup_link`, `invite_link` or `reset_link` for a sign-in that followed the use of such a link. A sign-in that was
+      finished with a code has `password`, also after a reset link.
     - `second`, of a sign-in that needed a second step: `code`, a code of an authenticator app, or `recovery_code`.
     - `reason`, of a failed sign-in: `unknown_email`, `no_password`, `wrong_password`, `account_disabled`, `throttled`,
       `wrong_current_password` (a wrong password given by a signed-in user), `wrong_code` (a wrong code of an

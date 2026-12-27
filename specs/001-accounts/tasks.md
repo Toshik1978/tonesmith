@@ -241,14 +241,14 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: With made-up signed tokens: first visit, unknown person, bad token, disabled account
 
-- [ ] T065 [US8] The `EXTERNAL_AUTH*` settings in `internal/config/config.go` and `validate.go` (FR-036)
-- [ ] T066 [US8] Test team in `internal/testutil/fakeaccess/fakeaccess.go` and the token check in `internal/cfaccess/verifier.go` and `keys.go`
+- [x] T065 [US8] The `EXTERNAL_AUTH*` settings in `internal/config/config.go` and `validate.go` (FR-036)
+- [x] T066 [US8] Test team in `internal/testutil/fakeaccess/fakeaccess.go` and the token check in `internal/cfaccess/verifier.go` and `keys.go`
   - research.md "Cloudflare Access"; without a key everybody is refused.
-- [ ] T067 [US8] Account of a listed person in `internal/accounts/external.go`
+- [x] T067 [US8] Account of a listed person in `internal/accounts/external.go`
   - Created on the first visit; one sign-in event per token.
-- [ ] T068 [US8] The check in front of every request in `internal/httpapi/external.go`, wired in `internal/app/app.go`
+- [x] T068 [US8] The check in front of every request in `internal/httpapi/external.go`, wired in `internal/app/app.go`
   - FR-037, FR-038: pages and files too, only the health probes not; the operations of the built-in login are refused; deletion needs the typed confirmation only.
-- [ ] T069 [US8] The web app under the external login: `web/src/api/access.ts`, `web/src/components/AccessNotice.vue`, `web/src/router.ts`, `web/src/components/TopBar.vue`; "Cloudflare Access as the login" in `docs/AUTHENTICATION.md`, "Cloudflare Tunnel" in `docs/DEPLOYMENT.md`
+- [x] T069 [US8] The web app under the external login: `web/src/api/access.ts`, `web/src/components/AccessNotice.vue`, `web/src/router.ts`, `web/src/components/TopBar.vue`; "Cloudflare Access as the login" in `docs/AUTHENTICATION.md`, "Cloudflare Tunnel" in `docs/DEPLOYMENT.md`
 
 **Checkpoint**: A private instance needs no login of its own.
 

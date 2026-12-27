@@ -29,6 +29,9 @@ declare module 'vue-router' {
     public?: boolean
     // admin routes are for administrators only.
     admin?: boolean
+    // builtInLogin routes are about signing in with ToneSmith itself. They do not exist while a login in front of the
+    // service replaces that.
+    builtInLogin?: boolean
     // a child route of the Settings layout with a settingsSection label is listed in the Settings navigation.
     settingsSection?: string
   }
@@ -64,11 +67,22 @@ export function createAppRouter(
     // loaded directly, not with the app. A value that may contain a dot goes into the query.
     routes: [
       { path: '/', name: 'home', component: StartPage },
-      { path: '/sign-in', name: 'sign-in', component: SignIn, meta: { public: true } },
+      {
+        path: '/sign-in',
+        name: 'sign-in',
+        component: SignIn,
+        meta: { public: true, builtInLogin: true },
+      },
       // Where a one-time link leads; its token is in the fragment, which no server sees.
-      { path: '/link', name: 'link-complete', component: LinkComplete, meta: { public: true } },
+      {
+        path: '/link',
+        name: 'link-complete',
+        component: LinkComplete,
+        meta: { public: true, builtInLogin: true },
+      },
       // Settings is a layout with a navigation of its sections. It opens on the account of whoever is signed in, and its
-      // administration on the users.
+      // administration on the users. The instance settings hold only the switch of password sign-in so far, so they
+      // belong to the built-in login.
       {
         path: '/settings',
         component: SettingsLayout,
@@ -84,19 +98,19 @@ export function createAppRouter(
             path: 'security',
             name: 'security',
             component: Security,
-            meta: { settingsSection: 'Security' },
+            meta: { builtInLogin: true, settingsSection: 'Security' },
           },
           {
             path: 'identities',
             name: 'identities',
             component: Identities,
-            meta: { settingsSection: 'Linked identities' },
+            meta: { builtInLogin: true, settingsSection: 'Linked identities' },
           },
           {
             path: 'sessions',
             name: 'sessions',
             component: Sessions,
-            meta: { settingsSection: 'Sessions' },
+            meta: { builtInLogin: true, settingsSection: 'Sessions' },
           },
           { path: 'admin', redirect: { name: 'admin-users' } },
           {
@@ -109,13 +123,13 @@ export function createAppRouter(
             path: 'admin/providers',
             name: 'admin-providers',
             component: IdentityProviders,
-            meta: { admin: true, settingsSection: 'Identity providers' },
+            meta: { admin: true, builtInLogin: true, settingsSection: 'Identity providers' },
           },
           {
             path: 'admin/instance',
             name: 'admin-instance',
             component: InstanceSettings,
-            meta: { admin: true, settingsSection: 'Instance settings' },
+            meta: { admin: true, builtInLogin: true, settingsSection: 'Instance settings' },
           },
           {
             path: 'admin/security-events',
@@ -159,6 +173,10 @@ export function createAppRouter(
 
       // There is nothing to sign in to; the page that the address names is what was wanted.
       return returnPath(router, to.query.redirect)
+    }
+
+    if (to.meta.builtInLogin && session.isExternal.value) {
+      return { name: 'home' }
     }
 
     if (to.meta.public) {

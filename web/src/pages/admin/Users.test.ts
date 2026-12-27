@@ -904,3 +904,38 @@ describe('users page, the authenticator app of an account', () => {
     expect(dialog.text()).toContain('Remove your own authenticator app under Security')
   })
 })
+
+describe('the Users page behind a login in front of the service', () => {
+  const external = () => meResponse({ is_admin: true, external_auth: true })
+
+  it('says where the users come from and offers no invites', async () => {
+    const { wrapper } = await opened({ me: external })
+
+    expect(wrapper.findAll('h4').map((h4) => h4.text())).toEqual(['Accounts'])
+    expect(wrapper.find('input[name="email"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('TONESMITH_EXTERNAL_AUTH_USERS')
+  })
+
+  it('offers to disable and to delete an account, and nothing of the built-in login', async () => {
+    const { wrapper, fetch } = await opened({
+      me: external,
+      others: [{ ...olive, has_authenticator: true, reset_link_expires_at: resetExpires }],
+    })
+    await wrapper.get('button[aria-label^="Manage Olive Other"]').trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.get('dialog[open]')
+    expect(
+      dialog.findAll('button:not([aria-label="Close"])').map((button) => button.text()),
+    ).toEqual(['Disable', 'Delete account'])
+    for (const word of ['uthenticator', 'eset link', 'sign in', 'Password']) {
+      expect(dialog.text()).not.toContain(word)
+    }
+
+    await press(dialog, 'Disable')
+    expect(wrapper.text()).toContain('They have no access until the account is enabled again.')
+    await press(dialog, 'Delete account')
+    expect(wrapper.text()).toContain('their next visit creates a new, empty account')
+    expect(requested(fetch).some((call) => call.includes('/auth/'))).toBe(false)
+  })
+})

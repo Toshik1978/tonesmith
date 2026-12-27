@@ -128,7 +128,8 @@ func TestLoadAppliesDefaults(t *testing.T) {
 	for _, name := range []string{
 		"LISTEN_ADDR", "METRICS_ADDR", "LOG_LEVEL", "TRUSTED_PROXIES", "SESSION_IDLE_TIMEOUT",
 		"SESSION_ABSOLUTE_TIMEOUT", "INVITE_TTL", "RESET_LINK_TTL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS",
-		"PASSWORD_CHECKS", "HSTS", "DEV",
+		"PASSWORD_CHECKS", "HSTS", "DEV", "EXTERNAL_AUTH", "EXTERNAL_AUTH_TEAM", "EXTERNAL_AUTH_AUDIENCE",
+		"EXTERNAL_AUTH_USERS",
 	} {
 		empty[name] = ""
 	}
@@ -158,6 +159,10 @@ func TestLoadParsesEveryVariable(t *testing.T) {
 		"DB_MAX_CONNS", "25",
 		"PASSWORD_CHECKS", "2",
 		"HSTS", "false",
+		"EXTERNAL_AUTH", "cloudflare-access",
+		"EXTERNAL_AUTH_TEAM", "example-team",
+		"EXTERNAL_AUTH_AUDIENCE", "0a1b2c",
+		"EXTERNAL_AUTH_USERS", "admin@example.com, Ops@example.com,user@example.com",
 	)
 
 	want := config.Config{
@@ -181,6 +186,10 @@ func TestLoadParsesEveryVariable(t *testing.T) {
 		PasswordChecks:         2,
 		Dev:                    true,
 		HSTS:                   false,
+		ExternalAuth:           config.ExternalAuthCloudflareAccess,
+		ExternalAuthTeam:       "example-team",
+		ExternalAuthAudience:   "0a1b2c",
+		ExternalAuthUsers:      []string{"admin@example.com", "ops@example.com", "user@example.com"},
 	}
 
 	if got := mustLoad(t, env); !reflect.DeepEqual(got, want) {
@@ -435,6 +444,59 @@ func TestLoadBounds(t *testing.T) {
 	}
 }
 
+// The external login replaces the built-in one, so a half-made configuration of it must not start.
+func TestLoadChecksTheExternalLogin(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		changes []string
+		want    string // the setting the error must name; empty means the load must succeed
+	}{
+		{"complete", nil, ""},
+		{"unknown kind", []string{"EXTERNAL_AUTH", "other"}, "EXTERNAL_AUTH must"},
+		{"no team", []string{"EXTERNAL_AUTH_TEAM", ""}, "EXTERNAL_AUTH_TEAM"},
+		{"team as an address", []string{"EXTERNAL_AUTH_TEAM", "team.cloudflareaccess.com"}, "EXTERNAL_AUTH_TEAM"},
+		{"team with a path", []string{"EXTERNAL_AUTH_TEAM", "evil.example.com/a"}, "EXTERNAL_AUTH_TEAM"},
+		{"no audience", []string{"EXTERNAL_AUTH_AUDIENCE", " "}, "EXTERNAL_AUTH_AUDIENCE"},
+		{"no users", []string{"EXTERNAL_AUTH_USERS", ""}, "EXTERNAL_AUTH_USERS"},
+		{
+			"a user that is no address",
+			[]string{"EXTERNAL_AUTH_USERS", "admin@example.com,x"},
+			"EXTERNAL_AUTH_USERS entry 2",
+		},
+		{
+			"an administrator who is not listed",
+			[]string{"EXTERNAL_AUTH_USERS", "user@example.com"},
+			"EXTERNAL_AUTH_USERS",
+		},
+		{"switched off, the rest left behind", []string{"EXTERNAL_AUTH", "", "EXTERNAL_AUTH_TEAM", ""}, ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := with(append([]string{
+				"EXTERNAL_AUTH", "cloudflare-access",
+				"EXTERNAL_AUTH_TEAM", "example-team",
+				"EXTERNAL_AUTH_AUDIENCE", "0a1b2c",
+				"EXTERNAL_AUTH_USERS", "ADMIN@example.com,user@example.com",
+			}, tc.changes...)...)
+
+			if tc.want == "" {
+				mustLoad(t, env)
+
+				return
+			}
+
+			if got := loadError(t, env); strings.Count(got, "\n") != 1 || !strings.Contains(got, tc.want) {
+				t.Errorf("error %q, want one problem that names %s", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestValidateReportsEveryProblemAtOnce(t *testing.T) {
 	t.Parallel()
 
@@ -460,7 +522,10 @@ func TestValidateReportsEveryProblemAtOnce(t *testing.T) {
 func TestConfigLeavesAddressesOutOfWhatItPrints(t *testing.T) {
 	t.Parallel()
 
-	cfg := mustLoad(t, with("ADMIN_EMAILS", "admin@example.com,ops@example.com"))
+	cfg := mustLoad(t, with(
+		"ADMIN_EMAILS", "admin@example.com,ops@example.com",
+		"EXTERNAL_AUTH_USERS", "admin@example.com,ops@example.com,user@example.com",
+	))
 
 	var jsonLog bytes.Buffer
 
@@ -474,6 +539,10 @@ func TestConfigLeavesAddressesOutOfWhatItPrints(t *testing.T) {
 
 	if !strings.Contains(jsonLog.String(), `"admin_emails":2`) {
 		t.Errorf("log %s, want the number of administrators", jsonLog.String())
+	}
+
+	if !strings.Contains(jsonLog.String(), `"external_auth_users":3`) {
+		t.Errorf("log %s, want the number of users of the external login", jsonLog.String())
 	}
 }
 

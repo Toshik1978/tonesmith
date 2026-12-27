@@ -133,3 +133,40 @@ describe('session', () => {
     expect(session.user.value).toBeNull()
   })
 })
+
+describe('session behind a login in front of the service', () => {
+  it('keeps the user on the page when the access ends, and opens again with the next answer', async () => {
+    let ended = false
+    const { client } = stubApi({
+      'GET /api/v1/me': () =>
+        ended ? new Response('', { status: 401 }) : meResponse({ external_auth: true }),
+    })
+    const session = createSession(client)
+    await session.ensureLoaded()
+    expect(session.isExternal.value).toBe(true)
+    expect(session.access.value).toBe('open')
+
+    ended = true
+    await session.refresh()
+
+    expect(session.access.value).toBe('ended')
+    expect(session.isSignedIn.value).toBe(true)
+
+    ended = false
+    await session.refresh()
+
+    expect(session.access.value).toBe('open')
+  })
+
+  it('stays deleted, whatever a request that was still running answers', async () => {
+    const { client } = stubApi({ 'GET /api/v1/me': () => meResponse({ external_auth: true }) })
+    const session = createSession(client)
+    await session.ensureLoaded()
+
+    session.markDeleted()
+    await client.GET('/api/v1/me')
+
+    expect(session.access.value).toBe('deleted')
+    expect(session.isSignedIn.value).toBe(false)
+  })
+})

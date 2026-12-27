@@ -217,9 +217,9 @@ func normalizeDisplayName(name string) (string, error) {
 	return normalized, nil
 }
 
-// invitedName returns the display name of the account of an invitee who was not asked for one, which they can change:
+// nameFor returns the display name of the new account of a person who was not asked for one, which they can change:
 // reported, when it can be one, and otherwise the part of email before the @.
-func invitedName(reported, email string) string {
+func nameFor(reported, email string) string {
 	if name, err := normalizeDisplayName(reported); err == nil {
 		return name
 	}

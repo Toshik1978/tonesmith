@@ -25,6 +25,7 @@ type Options = {
   signOut?: () => Response | Promise<Response>
   isAdmin?: boolean
   canSignInAgain?: boolean
+  external?: boolean
 }
 
 // topBar mounts the top bar on the start page. version and signOut are the answers to those requests; signedIn says
@@ -42,6 +43,7 @@ async function topBar(options: Options = {}) {
             is_admin: options.isAdmin ?? true,
             can_sign_in_again: options.canSignInAgain ?? true,
             has_password: options.canSignInAgain ?? true,
+            external_auth: options.external ?? false,
             ...(server.userId ? { id: server.userId } : {}),
           })
         : problem(401, 'unauthenticated'),
@@ -378,5 +380,17 @@ describe('account menu', () => {
     expect(router.currentRoute.value.path).toBe('/')
     expect(otherUser).not.toHaveBeenCalled()
     expect(messages()).toEqual([])
+  })
+})
+
+describe('the top bar behind a login in front of the service', () => {
+  it('offers no sign-out', async () => {
+    const { wrapper } = await topBar({ signedIn: true, external: true })
+    await wrapper.get('header button').trigger('click')
+
+    const menu = wrapper.get('[data-menu]')
+    expect(menu.text()).toContain('admin@example.com')
+    expect(menu.text()).toContain('Settings')
+    expect(menu.text()).not.toContain('Sign out')
   })
 })
