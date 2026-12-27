@@ -10,8 +10,10 @@ vars:
   IMAGE: tonesmith:local
   # Where release:snapshot writes the multi-architecture image (an OCI archive; the directory is not committed).
   SNAPSHOT_DIR: dist
+  # A tag name can hold shell syntax, such as $(...), and the commands below expand the version as it is, so only the
+  # characters of a version pass. The same goes for SONAR_VERSION.
   VERSION:
-    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+    sh: git describe --tags --always --dirty 2>/dev/null | grep -xE '[0-9A-Za-z.+-]+' || echo dev
   COMMIT:
     sh: git rev-parse --verify --quiet HEAD || echo unknown
   BUILD_TIME:
@@ -240,7 +242,7 @@ tasks:
     # the new code of the quality gate is what changed since the last release.
     vars:
       SONAR_VERSION:
-        sh: git describe --tags --abbrev=0 2>/dev/null || echo 0.0.0
+        sh: git describe --tags --abbrev=0 2>/dev/null | grep -xE '[0-9A-Za-z.+-]+' || echo 0.0.0
     preconditions:
       - sh: command -v sonar-scanner
         msg: "sonar-scanner is missing: it comes from .mise.toml (mise install)"
