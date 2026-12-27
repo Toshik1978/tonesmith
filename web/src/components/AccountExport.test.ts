@@ -81,7 +81,7 @@ describe('data export', () => {
 
     expect(wrapper.get('h4').text()).toBe('Export your data')
     expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
-      'your account, your active sessions, your settings and your security events',
+      'your account, your passkeys, your linked identities, your active sessions, your settings and your security events',
     )
     expect(wrapper.get('button').text()).toBe('Download my data')
     expect(wrapper.get('[role="status"]').text()).toBe('')
@@ -179,5 +179,13 @@ describe('data export', () => {
     expect(toasts.items.value.map((toast) => toast.message)).toEqual([
       'Your session has ended. Sign in again.',
     ])
+  })
+})
+
+describe('what the export is said to hold', () => {
+  it('names the passkeys and the linked identities', async () => {
+    const { wrapper } = await opened(archive)
+
+    expect(wrapper.text()).toContain('your passkeys, your linked identities')
   })
 })

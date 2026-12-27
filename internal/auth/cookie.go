@@ -10,13 +10,18 @@ const (
 	sessionCookieName = "tonesmith_session"
 	// startedSignInCookieName is the same of the cookie of a sign-in that waits for a code.
 	startedSignInCookieName = "tonesmith_sign_in"
+	// flowCookieName is the same of the cookie of a sign-in at an identity provider, and inviteCookieName of the cookie
+	// of an opened invite.
+	flowCookieName   = "tonesmith_oidc_flow"
+	inviteCookieName = "tonesmith_oidc_invite"
 	// hostPrefix makes browsers accept the cookie only when it is Secure, has Path=/ and no Domain, so it is sent
 	// only over HTTPS to this exact host.
 	hostPrefix = "__Host-"
 )
 
 // SessionCookie writes, clears and reads the cookie that carries the session token, or, under a name of its own, the
-// token of a sign-in that waits for a code ([NewStartedSignInCookie]). The browser keeps it from page scripts
+// token of a sign-in that waits for a code ([NewStartedSignInCookie]), the state of a sign-in at an identity provider
+// ([NewFlowCookie]) or the token of an opened invite ([NewInviteCookie]). The browser keeps it from page scripts
 // (HttpOnly) and sends it to this site only: SameSite=Lax, Path=/ and, in production, the __Host- prefix with Secure.
 // In DEV mode the prefix and Secure are dropped so the cookie works over plain http://localhost.
 type SessionCookie struct {
@@ -33,6 +38,18 @@ func NewSessionCookie(dev bool) SessionCookie {
 // or for DEV mode when dev is set. It is never read as a session.
 func NewStartedSignInCookie(dev bool) SessionCookie {
 	return SessionCookie{name: startedSignInCookieName, dev: dev}
+}
+
+// NewFlowCookie returns the cookie that binds a sign-in at an identity provider to the browser that started it, which
+// carries the state of that sign-in until it comes back. It is never read as a session.
+func NewFlowCookie(dev bool) SessionCookie {
+	return SessionCookie{name: flowCookieName, dev: dev}
+}
+
+// NewInviteCookie returns the cookie that holds the token of the invite a browser opened, with which that browser can
+// join through an identity provider. It is never read as a session.
+func NewInviteCookie(dev bool) SessionCookie {
+	return SessionCookie{name: inviteCookieName, dev: dev}
 }
 
 // Name returns the cookie name, for example __Host-tonesmith_session, or tonesmith_session in DEV mode.

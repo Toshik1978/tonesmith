@@ -19,6 +19,8 @@ const (
 	SignInMethodCode SignInMethod = "code"
 	// SignInMethodPasskey is a sign-in with a passkey.
 	SignInMethodPasskey SignInMethod = "passkey"
+	// SignInMethodOIDC is a sign-in, or an invite completed, through an OpenID Connect provider.
+	SignInMethodOIDC SignInMethod = "oidc"
 )
 
 const (
@@ -33,10 +35,13 @@ const (
 	// SignInBusy is a sign-in that was not checked, because so many passwords were being checked that it got no turn
 	// in time.
 	SignInBusy SignInOutcome = "busy"
-	// SignInRefused is a sign-in that was not looked at, because no sign-in was waiting for its code.
+	// SignInRefused is a sign-in that was not looked at, because no sign-in was waiting for its code or because
+	// password sign-in is off.
 	SignInRefused SignInOutcome = "refused"
 	// SignInFailed is a sign-in that the service could not complete, such as when the database failed.
 	SignInFailed SignInOutcome = "error"
+	// SignInProviderUnavailable is a sign-in whose identity provider could not be reached or used.
+	SignInProviderUnavailable SignInOutcome = "provider_unavailable"
 )
 
 // signInOutcomes are the outcomes each sign-in method can have, whose series start at zero.
@@ -44,11 +49,17 @@ const (
 //nolint:gochecknoglobals // A read-only lookup table.
 var signInOutcomes = map[SignInMethod][]SignInOutcome{
 	SignInMethodPassword: {
-		SignInSucceeded, SignInCodeRequired, SignInInvalidCredentials, SignInThrottled, SignInBusy, SignInFailed,
+		SignInSucceeded, SignInCodeRequired, SignInInvalidCredentials, SignInThrottled, SignInBusy, SignInRefused,
+		SignInFailed,
 	},
 	SignInMethodCode: {SignInSucceeded, SignInInvalidCredentials, SignInThrottled, SignInRefused, SignInFailed},
 	// A throttled one is a start that was refused.
 	SignInMethodPasskey: {SignInSucceeded, SignInInvalidCredentials, SignInThrottled, SignInFailed},
+	// A throttled one is a start that was refused.
+	SignInMethodOIDC: {
+		SignInSucceeded, SignInInvalidCredentials, SignInThrottled, SignInRefused, SignInProviderUnavailable,
+		SignInFailed,
+	},
 }
 
 // SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total). Its labels are fixed values,

@@ -7,10 +7,6 @@ DELETE FROM passkey_ceremonies WHERE id IN (
     FOR UPDATE SKIP LOCKED
 );
 
--- name: LockPasskeySignInSource :exec
--- LockPasskeySignInSource takes the transaction-scoped advisory lock (class, hash of source) that serialises the starts
--- of the sign-ins of one source, so that counting its open ceremonies and storing one more happen as one step.
-SELECT pg_advisory_xact_lock(sqlc.arg(class)::integer, hashtext(sqlc.arg(source)::text));
 
 -- name: CreatePasskeySignIn :execrows
 -- CreatePasskeySignIn stores the ceremony of a sign-in, unless max_open ceremonies of its source are open at the given

@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-import { returnPath } from './returnPath'
+import { keepReturnPath, keptReturnPath, returnPath } from './returnPath'
 
 const Page = defineComponent({ render: () => h('p', 'page') })
 
@@ -51,5 +51,35 @@ describe('the return address after signing in', () => {
     ['no page of the application', '/no/such/page'],
   ])('goes to the start page instead of %s', (_, wanted) => {
     expect(returnPath(router, wanted)).toBe('/')
+  })
+})
+
+// A sign-in through a provider leaves the application, and the contract has no return address for it.
+describe('the return address that is kept for the way through a provider', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    window.sessionStorage.clear()
+  })
+
+  it('is kept until anything but a path replaces it', () => {
+    expect(keptReturnPath()).toBeNull()
+
+    keepReturnPath('/notes')
+    expect(keptReturnPath()).toBe('/notes')
+
+    keepReturnPath(undefined)
+    expect(keptReturnPath()).toBeNull()
+  })
+
+  it('is given up where the browser has no storage', () => {
+    for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new DOMException('made up', 'SecurityError')
+      })
+    }
+
+    expect(() => keepReturnPath('/notes')).not.toThrow()
+    expect(() => keepReturnPath(undefined)).not.toThrow()
+    expect(keptReturnPath()).toBeNull()
   })
 })

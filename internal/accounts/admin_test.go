@@ -3,6 +3,7 @@ package accounts_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/config"
+	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/secrets"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
@@ -294,7 +296,7 @@ func TestAdministratorsCannotChangeTheirOwnAccountThisWay(t *testing.T) {
 	f.sessionFor(t, admin)
 	service := f.userAdmin()
 
-	_, _, linkErr := f.links.IssueResetLink(t.Context(), admin, admin, issuerClient())
+	_, _, linkErr := f.issueResetLink(t, admin, admin)
 
 	for action, err := range map[string]error{
 		"Disable":        service.Disable(t.Context(), admin, admin, issuerClient()),
@@ -1023,11 +1025,11 @@ func administrationChanges() map[string]accountChange {
 			t.Helper()
 
 			return func() error {
-				_, url, err := a.f.links.IssueResetLink(ctx, a.admin, a.user, issuerClient())
+				_, url, err := a.f.issueResetLink(t, a.admin, a.user)
 				_, token, _ := strings.Cut(url, "#")
 				registerIfAny(t, token)
 
-				return err //nolint:wrapcheck // compared by the test as it is
+				return err
 			}
 		}, refused: accounts.ErrUserNotFound},
 		"revoking its reset link": {prepare: plainly(func(a raceAccount) error {
@@ -1060,9 +1062,41 @@ func administrationChanges() map[string]accountChange {
 			},
 			refused: accounts.ErrUserNotFound, endsSession: true,
 		},
+		// It locks every account before it looks at the administrator's ways to sign in.
+		"turning password sign-in off": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			return a.turnPasswordSignInOff(t)
+		}},
 		"an administrator deleting it": {prepare: plainly(func(a raceAccount) error {
 			return a.f.userAdmin().Delete(ctx, a.admin, a.user, issuerClient())
 		}), refused: accounts.ErrUserNotFound, endsSession: true, deletes: true},
+	}
+}
+
+// turnPasswordSignInOff links the administrator to an identity provider, so that they can sign in without a password,
+// and returns what has them turn password sign-in off.
+func (a raceAccount) turnPasswordSignInOff(t *testing.T) func() error {
+	t.Helper()
+
+	provider := uuid.NewV7()
+	a.f.exec(t, "INSERT INTO identity_providers (id, slug, display_name, issuer, client_id, enabled, created_at, "+
+		"updated_at) VALUES ($1, 'switch', 'Switch', 'https://switch.example.com', 'tonesmith', true, $2, $2)",
+		provider, issuedAt())
+	a.f.exec(t, "INSERT INTO external_identities (id, user_id, provider_id, issuer, subject, linked_at) "+
+		"VALUES ($1, $2, $3, 'https://switch.example.com', 'admin', $4)",
+		uuid.NewV7(), a.admin, provider, issuedAt())
+
+	service := settings.NewService(settings.Config{
+		DB: store.NewDB(a.f.pool), Registry: settings.Default(), Clock: a.f.clock,
+		Guards: []settings.Guard{oidc.PasswordSignInGuard()},
+	})
+
+	return func() error {
+		_, err := service.Put(context.Background(), settings.Actor{UserID: a.admin, Admin: true},
+			settings.ScopeInstance, settings.PasswordSignInKey, json.RawMessage("false"))
+
+		return err //nolint:wrapcheck // compared by the test as it is
 	}
 }
 
@@ -1092,6 +1126,43 @@ func ownChanges() map[string]accountChange {
 
 			return a.passkeySignIn(t, a.f.passkeys(t))
 		}, refused: passkey.ErrRefused},
+		"signing in through a provider": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			provider := a.f.provider(t)
+			provider.link(t, a.user)
+
+			return provider.flow(t, oidc.StartInput{Intent: oidc.IntentSignIn})
+		}, refused: oidc.ErrSignInRefused},
+		"starting to link an identity": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			provider := a.f.provider(t)
+			input := oidc.StartInput{ProviderSlug: raceSlug, Intent: oidc.IntentLink, Session: a.signedIn(t)}
+
+			return func() error {
+				_, state, err := provider.flows.Start(context.Background(), input)
+				registerIfAny(t, state)
+
+				return err //nolint:wrapcheck // compared by the test as it is
+			}
+		}, refused: auth.ErrNoSession},
+		"linking an identity": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			provider := a.f.provider(t)
+
+			return provider.flow(t, oidc.StartInput{Intent: oidc.IntentLink, Session: a.signedIn(t)})
+		}, refused: auth.ErrNoSession},
+		"unlinking an identity": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			provider := a.f.provider(t)
+			id := provider.link(t, a.user)
+			session := *a.signedIn(t)
+
+			return func() error { return provider.flows.Unlink(ctx, session, id, issuerClient()) }
+		}, refused: auth.ErrNoSession},
 		"finishing a sign-in with a code": {prepare: func(t *testing.T, a raceAccount) func() error {
 			t.Helper()
 
@@ -1225,18 +1296,10 @@ func ownChanges() map[string]accountChange {
 func (f *fixture) authenticators(t *testing.T) *auth.Authenticators {
 	t.Helper()
 
-	encryptionKey := config.EncryptionKey{ID: "k1", Key: bytes.Repeat([]byte{7}, 32)}
-	testutil.RegisterEncryptionKeys(t, encryptionKey)
-
-	keyring, err := secrets.NewKeyring([]config.EncryptionKey{encryptionKey}, clock.RealRandom{})
-	if err != nil {
-		t.Fatalf("NewKeyring: %v", err)
-	}
-
 	return auth.NewAuthenticators(auth.AuthenticatorsConfig{
 		DB: store.NewDB(f.pool),
 		Settings: settings.NewService(settings.Config{
-			DB: store.NewDB(f.pool), Registry: settings.Default(), Keyring: keyring, Clock: f.clock,
+			DB: store.NewDB(f.pool), Registry: settings.Default(), Keyring: raceKeyring(t), Clock: f.clock,
 		}),
 		Clock:  f.clock,
 		Random: f.random,
@@ -1713,6 +1776,24 @@ func TestAChangeOfAnAccountLocksItsSessionsBeforeItsLinks(t *testing.T) {
 
 			return a.passkeyAddition(t, a.f.passkeys(t))
 		},
+		"linking an identity": func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			provider := a.f.provider(t)
+
+			return provider.flow(t, oidc.StartInput{Intent: oidc.IntentLink, Session: a.signedIn(t)})
+		},
+		"unlinking an identity": func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			provider := a.f.provider(t)
+			id := provider.link(t, a.user)
+			session := *a.signedIn(t)
+
+			return func() error {
+				return provider.flows.Unlink(context.Background(), session, id, issuerClient())
+			}
+		},
 		"removing a passkey": func(t *testing.T, a raceAccount) func() error {
 			t.Helper()
 
@@ -1762,6 +1843,7 @@ func TestAChangeOfAnAccountLocksItsSessionsBeforeItsLinks(t *testing.T) {
 				"the authenticator app": "SELECT 1 FROM authenticators WHERE user_id = $1 FOR UPDATE NOWAIT",
 				"the password":          "SELECT 1 FROM password_credentials WHERE user_id = $1 FOR UPDATE NOWAIT",
 				"the passkey":           "SELECT 1 FROM passkeys WHERE user_id = $1 FOR UPDATE NOWAIT",
+				"the identity":          "SELECT 1 FROM external_identities WHERE user_id = $1 FOR UPDATE NOWAIT",
 			} {
 				if _, err = f.pool.Exec(t.Context(), query, a.user); err != nil {
 					t.Errorf("%s is locked while the sessions are waited for: %v", what, err)
@@ -1807,4 +1889,19 @@ func TestListSaysWhichAccountsHaveAnAuthenticator(t *testing.T) {
 	if !maps.Equal(got, want) {
 		t.Errorf("accounts with an authenticator = %v, want %v", got, want)
 	}
+}
+
+// raceKeyring returns a keyring with one made-up key.
+func raceKeyring(t *testing.T) *secrets.Keyring {
+	t.Helper()
+
+	encryptionKey := config.EncryptionKey{ID: "k1", Key: bytes.Repeat([]byte{7}, 32)}
+	testutil.RegisterEncryptionKeys(t, encryptionKey)
+
+	keyring, err := secrets.NewKeyring([]config.EncryptionKey{encryptionKey}, clock.RealRandom{})
+	if err != nil {
+		t.Fatalf("NewKeyring: %v", err)
+	}
+
+	return keyring
 }

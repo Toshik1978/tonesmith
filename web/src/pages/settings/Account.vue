@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, onMounted, ref, useId } from 'vue'
 
 import { useApi } from '../../api/client'
 import { passwordHint } from '../../api/passwordRules'
 import { fieldErrors } from '../../api/problems'
 import AccountDeletion from '../../components/AccountDeletion.vue'
 import AccountExport from '../../components/AccountExport.vue'
+import LoadFailure from '../../components/LoadFailure.vue'
+import LoadingMessage from '../../components/LoadingMessage.vue'
 import SignInAgain from '../../components/SignInAgain.vue'
 import { focusAfterAction, focusRefused } from '../../composables/focusAfterAction'
 import { ask, reasonOf, type PageAnswer } from '../../composables/pageRequest'
 import { useGoneRefusal } from '../../composables/useGoneRefusal'
 import { useSession } from '../../composables/useSession'
+import { useRetryLoad } from '../../composables/useRetryLoad'
 import { useSessionEnded } from '../../composables/useSessionEnded'
+import { useSignInProviders } from '../../composables/useSignInProviders'
 import { useToasts } from '../../composables/useToasts'
 import { vUnavailable } from '../../directives/unavailable'
 
@@ -87,7 +91,11 @@ async function refuseName(answer: PageAnswer<unknown>) {
   )
 }
 
-// The password. A user who has none sets one without a current password.
+// The password. A user who has none sets one without a current password. While password sign-in is off none is set or
+// changed, and the one the user has is kept.
+const { status: optionsStatus, passwordSignIn, load: loadOptions } = useSignInProviders()
+const optionsRetry = useRetryLoad(loadOptions, () => heading.value)
+onMounted(loadOptions)
 const hasPassword = computed(() => session.user.value?.has_password === true)
 const currentPassword = ref('')
 const newPassword = ref('')
@@ -136,6 +144,7 @@ async function changePassword() {
     await refusePassword(answer, id)
   }
   changingPassword.value = false
+  // The button goes with the form when password sign-in is off.
   await focusAfterAction(
     () => passwordButton.value,
     () => heading.value,
@@ -154,6 +163,13 @@ function holdsPassword(id: string | undefined) {
 async function refusePassword(answer: PageAnswer<unknown>, id: string | undefined) {
   if (answer.error?.code === 'reconfirmation_required') {
     needsSignIn.value = true
+
+    return
+  }
+  if (answer.error?.code === 'password_sign_in_off') {
+    currentPassword.value = newPassword.value = ''
+    toasts.error(`Your password is not changed. ${reasonOf(answer)}`)
+    await loadOptions()
 
     return
   }
@@ -235,7 +251,22 @@ async function refusePassword(answer: PageAnswer<unknown>, id: string | undefine
         </div>
       </form>
 
+      <LoadingMessage v-if="optionsStatus === 'loading'" text="Loading the password settings…" />
+      <LoadFailure
+        v-else-if="optionsStatus === 'failed'"
+        message="The password settings could not be loaded."
+        :busy="optionsRetry.retrying.value"
+        @retry="optionsRetry.retry"
+      />
+      <div v-else-if="!passwordSignIn" class="flex flex-col gap-4">
+        <h4 class="font-semibold">Password</h4>
+        <p>
+          Password sign-in is turned off on this instance, so a password cannot be set or changed.
+          {{ hasPassword ? 'Yours is kept for when it is turned on again.' : '' }}
+        </p>
+      </div>
       <form
+        v-else
         ref="passwordForm"
         aria-labelledby="password-heading"
         class="flex flex-col gap-4"

@@ -1012,6 +1012,7 @@ func TestRunServesTheAccountOperations(t *testing.T) {
 	}
 
 	checkPasskeys(t, r)
+	checkProviders(t, r, cfg.PublicURL, resp.Cookies())
 
 	_, body = testutil.Fetch(t, http.MethodGet, "http://"+r.app.MetricsAddr()+"/metrics")
 	if !strings.Contains(body, `auth_sign_in_total{method="password",outcome="success"} 1`) {
@@ -1030,6 +1031,34 @@ func checkPasskeys(t *testing.T, r *running) {
 	resp, body := sendJSON(t, r, http.MethodPost, "/api/v1/auth/passkey/start", nil, nil)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"rpId":"`+publicHost+`"`) {
 		t.Errorf("starting a sign-in with a passkey = %d %s, want 200 for the host", resp.StatusCode, body)
+	}
+}
+
+// checkProviders checks that signing in through identity providers is wired: an instance without a provider lists none,
+// the start of a sign-in at an unknown one leads back to the sign-in page, and a provider that the administrator of
+// cookies adds gets a redirect address at publicURL.
+func checkProviders(t *testing.T, r *running, publicURL string, cookies []*http.Cookie) {
+	t.Helper()
+
+	resp, body := sendJSON(t, r, http.MethodGet, "/api/v1/auth/providers", nil, nil)
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(body) != "[]" {
+		t.Errorf("GET /auth/providers = %d %s, want 200 with no provider", resp.StatusCode, body)
+	}
+
+	// The client follows the redirect to the sign-in page, which a test instance without the web app does not have.
+	resp, _ = sendJSON(t, r, http.MethodGet, "/auth/oidc/unknown/start?intent=signin", nil, nil)
+	if got := resp.Request.URL.RequestURI(); got != "/sign-in?error=provider_not_found" {
+		t.Errorf("starting at an unknown provider led to %s", got)
+	}
+
+	resp, body = sendJSON(t, r, http.MethodPost, "/api/v1/admin/identity-providers", map[string]any{
+		"slug": "corp", "display_name": "Corp ID", "issuer": "https://login.example.com", "client_id": "tonesmith",
+		"enabled": false,
+	}, cookies)
+
+	want := `"redirect_uri":"` + publicURL + `/auth/oidc/corp/callback"`
+	if resp.StatusCode != http.StatusCreated || !strings.Contains(body, want) {
+		t.Errorf("adding a provider = %d %s, want 201 with %s", resp.StatusCode, body, want)
 	}
 }
 
@@ -1063,7 +1092,7 @@ func sendJSON(
 	t *testing.T,
 	r *running,
 	method, path string,
-	body map[string]string,
+	body any,
 	cookies []*http.Cookie,
 ) (*http.Response, string) {
 	t.Helper()

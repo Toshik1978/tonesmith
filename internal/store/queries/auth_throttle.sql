@@ -51,6 +51,11 @@ RETURNING bucket, failures, window_started_at, blocked_until;
 -- keys of several buckets in ascending order, so transactions never wait on each other in a cycle.
 SELECT pg_advisory_xact_lock(sqlc.arg(class)::integer, sqlc.arg(key)::integer);
 
+-- name: LockSource :exec
+-- LockSource takes the transaction-scoped advisory lock (class, hash of source) that serialises the starts of one kind
+-- by one source, so that counting what it has open and storing one more happen as one step.
+SELECT pg_advisory_xact_lock(sqlc.arg(class)::integer, hashtext(sqlc.arg(source)::text));
+
 -- name: GetAuthThrottles :many
 -- GetAuthThrottles returns the rows of the given buckets that exist, locked against concurrent changes until the
 -- transaction ends.

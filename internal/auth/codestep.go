@@ -105,9 +105,10 @@ func (s *Sessions) StartCodeStepIn(ctx context.Context, tx store.Tx, userID uuid
 // A code is throttled like a password: it counts against the account and the source before it is checked. A wrong one
 // stays counted, is recorded as sign_in_failed and returns [ErrWrongCode]; while the account or the source is blocked
 // it returns a [*ThrottledError]. The sign-in goes on waiting after both. It returns [ErrSignInExpired], counting and
-// recording nothing, when none is waiting. Any other error says that the attempt was not decided, as in
-// [PasswordSignIn.SignIn]. Once the attempt is counted, it no longer ends with ctx: a client that hangs up must not
-// thereby keep a wrong code off the record.
+// recording nothing, when none is waiting. While password sign-in is off the step of a sign-in started before is
+// refused with [ErrPasswordSignInOff], its code unchecked and uncounted. Any other error says that the attempt was not
+// decided, as in [PasswordSignIn.SignIn]. Once the attempt is counted, it no longer ends with ctx: a client that hangs
+// up must not thereby keep a wrong code off the record.
 func (s *PasswordSignIn) FinishWithCode(ctx context.Context, input CodeSignInInput) (CodeSignInResult, error) {
 	started, err := dbq.New(s.db).GetStartedSignIn(ctx, dbq.GetStartedSignInParams{
 		TokenHash: hashToken(input.Token), Now: s.clock.Now(),
@@ -124,7 +125,7 @@ func (s *PasswordSignIn) FinishWithCode(ctx context.Context, input CodeSignInInp
 		account: signInAccount{userID: started.UserID}, email: NormalizeEmail(started.Email), ip: input.Client.IP,
 	}
 
-	reservation, err := s.admit(ctx, attempt)
+	reservation, err := s.admitWhileOn(ctx, attempt)
 	if err != nil {
 		return CodeSignInResult{}, err
 	}
@@ -143,6 +144,8 @@ func (s *PasswordSignIn) FinishWithCode(ctx context.Context, input CodeSignInInp
 		}
 
 		return CodeSignInResult{}, ErrWrongCode
+	case errors.Is(err, ErrPasswordSignInOff):
+		return CodeSignInResult{}, takeBack(ctx, s.throttle, reservation, s.refuseOff(ctx, attempt))
 	case errors.Is(err, errCommit):
 		return CodeSignInResult{}, err
 	default:
@@ -206,6 +209,11 @@ func (s *PasswordSignIn) claimStartedSignIn(ctx context.Context, tx store.Tx, st
 
 	if err != nil {
 		return err
+	}
+
+	// Asked under the lock of the user, which turning password sign-in off takes too.
+	if off := RequirePasswordSignIn(ctx, tx); off != nil {
+		return off
 	}
 
 	// Of two requests that finish one sign-in, the later one finds it gone.

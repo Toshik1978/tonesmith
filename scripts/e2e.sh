@@ -10,6 +10,10 @@
 # development data stays untouched. The service runs in DEV mode on plain http://localhost, with
 # made-up administrators on example.com and a throwaway encryption key that every run generates and never writes
 # anywhere; the tests read its configuration from the environment.
+#
+# Next to the service the script runs an identity provider for tests only (internal/testutil/fakeoidc/provider), which it
+# builds with the Go toolchain and stops at exit. Its certificate is made for the run, and only the service is told to
+# trust it (SSL_CERT_FILE).
 # Environment:
 #   TONESMITH_DB_PORT   host port of the development database (default 5434, as in compose.dev.yaml)
 #   E2E_READY_TIMEOUT    seconds the service gets to become ready (default 30)
@@ -31,6 +35,10 @@ e2e_database="tonesmith_e2e_$$"
 work="$(mktemp -d)"
 server_log="${work}/server.log"
 server_pid=""
+provider_log="${work}/provider.log"
+provider_certificate="${work}/provider.pem"
+provider_details="${work}/provider.json"
+provider_pid=""
 database_created=false
 
 die() {
@@ -53,6 +61,10 @@ cleanup() {
 	if [[ -n "$server_pid" ]]; then
 		kill "$server_pid" 2>/dev/null || true
 		wait "$server_pid" 2>/dev/null || true
+	fi
+	if [[ -n "$provider_pid" ]]; then
+		kill "$provider_pid" 2>/dev/null || true
+		wait "$provider_pid" 2>/dev/null || true
 	fi
 	if [[ "$database_created" == true ]]; then
 		psql "DROP DATABASE IF EXISTS ${e2e_database} WITH (FORCE)" >/dev/null 2>&1 || true
@@ -97,9 +109,23 @@ export TONESMITH_METRICS_ADDR="127.0.0.1:${metrics_port}"
 # make in the scratch directory.
 export TONESMITH_E2E_BINARY="$binary"
 export TONESMITH_E2E_SESSION="${work}/session.json"
+(cd "$repo" && go build -o "${work}/provider" ./internal/testutil/fakeoidc/provider) ||
+	die "could not build the identity provider of the tests"
+"${work}/provider" -certificate "$provider_certificate" -details "$provider_details" >"$provider_log" 2>&1 &
+provider_pid=$!
+SECONDS=0
+until [[ -s "$provider_details" ]]; do
+	if ! kill -0 "$provider_pid" 2>/dev/null || ((SECONDS >= ready_timeout)); then
+		cat "$provider_log" >&2 || true
+		die "the identity provider of the tests did not start"
+	fi
+	sleep 0.1
+done
+# The tests add the provider to the service and choose who signs in there.
+export TONESMITH_E2E_PROVIDER="$provider_details"
 # The service runs in the scratch directory, not in the repository: it reads a .env file from its working directory,
 # and the .env of a developer must not change the settings of the run.
-(cd "$work" && exec "$binary" serve) >"$server_log" 2>&1 &
+(cd "$work" && SSL_CERT_FILE="$provider_certificate" exec "$binary" serve) >"$server_log" 2>&1 &
 server_pid=$!
 
 SECONDS=0

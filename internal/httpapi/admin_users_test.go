@@ -436,6 +436,35 @@ func adminOperations() map[string]adminOperation {
 			return request(http.MethodPost, invitesPath, `{"email":"eve@example.com"}`)(c)
 		}},
 		"adminRemoveAuthenticator": onUser(http.MethodDelete, "/authenticator", ""),
+		"adminListProviders": {send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodGet, providersPath, "")(c)
+		}},
+		"adminCreateProvider": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodPost, providersPath, `{"slug":"eve","display_name":"Eve",`+
+				`"issuer":"https://eve.example.com","client_id":"eve","enabled":true}`)(c)
+		}},
+		"adminPutProvider": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodPut, providersPath+"/"+unknownID,
+				`{"slug":"eve","display_name":"Eve","client_id":"eve","enabled":true}`)(c)
+		}},
+		"adminDeleteProvider": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodDelete, providersPath+"/"+unknownID, "")(c)
+		}},
+		"adminListSettings": {send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodGet, adminSettingsPath, "")(c)
+		}},
+		"adminPutSettings": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodPut, adminSettingsPath, `{"changes":[{"key":"site.title","value":"Eve"}]}`)(c)
+		}},
+		"adminPutSetting": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodPut, adminSettingsPath+"/site.title", `{"value":"Eve"}`)(c)
+		}},
+		"adminDeleteSetting": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodDelete, adminSettingsPath+"/site.title", "")(c)
+		}},
+		"adminGetPasswordSignIn": {send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodGet, passwordSignInPath, "")(c)
+		}},
 		"adminRevokeInvite": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, id string) *http.Request {
 			return request(http.MethodDelete, invitesPath+"/"+id, "")(c)
 		}},
@@ -453,6 +482,8 @@ func (a *administration) state(t *testing.T) string {
 		(SELECT string_agg(concat_ws('/', id, used_at, revoked_at), ',' ORDER BY id) FROM one_time_links),
 		(SELECT string_agg(id::text, ',' ORDER BY id) FROM sessions),
 		(SELECT string_agg(user_id::text, ',' ORDER BY user_id) FROM authenticators),
+		(SELECT string_agg(slug, ',' ORDER BY slug) FROM identity_providers),
+		(SELECT string_agg(concat_ws('/', key, value), ',' ORDER BY key) FROM settings),
 		(SELECT count(*) FROM security_events))`).Scan(&state)
 	if err != nil {
 		t.Fatalf("reading the state: %v", err)
@@ -626,4 +657,39 @@ func TestTheUserListSaysHowEachUserCanSignIn(t *testing.T) {
 	if got := methods(); !reflect.DeepEqual(got, want) {
 		t.Errorf("sign_in_methods while password sign-in is off = %v, want %v", got, want)
 	}
+}
+
+// A linked identity is a way to sign in while its provider is enabled, and the list names neither the provider nor the
+// identity.
+func TestTheUserListNamesAProviderAsAWayToSignIn(t *testing.T) {
+	t.Parallel()
+
+	a := newAdministration(t)
+	a.f.exec(t, `INSERT INTO identity_providers
+		(id, slug, display_name, issuer, client_id, scopes, enabled, created_at, updated_at)
+		VALUES ($1, 'corp', 'Name Of A Provider', 'https://login.example.com', 'tonesmith', '{openid}', true,
+			$2, $2)`, uuid.NewV7(), a.f.clock.Now())
+	a.f.exec(t, `INSERT INTO external_identities (id, user_id, provider_id, issuer, subject, linked_at)
+		SELECT $1, $2, id, issuer, 'subject-of-ada', $3 FROM identity_providers`,
+		uuid.NewV7(), a.adminID, a.f.clock.Now())
+
+	wantMethods := func(want ...any) {
+		t.Helper()
+
+		list, body := a.list(t)
+		if got := list.Users[0]["sign_in_methods"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("sign_in_methods = %v, want %v", got, want)
+		}
+
+		for _, hidden := range []string{"Name Of A Provider", "subject-of-ada", "corp"} {
+			if strings.Contains(body, hidden) {
+				t.Errorf("the list holds %q: %s", hidden, body)
+			}
+		}
+	}
+
+	wantMethods("password", "provider")
+
+	a.f.exec(t, "UPDATE identity_providers SET enabled = false")
+	wantMethods("password")
 }

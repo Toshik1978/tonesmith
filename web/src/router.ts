@@ -4,14 +4,18 @@ import {
   type RouteLocationNormalized,
   type RouteLocationRaw,
   type RouterHistory,
+  START_LOCATION,
 } from 'vue-router'
 
-import { returnPath } from './composables/returnPath'
+import { keepReturnPath, keptReturnPath, returnPath } from './composables/returnPath'
 import { appSession, type Session } from './composables/useSession'
+import IdentityProviders from './pages/admin/IdentityProviders.vue'
+import InstanceSettings from './pages/admin/InstanceSettings.vue'
 import Users from './pages/admin/Users.vue'
 import LinkComplete from './pages/LinkComplete.vue'
 import NotFound from './pages/NotFound.vue'
 import Account from './pages/settings/Account.vue'
+import Identities from './pages/settings/Identities.vue'
 import Security from './pages/settings/Security.vue'
 import Sessions from './pages/settings/Sessions.vue'
 import SettingsLayout from './pages/settings/SettingsLayout.vue'
@@ -35,6 +39,16 @@ function toSignIn(to: RouteLocationNormalized): RouteLocationRaw {
   return to.fullPath === '/'
     ? { name: 'sign-in' }
     : { name: 'sign-in', query: { redirect: to.fullPath } }
+}
+
+// takeReturnPath returns the address that the sign-in page kept, or null, and forgets it.
+function takeReturnPath(): string | null {
+  const kept = keptReturnPath()
+  if (kept !== null) {
+    keepReturnPath(undefined)
+  }
+
+  return kept
 }
 
 // createAppRouter returns the application's router. Every route needs a signed-in user unless it is public, and a route
@@ -72,6 +86,12 @@ export function createAppRouter(
             meta: { settingsSection: 'Security' },
           },
           {
+            path: 'identities',
+            name: 'identities',
+            component: Identities,
+            meta: { settingsSection: 'Linked identities' },
+          },
+          {
             path: 'sessions',
             name: 'sessions',
             component: Sessions,
@@ -83,6 +103,18 @@ export function createAppRouter(
             name: 'admin-users',
             component: Users,
             meta: { admin: true, settingsSection: 'Users' },
+          },
+          {
+            path: 'admin/providers',
+            name: 'admin-providers',
+            component: IdentityProviders,
+            meta: { admin: true, settingsSection: 'Identity providers' },
+          },
+          {
+            path: 'admin/instance',
+            name: 'admin-instance',
+            component: InstanceSettings,
+            meta: { admin: true, settingsSection: 'Instance settings' },
           },
         ],
       },
@@ -103,10 +135,21 @@ export function createAppRouter(
     ],
   })
 
-  router.beforeEach(async (to) => {
+  router.beforeEach(async (to, from) => {
     await session.ensureLoaded()
 
+    // The return address that the sign-in page kept is for the visitor who was sent there. Whatever page a signed-in
+    // user opens first, it is used or forgotten here, so that it does not lead the next one who uses this tab.
+    const kept = session.isSignedIn.value ? takeReturnPath() : null
+
     if (to.name === 'sign-in' && session.isSignedIn.value) {
+      // The server sends a link of an identity that failed here, with the code of what went wrong; the user is told on
+      // the page of their identities.
+      const { error } = to.query
+      if (typeof error === 'string') {
+        return { name: 'identities', query: { error } }
+      }
+
       // There is nothing to sign in to; the page that the address names is what was wanted.
       return returnPath(router, to.query.redirect)
     }
@@ -116,6 +159,15 @@ export function createAppRouter(
     }
     if (!session.isSignedIn.value) {
       return toSignIn(to)
+    }
+
+    // The service ends every sign-in through a provider on the start page, which loads the application anew. The
+    // visitor goes on to the page they signed in for, if the sign-in page kept one.
+    if (from === START_LOCATION && to.name === 'home' && kept !== null) {
+      const path = returnPath(router, kept)
+      if (path !== '/') {
+        return path
+      }
     }
 
     // The server refuses the requests of such a page too; there is nothing on it to show.

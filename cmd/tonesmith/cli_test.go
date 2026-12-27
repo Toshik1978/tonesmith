@@ -36,6 +36,7 @@ func TestOnlyTheCommandsThatNeedSettingsLoadThem(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
+		"tonesmith admin enable-password-sign-in",
 		"tonesmith admin remove-authenticator",
 		"tonesmith admin reset-link",
 		"tonesmith admin setup-link",
@@ -144,7 +145,7 @@ func TestHelpForACommandNamesItsOperations(t *testing.T) {
 			t.Errorf("%q: exit code %d, stderr %q; want 0 and nothing", args, code, stderr)
 		}
 
-		for _, want := range []string{"reset-link", "setup-link"} {
+		for _, want := range []string{"enable-password-sign-in", "reset-link", "setup-link"} {
 			if !strings.Contains(stdout, want) {
 				t.Errorf("%q does not name %s:\n%s", args, want, stdout)
 			}
@@ -169,6 +170,7 @@ func TestHelpNeverReadsTheEnvironment(t *testing.T) {
 		{"admin", "--help"},
 		{"admin", "setup-link", "-h"},
 		{"admin", "reset-link", "-h"},
+		{"admin", "enable-password-sign-in", "-h"},
 	} {
 		code, stdout, stderr := executeWith(t, buildinfo.Info{}, malformed, args...)
 

@@ -15,14 +15,16 @@ import RecentSignInHint from '../RecentSignInHint.vue'
 import SignInAgain from '../SignInAgain.vue'
 
 // PasswordRemoval removes the password of a user who has another way to sign in. The question names what goes with it.
-const { removable, available, authenticator, reload } = defineProps<{
+const { removable, available, authenticator, passwordSignIn, reload } = defineProps<{
   // removable is whether the server says that another way to sign in remains without the password.
   removable: boolean
-  // available is whether the instance can have passkeys. Without that, those the user has sign nobody in.
+  // available is whether the instance can have passkeys, which the page suggests only then.
   available: boolean
   // authenticator is whether an app is set up, which goes with the password. The page knows it anew after each change,
   // which the signed-in user in memory does not.
   authenticator: boolean
+  // passwordSignIn is whether password sign-in is on, null while that is not known.
+  passwordSignIn: boolean | null
   // reload has the page ask the server again how the account is protected.
   reload: () => Promise<void>
 }>()
@@ -91,16 +93,41 @@ async function remove() {
     <SignInAgain v-if="tooOld" action="Removing the password" next="remove it" />
     <p v-if="failure" role="alert" class="alert alert-error">{{ failure }}</p>
 
-    <p v-if="!hasPassword">Your account has no password. You can set one under Account.</p>
-    <p v-else-if="!available">
-      This instance cannot use passkeys, so your password is your only way to sign in and cannot be
-      removed.
+    <p v-if="!hasPassword && passwordSignIn">
+      Your account has no password. You can set one under Account.
+    </p>
+    <p v-else-if="!hasPassword && passwordSignIn === false">
+      Your account has no password. Password sign-in is turned off on this instance, so none can be
+      set.
+    </p>
+    <p v-else-if="!hasPassword">Your account has no password.</p>
+    <p v-else-if="!removable && passwordSignIn && available">
+      Without your password nothing could sign you in, so it cannot be removed. Add a passkey or
+      link an identity first.
+    </p>
+    <p v-else-if="!removable && passwordSignIn">
+      Without your password nothing could sign you in, so it cannot be removed. Link an identity
+      first.
     </p>
     <p v-else-if="!removable">
-      Your password is your only way to sign in, so it cannot be removed. Add a passkey first.
+      {{
+        passwordSignIn === false
+          ? 'Password sign-in is turned off on this instance. Your password is kept. It'
+          : 'Your password'
+      }}
+      cannot be removed while you have no passkey or linked identity that signs you in.
+      {{ available ? 'Add a passkey or link an identity first.' : 'Link an identity first.' }}
     </p>
     <template v-else>
-      <p>Without a password, only your passkeys sign you in. You can set a password again later.</p>
+      <p v-if="passwordSignIn">
+        Without a password, only your passkeys and linked identities sign you in. You can set a
+        password again later.
+      </p>
+      <p v-else-if="passwordSignIn === false">
+        Password sign-in is turned off on this instance, so your password signs you in nowhere now.
+        Only your passkeys and linked identities sign you in.
+      </p>
+      <p v-else>Without a password, only your passkeys and linked identities sign you in.</p>
       <RecentSignInHint action="Removing the password" />
       <div>
         <button
@@ -122,9 +149,10 @@ async function remove() {
       @confirm="remove"
     >
       <p v-if="authenticator">Your authenticator app and its recovery codes go with it.</p>
-      <p>Your other sessions end. You then sign in with a passkey.</p>
+      <p>Your other sessions end. You then sign in with a passkey or a linked identity.</p>
       <p v-if="!supported">
-        This browser cannot use passkeys: after signing out you could not sign in here again.
+        This browser cannot use passkeys: after signing out you could not sign in here again, unless
+        you have linked an identity.
       </p>
     </ConfirmDialog>
   </section>

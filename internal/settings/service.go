@@ -24,6 +24,8 @@ var (
 	// ErrForbidden is returned when the actor may not read or change the settings of the scope: instance settings
 	// are for administrators only, and user settings need a signed-in user.
 	ErrForbidden = errors.New("settings: not allowed")
+	// ErrUnguarded refuses a change that needs the [Guard] of its setting by a service that was built without one.
+	ErrUnguarded = errors.New("settings: the setting has no guard to judge the change")
 )
 
 // Actor is the signed-in user on whose behalf settings are read or changed.
@@ -35,7 +37,13 @@ type Actor struct {
 	// IP is the client address the user acts from, as the caller resolved it, which the security event of a change of
 	// an instance setting records; the zero Addr when unknown.
 	IP netip.Addr
+	// Operator says that the change comes from the operator at the command line.
+	Operator bool
 }
+
+// OperatorActor is the operator at the command line: no user, who may change the instance settings and nobody's own,
+// and whose changes are recorded without an actor. Only a command of the operator may use it.
+func OperatorActor() Actor { return Actor{Operator: true} }
 
 // View is a setting as an interface may show it. A secret's view never carries its value, only whether one is
 // stored and when it was last changed.
@@ -86,8 +94,9 @@ type Config struct {
 // default. Plain values are validated against their declaration and stored as JSON. Secrets are encrypted, bound to
 // their row ([secrets.Binding]), and are never part of a [View]. Instance settings are for administrators only, and
 // each change of one records an instance_setting_changed security event, in the same transaction, naming the key and
-// never the value. A setting with a [Guard] changes only when its guard allows it, and its [Effect] follows each
-// change that was stored, in the same transaction. User settings are always the acting user's own. The service never
+// never the value. A setting with a [Guard] changes only when its guard allows it, one that its declaration calls
+// guarded leaves its default through no service without a guard, and its [Effect] follows each change that was stored,
+// in the same transaction. User settings are always the acting user's own. The service never
 // logs a value. It is safe for concurrent use.
 type Service struct {
 	db       *store.DB
@@ -589,6 +598,8 @@ func ownerOf(scope Scope, owner uuid.UUID, key string) (uuid.UUID, error) {
 // instance settings, which only administrators may touch, and the actor for user settings.
 func authorize(actor Actor, scope Scope) (uuid.UUID, error) {
 	switch {
+	case actor.Operator && scope == ScopeInstance:
+		return uuid.Nil(), nil
 	case actor.UserID == uuid.Nil():
 		return uuid.Nil(), fmt.Errorf("%w: no signed-in user", ErrForbidden)
 	case scope == ScopeInstance && !actor.Admin:
@@ -762,4 +773,18 @@ func binding(scope string, owner *uuid.UUID, key string) secrets.Binding {
 	}
 
 	return bound
+}
+
+// PasswordSignIn reports whether password sign-in is on, read in db, a pool or a transaction: the stored value of
+// [PasswordSignInKey], or its default, on. It is for those who have no [Service], which needs nothing else of one.
+func PasswordSignIn(ctx context.Context, db dbq.DBTX) (bool, error) {
+	row, err := getSetting(ctx, dbq.New(db), ScopeInstance, uuid.Nil(), PasswordSignInKey)
+	if err != nil {
+		return false, err
+	}
+
+	// Read as every view of a setting is, so that this and [Service.BooleanIn] cannot disagree.
+	on, ok := view(passwordSignInDeclaration(), PasswordSignInKey, row).Value.(bool)
+
+	return on || !ok, nil
 }

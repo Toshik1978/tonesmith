@@ -280,6 +280,8 @@ func TestAdminUsageErrorsExitWithCode2(t *testing.T) {
 		"extra argument":      {"setup-link", "--email", "admin@example.com", "extra"},
 		"unknown flag":        {"setup-link", "--email", "admin@example.com", "--bogus"},
 		"reset without email": {"reset-link"},
+		"enable extra":        {"enable-password-sign-in", "extra"},
+		"enable with email":   {"enable-password-sign-in", "--email", "member@example.com"},
 		"remove no email":     {"remove-authenticator"},
 		"remove empty email":  {"remove-authenticator", "--email", ""},
 		"remove extra":        {"remove-authenticator", "--email", "member@example.com", "extra"},

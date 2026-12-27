@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
+	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
@@ -138,6 +140,13 @@ func (f *accountsFixture) harnessWith(t *testing.T, adjust func(*httpapi.Options
 			DB: store.NewDB(f.pool), Settings: settingsService, Clock: f.clock,
 		})
 		opts.Passkeys = f.passkeys(t, publicURL)
+		opts.Providers = oidc.NewProviders(oidc.ProvidersConfig{
+			DB: store.NewDB(f.pool), Settings: settingsService, PublicURL: publicURL, Clock: f.clock,
+		})
+		opts.Flows = oidc.NewFlows(oidc.FlowsConfig{
+			DB: store.NewDB(f.pool), Providers: opts.Providers, Settings: settingsService, Sessions: f.sessions,
+			Links: opts.Links, Clock: f.clock, Random: clock.RealRandom{},
+		})
 
 		if adjust != nil {
 			adjust(opts)
@@ -711,6 +720,24 @@ func TestCompleteLinkIsRefusedInABrowserThatIsSignedIn(t *testing.T) {
 	wantStatus(t, completeLink(browser(t, h), token, "Grace Hopper", goodPassword), http.StatusNoContent)
 }
 
+// issuing returns admin with a new session to issue links from, or the operator for [uuid.Nil].
+func (f *accountsFixture) issuing(t *testing.T, admin uuid.UUID) accounts.Issuer {
+	t.Helper()
+
+	if admin == uuid.Nil() {
+		return accounts.Issuer{}
+	}
+
+	session, token, err := f.sessions.Create(context.Background(), admin, auth.ClientInfo{})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	testutil.RegisterSecret(t, token)
+
+	return accounts.Issuer{UserID: admin, SessionID: session.ID}
+}
+
 // An invite is completed through the same two operations as a setup link.
 func TestAnInviteIsInspectedAndCompletedAsALink(t *testing.T) {
 	t.Parallel()
@@ -721,7 +748,8 @@ func TestAnInviteIsInspectedAndCompletedAsALink(t *testing.T) {
 	f.exec(t, "INSERT INTO users (id, email, display_name, status, created_at) VALUES ($1, $2, 'Ada', 'active', $3)",
 		admin, adminEmail, startedAt())
 
-	_, url, err := f.links(adminEmail).IssueInvite(t.Context(), admin, "newcomer@example.com", auth.ClientInfo{})
+	_, url, err := f.links(adminEmail).
+		IssueInvite(t.Context(), f.issuing(t, admin), "newcomer@example.com", auth.ClientInfo{})
 	if err != nil {
 		t.Fatalf("IssueInvite: %v", err)
 	}
@@ -762,7 +790,7 @@ func TestAResetLinkIsInspectedAndCompletedAsALink(t *testing.T) {
 		t.Fatalf("reading the user: %v", err)
 	}
 
-	_, url, err := f.links(adminEmail).IssueResetLink(t.Context(), uuid.Nil(), user, auth.ClientInfo{})
+	_, url, err := f.links(adminEmail).IssueResetLink(t.Context(), accounts.Issuer{}, user, auth.ClientInfo{})
 	if err != nil {
 		t.Fatalf("IssueResetLink: %v", err)
 	}
@@ -903,13 +931,15 @@ func TestGetMeReadsTheAdministratorRightsForTheRequest(t *testing.T) {
 func TestSignInOptionsSayThatPasswordSignInIsOn(t *testing.T) {
 	t.Parallel()
 
-	resp := browser(t, newHarness(t, nil)).Get("/api/v1/auth/options")
+	h := newAccountsFixture(t).harnessWith(t, func(opts *httpapi.Options) { opts.Passkeys = &passkey.Passkeys{} })
+	resp := browser(t, h).Get("/api/v1/auth/options")
 	wantStatus(t, resp, http.StatusOK)
 
 	var got map[string]any
 	decodeBody(t, resp, &got)
 
-	if len(got) != 2 || got["password_sign_in"] != any(true) || got["passkeys"] != any(false) {
-		t.Errorf("options = %v, want password_sign_in true and, without a passkey service, no passkeys", got)
+	want := map[string]any{"password_sign_in": true, "passkeys": false, "providers": []any{}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("options = %v, want %v: without a passkey service, no passkeys, and no provider configured", got, want)
 	}
 }

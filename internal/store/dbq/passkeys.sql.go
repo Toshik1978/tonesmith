@@ -248,22 +248,6 @@ func (q *Queries) ListPasskeys(ctx context.Context, userID uuid.UUID) ([]Passkey
 	return items, nil
 }
 
-const lockPasskeySignInSource = `-- name: LockPasskeySignInSource :exec
-SELECT pg_advisory_xact_lock($1::integer, hashtext($2::text))
-`
-
-type LockPasskeySignInSourceParams struct {
-	Class  int32
-	Source string
-}
-
-// LockPasskeySignInSource takes the transaction-scoped advisory lock (class, hash of source) that serialises the starts
-// of the sign-ins of one source, so that counting its open ceremonies and storing one more happen as one step.
-func (q *Queries) LockPasskeySignInSource(ctx context.Context, arg LockPasskeySignInSourceParams) error {
-	_, err := q.db.Exec(ctx, lockPasskeySignInSource, arg.Class, arg.Source)
-	return err
-}
-
 const renamePasskey = `-- name: RenamePasskey :one
 UPDATE passkeys SET name = $3 WHERE id = $1 AND user_id = $2 RETURNING id, user_id, credential_id, credential, name, created_at, last_used_at
 `

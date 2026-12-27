@@ -9,7 +9,11 @@ import ConfirmDialog from '../ConfirmDialog.vue'
 // RecoveryCodes shows the recovery codes that the server has just made, this once, to copy or to download. Its owner
 // keeps them in memory and takes them away when the user says that they are saved. Until then, leaving the page asks
 // first, since nothing shows them again.
-const { codes } = defineProps<{ codes: string[] }>()
+const { codes, passwordSignIn } = defineProps<{
+  codes: string[]
+  // passwordSignIn is whether password sign-in is on, null while that is not known.
+  passwordSignIn: boolean | null
+}>()
 const emit = defineEmits<{ saved: [] }>()
 
 const session = useSession()
@@ -77,9 +81,17 @@ function download() {
 <template>
   <div class="flex flex-col gap-3">
     <h5 :id="headingId" ref="heading" tabindex="-1" class="font-semibold">Your recovery codes</h5>
-    <p>
+    <p v-if="passwordSignIn">
       If you do not have your authenticator app at hand, one of these codes signs you in together
       with your password. Each works once.
+    </p>
+    <p v-else-if="passwordSignIn === false">
+      Password sign-in is turned off on this instance. When it is turned on again, one of these
+      codes stands in for your authenticator app. Each works once.
+    </p>
+    <p v-else>
+      If you do not have your authenticator app at hand, one of these codes stands in for it. Each
+      works once.
     </p>
     <p>They are shown only now. Keep them somewhere other than on your phone.</p>
     <ul

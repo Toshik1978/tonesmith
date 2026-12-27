@@ -270,7 +270,8 @@ The operator supplies the key that protects stored secrets and can replace it wi
   sessions; a reset ends all earlier ones, and afterwards shows the passkeys and linked identities that remain.
 - **FR-014**: Setting up, removing or renewing anything that signs a user in (authenticator app, recovery codes,
   passkeys, linked identities, removal of the password) MUST need a sign-in within the last 5 minutes. When it is older,
-  the page MUST offer to sign in again and return.
+  the page MUST offer to sign in again and return. Removing or renewing any of these MUST end the user's other sessions,
+  and disabling or deleting a provider the sessions of the users linked through it, except the acting administrator's.
 - **FR-015**: A change sent from a page that was loaded for one user MUST be refused when another user is signed in in
   the same browser by then.
 - **FR-016**: Changes MUST be accepted only from the instance's own pages or from a client that is no browser, and
@@ -307,7 +308,9 @@ The operator supplies the key that protects stored secrets and can replace it wi
 - **FR-028**: Invitees MUST be able to join through an enabled provider, only in the browser that opened the invite.
 - **FR-029**: Linking MUST start only from the instance's own page. A sign-in through a provider in a browser that is
   signed in already MUST change nothing.
-- **FR-030**: A provider MUST NOT be disabled or deleted while it is the only usable way in for a user.
+- **FR-030**: A provider MUST NOT be disabled or deleted while it is the only usable way in for a user with an active
+  account. Disabled accounts do not count. A disabled provider MUST NOT be deleted while an active user linked through
+  it has no other way in.
 - **FR-031**: A failing provider MUST affect only the sign-in through it. The user gets a message, the operator a log
   entry that names the provider and the kind of failure, and nothing of the provider's answer.
 - **FR-032**: The number of provider sign-ins in progress MUST be limited per client address (100).

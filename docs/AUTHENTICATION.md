@@ -5,8 +5,9 @@ How people sign in to a ToneSmith instance. It describes what works today; accou
 
 ## Accounts
 
-A user signs in with their email address and password, or with a passkey
-([Passkeys and removing the password](#passkeys-and-removing-the-password)).
+A user signs in with their email address and password, with a passkey
+([Passkeys and removing the password](#passkeys-and-removing-the-password)), or through an identity provider that they
+have linked to their account ([Linked sign-in](#linked-sign-in)).
 
 There is no open sign-up. The administrators are those whom `ADMIN_EMAILS` names: the operator prints a setup link for
 one of them on the command line, and its holder chooses a display name and a password
@@ -36,15 +37,17 @@ a channel you trust. The same operations are in the [API](API.md) under `/api/v1
   and **Revoke invite** ends it without another.
 - **Give a new password.** **Manage** on the account, then **Issue reset link**. The link works once, for
   `RESET_LINK_TTL` ([Settings](CONFIGURATION.md#settings)), and ends the one issued before. While it is open the dialog
-  says until when, and offers **Revoke reset link**.
+  says until when, and offers **Revoke reset link**. While [password sign-in is off](#password-sign-in-turned-off) none
+  is issued, and the dialog says so.
 - **Sign somebody out everywhere.** **End sessions**. It also ends the unused invites and reset links that they issued.
   They may sign in again.
 - **Keep somebody out for a time.** **Disable** signs them out everywhere, ends their open reset link and the
   invites and reset links they issued, and refuses their sign-in until **Enable**.
 - **Remove somebody.** **Delete account** removes the account and everything it owns, for good.
 
-**Manage** also says how the account can sign in: with a password, a passkey or both. An administrator cannot see or
-remove the passkeys of somebody else; **Disable** keeps a passkey out as it keeps the password out.
+**Manage** also says how the account can sign in: with a password, a passkey, an identity provider or several of them.
+An administrator cannot see or remove the passkeys or the linked identities of somebody else; **Disable** keeps them out
+as it keeps the password out.
 
 An administrator sees the data of an account only, never what the user owns. They cannot disable or delete their own
 account there, or issue themselves a reset link: they change their password under **Account**. The last administrator with
@@ -53,11 +56,11 @@ an active account stays. They can also remove the authenticator app of a user wh
 
 ## Your own account
 
-A signed-in user looks after their own account under **Settings**, in the account menu: under **Account**,
-**Security** and **Sessions**. The same operations are in the [API](API.md) under `/api/v1/me`. An administrator has
-other means for somebody else's account: they can end its sessions, delete it, issue a reset link for a new password and
-remove its authenticator app ([Managing accounts](#managing-accounts)). They cannot change its name, see its sessions or
-download its data.
+A signed-in user looks after their own account under **Settings**, in the account menu: under **Account**, **Security**,
+**Linked identities** and **Sessions**. The same operations are in the [API](API.md) under `/api/v1/me`. An
+administrator has other means for somebody else's account: they can end its sessions, delete it, issue a reset link for
+a new password and remove its authenticator app ([Managing accounts](#managing-accounts)). They cannot change its name,
+see its sessions or download its data.
 
 - **Change the name** that others see.
 - **Change the password**, giving the current one. It ends the other sessions; the one the change comes from stays. An
@@ -68,6 +71,8 @@ download its data.
 - **Protect the password** with an authenticator app under **Security** ([Authenticator app](#authenticator-app)).
 - **Add passkeys, and remove the password**, under **Security** too
   ([Passkeys and removing the password](#passkeys-and-removing-the-password)).
+- **Link and unlink identities** of identity providers under **Linked identities** ([Linked
+  sign-in](#linked-sign-in)).
 - **See the active sessions** under **Sessions**: the device, the address, and when it was signed in and last used,
   with the current one marked. **Sign out everywhere** asks first and ends all of them, the current one included. There
   is no way to end one other session alone.
@@ -77,16 +82,17 @@ download its data.
 
 ### Signing in again
 
-These changes need a sign-in within the last 5 minutes: a first password, the deletion of an account without a password,
-every change of the authenticator app, adding and removing a passkey, and removing the password. When the sign-in is
-older, nothing is changed, and the page says what to do. A user who could sign in again is offered to sign out, sign in
-with their password or a passkey and come back to the page; with an authenticator app the password takes a code too,
-which the page says.
+These changes need a sign-in within the last 5 minutes: a first password, the deletion of an account without a password
+(of any account while [password sign-in is off](#password-sign-in-turned-off)), every change of the authenticator app, adding and removing a passkey, and removing the password. When the sign-in is
+older, nothing is changed, and the page says what to do. A user who could sign in again, with their password, a passkey
+or an identity at an enabled provider, is offered to sign out, sign in and come back to the page, also by way of the
+provider; with an authenticator app the password takes a code too, which the page says.
 
-A user without a password whose browser cannot use passkeys could not sign in again there, so they are told to stay
-signed in and to ask an administrator for a password reset link. The same is said before **Sign out everywhere**, which
-stays possible, and **Sign out** in the account menu asks such a user first. When the server does not say whether the user
-could sign in again, the page takes it that they could not.
+A user without any such way, because their browser cannot use passkeys and they have neither a password that counts nor
+a linked identity at an enabled provider, could not sign in again there, so they are told to stay signed in and whom to
+ask: for a password reset link, or, while [password sign-in is off](#password-sign-in-turned-off), to turn it on. The
+same is said before **Sign out everywhere**, which stays possible, and **Sign out** in the account menu asks such a user
+first. When the server does not say whether the user could sign in again, the page takes it that they could not.
 
 ## Authenticator app
 
@@ -104,9 +110,10 @@ are in the [API](API.md) under `/api/v1/me`. Every change needs a sign-in within
   neighbouring half-minutes are accepted, and a wrong one counts as a failed sign-in ([Signing in](#signing-in)). A
   passkey asks for no code.
 - **Recovery codes** stand in for the app, each of them once. A sign-in with one says how many are left before it goes
-  on, and so does the Security page. **Make new recovery codes** replaces all earlier ones with ten new ones.
-- **Remove it** with **Remove the authenticator app**, which removes its recovery codes too. The password alone then
-  signs in.
+  on, and so does the Security page. **Make new recovery codes** replaces all earlier ones with ten new ones and
+  ends the other sessions.
+- **Remove it** with **Remove the authenticator app**, which removes its recovery codes too and ends the other sessions. The
+  password alone then signs in.
 
 The service keeps the key encrypted and only the hashes of the recovery codes; the [export](DATA-EXPORT.md) says whether
 an app is set up, and never holds its key or its recovery codes.
@@ -144,19 +151,19 @@ The sign-in page then offers no button, and the Security page says so.
 - **Sign in** with **Sign in with a passkey** on the sign-in page. Every refused passkey gets the same answer, also that
   of a disabled account. One client address (for IPv6, one `/64` network) can have 100 such sign-ins under way at once;
   each is over after 5 minutes.
-- **Rename or remove** one in its entry, which says when it was added and last used. Removing asks first and ends no
-  session. The device may go on offering the passkey until it is deleted there.
+- **Rename or remove** one in its entry, which says when it was added and last used. Removing asks first and ends the
+  other sessions. The device may go on offering the passkey until it is deleted there.
 
 Adding and removing need a sign-in within the last 5 minutes ([Signing in again](#signing-in-again)).
 
 ### Removing the password
 
-A user who has a passkey can choose **Remove the password**. The authenticator app and the recovery codes go with it, as
-they protect nothing but the password, and the other sessions end. A first password can be set again under **Account**,
-within 5 minutes of signing in.
+A user who has a passkey or a linked identity at an enabled provider can choose **Remove the password**. The
+authenticator app and the recovery codes go with it, as they protect nothing but the password, and the other sessions
+end. A first password can be set again under **Account**, within 5 minutes of signing in.
 
-The last way of an account to sign in cannot be removed: not the password of an account without a passkey, and not the
-only passkey of an account without a password.
+The last way of an account to sign in cannot be removed: not the password of an account without a passkey or a linked
+identity, and likewise not the only passkey or identity of an account that has nothing else.
 
 Whoever has no password and loses every device with their passkeys asks an administrator for a
 [reset link](#managing-accounts), which gives the account a password again.
@@ -184,12 +191,149 @@ that the service is busy and to try again; that attempt does not count as a fail
 ([`PASSWORD_CHECKS`](CONFIGURATION.md#settings)). [Metrics](OBSERVABILITY.md#metrics) count the outcomes, and
 [TROUBLESHOOTING](TROUBLESHOOTING.md#everybody-is-refused-with-throttled) says what to do when everybody is refused.
 
+## Linked sign-in
+
+People can also sign in with an identity from an OpenID Connect provider, once it is linked to their account. Nobody
+gets an account by signing in with a provider: an account still starts with a link. An administrator adds the providers;
+users link and unlink their identities under **Settings**, **Linked identities**, sign in with **Sign in with ...** on
+the sign-in page, and join an invite with **Join with ...** on the page of the link.
+
+### Connecting a provider
+
+For a provider at `https://id.example.com` and an instance at `https://tonesmith.example.com`:
+
+1. In ToneSmith, open **Settings**, **Identity providers**, and choose **Add identity provider**. Type a name, such as
+   `Example ID`, which the sign-in button shows, and a slug, such as `example`. The dialog shows the redirect address,
+   `https://tonesmith.example.com/auth/oidc/example/callback`, with **Copy address**.
+2. At the provider, register a confidential client for the authorization code flow with that redirect address. It gives
+   you a client ID and a client secret.
+3. Back in the dialog, enter the issuer URL (`https://id.example.com`), the client ID and the client secret, and choose
+   **Add provider**.
+4. Link your own identity under **Linked identities** and sign in with it once, in another browser or after signing out,
+   to see that it works.
+
+Each user then links their identity, or joins with one through an invite. The sign-in itself is the browser's: it starts
+at `/auth/oidc/<slug>/start`, with `intent` set to `signin`, `invite` or `link`, and ends in the app, or on `/sign-in`
+with a code in `error`, which the page puts into words. A link that fails is told on **Linked identities**. Someone whose
+join failed is told to open the invite link again, as the sign-in page's links do not join. After a sign-in through a
+provider the user is led to the page they asked for, which the browser keeps for the tab meanwhile.
+
+### What the provider must offer
+
+- Discovery at `<issuer>/.well-known/openid-configuration` that reports exactly the issuer you configure, over HTTPS.
+  The service fetches it and the provider's signing keys, so the instance needs outbound HTTPS access to the provider.
+  Discovery is cached for an hour; each request to the provider times out after 10 seconds, and fetching discovery or
+  the keys is tried up to three times.
+- The authorization code flow with PKCE (`S256`) for a confidential client, authenticated with `client_secret_basic` or
+  `client_secret_post`. The token endpoint that discovery names must answer itself: the service follows no redirect
+  there, because that would take the client secret elsewhere.
+- ID tokens signed with an asymmetric algorithm (RSA, RSA-PSS, ECDSA or EdDSA). Unsigned tokens and HMAC algorithms are
+  refused.
+
+### Changing a provider
+
+**Settings**, **Identity providers** lists each provider with its redirect address, and offers **Edit**, **Disable** or
+**Enable**, and **Delete**; the last two that take a way to sign in away ask first. The same operations are in the
+[API](API.md) under `/api/v1/admin/identity-providers`.
+
+The fields are the slug (lower-case letters, digits and hyphens, up to 40), name, issuer URL, client ID, client secret,
+scopes (`openid email profile` when none are given) and whether it is enabled. The redirect address is
+`<PUBLIC_URL>/auth/oidc/<slug>/callback`, so a new slug changes it: register the new one at the provider first.
+
+The client secret is write-only. It is stored encrypted, as the instance secret setting `oidc.<slug>.client_secret`,
+under `ENCRYPTION_KEYS` ([Settings](CONFIGURATION.md#settings)), and is never shown or logged: the page only says
+whether one is set. A change without one keeps the stored secret, which moves with a new slug; one that the configured
+keys cannot decrypt cannot move, and the change asks for a new one. A provider without a client secret cannot be used to
+sign in.
+
+The service refuses to disable or delete a provider while it is the only way an active account can sign in: with no
+password that counts, no passkey and no identity at another enabled provider. Disabled accounts do not count, except
+that a disabled provider is not deleted while an active account linked through it has no other way in. While password
+sign-in is off, the last enabled provider cannot be disabled or deleted either. Deleting a provider removes the
+identities linked through it and its client secret.
+
+The issuer is set when the provider is added and cannot be changed: an identity linked at one issuer does not sign in at
+another, also when only the address of the provider moved. To move, add a provider for the new issuer, let people link
+their identity there, then delete the old one.
+
+### Linking and signing in
+
+- A link starts only from a page of the instance itself, so that no other site and no message can start it
+  ([Cross-site requests](SECURITY.md#cross-site-requests)), and needs a sign-in within the last 5 minutes. Each user
+  links at most one identity per provider, and an identity belongs to one account.
+- An account is found by the provider's issuer and subject only, never by the email address that the provider reports.
+  A sign-in with an identity that is not linked is refused, also when its email address belongs to an account.
+- The provider is asked to have the user sign in there again when their sign-in is older than a minute (`max_age`). When
+  it reports an older one all the same (`auth_time`), the user is signed in, but not
+  [recently](#signing-in-again) ([what this does not cover](SECURITY.md#what-is-not-covered)).
+- In a browser that is signed in, a sign-in does nothing but open the home page. To change the account, sign out first.
+- An invitee can join with a provider instead of choosing a password. That works only from the page of
+  the invite link, in the browser that shows it: the page puts the invite's token into a cookie that lasts 10 minutes,
+  which the sign-in at the provider needs, and nothing in the address of that sign-in names the invite. As with a link,
+  no other site can start it.
+- Unlinking needs a sign-in within the last 5 minutes too and ends the other sessions of the user. The last way a user has to sign in cannot be removed.
+- A password reset keeps the linked identities, and the page that completes it lists them with the passkeys.
+
+### When a provider fails
+
+A provider that is down, slow or misconfigured does not affect password sign-in: the enabled providers are listed from
+the stored configuration without contacting them. A sign-in at a provider that cannot be reached, or that has no usable
+client secret, leads to `/sign-in?error=provider_unavailable`. The service logs a failure of a provider as
+`identity provider failed`, with the provider's slug in `provider` and the kind of failure in `error_class`
+(`provider_unavailable`, `token_endpoint_redirected`, `client_secret_missing`, `code_rejected`, `invalid_id_token` or
+`state_mismatch`), never with anything from the provider's answer. Anybody can cause such failures, so each instance logs
+one kind of failure of one provider at most once a minute; [the metrics](OBSERVABILITY.md#metrics) count all of them.
+`client_secret_missing` means that the provider has no client secret, or one that the configured encryption keys cannot
+decrypt: give the provider a new one, or restore the key.
+
+While a provider does not answer, the service does not ask it again for every sign-in: for 5 seconds after a failure,
+people who are signed out get the same answer at once. A link, and the first sign-in after the provider is saved, ask it
+again.
+
+At most 100 sign-ins through providers can be in progress for one client address (for IPv6, one `/64` network), as
+anybody can start one without an account and each is stored until the browser comes back or 10 minutes have passed. Over
+it, a start leads to `/sign-in?error=throttled`; password sign-in is not affected. People behind one address share the
+limit. If `throttled` rises with `method="oidc"` while few people sign in, check that `TRUSTED_PROXIES` lists your
+reverse proxy ([Trusted proxies](CONFIGURATION.md#trusted-proxies)).
+
+## Password sign-in turned off
+
+An instance can have password sign-in turned off, which leaves passkeys and identity providers as the ways in. Turning it
+off takes an enabled identity provider and an administrator who can sign in without a password; users who cannot are
+locked out until it is on again, and sessions that exist stay. While it is off:
+
+- signing in with a password is refused, also the code step of a sign-in that started before, without saying whether the
+  address has an account;
+- no password is set or changed: not under **Account**, not through an invite or a reset link, which stay open, and no
+  reset link is issued. A setup link still works, as its administrator has no other way in;
+- wherever a signed-in user would give their password, a sign-in within the last 5 minutes is asked for
+  ([Signing in again](#signing-in-again)).
+
+An administrator turns it off and on again in the web app, under **Settings**, **Instance settings**. Before turning it
+off, the page says how many users could not sign in while it is off, and when this administrator cannot turn it off, why:
+no identity provider is enabled, or they have neither a linked identity at an enabled one nor a passkey. Turning it off
+asks first; turning it on does not. In the [API](API.md) it is the instance setting `auth.password_sign_in`, set under
+`/api/v1/admin/settings` and reset to on with `DELETE`; `GET /api/v1/admin/password-sign-in` says what the page shows,
+and a refusal is `409` with the code `no_enabled_provider` or `admin_identity_required`.
+
+While it is off, the web app offers no password: the sign-in page has no form, an invite offers the providers, a reset
+link says why it cannot be used now, **Account** and the deletion of an account ask for none, **Security** says that the
+password signs nobody in, and no reset link is offered under **Users**.
+
+The stored passwords are kept and work again once it is on. The operator can always turn it on
+([TROUBLESHOOTING](TROUBLESHOOTING.md#nobody-can-sign-in)).
+
 ## Sessions and signing out
 
 A session ends after `SESSION_IDLE_TIMEOUT` without use, after `SESSION_ABSOLUTE_TIMEOUT` from the sign-in however busy
-it is ([Settings](CONFIGURATION.md#settings)), and at sign-out. A change or the removal of the password, a sign-out
-everywhere and the deletion of the account end sessions too ([Your own account](#your-own-account)), and so do the setup of an
-authenticator app and its removal by somebody else ([Authenticator app](#authenticator-app)).
+it is ([Settings](CONFIGURATION.md#settings)), at sign-out and when somebody signs in in the same
+browser. A sign-out everywhere and the deletion of the account
+end all sessions of the user ([Your own account](#your-own-account)).
+
+So that nobody stays signed in by a way that is gone, the other sessions of the user also end when they change or remove
+the password, set up or remove an authenticator app, make new recovery codes, remove a passkey or unlink an identity.
+Disabling or deleting an identity provider ends the sessions of everybody who linked an identity through it, except the
+administrator who does it.
 
 The button with your name, in the top bar of every page, opens the account menu: whose account it is, **Settings**, the
 theme and **Sign out**. Under Settings an administrator also finds **Users**. Signing out ends the session of this

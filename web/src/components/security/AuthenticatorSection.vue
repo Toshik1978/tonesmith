@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 
 import { useApi } from '../../api/client'
 import { fieldErrors } from '../../api/problems'
@@ -18,8 +18,10 @@ import RecoveryCodes from './RecoveryCodes.vue'
 
 // AuthenticatorSection sets up the authenticator app that protects the user's password, makes new recovery codes and
 // removes the app. The key and the codes come from the server once and are kept in memory only.
-const { authenticator, reload } = defineProps<{
+const { authenticator, passwordSignIn, reload } = defineProps<{
   authenticator: components['schemas']['AccountSecurity']['authenticator']
+  // passwordSignIn is whether password sign-in is on, null while that is not known.
+  passwordSignIn: boolean | null
   // reload has the page ask the server again how the account is protected.
   reload: () => Promise<void>
 }>()
@@ -215,7 +217,7 @@ function remove() {
   })
 }
 
-const questions = {
+const questions = computed(() => ({
   renew: {
     title: 'Make new recovery codes?',
     says: 'Your current recovery codes stop working, and your other sessions end.',
@@ -223,10 +225,12 @@ const questions = {
   },
   remove: {
     title: 'Remove the authenticator app?',
-    says: 'Your password then signs in by itself again, your recovery codes stop working, and your other sessions end, and your other sessions end.',
+    says: passwordSignIn
+      ? 'Your password then signs in by itself again, your recovery codes stop working, and your other sessions end.'
+      : 'Your recovery codes stop working, and your other sessions end.',
     does: 'Remove',
   },
-}
+}))
 
 function confirmed() {
   return asking.value === 'renew' ? renew() : remove()
@@ -245,7 +249,12 @@ async function codesSaved() {
     <SignInAgain v-if="tooOld" :action="tooOld.action" :next="tooOld.next" />
     <p v-if="failure" role="alert" class="alert alert-error">{{ failure }}</p>
 
-    <RecoveryCodes v-if="codes.length > 0" :codes="codes" @saved="codesSaved" />
+    <RecoveryCodes
+      v-if="codes.length > 0"
+      :codes="codes"
+      :password-sign-in="passwordSignIn"
+      @saved="codesSaved"
+    />
 
     <form
       v-else-if="setup"
@@ -306,11 +315,22 @@ async function codesSaved() {
     </form>
 
     <template v-else-if="authenticator">
-      <p>
+      <p v-if="passwordSignIn">
         Your password signs you in only together with a code of your authenticator app, set up on
         <time :datetime="authenticator.added_at">{{
           date.format(new Date(authenticator.added_at))
         }}</time>, or with a recovery code.
+      </p>
+      <p v-else>
+        Your authenticator app has been set up since
+        <time :datetime="authenticator.added_at">{{
+          date.format(new Date(authenticator.added_at))
+        }}</time>.
+        {{
+          passwordSignIn === false
+            ? 'Password sign-in is turned off on this instance, so your password signs you in nowhere now.'
+            : 'It, or a recovery code, is asked for whenever your password signs you in.'
+        }}
       </p>
       <p>
         You have {{ authenticator.recovery_codes_left }} recovery
@@ -333,9 +353,17 @@ async function codesSaved() {
     </p>
 
     <template v-else>
-      <p>
+      <p v-if="passwordSignIn">
         With an authenticator app on your phone, your password alone no longer signs you in: you
         also enter a code that the app shows. Setting it up ends your other sessions.
+      </p>
+      <p v-else>
+        {{
+          passwordSignIn === false
+            ? 'Password sign-in is turned off on this instance. An authenticator app set up now protects your password when password sign-in is turned on again.'
+            : 'With an authenticator app on your phone, your password is not enough to sign in: you also enter a code that the app shows.'
+        }}
+        Setting it up ends your other sessions.
       </p>
       <RecentSignInHint action="Setting it up" />
       <div>

@@ -41,9 +41,16 @@ type guardRef struct {
 	key   string
 }
 
-// check runs the guards of the setting change names, in tx, and returns the first refusal.
+// check runs the guards of the setting change names, in tx, and returns the first refusal. A guarded setting without
+// a guard here keeps its default: it returns [ErrUnguarded] for any other value.
 func (s *Service) check(ctx context.Context, tx store.Tx, change Change) error {
-	for _, guard := range s.guards[guardRef{scope: change.Scope, key: change.Key}] {
+	guards := s.guards[guardRef{scope: change.Scope, key: change.Key}]
+	if decl, found := s.registry.Lookup(change.Scope, change.Key); found && len(guards) == 0 &&
+		decl.Guarded && change.Value != decl.Default {
+		return ErrUnguarded
+	}
+
+	for _, guard := range guards {
 		if err := guard(ctx, tx, change); err != nil {
 			return err
 		}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"uuid"
@@ -40,7 +41,8 @@ func newAdminCommand(cfg *config.Config) *cobra.Command {
 		},
 	}
 
-	admin.AddCommand(newSetupLinkCommand(cfg), newResetLinkCommand(cfg), newRemoveAuthenticatorCommand(cfg))
+	admin.AddCommand(newSetupLinkCommand(cfg), newResetLinkCommand(cfg), newRemoveAuthenticatorCommand(cfg),
+		newEnablePasswordSignInCommand(cfg))
 
 	return admin
 }
@@ -88,7 +90,7 @@ func newResetLinkCommand(cfg *config.Config) *cobra.Command {
 			}
 
 			// The operator is no user: no actor, and no client that the command acts from.
-			return links.IssueResetLink(ctx, uuid.Nil(), user.ID, auth.ClientInfo{})
+			return links.IssueResetLink(ctx, accounts.Issuer{}, user.ID, auth.ClientInfo{})
 		},
 	})
 }
@@ -185,6 +187,10 @@ func accountFailure(err error) error {
 		return runtimeFailure(errors.New("an account with this email already exists"))
 	case errors.Is(err, accounts.ErrUserNotFound):
 		return runtimeFailure(errors.New("there is no account with this email"))
+	case errors.Is(err, auth.ErrPasswordSignInOff):
+		return runtimeFailure(errors.New(
+			"password sign-in is off; turn it on first with `tonesmith admin enable-password-sign-in`",
+		))
 	case store.IsSchemaMissing(err):
 		return runtimeFailure(errSchemaNotCurrent)
 	default:
@@ -247,6 +253,62 @@ func removeAuthenticator(cmd *cobra.Command, cfg *config.Config, email string) e
 	logger := observability.NewLogger(cmd.ErrOrStderr(), cfg.LogLevel, observability.WithCorrelation)
 	logger.InfoContext(ctx, "authenticator app removed", "user_id", user.ID.String())
 	fmt.Fprintln(cmd.OutOrStdout(), "authenticator app removed")
+
+	return nil
+}
+
+// newEnablePasswordSignInCommand returns the enable-password-sign-in operation, the way back in when nobody can sign in
+// without a password, for example because the identity provider is down. It turns password sign-in on, records the
+// change with no actor, and prints one line that says what it did. Stored passwords work again. Exit codes: 0 when
+// password sign-in is on afterwards, whether or not it already was, 2 for a usage or configuration error, 1 for any
+// other failure.
+func newEnablePasswordSignInCommand(cfg *config.Config) *cobra.Command {
+	return &cobra.Command{
+		Use:         "enable-password-sign-in",
+		Short:       "Turn password sign-in back on",
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{needsSettings: ""},
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return enablePasswordSignIn(cmd, cfg)
+		},
+	}
+}
+
+// enablePasswordSignIn connects to the database, turns password sign-in on unless it is, and says what it did.
+func enablePasswordSignIn(cmd *cobra.Command, cfg *config.Config) error {
+	ctx := cmd.Context()
+
+	pool, err := store.Open(ctx, cfg.DatabaseURL.Reveal(), cfg.DBMaxConns)
+	if err != nil {
+		return runtimeFailure(err)
+	}
+	defer pool.Close()
+
+	on, err := settings.PasswordSignIn(ctx, pool)
+	if err != nil {
+		return accountFailure(err)
+	}
+
+	if on {
+		fmt.Fprintln(cmd.OutOrStdout(), "password sign-in is already on")
+
+		return nil
+	}
+
+	// Turning it on writes no secret, so the settings get no key: the command works whatever the keys are.
+	service := settings.NewService(settings.Config{
+		DB: store.NewDB(pool), Registry: settings.Default(), Clock: clock.RealClock{},
+	})
+
+	_, err = service.Put(ctx, settings.OperatorActor(), settings.ScopeInstance, settings.PasswordSignInKey,
+		json.RawMessage("true"))
+	if err != nil {
+		return accountFailure(err)
+	}
+
+	logger := observability.NewLogger(cmd.ErrOrStderr(), cfg.LogLevel, observability.WithCorrelation)
+	logger.InfoContext(ctx, "password sign-in turned on")
+	fmt.Fprintln(cmd.OutOrStdout(), "password sign-in is now on")
 
 	return nil
 }

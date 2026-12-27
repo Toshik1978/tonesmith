@@ -38,11 +38,53 @@ func (f *fixture) issuer(t *testing.T) uuid.UUID {
 	return f.createUser(t, adminEmail)
 }
 
+// issuing returns admin with a session of their own to issue links from, which end removes again without the links, or
+// the operator for [uuid.Nil].
+func (f *fixture) issuing(t *testing.T, admin uuid.UUID) (issuer accounts.Issuer, end func()) {
+	t.Helper()
+
+	if admin == uuid.Nil() {
+		return accounts.Issuer{}, func() {}
+	}
+
+	id := uuid.NewV7()
+	hash := sha256.Sum256(id[:])
+	now := f.clock.Now()
+
+	f.exec(t, `INSERT INTO sessions (id, token_hash, user_id, created_at, authenticated_at, last_used_at,
+		idle_expires_at, absolute_expires_at) VALUES ($1, $2, $3, $4, $4, $4, $5, $5)`,
+		id, hash[:], admin, now, now.Add(time.Hour))
+
+	return accounts.Issuer{UserID: admin, SessionID: id}, func() {
+		f.exec(t, "DELETE FROM sessions WHERE id = $1", id)
+	}
+}
+
+// issueInvite issues an invite for email as admin.
+func (f *fixture) issueInvite(t *testing.T, admin uuid.UUID, email string) (accounts.Link, string, error) {
+	t.Helper()
+
+	issuer, end := f.issuing(t, admin)
+	defer end()
+
+	return f.links.IssueInvite(context.Background(), issuer, email, issuerClient()) //nolint:wrapcheck // compared
+}
+
+// issueResetLink issues a reset link for userID as admin.
+func (f *fixture) issueResetLink(t *testing.T, admin, userID uuid.UUID) (accounts.Link, string, error) {
+	t.Helper()
+
+	issuer, end := f.issuing(t, admin)
+	defer end()
+
+	return f.links.IssueResetLink(context.Background(), issuer, userID, issuerClient()) //nolint:wrapcheck // compared
+}
+
 // invite issues an invite for email as admin and returns it with the token taken from its URL.
 func (f *fixture) invite(t *testing.T, admin uuid.UUID, email string) (accounts.Link, string) {
 	t.Helper()
 
-	link, url, err := f.links.IssueInvite(context.Background(), admin, email, issuerClient())
+	link, url, err := f.issueInvite(t, admin, email)
 	if err != nil {
 		t.Fatalf("IssueInvite(%q): %v", email, err)
 	}
@@ -184,7 +226,7 @@ func TestIssueInviteRefusesAnAddressThatHasAnAccount(t *testing.T) {
 	admin := f.issuer(t)
 	f.createUser(t, "Newcomer@Example.com")
 
-	_, url, err := f.links.IssueInvite(t.Context(), admin, " NEWCOMER@example.com ", issuerClient())
+	_, url, err := f.issueInvite(t, admin, " NEWCOMER@example.com ")
 	if !errors.Is(err, accounts.ErrAccountExists) || url != "" {
 		t.Fatalf("IssueInvite = (%q, %v), want ErrAccountExists and no URL", url, err)
 	}
@@ -252,7 +294,7 @@ func TestConcurrentInvitesOfOneAddressLeaveOnePending(t *testing.T) {
 
 	for range 6 {
 		done.Go(func() {
-			_, _, err := f.links.IssueInvite(context.Background(), admin, inviteeEmail, issuerClient())
+			_, _, err := f.issueInvite(t, admin, inviteeEmail)
 			if err != nil {
 				t.Errorf("IssueInvite: %v", err)
 			}
@@ -296,7 +338,7 @@ func TestIssueInviteSeesAnAccountThatACompletionIsMaking(t *testing.T) {
 	issued := make(chan error, 1)
 
 	go func() {
-		_, _, issueErr := f.links.IssueInvite(context.Background(), admin, inviteeEmail, issuerClient())
+		_, _, issueErr := f.issueInvite(t, admin, inviteeEmail)
 		issued <- issueErr
 	}()
 
@@ -695,7 +737,7 @@ func TestAnInviteActionIsStoredWithItsEventOrNotAtAll(t *testing.T) {
 	link, token := f.invite(t, admin, inviteeEmail)
 	f.exec(t, "ALTER TABLE security_events ADD CONSTRAINT no_more CHECK (false) NOT VALID")
 
-	if _, _, err := f.links.IssueInvite(t.Context(), admin, inviteeEmail, issuerClient()); err == nil {
+	if _, _, err := f.issueInvite(t, admin, inviteeEmail); err == nil {
 		t.Error("IssueInvite succeeded without its event")
 	}
 
@@ -792,5 +834,30 @@ func TestTheLinksOfAnIssuerEndWithTheirAccess(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A request that was let in before its session ended must not leave a link behind: what ended the session has revoked
+// the links of the issuer already.
+func TestALinkIsNotIssuedAfterTheSessionOfItsIssuerEnded(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	admin := f.issuer(t)
+	issuer, _ := f.issuing(t, admin)
+
+	ended, issued := f.inTurn(t, admin, func() error {
+		return f.userAccount().EndAllSessions(context.Background(), admin, issuerClient())
+	}, func() error {
+		_, _, err := f.links.IssueInvite(context.Background(), issuer, inviteeEmail, issuerClient())
+
+		return err //nolint:wrapcheck // compared by the test as it is
+	})
+	if ended != nil || !errors.Is(issued, auth.ErrNoSession) {
+		t.Errorf("EndAllSessions = %v, IssueInvite = %v, want nil and auth.ErrNoSession", ended, issued)
+	}
+
+	if n := f.count(t, "SELECT count(*) FROM one_time_links"); n != 0 {
+		t.Errorf("%d links were stored, want none", n)
 	}
 }

@@ -31,20 +31,25 @@ export function administrators() {
   return { shared, own, spare }
 }
 
-// setupLink issues the setup link of an administrator with `tonesmith admin setup-link`, run against the same database
-// and configuration as the service under test.
-export function setupLink(email: string): string {
+// operator runs a command of the operator, such as `tonesmith admin setup-link`, against the same database and
+// configuration as the service under test, and returns what it prints.
+export function operator(...command: string[]): string {
   // The command reads a .env file from its working directory, so it runs in an empty one: the .env of a developer must
   // not change the settings of the run, which come from the environment alone.
   const cwd = mkdtempSync(join(tmpdir(), 'tonesmith-e2e-'))
   try {
-    // The command prints the link alone on stdout; its log lines go to stderr, which is kept for a failure.
-    return execFileSync(
-      environment('TONESMITH_E2E_BINARY'),
-      ['admin', 'setup-link', '--email', email],
-      { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
-    ).trim()
+    // What the command is asked for is on stdout; its log lines go to stderr, which is kept for a failure.
+    return execFileSync(environment('TONESMITH_E2E_BINARY'), command, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim()
   } finally {
     rmSync(cwd, { recursive: true, force: true })
   }
+}
+
+// setupLink issues the setup link of an administrator, which the command prints alone.
+export function setupLink(email: string): string {
+  return operator('admin', 'setup-link', '--email', email)
 }

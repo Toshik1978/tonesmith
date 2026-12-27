@@ -246,3 +246,15 @@ describe('code step', () => {
     ])
   })
 })
+
+describe('code step while password sign-in is off', () => {
+  it('ends the step and says that the password is off', async () => {
+    const { wrapper } = await opened(() =>
+      problem(403, 'password_sign_in_off', 'Password sign-in is turned off.'),
+    )
+
+    await send(wrapper, '123456')
+
+    expect(wrapper.emitted('expired')).toEqual([['Password sign-in is turned off.', true]])
+  })
+})

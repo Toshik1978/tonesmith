@@ -48,8 +48,8 @@ async function download() {
   <section aria-labelledby="export-heading" class="flex flex-col gap-4">
     <h4 id="export-heading" ref="heading" tabindex="-1" class="font-semibold">Export your data</h4>
     <p>
-      Download an archive of what ToneSmith stores about you: your account, your active sessions,
-      your settings and your security events.
+      Download an archive of what ToneSmith stores about you: your account, your passkeys, your
+      linked identities, your active sessions, your settings and your security events.
     </p>
     <p v-if="error" role="alert" class="alert alert-error">{{ error }}</p>
     <div class="flex flex-wrap items-center gap-2">

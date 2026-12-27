@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
@@ -299,5 +300,81 @@ func (f *serviceFixture) requireEventCount(t *testing.T, n int) {
 
 	if events := f.events(t); len(events) != n {
 		t.Errorf("events = %+v, want %d: none for a change that was refused or undone", events, n)
+	}
+}
+
+// A service that was built without the guard of the password sign-in switch cannot turn it off (001/FR-033).
+func TestAGuardedSettingDoesNotLeaveItsDefaultWithoutItsGuard(t *testing.T) {
+	t.Parallel()
+
+	f := newServiceFixture(t)
+	service := settings.NewService(settings.Config{
+		DB: store.NewDB(f.pool), Registry: settings.Default(), Clock: f.clock,
+	})
+	ctx := context.Background()
+
+	for _, actor := range []settings.Actor{f.admin, settings.OperatorActor()} {
+		_, err := service.Put(ctx, actor, settings.ScopeInstance, settings.PasswordSignInKey, json.RawMessage("false"))
+		if !errors.Is(err, settings.ErrUnguarded) {
+			t.Errorf("Put(false) by %+v = %v, want ErrUnguarded", actor, err)
+		}
+	}
+
+	on, err := settings.PasswordSignIn(ctx, f.pool)
+	if err != nil || !on {
+		t.Errorf("PasswordSignIn = %v, %v; want true", on, err)
+	}
+
+	_, err = service.Put(ctx, settings.OperatorActor(), settings.ScopeInstance, settings.PasswordSignInKey,
+		json.RawMessage("true"))
+	if err != nil {
+		t.Errorf("Put(true) = %v", err)
+	}
+}
+
+// The operator is no user: no user settings, and nobody is named as the one who changed an instance setting.
+func TestTheOperatorHasNoSettingsOfTheirOwn(t *testing.T) {
+	t.Parallel()
+
+	f := newServiceFixture(t)
+
+	_, err := f.service.List(context.Background(), settings.OperatorActor(), settings.ScopeUser)
+	if !errors.Is(err, settings.ErrForbidden) {
+		t.Errorf("List(user) = %v, want ErrForbidden", err)
+	}
+}
+
+// A stored value that does not fit the declaration, which only a direct edit of the database leaves, is read alike by
+// every reader: as the default, on (001/FR-034).
+func TestAStoredNullLeavesPasswordSignInOnForEveryReader(t *testing.T) {
+	t.Parallel()
+
+	f := newServiceFixture(t)
+	service := settings.NewService(settings.Config{
+		DB: store.NewDB(f.pool), Registry: settings.Default(), Clock: f.clock,
+	})
+	ctx := context.Background()
+
+	_, err := f.pool.Exec(
+		ctx,
+		"INSERT INTO settings (scope, key, value, updated_at) VALUES ('instance', $1, 'null', now())",
+		settings.PasswordSignInKey,
+	)
+	if err != nil {
+		t.Fatalf("storing null: %v", err)
+	}
+
+	alone, err := settings.PasswordSignIn(ctx, f.pool)
+	if err != nil {
+		t.Fatalf("PasswordSignIn: %v", err)
+	}
+
+	served, err := service.Boolean(ctx, settings.ScopeInstance, uuid.Nil(), settings.PasswordSignInKey)
+	if err != nil {
+		t.Fatalf("Boolean: %v", err)
+	}
+
+	if !alone || !served {
+		t.Errorf("PasswordSignIn = %t, Boolean = %t; want both true", alone, served)
 	}
 }

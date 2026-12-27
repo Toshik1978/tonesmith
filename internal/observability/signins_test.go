@@ -52,6 +52,7 @@ func TestSignInMetricsCountSignInsByMethodAndOutcome(t *testing.T) {
 		"password/busy":                0,
 		"password/error":               0,
 		"password/code_required":       1,
+		"password/refused":             0,
 		"code/success":                 0,
 		"code/invalid_credentials":     1,
 		"code/throttled":               0,
@@ -61,6 +62,12 @@ func TestSignInMetricsCountSignInsByMethodAndOutcome(t *testing.T) {
 		"passkey/invalid_credentials":  0,
 		"passkey/throttled":            0,
 		"passkey/error":                0,
+		"oidc/success":                 0,
+		"oidc/invalid_credentials":     0,
+		"oidc/throttled":               0,
+		"oidc/refused":                 0,
+		"oidc/provider_unavailable":    0,
+		"oidc/error":                   0,
 	}
 
 	got := signInSeries(t, registry)

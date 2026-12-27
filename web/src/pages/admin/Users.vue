@@ -14,6 +14,7 @@ import { latestLoad } from '../../composables/latestLoad'
 import { ask, reasonOf } from '../../composables/pageRequest'
 import { useRetryLoad } from '../../composables/useRetryLoad'
 import { useSessionEnded } from '../../composables/useSessionEnded'
+import { useSignInProviders } from '../../composables/useSignInProviders'
 import { useToasts } from '../../composables/useToasts'
 import { vUnavailable } from '../../directives/unavailable'
 
@@ -94,6 +95,10 @@ const load = latestLoad(async () => {
 onMounted(load)
 
 const { retrying, retry } = useRetryLoad(load, () => heading.value)
+
+// Whether password sign-in is on decides what the dialog of an account offers. It is asked for when a dialog opens, as
+// it may have been switched meanwhile.
+const { passwordSignIn, load: loadOptions } = useSignInProviders()
 
 async function invite() {
   if (inviting.value) {
@@ -188,6 +193,7 @@ const selected = computed(() => list.value?.users.find((user) => user.id === sel
 function open(user: AdminUser) {
   selectedId.value = user.id
   dialogOpen.value = true
+  void loadOptions()
 }
 
 // An account that is gone, deleted here or by someone else, has nothing left to manage.
@@ -200,7 +206,7 @@ watch(selected, (user) => {
 // refresh runs after the dialog asked to change an account. When the account is gone from the list, the entry that
 // opened the dialog is gone with it: the list is where the administrator carries on.
 async function refresh() {
-  await load()
+  await Promise.all([load(), loadOptions()])
   if (!selected.value) {
     await focusAfterAction(() => accountsHeading.value)
   }
@@ -360,6 +366,11 @@ async function refresh() {
     >
       <p>The link stops working, and nobody can join with it.</p>
     </ConfirmDialog>
-    <UserDialog v-model:open="dialogOpen" :user="selected" :reload="refresh" />
+    <UserDialog
+      v-model:open="dialogOpen"
+      :user="selected"
+      :password-sign-in="passwordSignIn"
+      :reload="refresh"
+    />
   </section>
 </template>

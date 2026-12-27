@@ -51,6 +51,9 @@ async function opened(routes: Record<string, Responder> = {}, me: Partial<Me> = 
   const { client, fetch } = stubApi({
     'GET /api/v1/me': () =>
       state.ended ? problem(401, 'unauthenticated') : meResponse({ is_admin: false, ...me }),
+    'GET /api/v1/auth/options': () =>
+      Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
+    'GET /api/v1/me/identities': () => Response.json([]),
     'GET /api/v1/me/sessions': () => Response.json([here, elsewhere]),
     'DELETE /api/v1/me/sessions': () => {
       state.ended = true
@@ -104,7 +107,7 @@ const toasted = (toasts: Opened['toasts']) => toasts.items.value.map((toast) => 
 
 const yes = 'Every session of yours ends, including this one, and you sign in again on each device.'
 const ends = 'Every session of yours ends, including this one, but'
-const no = `${ends} you could not sign in again now: you have no password. Before you sign out, ask an administrator for a password reset link.`
+const no = `${ends} you could not sign in again now: you have no password, passkey or linked identity that can sign you in. Before you sign out, ask an administrator for a password reset link.`
 const unknown = `${ends} it could not be checked whether you could sign in again now. Before you sign out, try again, or ask an administrator for help.`
 const without = { has_password: false, can_sign_in_again: false }
 
@@ -378,7 +381,7 @@ describe('Sessions section', () => {
 
     expect(deletions(fetch)).toHaveLength(0)
     expect(toasted(toasts)).toEqual([
-      'You were not signed out, because you could not sign in again now: you have no password.',
+      'You were not signed out, because you could not sign in again now: you have no password, passkey or linked identity that can sign you in.',
     ])
   })
 

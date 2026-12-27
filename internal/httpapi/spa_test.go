@@ -212,7 +212,9 @@ func TestSPAKeepsBackendPathsOutOfTheFallback(t *testing.T) {
 	h := spaHarness(t)
 
 	for _, target := range []string{
-		"/api/unknown", "/api/v1/unknown", "/metrics", "/healthz", "/healthz/other",
+		"/api/unknown", "/api/v1/unknown",
+		"/auth", "/auth/oidc", "/auth/oidc/corp/unknown",
+		"/metrics", "/healthz", "/healthz/other",
 	} {
 		t.Run(target, func(t *testing.T) {
 			t.Parallel()

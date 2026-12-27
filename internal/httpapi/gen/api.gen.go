@@ -10,6 +10,7 @@ import (
 	"compress/flate"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 const (
 	AdminUserSignInMethodsPasskey  AdminUserSignInMethods = "passkey"
 	AdminUserSignInMethodsPassword AdminUserSignInMethods = "password"
+	AdminUserSignInMethodsProvider AdminUserSignInMethods = "provider"
 )
 
 // Valid indicates whether the value is a known member of the AdminUserSignInMethods enum.
@@ -36,6 +38,8 @@ func (e AdminUserSignInMethods) Valid() bool {
 	case AdminUserSignInMethodsPasskey:
 		return true
 	case AdminUserSignInMethodsPassword:
+		return true
+	case AdminUserSignInMethodsProvider:
 		return true
 	default:
 		return false
@@ -96,8 +100,27 @@ func (e LinkInfoPurpose) Valid() bool {
 	}
 }
 
+// Defines values for PasswordSignInStatusRefusal.
+const (
+	PasswordSignInStatusRefusalAdminIdentityRequired PasswordSignInStatusRefusal = "admin_identity_required"
+	PasswordSignInStatusRefusalNoEnabledProvider     PasswordSignInStatusRefusal = "no_enabled_provider"
+)
+
+// Valid indicates whether the value is a known member of the PasswordSignInStatusRefusal enum.
+func (e PasswordSignInStatusRefusal) Valid() bool {
+	switch e {
+	case PasswordSignInStatusRefusalAdminIdentityRequired:
+		return true
+	case PasswordSignInStatusRefusalNoEnabledProvider:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProblemCode.
 const (
+	ProblemCodeAdminIdentityRequired  ProblemCode = "admin_identity_required"
 	ProblemCodeAuthenticatorExists    ProblemCode = "authenticator_exists"
 	ProblemCodeBusy                   ProblemCode = "busy"
 	ProblemCodeCrossSiteRequest       ProblemCode = "cross_site_request"
@@ -107,6 +130,7 @@ const (
 	ProblemCodeInvalidCode            ProblemCode = "invalid_code"
 	ProblemCodeInvalidCredentials     ProblemCode = "invalid_credentials"
 	ProblemCodeInvalidDisplayName     ProblemCode = "invalid_display_name"
+	ProblemCodeInvalidProvider        ProblemCode = "invalid_provider"
 	ProblemCodeInvalidRequest         ProblemCode = "invalid_request"
 	ProblemCodeInvalidSetting         ProblemCode = "invalid_setting"
 	ProblemCodeLastAdmin              ProblemCode = "last_admin"
@@ -115,6 +139,7 @@ const (
 	ProblemCodeLinkGone               ProblemCode = "link_gone"
 	ProblemCodeMethodNotAllowed       ProblemCode = "method_not_allowed"
 	ProblemCodeMisdirectedRequest     ProblemCode = "misdirected_request"
+	ProblemCodeNoEnabledProvider      ProblemCode = "no_enabled_provider"
 	ProblemCodeNoSetup                ProblemCode = "no_setup"
 	ProblemCodeNotFound               ProblemCode = "not_found"
 	ProblemCodeNotReady               ProblemCode = "not_ready"
@@ -124,10 +149,12 @@ const (
 	ProblemCodePasskeyRefused         ProblemCode = "passkey_refused"
 	ProblemCodePasskeysUnavailable    ProblemCode = "passkeys_unavailable"
 	ProblemCodePasswordRequired       ProblemCode = "password_required"
+	ProblemCodePasswordSignInOff      ProblemCode = "password_sign_in_off"
 	ProblemCodeReconfirmationRequired ProblemCode = "reconfirmation_required"
 	ProblemCodeRequestTooLarge        ProblemCode = "request_too_large"
 	ProblemCodeSignInExpired          ProblemCode = "sign_in_expired"
 	ProblemCodeSignedIn               ProblemCode = "signed_in"
+	ProblemCodeSlugTaken              ProblemCode = "slug_taken"
 	ProblemCodeThrottled              ProblemCode = "throttled"
 	ProblemCodeUnauthenticated        ProblemCode = "unauthenticated"
 	ProblemCodeUnsupportedMediaType   ProblemCode = "unsupported_media_type"
@@ -137,6 +164,8 @@ const (
 // Valid indicates whether the value is a known member of the ProblemCode enum.
 func (e ProblemCode) Valid() bool {
 	switch e {
+	case ProblemCodeAdminIdentityRequired:
+		return true
 	case ProblemCodeAuthenticatorExists:
 		return true
 	case ProblemCodeBusy:
@@ -155,6 +184,8 @@ func (e ProblemCode) Valid() bool {
 		return true
 	case ProblemCodeInvalidDisplayName:
 		return true
+	case ProblemCodeInvalidProvider:
+		return true
 	case ProblemCodeInvalidRequest:
 		return true
 	case ProblemCodeInvalidSetting:
@@ -170,6 +201,8 @@ func (e ProblemCode) Valid() bool {
 	case ProblemCodeMethodNotAllowed:
 		return true
 	case ProblemCodeMisdirectedRequest:
+		return true
+	case ProblemCodeNoEnabledProvider:
 		return true
 	case ProblemCodeNoSetup:
 		return true
@@ -189,6 +222,8 @@ func (e ProblemCode) Valid() bool {
 		return true
 	case ProblemCodePasswordRequired:
 		return true
+	case ProblemCodePasswordSignInOff:
+		return true
 	case ProblemCodeReconfirmationRequired:
 		return true
 	case ProblemCodeRequestTooLarge:
@@ -196,6 +231,8 @@ func (e ProblemCode) Valid() bool {
 	case ProblemCodeSignInExpired:
 		return true
 	case ProblemCodeSignedIn:
+		return true
+	case ProblemCodeSlugTaken:
 		return true
 	case ProblemCodeThrottled:
 		return true
@@ -270,6 +307,27 @@ func (e UserStatusWriteStatus) Valid() bool {
 	}
 }
 
+// Defines values for StartOidcParamsIntent.
+const (
+	StartOidcParamsIntentInvite StartOidcParamsIntent = "invite"
+	StartOidcParamsIntentLink   StartOidcParamsIntent = "link"
+	StartOidcParamsIntentSignin StartOidcParamsIntent = "signin"
+)
+
+// Valid indicates whether the value is a known member of the StartOidcParamsIntent enum.
+func (e StartOidcParamsIntent) Valid() bool {
+	switch e {
+	case StartOidcParamsIntentInvite:
+		return true
+	case StartOidcParamsIntentLink:
+		return true
+	case StartOidcParamsIntentSignin:
+		return true
+	default:
+		return false
+	}
+}
+
 // AccountSecurity defines model for AccountSecurity.
 type AccountSecurity struct {
 	// Authenticator The authenticator app; null without one, also while a setup waits for its first code
@@ -299,7 +357,7 @@ type AdminUser struct {
 	// ResetLinkExpiresAt When the user's open reset link ends; null when none is open
 	ResetLinkExpiresAt *time.Time `json:"reset_link_expires_at"`
 
-	// SignInMethods The ways the user can sign in: password while password sign-in is on and they have one, passkey while they have at least one. Never the names of passkeys.
+	// SignInMethods The ways the user can sign in: password while password sign-in is on and they have one, passkey while they have at least one, provider while they have a linked identity at an enabled identity provider. Never the names of passkeys or providers, and never a subject.
 	SignInMethods []AdminUserSignInMethods `json:"sign_in_methods"`
 	Status        AdminUserStatus          `json:"status"`
 }
@@ -398,9 +456,19 @@ type LinkToken struct {
 	Token string `json:"token"`
 }
 
+// LinkedIdentity defines model for LinkedIdentity.
+type LinkedIdentity struct {
+	EmailHint    *string    `json:"email_hint"`
+	Id           uuid.UUID  `json:"id"`
+	LastUsedAt   *time.Time `json:"last_used_at"`
+	LinkedAt     time.Time  `json:"linked_at"`
+	ProviderName string     `json:"provider_name"`
+	ProviderSlug string     `json:"provider_slug"`
+}
+
 // Me defines model for Me.
 type Me struct {
-	// CanSignInAgain Whether the user could sign in after signing out now: with their password while password sign-in is on, or with a passkey. While it is false, signing out locks the user out.
+	// CanSignInAgain Whether the user could sign in after signing out now: with their password while password sign-in is on, or with an identity at an enabled provider, or with a passkey. While it is false, signing out locks the user out.
 	CanSignInAgain bool      `json:"can_sign_in_again"`
 	CreatedAt      time.Time `json:"created_at"`
 	DisplayName    string    `json:"display_name"`
@@ -451,6 +519,21 @@ type PasskeyName struct {
 	Name string `json:"name"`
 }
 
+// PasswordSignInStatus defines model for PasswordSignInStatus.
+type PasswordSignInStatus struct {
+	// Enabled Whether password sign-in is on
+	Enabled bool `json:"enabled"`
+
+	// Refusal Why turning it off would be refused for the acting administrator now; null when it would not
+	Refusal *PasswordSignInStatusRefusal `json:"refusal"`
+
+	// UsersWithoutIdentity Active users without a linked identity at an enabled provider and without a passkey, who cannot sign in while it is off
+	UsersWithoutIdentity int64 `json:"users_without_identity"`
+}
+
+// PasswordSignInStatusRefusal Why turning it off would be refused for the acting administrator now; null when it would not
+type PasswordSignInStatusRefusal string
+
 // Problem defines model for Problem.
 type Problem struct {
 	// Code The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
@@ -468,6 +551,54 @@ type Problem struct {
 
 // ProblemCode The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
 type ProblemCode string
+
+// Provider defines model for Provider.
+type Provider struct {
+	ClientId        string    `json:"client_id"`
+	ClientSecretSet bool      `json:"client_secret_set"`
+	DisplayName     string    `json:"display_name"`
+	Enabled         bool      `json:"enabled"`
+	Id              uuid.UUID `json:"id"`
+	Issuer          string    `json:"issuer"`
+
+	// RedirectUri To register at the provider
+	RedirectUri *string  `json:"redirect_uri,omitempty"`
+	Scopes      []string `json:"scopes"`
+	Slug        string   `json:"slug"`
+}
+
+// ProviderUpdate A change of a provider: only the fields listed here. Any other is refused with 400 invalid_request, the issuer included, which cannot be changed.
+type ProviderUpdate struct {
+	ClientId string `json:"client_id"`
+
+	// ClientSecret Write-only; omit to keep the stored one
+	ClientSecret *string `json:"client_secret,omitempty"`
+	DisplayName  string  `json:"display_name"`
+
+	// Enabled Omit to keep whether the provider is enabled
+	Enabled *bool     `json:"enabled,omitempty"`
+	Scopes  *[]string `json:"scopes,omitempty"`
+	Slug    string    `json:"slug"`
+}
+
+// ProviderWrite defines model for ProviderWrite.
+type ProviderWrite struct {
+	ClientId string `json:"client_id"`
+
+	// ClientSecret Write-only; omit to add the provider without one
+	ClientSecret *string   `json:"client_secret,omitempty"`
+	DisplayName  string    `json:"display_name"`
+	Enabled      bool      `json:"enabled"`
+	Issuer       string    `json:"issuer"`
+	Scopes       *[]string `json:"scopes,omitempty"`
+	Slug         string    `json:"slug"`
+}
+
+// PublicProvider defines model for PublicProvider.
+type PublicProvider struct {
+	DisplayName string `json:"display_name"`
+	Slug        string `json:"slug"`
+}
 
 // RecoveryCodes defines model for RecoveryCodes.
 type RecoveryCodes struct {
@@ -517,10 +648,24 @@ type Setting struct {
 // SettingType defines model for Setting.Type.
 type SettingType string
 
+// SettingChange defines model for SettingChange.
+type SettingChange struct {
+	// Key The key of a declared setting
+	Key string `json:"key"`
+
+	// Value Typed per the setting's declaration; null brings its default back
+	Value any `json:"value"`
+}
+
 // SettingWrite defines model for SettingWrite.
 type SettingWrite struct {
 	// Value Typed per the setting's declaration; a string for secrets
 	Value any `json:"value"`
+}
+
+// SettingsWrite defines model for SettingsWrite.
+type SettingsWrite struct {
+	Changes []SettingChange `json:"changes"`
 }
 
 // SignInNext defines model for SignInNext.
@@ -537,7 +682,8 @@ type SignInOptions struct {
 	Passkeys bool `json:"passkeys"`
 
 	// PasswordSignIn Whether password sign-in is on
-	PasswordSignIn bool `json:"password_sign_in"`
+	PasswordSignIn bool             `json:"password_sign_in"`
+	Providers      []PublicProvider `json:"providers"`
 }
 
 // SignInRequest defines model for SignInRequest.
@@ -567,6 +713,9 @@ type ExpectedUser = uuid.UUID
 // Id defines model for Id.
 type Id = uuid.UUID
 
+// ProviderSlug defines model for ProviderSlug.
+type ProviderSlug = string
+
 // SettingKey defines model for SettingKey.
 type SettingKey = string
 
@@ -585,6 +734,24 @@ type NotReady = Problem
 // Unauthenticated defines model for Unauthenticated.
 type Unauthenticated = Problem
 
+// AdminCreateProviderParams defines parameters for AdminCreateProvider.
+type AdminCreateProviderParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// AdminDeleteProviderParams defines parameters for AdminDeleteProvider.
+type AdminDeleteProviderParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// AdminPutProviderParams defines parameters for AdminPutProvider.
+type AdminPutProviderParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
 // AdminCreateInviteParams defines parameters for AdminCreateInvite.
 type AdminCreateInviteParams struct {
 	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
@@ -593,6 +760,24 @@ type AdminCreateInviteParams struct {
 
 // AdminRevokeInviteParams defines parameters for AdminRevokeInvite.
 type AdminRevokeInviteParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// AdminPutSettingsParams defines parameters for AdminPutSettings.
+type AdminPutSettingsParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// AdminDeleteSettingParams defines parameters for AdminDeleteSetting.
+type AdminDeleteSettingParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// AdminPutSettingParams defines parameters for AdminPutSetting.
+type AdminPutSettingParams struct {
 	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
 	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
 }
@@ -711,6 +896,12 @@ type ExportMyDataParams struct {
 	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
 }
 
+// UnlinkIdentityParams defines parameters for UnlinkIdentity.
+type UnlinkIdentityParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
 // AddPasskeyParams defines parameters for AddPasskey.
 type AddPasskeyParams struct {
 	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
@@ -765,8 +956,44 @@ type PutMySettingParams struct {
 	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
 }
 
+// OidcCallbackParams defines parameters for OidcCallback.
+type OidcCallbackParams struct {
+	// State The state of the flow that the start sent to the provider.
+	State string `form:"state" json:"state"`
+
+	// Code The authorization code of the provider, when the sign-in succeeded there.
+	Code *string `form:"code,omitempty" json:"code,omitempty"`
+
+	// Error The error code of the provider, when the sign-in failed there.
+	Error *string `form:"error,omitempty" json:"error,omitempty"`
+}
+
+// StartOidcParams defines parameters for StartOidc.
+type StartOidcParams struct {
+	// Intent What the sign-in is for: signin, link (an identity to the signed-in user) or invite.
+	Intent StartOidcParamsIntent `form:"intent" json:"intent"`
+
+	// ExpectedUser For `link`: the id of the user (Me.id) the page that starts the link was loaded for, the navigation's counterpart of the header ToneSmith-Expected-User. When the session is another user's, the browser is redirected with other_user_signed_in and nothing is linked; a value that is no user id names nobody who could be signed in. Without it the link starts as it is. Ignored for `signin` and `invite`.
+	ExpectedUser *string `form:"expected_user,omitempty" json:"expected_user,omitempty"`
+}
+
+// StartOidcParamsIntent defines parameters for StartOidc.
+type StartOidcParamsIntent string
+
+// AdminCreateProviderJSONRequestBody defines body for AdminCreateProvider for application/json ContentType.
+type AdminCreateProviderJSONRequestBody = ProviderWrite
+
+// AdminPutProviderJSONRequestBody defines body for AdminPutProvider for application/json ContentType.
+type AdminPutProviderJSONRequestBody = ProviderUpdate
+
 // AdminCreateInviteJSONRequestBody defines body for AdminCreateInvite for application/json ContentType.
 type AdminCreateInviteJSONRequestBody = InviteWrite
+
+// AdminPutSettingsJSONRequestBody defines body for AdminPutSettings for application/json ContentType.
+type AdminPutSettingsJSONRequestBody = SettingsWrite
+
+// AdminPutSettingJSONRequestBody defines body for AdminPutSetting for application/json ContentType.
+type AdminPutSettingJSONRequestBody = SettingWrite
 
 // AdminSetUserStatusJSONRequestBody defines body for AdminSetUserStatus for application/json ContentType.
 type AdminSetUserStatusJSONRequestBody = UserStatusWrite
@@ -809,12 +1036,39 @@ type PutMySettingJSONRequestBody = SettingWrite
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// AdminListProviders List the identity providers
+	// (GET /api/v1/admin/identity-providers)
+	AdminListProviders(w http.ResponseWriter, r *http.Request)
+	// AdminCreateProvider Add an identity provider
+	// (POST /api/v1/admin/identity-providers)
+	AdminCreateProvider(w http.ResponseWriter, r *http.Request, params AdminCreateProviderParams)
+	// AdminDeleteProvider Remove an identity provider
+	// (DELETE /api/v1/admin/identity-providers/{id})
+	AdminDeleteProvider(w http.ResponseWriter, r *http.Request, id Id, params AdminDeleteProviderParams)
+	// AdminPutProvider Change an identity provider
+	// (PUT /api/v1/admin/identity-providers/{id})
+	AdminPutProvider(w http.ResponseWriter, r *http.Request, id Id, params AdminPutProviderParams)
 	// AdminCreateInvite Invite a user
 	// (POST /api/v1/admin/invites)
 	AdminCreateInvite(w http.ResponseWriter, r *http.Request, params AdminCreateInviteParams)
 	// AdminRevokeInvite Revoke an invite
 	// (DELETE /api/v1/admin/invites/{id})
 	AdminRevokeInvite(w http.ResponseWriter, r *http.Request, id Id, params AdminRevokeInviteParams)
+	// AdminGetPasswordSignIn Get the state of password sign-in
+	// (GET /api/v1/admin/password-sign-in)
+	AdminGetPasswordSignIn(w http.ResponseWriter, r *http.Request)
+	// AdminListSettings List the instance settings
+	// (GET /api/v1/admin/settings)
+	AdminListSettings(w http.ResponseWriter, r *http.Request)
+	// AdminPutSettings Change several instance settings at once
+	// (PUT /api/v1/admin/settings)
+	AdminPutSettings(w http.ResponseWriter, r *http.Request, params AdminPutSettingsParams)
+	// AdminDeleteSetting Reset an instance setting to its default
+	// (DELETE /api/v1/admin/settings/{key})
+	AdminDeleteSetting(w http.ResponseWriter, r *http.Request, key SettingKey, params AdminDeleteSettingParams)
+	// AdminPutSetting Set an instance setting
+	// (PUT /api/v1/admin/settings/{key})
+	AdminPutSetting(w http.ResponseWriter, r *http.Request, key SettingKey, params AdminPutSettingParams)
 	// AdminListUsers List the users and the open invites
 	// (GET /api/v1/admin/users)
 	AdminListUsers(w http.ResponseWriter, r *http.Request)
@@ -845,6 +1099,9 @@ type ServerInterface interface {
 	// StartPasskeySignIn Start a sign-in with a passkey
 	// (POST /api/v1/auth/passkey/start)
 	StartPasskeySignIn(w http.ResponseWriter, r *http.Request, params StartPasskeySignInParams)
+	// ListSignInProviders List the identity providers to sign in with
+	// (GET /api/v1/auth/providers)
+	ListSignInProviders(w http.ResponseWriter, r *http.Request)
 	// SignIn Sign in with a password
 	// (POST /api/v1/auth/sign-in)
 	SignIn(w http.ResponseWriter, r *http.Request, params SignInParams)
@@ -884,6 +1141,12 @@ type ServerInterface interface {
 	// ExportMyData Export the data of the user
 	// (POST /api/v1/me/export)
 	ExportMyData(w http.ResponseWriter, r *http.Request, params ExportMyDataParams)
+	// ListMyIdentities List the linked identities of the user
+	// (GET /api/v1/me/identities)
+	ListMyIdentities(w http.ResponseWriter, r *http.Request)
+	// UnlinkIdentity Unlink an identity
+	// (DELETE /api/v1/me/identities/{id})
+	UnlinkIdentity(w http.ResponseWriter, r *http.Request, id Id, params UnlinkIdentityParams)
 	// AddPasskey Add the passkey that the device made
 	// (POST /api/v1/me/passkeys)
 	AddPasskey(w http.ResponseWriter, r *http.Request, params AddPasskeyParams)
@@ -923,6 +1186,12 @@ type ServerInterface interface {
 	// GetVersion Get the version of the build
 	// (GET /api/v1/version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
+	// OidcCallback Finish a sign-in at an identity provider
+	// (GET /auth/oidc/{provider}/callback)
+	OidcCallback(w http.ResponseWriter, r *http.Request, provider ProviderSlug, params OidcCallbackParams)
+	// StartOidc Start a sign-in at an identity provider
+	// (GET /auth/oidc/{provider}/start)
+	StartOidc(w http.ResponseWriter, r *http.Request, provider ProviderSlug, params StartOidcParams)
 	// GetLiveness Report that the process is alive
 	// (GET /healthz/live)
 	GetLiveness(w http.ResponseWriter, r *http.Request)
@@ -939,6 +1208,161 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// AdminListProviders operation middleware
+func (siw *ServerInterfaceWrapper) AdminListProviders(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListProviders(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminCreateProvider operation middleware
+func (siw *ServerInterfaceWrapper) AdminCreateProvider(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminCreateProviderParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminCreateProvider(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteProvider operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteProvider(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminDeleteProviderParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteProvider(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPutProvider operation middleware
+func (siw *ServerInterfaceWrapper) AdminPutProvider(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminPutProviderParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPutProvider(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // AdminCreateInvite operation middleware
 func (siw *ServerInterfaceWrapper) AdminCreateInvite(w http.ResponseWriter, r *http.Request) {
@@ -1022,6 +1446,175 @@ func (siw *ServerInterfaceWrapper) AdminRevokeInvite(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminRevokeInvite(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGetPasswordSignIn operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetPasswordSignIn(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetPasswordSignIn(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListSettings operation middleware
+func (siw *ServerInterfaceWrapper) AdminListSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPutSettings operation middleware
+func (siw *ServerInterfaceWrapper) AdminPutSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminPutSettingsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPutSettings(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteSetting operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteSetting(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key SettingKey
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", r.PathValue("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminDeleteSettingParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteSetting(w, r, key, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPutSetting operation middleware
+func (siw *ServerInterfaceWrapper) AdminPutSetting(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key SettingKey
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", r.PathValue("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminPutSettingParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPutSetting(w, r, key, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1432,6 +2025,20 @@ func (siw *ServerInterfaceWrapper) StartPasskeySignIn(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.StartPasskeySignIn(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSignInProviders operation middleware
+func (siw *ServerInterfaceWrapper) ListSignInProviders(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSignInProviders(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1920,6 +2527,70 @@ func (siw *ServerInterfaceWrapper) ExportMyData(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListMyIdentities operation middleware
+func (siw *ServerInterfaceWrapper) ListMyIdentities(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyIdentities(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnlinkIdentity operation middleware
+func (siw *ServerInterfaceWrapper) UnlinkIdentity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UnlinkIdentityParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnlinkIdentity(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AddPasskey operation middleware
 func (siw *ServerInterfaceWrapper) AddPasskey(w http.ResponseWriter, r *http.Request) {
 
@@ -2381,6 +3052,129 @@ func (siw *ServerInterfaceWrapper) GetVersion(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// OidcCallback operation middleware
+func (siw *ServerInterfaceWrapper) OidcCallback(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "provider" -------------
+	var provider ProviderSlug
+
+	err = runtime.BindStyledParameterWithOptions("simple", "provider", r.PathValue("provider"), &provider, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params OidcCallbackParams
+
+	// ------------- Required query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "code" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "code", r.URL.Query(), &params.Code, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "code"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "error" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "error", r.URL.Query(), &params.Error, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "error"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "error", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.OidcCallback(w, r, provider, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartOidc operation middleware
+func (siw *ServerInterfaceWrapper) StartOidc(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "provider" -------------
+	var provider ProviderSlug
+
+	err = runtime.BindStyledParameterWithOptions("simple", "provider", r.PathValue("provider"), &provider, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StartOidcParams
+
+	// ------------- Required query parameter "intent" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "intent", r.URL.Query(), &params.Intent, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "intent"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "intent", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "expected_user" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "expected_user", r.URL.Query(), &params.ExpectedUser, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "expected_user"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "expected_user", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartOidc(w, r, provider, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetLiveness operation middleware
 func (siw *ServerInterfaceWrapper) GetLiveness(w http.ResponseWriter, r *http.Request) {
 
@@ -2532,12 +3326,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/healthz/live", wrapper.GetLiveness)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/healthz/ready", wrapper.GetReadiness)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/version", wrapper.GetVersion)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/auth/providers", wrapper.ListSignInProviders)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/auth/options", wrapper.GetSignInOptions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/sign-in", wrapper.SignIn)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/sign-in/code", wrapper.FinishSignInWithCode)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/passkey/start", wrapper.StartPasskeySignIn)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/passkey/finish", wrapper.FinishPasskeySignIn)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/sign-out", wrapper.SignOut)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/auth/oidc/{provider}/start", wrapper.StartOidc)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/auth/oidc/{provider}/callback", wrapper.OidcCallback)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/links/inspect", wrapper.InspectLink)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/links/complete", wrapper.CompleteLink)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/me", wrapper.GetMe)
@@ -2555,6 +3352,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/me/authenticator/recovery-codes", wrapper.RenewRecoveryCodes)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/me/sessions", wrapper.EndAllMySessions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/me/sessions", wrapper.ListMySessions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/me/identities", wrapper.ListMyIdentities)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/me/identities/{id}", wrapper.UnlinkIdentity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/me/settings", wrapper.ListMySettings)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/me/settings/{key}", wrapper.DeleteMySetting)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/me/settings/{key}", wrapper.PutMySetting)
@@ -2569,6 +3368,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/admin/users/{id}/authenticator", wrapper.AdminRemoveAuthenticator)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/admin/invites", wrapper.AdminCreateInvite)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/admin/invites/{id}", wrapper.AdminRevokeInvite)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/admin/identity-providers", wrapper.AdminListProviders)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/admin/identity-providers", wrapper.AdminCreateProvider)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/admin/identity-providers/{id}", wrapper.AdminDeleteProvider)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/admin/identity-providers/{id}", wrapper.AdminPutProvider)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/admin/settings", wrapper.AdminListSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/admin/settings", wrapper.AdminPutSettings)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/admin/settings/{key}", wrapper.AdminDeleteSetting)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/admin/settings/{key}", wrapper.AdminPutSetting)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/admin/password-sign-in", wrapper.AdminGetPasswordSignIn)
 
 	return m
 }
@@ -2584,6 +3392,415 @@ type NotReadyApplicationProblemPlusJSONResponse Problem
 type ProblemApplicationProblemPlusJSONResponse Problem
 
 type UnauthenticatedApplicationProblemPlusJSONResponse Problem
+
+type AdminListProvidersRequestObject struct {
+}
+
+type AdminListProvidersResponseObject interface {
+	VisitAdminListProvidersResponse(w http.ResponseWriter) error
+}
+
+type AdminListProviders200JSONResponse []Provider
+
+func (response AdminListProviders200JSONResponse) VisitAdminListProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListProviders401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListProviders401ApplicationProblemPlusJSONResponse) VisitAdminListProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListProviders403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListProviders403ApplicationProblemPlusJSONResponse) VisitAdminListProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListProviders421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListProviders421ApplicationProblemPlusJSONResponse) VisitAdminListProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListProvidersdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminListProvidersdefaultApplicationProblemPlusJSONResponse) VisitAdminListProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateProviderRequestObject struct {
+	Params AdminCreateProviderParams
+	Body   *AdminCreateProviderJSONRequestBody
+}
+
+type AdminCreateProviderResponseObject interface {
+	VisitAdminCreateProviderResponse(w http.ResponseWriter) error
+}
+
+type AdminCreateProvider201JSONResponse Provider
+
+func (response AdminCreateProvider201JSONResponse) VisitAdminCreateProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateProvider401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminCreateProvider401ApplicationProblemPlusJSONResponse) VisitAdminCreateProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateProvider403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminCreateProvider403ApplicationProblemPlusJSONResponse) VisitAdminCreateProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateProvider409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminCreateProvider409ApplicationProblemPlusJSONResponse) VisitAdminCreateProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateProvider421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminCreateProvider421ApplicationProblemPlusJSONResponse) VisitAdminCreateProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateProvider422ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminCreateProvider422ApplicationProblemPlusJSONResponse) VisitAdminCreateProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateProviderdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminCreateProviderdefaultApplicationProblemPlusJSONResponse) VisitAdminCreateProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteProviderRequestObject struct {
+	Id     Id `json:"id"`
+	Params AdminDeleteProviderParams
+}
+
+type AdminDeleteProviderResponseObject interface {
+	VisitAdminDeleteProviderResponse(w http.ResponseWriter) error
+}
+
+type AdminDeleteProvider204Response struct {
+}
+
+func (response AdminDeleteProvider204Response) VisitAdminDeleteProviderResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminDeleteProvider401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteProvider401ApplicationProblemPlusJSONResponse) VisitAdminDeleteProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteProvider403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteProvider403ApplicationProblemPlusJSONResponse) VisitAdminDeleteProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteProvider409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteProvider409ApplicationProblemPlusJSONResponse) VisitAdminDeleteProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteProvider421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteProvider421ApplicationProblemPlusJSONResponse) VisitAdminDeleteProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteProviderdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminDeleteProviderdefaultApplicationProblemPlusJSONResponse) VisitAdminDeleteProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutProviderRequestObject struct {
+	Id     Id `json:"id"`
+	Params AdminPutProviderParams
+	Body   *AdminPutProviderJSONRequestBody
+}
+
+type AdminPutProviderResponseObject interface {
+	VisitAdminPutProviderResponse(w http.ResponseWriter) error
+}
+
+type AdminPutProvider200JSONResponse Provider
+
+func (response AdminPutProvider200JSONResponse) VisitAdminPutProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutProvider401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminPutProvider401ApplicationProblemPlusJSONResponse) VisitAdminPutProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutProvider403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminPutProvider403ApplicationProblemPlusJSONResponse) VisitAdminPutProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutProvider409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminPutProvider409ApplicationProblemPlusJSONResponse) VisitAdminPutProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutProvider421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminPutProvider421ApplicationProblemPlusJSONResponse) VisitAdminPutProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutProviderdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminPutProviderdefaultApplicationProblemPlusJSONResponse) VisitAdminPutProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type AdminCreateInviteRequestObject struct {
 	Params AdminCreateInviteParams
@@ -2792,6 +4009,485 @@ type AdminRevokeInvitedefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response AdminRevokeInvitedefaultApplicationProblemPlusJSONResponse) VisitAdminRevokeInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminGetPasswordSignInRequestObject struct {
+}
+
+type AdminGetPasswordSignInResponseObject interface {
+	VisitAdminGetPasswordSignInResponse(w http.ResponseWriter) error
+}
+
+type AdminGetPasswordSignIn200JSONResponse PasswordSignInStatus
+
+func (response AdminGetPasswordSignIn200JSONResponse) VisitAdminGetPasswordSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminGetPasswordSignIn401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminGetPasswordSignIn401ApplicationProblemPlusJSONResponse) VisitAdminGetPasswordSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminGetPasswordSignIn403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminGetPasswordSignIn403ApplicationProblemPlusJSONResponse) VisitAdminGetPasswordSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminGetPasswordSignIn421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminGetPasswordSignIn421ApplicationProblemPlusJSONResponse) VisitAdminGetPasswordSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminGetPasswordSignIndefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminGetPasswordSignIndefaultApplicationProblemPlusJSONResponse) VisitAdminGetPasswordSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListSettingsRequestObject struct {
+}
+
+type AdminListSettingsResponseObject interface {
+	VisitAdminListSettingsResponse(w http.ResponseWriter) error
+}
+
+type AdminListSettings200JSONResponse []Setting
+
+func (response AdminListSettings200JSONResponse) VisitAdminListSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListSettings401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListSettings401ApplicationProblemPlusJSONResponse) VisitAdminListSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListSettings403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListSettings403ApplicationProblemPlusJSONResponse) VisitAdminListSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListSettings421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListSettings421ApplicationProblemPlusJSONResponse) VisitAdminListSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListSettingsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminListSettingsdefaultApplicationProblemPlusJSONResponse) VisitAdminListSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutSettingsRequestObject struct {
+	Params AdminPutSettingsParams
+	Body   *AdminPutSettingsJSONRequestBody
+}
+
+type AdminPutSettingsResponseObject interface {
+	VisitAdminPutSettingsResponse(w http.ResponseWriter) error
+}
+
+type AdminPutSettings200JSONResponse []Setting
+
+func (response AdminPutSettings200JSONResponse) VisitAdminPutSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutSettings401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminPutSettings401ApplicationProblemPlusJSONResponse) VisitAdminPutSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutSettings403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminPutSettings403ApplicationProblemPlusJSONResponse) VisitAdminPutSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutSettings409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminPutSettings409ApplicationProblemPlusJSONResponse) VisitAdminPutSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutSettings421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminPutSettings421ApplicationProblemPlusJSONResponse) VisitAdminPutSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutSettingsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminPutSettingsdefaultApplicationProblemPlusJSONResponse) VisitAdminPutSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteSettingRequestObject struct {
+	Key    SettingKey `json:"key"`
+	Params AdminDeleteSettingParams
+}
+
+type AdminDeleteSettingResponseObject interface {
+	VisitAdminDeleteSettingResponse(w http.ResponseWriter) error
+}
+
+type AdminDeleteSetting204Response struct {
+}
+
+func (response AdminDeleteSetting204Response) VisitAdminDeleteSettingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminDeleteSetting401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteSetting401ApplicationProblemPlusJSONResponse) VisitAdminDeleteSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteSetting403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteSetting403ApplicationProblemPlusJSONResponse) VisitAdminDeleteSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteSetting409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteSetting409ApplicationProblemPlusJSONResponse) VisitAdminDeleteSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteSetting421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminDeleteSetting421ApplicationProblemPlusJSONResponse) VisitAdminDeleteSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteSettingdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminDeleteSettingdefaultApplicationProblemPlusJSONResponse) VisitAdminDeleteSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutSettingRequestObject struct {
+	Key    SettingKey `json:"key"`
+	Params AdminPutSettingParams
+	Body   *AdminPutSettingJSONRequestBody
+}
+
+type AdminPutSettingResponseObject interface {
+	VisitAdminPutSettingResponse(w http.ResponseWriter) error
+}
+
+type AdminPutSetting200JSONResponse Setting
+
+func (response AdminPutSetting200JSONResponse) VisitAdminPutSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutSetting401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminPutSetting401ApplicationProblemPlusJSONResponse) VisitAdminPutSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutSetting403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminPutSetting403ApplicationProblemPlusJSONResponse) VisitAdminPutSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutSetting409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AdminPutSetting409ApplicationProblemPlusJSONResponse) VisitAdminPutSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutSetting421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AdminPutSetting421ApplicationProblemPlusJSONResponse) VisitAdminPutSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutSettingdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AdminPutSettingdefaultApplicationProblemPlusJSONResponse) VisitAdminPutSettingResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3803,6 +5499,60 @@ func (response StartPasskeySignIndefaultApplicationProblemPlusJSONResponse) Visi
 	return err
 }
 
+type ListSignInProvidersRequestObject struct {
+}
+
+type ListSignInProvidersResponseObject interface {
+	VisitListSignInProvidersResponse(w http.ResponseWriter) error
+}
+
+type ListSignInProviders200JSONResponse []PublicProvider
+
+func (response ListSignInProviders200JSONResponse) VisitListSignInProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSignInProviders421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListSignInProviders421ApplicationProblemPlusJSONResponse) VisitListSignInProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSignInProvidersdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListSignInProvidersdefaultApplicationProblemPlusJSONResponse) VisitListSignInProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SignInRequestObject struct {
 	Params SignInParams
 	Body   *SignInJSONRequestBody
@@ -3846,6 +5596,20 @@ func (response SignIn401ApplicationProblemPlusJSONResponse) VisitSignInResponse(
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignIn403ApplicationProblemPlusJSONResponse Problem
+
+func (response SignIn403ApplicationProblemPlusJSONResponse) VisitSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3932,6 +5696,20 @@ func (response FinishSignInWithCode401ApplicationProblemPlusJSONResponse) VisitF
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinishSignInWithCode403ApplicationProblemPlusJSONResponse Problem
+
+func (response FinishSignInWithCode403ApplicationProblemPlusJSONResponse) VisitFinishSignInWithCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4093,6 +5871,20 @@ type CompleteLink204Response struct {
 func (response CompleteLink204Response) VisitCompleteLinkResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
+}
+
+type CompleteLink403ApplicationProblemPlusJSONResponse Problem
+
+func (response CompleteLink403ApplicationProblemPlusJSONResponse) VisitCompleteLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CompleteLink409ApplicationProblemPlusJSONResponse struct {
@@ -5022,6 +6814,174 @@ type ExportMyDatadefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ExportMyDatadefaultApplicationProblemPlusJSONResponse) VisitExportMyDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyIdentitiesRequestObject struct {
+}
+
+type ListMyIdentitiesResponseObject interface {
+	VisitListMyIdentitiesResponse(w http.ResponseWriter) error
+}
+
+type ListMyIdentities200JSONResponse []LinkedIdentity
+
+func (response ListMyIdentities200JSONResponse) VisitListMyIdentitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyIdentities401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListMyIdentities401ApplicationProblemPlusJSONResponse) VisitListMyIdentitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyIdentities421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListMyIdentities421ApplicationProblemPlusJSONResponse) VisitListMyIdentitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyIdentitiesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListMyIdentitiesdefaultApplicationProblemPlusJSONResponse) VisitListMyIdentitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkIdentityRequestObject struct {
+	Id     Id `json:"id"`
+	Params UnlinkIdentityParams
+}
+
+type UnlinkIdentityResponseObject interface {
+	VisitUnlinkIdentityResponse(w http.ResponseWriter) error
+}
+
+type UnlinkIdentity204Response struct {
+}
+
+func (response UnlinkIdentity204Response) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UnlinkIdentity401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response UnlinkIdentity401ApplicationProblemPlusJSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkIdentity404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UnlinkIdentity404ApplicationProblemPlusJSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkIdentity409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response UnlinkIdentity409ApplicationProblemPlusJSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkIdentity421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response UnlinkIdentity421ApplicationProblemPlusJSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkIdentitydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UnlinkIdentitydefaultApplicationProblemPlusJSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -6230,6 +8190,106 @@ func (response GetVersiondefaultApplicationProblemPlusJSONResponse) VisitGetVers
 	return err
 }
 
+type OidcCallbackRequestObject struct {
+	Provider ProviderSlug `json:"provider"`
+	Params   OidcCallbackParams
+}
+
+type OidcCallbackResponseObject interface {
+	VisitOidcCallbackResponse(w http.ResponseWriter) error
+}
+
+type OidcCallback302Response struct {
+}
+
+func (response OidcCallback302Response) VisitOidcCallbackResponse(w http.ResponseWriter) error {
+	w.WriteHeader(302)
+	return nil
+}
+
+type OidcCallback421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response OidcCallback421ApplicationProblemPlusJSONResponse) VisitOidcCallbackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OidcCallbackdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response OidcCallbackdefaultApplicationProblemPlusJSONResponse) VisitOidcCallbackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartOidcRequestObject struct {
+	Provider ProviderSlug `json:"provider"`
+	Params   StartOidcParams
+}
+
+type StartOidcResponseObject interface {
+	VisitStartOidcResponse(w http.ResponseWriter) error
+}
+
+type StartOidc302Response struct {
+}
+
+func (response StartOidc302Response) VisitStartOidcResponse(w http.ResponseWriter) error {
+	w.WriteHeader(302)
+	return nil
+}
+
+type StartOidc421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response StartOidc421ApplicationProblemPlusJSONResponse) VisitStartOidcResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartOidcdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response StartOidcdefaultApplicationProblemPlusJSONResponse) VisitStartOidcResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetLivenessRequestObject struct {
 }
 
@@ -6312,12 +8372,39 @@ func (response GetReadinessdefaultApplicationProblemPlusJSONResponse) VisitGetRe
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// AdminListProviders List the identity providers
+	// (GET /api/v1/admin/identity-providers)
+	AdminListProviders(ctx context.Context, request AdminListProvidersRequestObject) (AdminListProvidersResponseObject, error)
+	// AdminCreateProvider Add an identity provider
+	// (POST /api/v1/admin/identity-providers)
+	AdminCreateProvider(ctx context.Context, request AdminCreateProviderRequestObject) (AdminCreateProviderResponseObject, error)
+	// AdminDeleteProvider Remove an identity provider
+	// (DELETE /api/v1/admin/identity-providers/{id})
+	AdminDeleteProvider(ctx context.Context, request AdminDeleteProviderRequestObject) (AdminDeleteProviderResponseObject, error)
+	// AdminPutProvider Change an identity provider
+	// (PUT /api/v1/admin/identity-providers/{id})
+	AdminPutProvider(ctx context.Context, request AdminPutProviderRequestObject) (AdminPutProviderResponseObject, error)
 	// AdminCreateInvite Invite a user
 	// (POST /api/v1/admin/invites)
 	AdminCreateInvite(ctx context.Context, request AdminCreateInviteRequestObject) (AdminCreateInviteResponseObject, error)
 	// AdminRevokeInvite Revoke an invite
 	// (DELETE /api/v1/admin/invites/{id})
 	AdminRevokeInvite(ctx context.Context, request AdminRevokeInviteRequestObject) (AdminRevokeInviteResponseObject, error)
+	// AdminGetPasswordSignIn Get the state of password sign-in
+	// (GET /api/v1/admin/password-sign-in)
+	AdminGetPasswordSignIn(ctx context.Context, request AdminGetPasswordSignInRequestObject) (AdminGetPasswordSignInResponseObject, error)
+	// AdminListSettings List the instance settings
+	// (GET /api/v1/admin/settings)
+	AdminListSettings(ctx context.Context, request AdminListSettingsRequestObject) (AdminListSettingsResponseObject, error)
+	// AdminPutSettings Change several instance settings at once
+	// (PUT /api/v1/admin/settings)
+	AdminPutSettings(ctx context.Context, request AdminPutSettingsRequestObject) (AdminPutSettingsResponseObject, error)
+	// AdminDeleteSetting Reset an instance setting to its default
+	// (DELETE /api/v1/admin/settings/{key})
+	AdminDeleteSetting(ctx context.Context, request AdminDeleteSettingRequestObject) (AdminDeleteSettingResponseObject, error)
+	// AdminPutSetting Set an instance setting
+	// (PUT /api/v1/admin/settings/{key})
+	AdminPutSetting(ctx context.Context, request AdminPutSettingRequestObject) (AdminPutSettingResponseObject, error)
 	// AdminListUsers List the users and the open invites
 	// (GET /api/v1/admin/users)
 	AdminListUsers(ctx context.Context, request AdminListUsersRequestObject) (AdminListUsersResponseObject, error)
@@ -6348,6 +8435,9 @@ type StrictServerInterface interface {
 	// StartPasskeySignIn Start a sign-in with a passkey
 	// (POST /api/v1/auth/passkey/start)
 	StartPasskeySignIn(ctx context.Context, request StartPasskeySignInRequestObject) (StartPasskeySignInResponseObject, error)
+	// ListSignInProviders List the identity providers to sign in with
+	// (GET /api/v1/auth/providers)
+	ListSignInProviders(ctx context.Context, request ListSignInProvidersRequestObject) (ListSignInProvidersResponseObject, error)
 	// SignIn Sign in with a password
 	// (POST /api/v1/auth/sign-in)
 	SignIn(ctx context.Context, request SignInRequestObject) (SignInResponseObject, error)
@@ -6387,6 +8477,12 @@ type StrictServerInterface interface {
 	// ExportMyData Export the data of the user
 	// (POST /api/v1/me/export)
 	ExportMyData(ctx context.Context, request ExportMyDataRequestObject) (ExportMyDataResponseObject, error)
+	// ListMyIdentities List the linked identities of the user
+	// (GET /api/v1/me/identities)
+	ListMyIdentities(ctx context.Context, request ListMyIdentitiesRequestObject) (ListMyIdentitiesResponseObject, error)
+	// UnlinkIdentity Unlink an identity
+	// (DELETE /api/v1/me/identities/{id})
+	UnlinkIdentity(ctx context.Context, request UnlinkIdentityRequestObject) (UnlinkIdentityResponseObject, error)
 	// AddPasskey Add the passkey that the device made
 	// (POST /api/v1/me/passkeys)
 	AddPasskey(ctx context.Context, request AddPasskeyRequestObject) (AddPasskeyResponseObject, error)
@@ -6426,6 +8522,12 @@ type StrictServerInterface interface {
 	// GetVersion Get the version of the build
 	// (GET /api/v1/version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
+	// OidcCallback Finish a sign-in at an identity provider
+	// (GET /auth/oidc/{provider}/callback)
+	OidcCallback(ctx context.Context, request OidcCallbackRequestObject) (OidcCallbackResponseObject, error)
+	// StartOidc Start a sign-in at an identity provider
+	// (GET /auth/oidc/{provider}/start)
+	StartOidc(ctx context.Context, request StartOidcRequestObject) (StartOidcResponseObject, error)
 	// GetLiveness Report that the process is alive
 	// (GET /healthz/live)
 	GetLiveness(ctx context.Context, request GetLivenessRequestObject) (GetLivenessResponseObject, error)
@@ -6474,6 +8576,124 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// AdminListProviders operation middleware
+func (sh *strictHandler) AdminListProviders(w http.ResponseWriter, r *http.Request) {
+	var request AdminListProvidersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminListProviders(ctx, request.(AdminListProvidersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminListProviders")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminListProvidersResponseObject); ok {
+		if err := validResponse.VisitAdminListProvidersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminCreateProvider operation middleware
+func (sh *strictHandler) AdminCreateProvider(w http.ResponseWriter, r *http.Request, params AdminCreateProviderParams) {
+	var request AdminCreateProviderRequestObject
+
+	request.Params = params
+
+	var body AdminCreateProviderJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminCreateProvider(ctx, request.(AdminCreateProviderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminCreateProvider")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminCreateProviderResponseObject); ok {
+		if err := validResponse.VisitAdminCreateProviderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminDeleteProvider operation middleware
+func (sh *strictHandler) AdminDeleteProvider(w http.ResponseWriter, r *http.Request, id Id, params AdminDeleteProviderParams) {
+	var request AdminDeleteProviderRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminDeleteProvider(ctx, request.(AdminDeleteProviderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminDeleteProvider")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminDeleteProviderResponseObject); ok {
+		if err := validResponse.VisitAdminDeleteProviderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminPutProvider operation middleware
+func (sh *strictHandler) AdminPutProvider(w http.ResponseWriter, r *http.Request, id Id, params AdminPutProviderParams) {
+	var request AdminPutProviderRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body AdminPutProviderJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminPutProvider(ctx, request.(AdminPutProviderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminPutProvider")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminPutProviderResponseObject); ok {
+		if err := validResponse.VisitAdminPutProviderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // AdminCreateInvite operation middleware
@@ -6529,6 +8749,148 @@ func (sh *strictHandler) AdminRevokeInvite(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AdminRevokeInviteResponseObject); ok {
 		if err := validResponse.VisitAdminRevokeInviteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminGetPasswordSignIn operation middleware
+func (sh *strictHandler) AdminGetPasswordSignIn(w http.ResponseWriter, r *http.Request) {
+	var request AdminGetPasswordSignInRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminGetPasswordSignIn(ctx, request.(AdminGetPasswordSignInRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminGetPasswordSignIn")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminGetPasswordSignInResponseObject); ok {
+		if err := validResponse.VisitAdminGetPasswordSignInResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminListSettings operation middleware
+func (sh *strictHandler) AdminListSettings(w http.ResponseWriter, r *http.Request) {
+	var request AdminListSettingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminListSettings(ctx, request.(AdminListSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminListSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminListSettingsResponseObject); ok {
+		if err := validResponse.VisitAdminListSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminPutSettings operation middleware
+func (sh *strictHandler) AdminPutSettings(w http.ResponseWriter, r *http.Request, params AdminPutSettingsParams) {
+	var request AdminPutSettingsRequestObject
+
+	request.Params = params
+
+	var body AdminPutSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminPutSettings(ctx, request.(AdminPutSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminPutSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminPutSettingsResponseObject); ok {
+		if err := validResponse.VisitAdminPutSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminDeleteSetting operation middleware
+func (sh *strictHandler) AdminDeleteSetting(w http.ResponseWriter, r *http.Request, key SettingKey, params AdminDeleteSettingParams) {
+	var request AdminDeleteSettingRequestObject
+
+	request.Key = key
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminDeleteSetting(ctx, request.(AdminDeleteSettingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminDeleteSetting")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminDeleteSettingResponseObject); ok {
+		if err := validResponse.VisitAdminDeleteSettingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminPutSetting operation middleware
+func (sh *strictHandler) AdminPutSetting(w http.ResponseWriter, r *http.Request, key SettingKey, params AdminPutSettingParams) {
+	var request AdminPutSettingRequestObject
+
+	request.Key = key
+	request.Params = params
+
+	var body AdminPutSettingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminPutSetting(ctx, request.(AdminPutSettingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminPutSetting")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminPutSettingResponseObject); ok {
+		if err := validResponse.VisitAdminPutSettingResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6805,6 +9167,30 @@ func (sh *strictHandler) StartPasskeySignIn(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(StartPasskeySignInResponseObject); ok {
 		if err := validResponse.VisitStartPasskeySignInResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSignInProviders operation middleware
+func (sh *strictHandler) ListSignInProviders(w http.ResponseWriter, r *http.Request) {
+	var request ListSignInProvidersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSignInProviders(ctx, request.(ListSignInProvidersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSignInProviders")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSignInProvidersResponseObject); ok {
+		if err := validResponse.VisitListSignInProvidersResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -7195,6 +9581,57 @@ func (sh *strictHandler) ExportMyData(w http.ResponseWriter, r *http.Request, pa
 	}
 }
 
+// ListMyIdentities operation middleware
+func (sh *strictHandler) ListMyIdentities(w http.ResponseWriter, r *http.Request) {
+	var request ListMyIdentitiesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMyIdentities(ctx, request.(ListMyIdentitiesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyIdentities")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMyIdentitiesResponseObject); ok {
+		if err := validResponse.VisitListMyIdentitiesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnlinkIdentity operation middleware
+func (sh *strictHandler) UnlinkIdentity(w http.ResponseWriter, r *http.Request, id Id, params UnlinkIdentityParams) {
+	var request UnlinkIdentityRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UnlinkIdentity(ctx, request.(UnlinkIdentityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnlinkIdentity")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UnlinkIdentityResponseObject); ok {
+		if err := validResponse.VisitUnlinkIdentityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // AddPasskey operation middleware
 func (sh *strictHandler) AddPasskey(w http.ResponseWriter, r *http.Request, params AddPasskeyParams) {
 	var request AddPasskeyRequestObject
@@ -7557,6 +9994,60 @@ func (sh *strictHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// OidcCallback operation middleware
+func (sh *strictHandler) OidcCallback(w http.ResponseWriter, r *http.Request, provider ProviderSlug, params OidcCallbackParams) {
+	var request OidcCallbackRequestObject
+
+	request.Provider = provider
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.OidcCallback(ctx, request.(OidcCallbackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "OidcCallback")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(OidcCallbackResponseObject); ok {
+		if err := validResponse.VisitOidcCallbackResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartOidc operation middleware
+func (sh *strictHandler) StartOidc(w http.ResponseWriter, r *http.Request, provider ProviderSlug, params StartOidcParams) {
+	var request StartOidcRequestObject
+
+	request.Provider = provider
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartOidc(ctx, request.(StartOidcRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartOidc")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartOidcResponseObject); ok {
+		if err := validResponse.VisitStartOidcResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetLiveness operation middleware
 func (sh *strictHandler) GetLiveness(w http.ResponseWriter, r *http.Request) {
 	var request GetLivenessRequestObject
@@ -7610,123 +10101,180 @@ func (sh *strictHandler) GetReadiness(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"VQ7sy6QeuoDkUEvdtFGCrZObDzf/PwA=",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

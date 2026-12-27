@@ -13,6 +13,7 @@ import (
 
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
+	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 )
@@ -44,6 +45,10 @@ var ErrAccountNotActive = errors.New("auth: account is no longer active")
 // errCommit marks the failure of a sign-in's COMMIT, which may or may not have stored it.
 var errCommit = errors.New("auth: the sign-in may or may not be stored")
 
+// passwordSignInOffSubject starts the subject of the refusals recorded while password sign-in is off; the source
+// follows.
+const passwordSignInOffSubject = "password_sign_in_off"
+
 // errHashUnsteady reports that the stored hash was replaced every time the password had been checked against it.
 var errHashUnsteady = errors.New("auth: the stored password hash kept changing")
 
@@ -66,6 +71,8 @@ const (
 	reasonWrongPassword   failureReason = "wrong_password"
 	reasonAccountDisabled failureReason = "account_disabled"
 	reasonThrottled       failureReason = "throttled"
+	// reasonPasswordSignInOff is a sign-in refused because password sign-in is off.
+	reasonPasswordSignInOff failureReason = "password_sign_in_off"
 	// reasonWrongCode is a wrong code or recovery code after the right password.
 	reasonWrongCode failureReason = "wrong_code"
 	// reasonWrongCurrentPassword is a signed-in user's wrong password, which [Account] checks.
@@ -182,10 +189,16 @@ var ErrAttemptStillCounted = errors.New("auth: the sign-in attempt stays counted
 // of a sign-in and no event is stored, and the attempt is taken back: it is no failure, and the failures counted before
 // it stay.
 //
+// While password sign-in is off every attempt is refused with exactly [ErrPasswordSignInOff], whatever it carries: no
+// password
+// is checked and nothing is counted. The refusal is recorded as sign_in_failed once per source and quarter of an hour.
+// An attempt that was being checked when password sign-in was turned off is taken back and refused the same.
+//
 // It returns a [*ThrottledError] while the account or the source is blocked, and exactly [ErrInvalidCredentials] for
-// every other failure; both record sign_in_failed, a block only once. Input that no account can have (an email over
-// 254 characters, with a NUL or not in UTF-8, or a password over 256 characters) is answered with
-// [ErrInvalidCredentials] at once, touching nothing, so it never becomes a throttle bucket or an event.
+// every other failure while password sign-in is on; both record sign_in_failed, a block only once. Input that no
+// account can have (an email over 254 characters, with a NUL or not in UTF-8, or a password over 256 characters) is
+// answered at once, touching nothing, so it never becomes a throttle bucket or an event: with [ErrInvalidCredentials],
+// or as every attempt is while password sign-in is off.
 //
 // Any other error says that the attempt was not decided, and it counts as no failure: [ErrBusy] when it got no turn to
 // be checked, the error of ctx when that ended first, or a failure of the service itself. The person can try again.
@@ -194,7 +207,7 @@ var ErrAttemptStillCounted = errors.New("auth: the sign-in attempt stays counted
 // stored after all: settling it again could take somebody else's failure off the source.
 func (s *PasswordSignIn) SignIn(ctx context.Context, input SignInInput) (SignInResult, error) {
 	if !acceptable(input) {
-		return SignInResult{}, ErrInvalidCredentials
+		return SignInResult{}, s.refuseUnacceptable(ctx)
 	}
 
 	account, err := s.lookup(ctx, input.Email)
@@ -204,12 +217,22 @@ func (s *PasswordSignIn) SignIn(ctx context.Context, input SignInInput) (SignInR
 
 	attempt := signInAttempt{account: account, email: NormalizeEmail(input.Email), ip: input.Client.IP}
 
-	reservation, err := s.admit(ctx, attempt)
+	reservation, err := s.admitWhileOn(ctx, attempt)
 	if err != nil {
 		return SignInResult{}, err
 	}
 
 	return s.conclude(ctx, attempt, input, reservation)
+}
+
+// Offered reports whether signing in with a password is offered, which is whether password sign-in is on.
+func (s *PasswordSignIn) Offered(ctx context.Context) (bool, error) {
+	on, err := settings.PasswordSignIn(ctx, s.db)
+	if err != nil {
+		return false, fmt.Errorf("reading whether password sign-in is on: %w", err)
+	}
+
+	return on, nil
 }
 
 // conclude checks the password of an admitted attempt and settles it. It checks again when the hash was replaced before
@@ -242,6 +265,8 @@ func (s *PasswordSignIn) conclude(
 		}
 
 		switch {
+		case errors.Is(err, ErrPasswordSignInOff):
+			return SignInResult{}, takeBack(ctx, s.throttle, reservation, s.refuseOff(ctx, attempt))
 		case errors.Is(err, ErrAccountNotActive):
 			return SignInResult{}, s.refuse(ctx, attempt, reasonAccountDisabled)
 		case errors.Is(err, errCommit):
@@ -252,6 +277,56 @@ func (s *PasswordSignIn) conclude(
 	}
 
 	return SignInResult{}, takeBack(ctx, s.throttle, reservation, fmt.Errorf("signing in: %w", errHashUnsteady))
+}
+
+// admitWhileOn counts attempt as [PasswordSignIn.admit] does while password sign-in is on, and otherwise refuses it
+// uncounted as [PasswordSignIn.refuseOff] does. Like the count, the refusal does not end with ctx: a client that hangs
+// up must not keep an attempt that goes on off the record.
+func (s *PasswordSignIn) admitWhileOn(ctx context.Context, attempt signInAttempt) (Reservation, error) {
+	settling, cancel := Settling(ctx)
+	defer cancel()
+
+	err := RequirePasswordSignIn(settling, s.db)
+	if errors.Is(err, ErrPasswordSignInOff) {
+		return Reservation{}, s.refuseOff(settling, attempt)
+	}
+
+	if err != nil {
+		return Reservation{}, fmt.Errorf("signing in: %w", err)
+	}
+
+	return s.admit(ctx, attempt)
+}
+
+// refuseOff refuses an attempt because password sign-in is off and returns [ErrPasswordSignInOff], or the error that
+// kept the refusal from being recorded. Nothing counts these attempts, so they are recorded once per source and quarter
+// of an hour.
+func (s *PasswordSignIn) refuseOff(ctx context.Context, attempt signInAttempt) error {
+	err := RecordRefusalOnce(ctx, s.db, s.clock.Now(), passwordSignInOffSubject, attempt.ip,
+		func(ctx context.Context, tx store.Tx) error {
+			return s.recordFailure(ctx, tx, attempt, reasonPasswordSignInOff)
+		})
+	if err != nil {
+		return fmt.Errorf("signing in: %w", err)
+	}
+
+	return ErrPasswordSignInOff
+}
+
+// refuseUnacceptable returns the error for input that no account can have, recording nothing:
+// [ErrPasswordSignInOff] while password sign-in is off, as every attempt is then answered alike, and otherwise
+// [ErrInvalidCredentials].
+func (s *PasswordSignIn) refuseUnacceptable(ctx context.Context) error {
+	on, err := s.Offered(ctx)
+
+	switch {
+	case err != nil:
+		return fmt.Errorf("signing in: %w", err)
+	case !on:
+		return ErrPasswordSignInOff
+	default:
+		return ErrInvalidCredentials
+	}
 }
 
 // acceptable reports whether input could name an account and its password. The database stores neither a NUL nor
@@ -484,9 +559,9 @@ func (s *PasswordSignIn) succeed(
 	}
 }
 
-// confirmPasswordIn locks account in tx and returns ErrAccountNotActive unless it is still active, or a
-// [*passwordChangedError] unless its password is still the one that was verified. It stores rehashed, unless empty, in
-// place of that hash.
+// confirmPasswordIn locks account in tx and returns ErrAccountNotActive unless it is still active,
+// [ErrPasswordSignInOff] when password sign-in was turned off meanwhile, or a [*passwordChangedError] unless its
+// password is still the one that was verified. It stores rehashed, unless empty, in place of that hash.
 func (s *PasswordSignIn) confirmPasswordIn(
 	ctx context.Context,
 	tx store.Tx,
@@ -500,6 +575,11 @@ func (s *PasswordSignIn) confirmPasswordIn(
 	}
 
 	if err != nil {
+		return err
+	}
+
+	// Asked under the lock of the user, which turning password sign-in off takes too.
+	if err := RequirePasswordSignIn(ctx, tx); err != nil {
 		return err
 	}
 
@@ -524,7 +604,7 @@ func (s *PasswordSignIn) createSession(
 		detail["second"] = second
 	}
 
-	return s.sessions.SignInIn(ctx, tx, userID, client, detail)
+	return s.sessions.SignInIn(ctx, tx, userID, client, s.clock.Now(), detail)
 }
 
 // requireHash locks the password of userID in tx and returns a [*passwordChangedError] unless its hash is verified, the

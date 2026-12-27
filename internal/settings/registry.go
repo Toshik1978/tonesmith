@@ -114,6 +114,9 @@ type Declaration struct {
 	// connection: no user and no administrator may see it in a list, read, write or remove it, and to them it does not
 	// exist. An internal setting is a secret with a fixed key, of either scope.
 	Internal bool
+	// Guarded marks a setting that may leave its default only as a [Guard] allows: a [Service] that has none for it
+	// refuses such a change, so that no way of building the service gets around the rule.
+	Guarded bool
 }
 
 // Pattern reports whether the key has a [SlugPlaceholder], so that the declaration covers many keys.
@@ -461,8 +464,13 @@ func NewRegistry(declarations ...Declaration) (*Registry, error) {
 }
 
 // PasswordSignInKey is the instance setting that says whether users can sign in with a password: a boolean, on by
-// default.
+// default. Turning it off is guarded where identity providers are managed; [PasswordSignIn] reads it.
 const PasswordSignInKey = "auth.password_sign_in"
+
+// passwordSignInDeclaration declares [PasswordSignInKey], for the [Default] registry and for [PasswordSignIn].
+func passwordSignInDeclaration() Declaration {
+	return Declaration{Key: PasswordSignInKey, Scope: ScopeInstance, Type: TypeBoolean, Default: true, Guarded: true}
+}
 
 // AuthenticatorKeyKey is the user setting that holds the key of the authenticator app of a user: an internal secret.
 const AuthenticatorKeyKey = "auth.authenticator_key"
@@ -473,7 +481,7 @@ const AuthenticatorKeyKey = "auth.authenticator_key"
 // Features add their declarations here as they need settings.
 func Default() *Registry {
 	registry, err := NewRegistry(
-		Declaration{Key: PasswordSignInKey, Scope: ScopeInstance, Type: TypeBoolean, Default: true},
+		passwordSignInDeclaration(),
 		Declaration{Key: "oidc." + SlugPlaceholder + ".client_secret", Scope: ScopeInstance, Type: TypeSecret},
 		Declaration{Key: AuthenticatorKeyKey, Scope: ScopeUser, Type: TypeSecret, Internal: true},
 	)

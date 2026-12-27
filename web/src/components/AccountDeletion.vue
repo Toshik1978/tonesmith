@@ -8,17 +8,22 @@ import type { components } from '../api/schema'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { ask, reasonOf, type PageAnswer } from '../composables/pageRequest'
 import { useGoneRefusal } from '../composables/useGoneRefusal'
+import { useRetryLoad } from '../composables/useRetryLoad'
 import { useSession } from '../composables/useSession'
 import { useSessionEnded } from '../composables/useSessionEnded'
+import { useSignInProviders } from '../composables/useSignInProviders'
 import { useToasts } from '../composables/useToasts'
 import { vUnavailable } from '../directives/unavailable'
 import DetailDialog from './DetailDialog.vue'
+import LoadFailure from './LoadFailure.vue'
+import LoadingMessage from './LoadingMessage.vue'
 import SignInAgain from './SignInAgain.vue'
 
 // AccountDeletion lets the signed-in user delete their account and everything it owns. It asks in a dialog, where the
-// user types a word and gives their password; a user without a password is not asked for one, and the server says
-// whether their sign-in is recent enough. The server ends the session with the account, so the page brings the client
-// up to date, leads to the sign-in page and says that the account is gone.
+// user types a word and gives their password; a user without a password, and everybody while password sign-in is off,
+// is not asked for one, and the server says whether their sign-in is recent enough. Whether it is off is read first, so
+// the dialog has no form until then. The server ends the session with the account, so the page brings the client up to
+// date, leads to the sign-in page and says that the account is gone.
 const api = useApi()
 const router = useRouter()
 const session = useSession()
@@ -29,7 +34,12 @@ const toldElsewhere = useGoneRefusal()
 // The word that the contract asks for.
 const confirmation = 'DELETE' satisfies components['schemas']['DeleteAccountRequest']['confirm']
 
-const hasPassword = computed(() => session.user.value?.has_password === true)
+const { status: optionsStatus, passwordSignIn, load: loadOptions } = useSignInProviders()
+const optionsRetry = useRetryLoad(loadOptions, () => confirmInput.value)
+// Whether the password confirms who asks: they have one and password sign-in is on.
+const byPassword = computed(
+  () => passwordSignIn.value === true && session.user.value?.has_password === true,
+)
 
 const ids = {
   password: useId(),
@@ -52,13 +62,16 @@ const heading = ref<HTMLElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
 const confirmInput = ref<HTMLInputElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
+const loadFailure = ref<InstanceType<typeof LoadFailure> | null>(null)
 
 // Each opening of the dialog is a showing of its own. A refusal that arrives in a later one is not shown in it.
 let showing = 0
 
 // Closing the dialog forgets what was typed, the password above all, and what was refused.
 watch(open, (isOpen) => {
-  if (!isOpen) {
+  if (isOpen) {
+    void loadOptions()
+  } else {
     showing++
     password.value = confirm.value = ''
     passwordError.value = confirmError.value = formError.value = ''
@@ -87,6 +100,17 @@ async function showRefusal(answer: PageAnswer<unknown>) {
     password.value = ''
   } else {
     const fields = fieldErrors(answer.error)
+    // Password sign-in was turned on since the dialog opened: the server asks for the password, so the field is shown.
+    if (fields.password && passwordSignIn.value === false) {
+      await loadOptions()
+      // The form is gone with the failure to read them: another try is where the user carries on.
+      if (optionsStatus.value === 'failed') {
+        await nextTick()
+        loadFailure.value?.$el.querySelector('[data-action="retry"]')?.focus()
+
+        return
+      }
+    }
     // A password was set since the page loaded, as in another tab: the server asks for it, so the field is shown.
     const user = session.user.value
     if (fields.password && user && !user.has_password) {
@@ -122,7 +146,7 @@ async function deleteAccount() {
     api.POST('/api/v1/me/delete', {
       body: {
         confirm: confirmation,
-        ...(hasPassword.value ? { password: password.value } : {}),
+        ...(byPassword.value ? { password: password.value } : {}),
       },
     }),
   )
@@ -170,7 +194,18 @@ async function deleteAccount() {
     </div>
 
     <DetailDialog v-model:open="open" title="Delete your account">
-      <form class="flex max-w-xl flex-col gap-4" novalidate @submit.prevent="deleteAccount">
+      <LoadingMessage
+        v-if="optionsStatus === 'loading'"
+        text="Checking how to confirm the deletion…"
+      />
+      <LoadFailure
+        v-else-if="optionsStatus === 'failed'"
+        ref="loadFailure"
+        message="Whether a password is needed could not be loaded."
+        :busy="optionsRetry.retrying.value"
+        @retry="optionsRetry.retry"
+      />
+      <form v-else class="flex max-w-xl flex-col gap-4" novalidate @submit.prevent="deleteAccount">
         <p>
           This deletes your account and all your data at once and signs you out everywhere. It
           cannot be undone.
@@ -183,7 +218,7 @@ async function deleteAccount() {
         />
         <p v-if="formError" role="alert" class="alert alert-error">{{ formError }}</p>
 
-        <div v-if="hasPassword" class="flex flex-col gap-1">
+        <div v-if="byPassword" class="flex flex-col gap-1">
           <label :for="ids.password" class="font-medium"
             >Your password<span aria-hidden="true" class="font-normal"> (required)</span></label
           >

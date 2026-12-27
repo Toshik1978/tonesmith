@@ -136,6 +136,12 @@ The double follows from what a test covers. A call or a request that has no answ
 - **An adapter** of an external service answers from JSON files in its `testdata/` through an HTTP transport of the test,
   so it needs no socket and no network. Save an answer there as the real service writes it, with made-up data.
 - **The database** is never a double: the tests use a real PostgreSQL through `internal/testutil`.
+- **An OpenID Connect provider** is the exception to the second rule: the tests run one inside the test process,
+  `internal/testutil/fakeoidc`. A provider binds each code to the code challenge of one request and signs its nonce
+  and an expiry into the ID token, and the check of exactly that is what has to be tested: a recorded answer cannot
+  carry the nonce of a new request, and a mock of the interface would leave the adapter untested. It listens on
+  loopback only, makes its own keys, and misbehaves when a test tells it to. The
+  [end-to-end tests](#end-to-end-tests), where the service is a process of its own, run the same provider as a program.
 
 A double written by hand needs a reason that a mock or a recorded answer does not meet: `clock.FakeClock` and
 `clock.FakeRandom` move only as the test says, and a body, a writer or a `testing.TB` that must fail does so on demand.
@@ -154,6 +160,16 @@ password, signs out everywhere, downloads their data and deletes their account. 
 person of its own, who sets up an authenticator app, signs in with its codes, which the spec computes from the key, and
 has it removed. A second person of the same spec signs in with a passkey of the browser's virtual authenticator, which
 the spec adds to their tab over the Chrome DevTools Protocol, and lives without a password until a reset link.
+
+`web/e2e/providers.spec.ts` goes through the pages of identity providers and of the password sign-in switch: adding a
+provider, linking, signing in, unlinking, an identity that is linked to nobody, joining by invite, failures at the
+provider, turning password sign-in off with its refusals, signing in with a passkey and through the provider meanwhile,
+and turning it on again from the page and with the operator command. The script builds and runs the provider
+(`internal/testutil/fakeoidc/provider`) next to the service, on loopback, with a certificate made for the run that only
+the service is told to trust (`SSL_CERT_FILE`); the spec tells it who signs in next over a control address of its own.
+It is for tests only: the image build context leaves `internal/testutil` out, and no build target compiles it into a
+release. Also after a failure, the spec leaves the instance with password sign-in on and no provider, as the specs after
+it expect.
 
 `web/e2e/shell.spec.ts` opens each screen once and checks it there in both themes at the widths of a phone and a
 desktop; a failure names the screen, the theme and the width. Two specs run at the same time at most. Those that use the

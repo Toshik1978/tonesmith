@@ -203,14 +203,19 @@ DELETE FROM sessions WHERE sessions.user_id = $1;
 -- ListUsers returns every user, disabled ones included, oldest first, each with whether they have a confirmed
 -- authenticator and the end of their reset link that is open at the given time (not used, not revoked, not expired), if
 -- any. A unique index keeps at most one unused reset link per user, and a user has one authenticator at most, so no
--- user is returned twice. password and passkey say by which of the two the user can sign in, by the definition of
--- CanSignIn: a password counts while @passwords_count is true.
+-- user is returned twice. password, passkey and provider say by which of the three the user can sign in, by the
+-- definition of CanSignIn: a password counts while @passwords_count is true.
 SELECT sqlc.embed(users), one_time_links.expires_at AS reset_link_expires_at,
     (authenticators.user_id IS NOT NULL)::boolean AS has_authenticator,
     (sqlc.arg(passwords_count)::boolean
         AND EXISTS (SELECT 1 FROM password_credentials WHERE password_credentials.user_id = users.id)
     )::boolean AS password,
-    EXISTS (SELECT 1 FROM passkeys WHERE passkeys.user_id = users.id)::boolean AS passkey
+    EXISTS (SELECT 1 FROM passkeys WHERE passkeys.user_id = users.id)::boolean AS passkey,
+    EXISTS (
+        SELECT 1 FROM external_identities
+        JOIN identity_providers ON identity_providers.id = external_identities.provider_id
+        WHERE external_identities.user_id = users.id AND identity_providers.enabled
+    )::boolean AS provider
 FROM users
 LEFT JOIN authenticators ON authenticators.user_id = users.id AND authenticators.confirmed_at IS NOT NULL
 LEFT JOIN one_time_links ON one_time_links.user_id = users.id AND one_time_links.purpose = 'reset'
@@ -260,10 +265,11 @@ LEFT JOIN password_credentials ON password_credentials.user_id = users.id
 WHERE users.id = $1;
 
 -- name: LockSessionAuthenticatedAt :one
--- LockSessionAuthenticatedAt returns when the user of a session last authenticated and locks the session's row until the
--- transaction ends, so that the session cannot end meanwhile. It returns no row for a session that is not the given
--- user's. The caller has locked the user's row already.
-SELECT authenticated_at FROM sessions WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE;
+-- LockSessionAuthenticatedAt returns when the user of a session last authenticated, and when the session expires, and
+-- locks the session's row until the transaction ends, so that the session cannot end meanwhile. It returns no row for
+-- a session that is not the given user's, and expired ones too: the caller judges both expiry times against its clock.
+-- The caller has locked the user's row already.
+SELECT authenticated_at, idle_expires_at, absolute_expires_at FROM sessions WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE;
 
 -- name: DeleteOtherSessionsForUser :exec
 -- DeleteOtherSessionsForUser ends every session of a user but the one given, and the sign-ins that wait for a code.
@@ -277,3 +283,28 @@ SELECT * FROM sessions
 WHERE user_id = sqlc.arg(user_id) AND idle_expires_at > sqlc.arg(now)::timestamptz
     AND absolute_expires_at > sqlc.arg(now)::timestamptz
 ORDER BY last_used_at DESC, id DESC;
+
+-- name: GetInviteEmail :one
+-- GetInviteEmail returns the address of an invite, whatever its state; no row for any other link.
+SELECT email::text AS email FROM one_time_links WHERE id = $1 AND purpose = 'invite';
+
+-- name: LockAllUsers :many
+-- LockAllUsers locks the rows of all users until the transaction ends and returns them, in ID order, the order of every
+-- change that locks several users, so that two of them cannot deadlock. A change that decides on the ways to sign in
+-- of anyone thereby waits for the removals that are under way, and those that follow see what it stored.
+SELECT id, status FROM users ORDER BY id FOR NO KEY UPDATE;
+
+-- name: ListActiveUserIDs :many
+-- ListActiveUserIDs returns the IDs of the users whose accounts are active.
+SELECT id FROM users WHERE status = 'active' ORDER BY id;
+
+-- name: LockPasswordSignInSwitch :exec
+-- LockPasswordSignInSwitch holds, until the transaction ends, the lock that the change of the password sign-in setting
+-- takes against the accounts that are created with a password meanwhile: those have no row yet that the change could
+-- lock.
+SELECT pg_advisory_xact_lock(hashtextextended('auth.password_sign_in', 0));
+
+-- name: SharePasswordSignInSwitch :exec
+-- SharePasswordSignInSwitch is taken by each transaction that creates an account with a password, many at once, so
+-- that the setting it reads afterwards cannot change before the account is stored.
+SELECT pg_advisory_xact_lock_shared(hashtextextended('auth.password_sign_in', 0));

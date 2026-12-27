@@ -15,20 +15,22 @@ import (
 )
 
 // IssueResetLink issues a reset link for the account userID on behalf of actor, who acts from client, and revokes any
-// earlier open reset link of the account. An actor of [uuid.Nil] is the operator: the link and the event then name
+// earlier open reset link of the account. The zero actor is the operator: the link and the event then name
 // nobody who issued it. The event reset_link_issued is recorded in the same transaction. It returns the link and its
 // URL: the public URL, the link page and the token in the fragment. The URL is shown once to whoever asked for it and
 // must never be logged or stored. It returns [ErrOwnAccount] when actor is userID, as the link would replace their
 // password without asking for it, and [ErrUserNotFound] for an unknown user. A disabled account gets a link
-// too, which cannot be used until the account is enabled.
+// too, which cannot be used until the account is enabled. While password sign-in is off it returns
+// [auth.ErrPasswordSignInOff] and issues nothing, and [auth.ErrNoSession] when the session of actor has ended.
 //
 // The caller must have established that actor is a signed-in administrator, or is the operator.
 func (l *Links) IssueResetLink(
 	ctx context.Context,
-	actor, userID uuid.UUID,
+	actor Issuer,
+	userID uuid.UUID,
 	client auth.ClientInfo,
 ) (link Link, url string, err error) {
-	if actor == userID {
+	if actor.UserID == userID {
 		return Link{}, "", ErrOwnAccount
 	}
 
@@ -123,6 +125,11 @@ func (l *Links) resetPassword(
 	user, err := activeAccount(queries.LockUser(ctx, link.userID))
 	if err != nil {
 		return Completion{}, err
+	}
+
+	// Read under the lock of the user, which turning password sign-in off takes too.
+	if off := auth.RequirePasswordSignIn(ctx, tx); off != nil {
+		return Completion{}, off //nolint:wrapcheck // wrapped by the caller
 	}
 
 	// The sessions come before the link and the password, the order in which every change of an account takes them.

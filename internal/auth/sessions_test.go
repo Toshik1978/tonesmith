@@ -761,3 +761,40 @@ func TestSignOutThatCannotBeRecordedKeepsTheSession(t *testing.T) {
 		t.Errorf("Validate after a failed sign-out = %v, want the session", err)
 	}
 }
+
+func TestASessionThatHasExpiredIsNotLocked(t *testing.T) {
+	t.Parallel()
+
+	f := newSessionFixture(t)
+	user := f.createUser(t, "ada@example.com")
+
+	session, token, err := f.sessions.Create(context.Background(), user, auth.ClientInfo{})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	testutil.RegisterSecret(t, token)
+
+	lock := func(at time.Time) (live, recent error) {
+		db := store.NewDB(f.pool)
+		live = db.InTx(context.Background(), func(tx store.Tx) error {
+			return auth.LockSession(context.Background(), tx, user, session.ID, at)
+		})
+		recent = db.InTx(context.Background(), func(tx store.Tx) error {
+			return auth.LockRecentSession(context.Background(), tx, user, session.ID, at)
+		})
+
+		return live, recent //nolint:wrapcheck // compared with the sentinels
+	}
+
+	// Long after the sign-in the session is still there, though that sign-in is recent no more.
+	live, recent := lock(session.IdleExpiresAt.Add(-time.Second))
+	if live != nil || !errors.Is(recent, auth.ErrReconfirmationRequired) {
+		t.Errorf("before the expiry: LockSession = %v, LockRecentSession = %v", live, recent)
+	}
+
+	live, recent = lock(session.IdleExpiresAt)
+	if !errors.Is(live, auth.ErrNoSession) || !errors.Is(recent, auth.ErrNoSession) {
+		t.Errorf("at the expiry: LockSession = %v, LockRecentSession = %v; want ErrNoSession", live, recent)
+	}
+}

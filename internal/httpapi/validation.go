@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -132,8 +134,25 @@ func newContract(doc *openapi3.T) (*contract, error) {
 func (v *requestValidator) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		route, pathParams, err := v.router.FindRoute(r)
+		if err != nil && strings.Contains(strings.ToUpper(r.URL.EscapedPath()), "%2F") {
+			// The mux takes an encoded slash for a part of a parameter and the document's router for a separator: such
+			// a path names nothing here, and anybody can ask for one, so it is not logged.
+			writeProblem(w, r, http.StatusNotFound, codeNotFound, "")
+
+			return
+		}
+
+		if err != nil && r.Method == http.MethodHead {
+			// The mux takes HEAD for GET, and the document has no HEAD operation. Running the GET without its body
+			// would not do: some change things, such as the steps of a sign-in at an identity provider.
+			w.Header().Set("Allow", v.methodsOf(r))
+			writeProblem(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "")
+
+			return
+		}
+
 		if err != nil {
-			// The mux routed the request to an operation of the same document, so this cannot happen; failing
+			// The mux routed any other request to an operation of the same document, so this cannot happen; failing
 			// closed keeps an unchecked request from ever reaching an operation.
 			v.logger.ErrorContext(
 				r.Context(),
@@ -156,6 +175,20 @@ func (v *requestValidator) middleware(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// methodsOf returns the methods of the document's path that r names, in order, for the Allow header of a HEAD that
+// is refused. The mux took r for a GET, so the path has one.
+func (v *requestValidator) methodsOf(r *http.Request) string {
+	get := r.Clone(r.Context())
+	get.Method = http.MethodGet
+
+	route, _, err := v.router.FindRoute(get)
+	if err != nil {
+		return http.MethodGet
+	}
+
+	return strings.Join(slices.Sorted(maps.Keys(route.PathItem.Operations())), ", ")
 }
 
 // refuseInvalidRequest answers a request that err, a validation error, says breaks the document. The error itself

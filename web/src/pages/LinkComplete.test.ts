@@ -1,5 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createWebHistory } from 'vue-router'
 
 import { apiKey } from '../api/client'
@@ -15,7 +15,7 @@ const password = 'correct horse battery'
 interface Options {
   // fragment is the URL fragment the page is opened with; the default is the token.
   fragment?: string
-  inspect?: () => Response
+  inspect?: () => Response | Promise<Response>
   complete?: () => Response
   // signedIn opens the page in a browser where a user is signed in already.
   signedIn?: boolean
@@ -25,6 +25,10 @@ interface Options {
   code?: () => Response
   // security answers how the account is protected, which is asked after a reset of one with passkeys.
   security?: () => Response
+  // offers answers what the instance offers to sign in with.
+  offers?: () => Response | Promise<Response>
+  // identities answers the identities of the account, which are asked after a reset.
+  identities?: () => Response
 }
 
 const openLink = () =>
@@ -60,6 +64,10 @@ async function opened(options: Options = {}) {
         return new Response(null, { status: 204 })
       }),
     'GET /api/v1/me/security': () => options.security!(),
+    'GET /api/v1/me/identities': () => options.identities?.() ?? Response.json([]),
+    'GET /api/v1/auth/options': () =>
+      options.offers?.() ??
+      Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
     'POST /api/v1/auth/sign-in/code': () => {
       const response = options.code!()
       signedIn = response.ok
@@ -71,8 +79,10 @@ async function opened(options: Options = {}) {
   window.history.replaceState(null, '', `/link#${options.fragment ?? token}`)
   const router = createAppRouter(createWebHistory(), session)
   await router.push(window.location.pathname + window.location.hash)
+  const leaveFor = vi.fn()
   const wrapper = mount(LinkComplete, {
     attachTo: document.body,
+    props: { leaveFor },
     global: {
       plugins: [router],
       provide: { [sessionKey as symbol]: session, [apiKey as symbol]: client },
@@ -80,7 +90,7 @@ async function opened(options: Options = {}) {
   })
   await flushPromises()
 
-  return { wrapper, router, session, fetch }
+  return { wrapper, router, session, fetch, leaveFor }
 }
 
 type Opened = Awaited<ReturnType<typeof opened>>
@@ -642,11 +652,303 @@ describe('a reset link for an account with passkeys', () => {
       security: () => (broken ? problem(500, 'internal_error') : security()),
     })
     await setPassword(page)
-    expect(page.wrapper.get('[role="alert"]').text()).toBe('Your passkeys could not be loaded.')
+    expect(page.wrapper.get('[role="alert"]').text()).toBe(
+      'Your other ways to sign in could not be loaded.',
+    )
 
     broken = false
     await press(page, 'Try again')
 
     theRemaining(page)
+  })
+
+  it('does not say that these can sign in when another try finds nothing', async () => {
+    let broken = true
+    const page = await opened({
+      inspect: reset,
+      me,
+      security: () =>
+        broken
+          ? problem(500, 'internal_error')
+          : Response.json({
+              authenticator: null,
+              passkeys: [],
+              passkeys_available: true,
+              password_removable: false,
+            }),
+    })
+    await setPassword(page)
+
+    broken = false
+    await press(page, 'Try again')
+
+    expect(page.wrapper.text()).toContain('No passkey or linked identity can sign in')
+    expect(page.wrapper.text()).not.toContain('These can still sign in')
+  })
+})
+
+const linkOf = (purpose: 'setup' | 'invite' | 'reset') => () =>
+  Response.json({
+    id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
+    purpose,
+    email: 'admin@example.com',
+    expires_at: '2026-12-10T00:00:00Z',
+  })
+
+const offering =
+  (password_sign_in: boolean, providers = [{ slug: 'acme-id', display_name: 'Acme ID' }]) =>
+  () =>
+    Response.json({ password_sign_in, passkeys: true, providers })
+
+const joinLinks = (wrapper: Opened['wrapper']) =>
+  wrapper.findAll('a[href^="/auth/oidc/"]').map((link) => [link.text(), link.attributes('href')])
+
+describe('joining through a provider', () => {
+  it('is offered with an invite, beside the password', async () => {
+    const { wrapper } = await opened({ inspect: linkOf('invite'), offers: offering(true) })
+
+    expect(joinLinks(wrapper)).toEqual([
+      ['Join with Acme ID', '/auth/oidc/acme-id/start?intent=invite'],
+    ])
+    expect(wrapper.find('input[name="password"]').exists()).toBe(true)
+  })
+
+  // The browser may have opened another invite since, or forgotten this one.
+  it('inspects the link again before it leaves', async () => {
+    const { wrapper, fetch, leaveFor } = await opened({
+      inspect: linkOf('invite'),
+      offers: offering(true),
+    })
+    const inspected = () =>
+      requested(fetch).filter((request) => request === 'POST /api/v1/links/inspect').length
+    expect(inspected()).toBe(1)
+
+    await wrapper.get('a[href^="/auth/oidc/"]').trigger('click')
+    await flushPromises()
+
+    expect(inspected()).toBe(2)
+    expect(leaveFor).toHaveBeenCalledExactlyOnceWith(
+      `${window.location.origin}/auth/oidc/acme-id/start?intent=invite`,
+    )
+  })
+
+  it('does not leave with an invite that is gone meanwhile', async () => {
+    let gone = false
+    const { wrapper, leaveFor } = await opened({
+      inspect: () => (gone ? problem(410, 'link_gone') : linkOf('invite')()),
+      offers: offering(true),
+    })
+    gone = true
+
+    await wrapper.get('a[href^="/auth/oidc/"]').trigger('click')
+    await flushPromises()
+
+    expect(leaveFor).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('This link cannot be used')
+  })
+
+  it.each(['setup', 'reset'] as const)('is not offered with a %s link', async (purpose) => {
+    const { wrapper } = await opened({ inspect: linkOf(purpose), offers: offering(true) })
+
+    expect(joinLinks(wrapper)).toEqual([])
+  })
+
+  it('is the only way of an invite while password sign-in is off', async () => {
+    const { wrapper } = await opened({ inspect: linkOf('invite'), offers: offering(false) })
+
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Password sign-in is turned off on this instance.')
+    expect(joinLinks(wrapper)).toHaveLength(1)
+  })
+
+  it('leaves an invite with whom to ask when there is no provider either', async () => {
+    const { wrapper } = await opened({ inspect: linkOf('invite'), offers: offering(false, []) })
+
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Ask an administrator')
+  })
+
+  it('takes the form of a reset link away while password sign-in is off', async () => {
+    const { wrapper } = await opened({ inspect: linkOf('reset'), offers: offering(false) })
+
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.text()).toContain('a password cannot be set now')
+    expect(wrapper.find('a[href="/sign-in"]').exists()).toBe(true)
+  })
+
+  it('sets up the first account with a password all the same', async () => {
+    const { wrapper } = await opened({ offers: offering(false) })
+
+    expect(wrapper.find('input[name="password"]').exists()).toBe(true)
+  })
+
+  it('takes the form away when the server says that password sign-in was turned off', async () => {
+    let on = true
+    const { wrapper } = await opened({
+      inspect: linkOf('invite'),
+      offers: () => offering(on)(),
+      complete: () => problem(403, 'password_sign_in_off', 'Password sign-in is turned off.'),
+    })
+
+    on = false
+    await fillAndSubmit(wrapper)
+
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(joinLinks(wrapper)).toHaveLength(1)
+    expect(document.activeElement).toBe(wrapper.get('h2').element)
+  })
+
+  it('says that the password is off when that ends the step of the code', async () => {
+    const { wrapper } = await opened({
+      inspect: linkOf('reset'),
+      complete: () => Response.json({ next: 'code' }),
+      code: () => problem(403, 'password_sign_in_off', 'Password sign-in is turned off.'),
+    })
+    await wrapper.get('input[name="password"]').setValue(password)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    await wrapper.get('input[name="code"]').setValue('123456')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('Password sign-in is turned off')
+    expect(wrapper.get('[role="alert"]').text()).not.toContain('Sign in with the new password')
+  })
+
+  it('shows after a reset the identities that still sign in', async () => {
+    const { wrapper, router } = await opened({
+      inspect: linkOf('reset'),
+      identities: () =>
+        Response.json([
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            provider_slug: 'acme-id',
+            provider_name: 'Acme ID',
+            email_hint: '<b>ada</b>@example.com',
+            linked_at: '2026-03-01T08:00:00Z',
+          },
+        ]),
+    })
+
+    await wrapper.get('input[name="password"]').setValue(password)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('link-complete')
+    expect(wrapper.text()).toContain('Acme ID')
+    expect(wrapper.text()).toContain('<b>ada</b>@example.com')
+    expect(wrapper.find('b').exists()).toBe(false)
+    expect(wrapper.find('a[href="/settings/identities"]').exists()).toBe(true)
+  })
+})
+
+describe('a link page that cannot tell what the instance offers', () => {
+  const failing = () => problem(500, 'internal_error')
+  const off = () => problem(403, 'password_sign_in_off', 'Password sign-in is turned off.')
+  const alerts = (page: Opened) => page.wrapper.findAll('[role="alert"]').map((a) => a.text())
+
+  it('says why a password was refused when the options cannot be read again', async () => {
+    let broken = false
+    const page = await opened({
+      inspect: linkOf('invite'),
+      offers: () => (broken ? failing() : offering(true)()),
+      complete: off,
+    })
+
+    broken = true
+    await fillAndSubmit(page.wrapper)
+
+    expect(alerts(page)).toContain('Password sign-in is turned off.')
+  })
+
+  it.each(['invite', 'reset'] as const)(
+    'says why the form of an %s link went away',
+    async (purpose) => {
+      let on = true
+      const page = await opened({
+        inspect: linkOf(purpose),
+        offers: () => offering(on)(),
+        complete: off,
+      })
+
+      on = false
+      if (purpose === 'invite') {
+        await fillAndSubmit(page.wrapper)
+      } else {
+        await page.wrapper.get('input[name="password"]').setValue(password)
+        await page.wrapper.get('form').trigger('submit')
+        await flushPromises()
+      }
+
+      expect(page.wrapper.find('form').exists()).toBe(false)
+      expect(alerts(page)).toEqual(['Password sign-in is turned off.'])
+    },
+  )
+
+  it('offers another try for the providers of an invite, beside the password', async () => {
+    let broken = true
+    const page = await opened({
+      inspect: linkOf('invite'),
+      offers: () => (broken ? failing() : offering(true)()),
+    })
+    expect(page.wrapper.text()).toContain('The identity providers could not be loaded.')
+    expect(page.wrapper.find('input[name="password"]').exists()).toBe(true)
+
+    broken = false
+    await page.wrapper.get('[data-action="retry"]').trigger('click')
+    await flushPromises()
+
+    expect(joinLinks(page.wrapper)).toHaveLength(1)
+  })
+
+  it('keeps checking a second link that was opened while the first waited', async () => {
+    let inspected = 0
+    let release = () => {}
+    const page = await opened({
+      // The second link is not answered, so nothing may be shown of it.
+      inspect: () => (++inspected === 1 ? linkOf('invite')() : new Promise<Response>(() => {})),
+      offers: () =>
+        new Promise<Response>((resolve) => {
+          release = () => resolve(offering(true)())
+        }),
+    })
+    const first = release
+
+    await page.router.push(`/link#${'B'.repeat(43)}`)
+    await flushPromises()
+    first()
+    await flushPromises()
+
+    expect(inspected).toBe(2)
+    expect(page.wrapper.find('form').exists()).toBe(false)
+  })
+
+  it('takes the alert away when another try finds password sign-in on', async () => {
+    let offers = offering(true)
+    const page = await opened({
+      inspect: linkOf('invite'),
+      offers: () => offers(),
+      complete: off,
+    })
+    offers = failing as ReturnType<typeof offering>
+    await fillAndSubmit(page.wrapper)
+    expect(alerts(page)).toContain('Password sign-in is turned off.')
+
+    offers = offering(true)
+    await page.wrapper.get('[data-action="retry"]').trigger('click')
+    await flushPromises()
+
+    expect(alerts(page)).not.toContain('Password sign-in is turned off.')
+  })
+
+  it('remembers for the tab that a join was started', async () => {
+    window.sessionStorage.clear()
+    const page = await opened({ inspect: linkOf('invite'), offers: offering(true) })
+
+    await page.wrapper.get('a[href^="/auth/oidc/"]').trigger('click')
+
+    expect(window.sessionStorage.getItem('tonesmith.joining')).toBe('1')
+    expect(page.wrapper.find('.divider').exists()).toBe(false)
   })
 })

@@ -27,8 +27,11 @@ const pages = [
   { path: '/no/such/page', heading: 'Page not found' },
   { path: '/settings', heading: 'Account', controls: fieldsAndButtons },
   { path: '/settings/security', heading: 'Security', controls: fieldsAndButtons },
+  { path: '/settings/identities', heading: 'Linked identities', controls: fieldsAndButtons },
   { path: '/settings/sessions', heading: 'Sessions', controls: fieldsAndButtons },
   { path: '/settings/admin/users', heading: 'Users', controls: fieldsAndButtons },
+  { path: '/settings/admin/providers', heading: 'Identity providers', controls: fieldsAndButtons },
+  { path: '/settings/admin/instance', heading: 'Instance settings', controls: fieldsAndButtons },
   // A link that is opened where somebody is signed in.
   { path: `/link#${noSuchToken}`, heading: 'Someone is already signed in' },
 ]
@@ -237,6 +240,78 @@ for (const width of [360, 1280]) {
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
     await expect(page.getByRole('button', { name: `Manage ${name} (${email})` })).toBeFocused()
+  })
+}
+
+// The pages of the providers and of the switch with what takes the most room. The answers are made up, so that nothing
+// is left in the database.
+for (const width of [360, 1280]) {
+  test(`the providers page, its dialog and its question fit ${width} px and are accessible`, async ({
+    page,
+  }) => {
+    const name = 'Maximiliane Alexandra Featherstonehaugh-Worthington'
+    const issuer = 'https://identity.featherstonehaugh-worthington.example.com/realms/employees'
+    await page.route('**/api/v1/admin/identity-providers', (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
+            slug: 'a-rather-long-slug-of-forty-characters-x',
+            display_name: name,
+            issuer,
+            client_id: 'a'.repeat(80),
+            scopes: ['openid', 'email', 'profile'],
+            enabled: true,
+            client_secret_set: false,
+            redirect_uri: `${publicURL}/auth/oidc/a-rather-long-slug-of-forty-characters-x/callback`,
+          },
+        ],
+      }),
+    )
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/settings/admin/providers')
+    await expect(page.getByRole('heading', { name })).toBeVisible()
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: `Edit ${name}` })
+    await dialog.getByRole('textbox', { name: 'Slug' }).fill('another-slug')
+    await expect(dialog.getByText('A new slug changes the redirect address.')).toBeVisible()
+    await expectToFit(page, width, dialog.locator('button:visible, input:visible'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+
+    const remove = page.getByRole('button', { name: 'Delete', exact: true })
+    await remove.click()
+    const question = page.getByRole('alertdialog')
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await expectToFit(page, width, question.locator('button'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await page.keyboard.press('Escape')
+    await expect(remove).toBeFocused()
+  })
+
+  test(`the question about password sign-in fits ${width} px and is accessible`, async ({
+    page,
+  }) => {
+    await page.route('**/api/v1/admin/password-sign-in', (route) =>
+      route.fulfill({ json: { enabled: true, refusal: null, users_without_identity: 12345 } }),
+    )
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/settings/admin/instance')
+    const off = page.getByRole('button', { name: 'Turn off password sign-in' })
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+
+    await off.click()
+    const question = page.getByRole('alertdialog')
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await expectToFit(page, width, question.locator('button'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await page.keyboard.press('Escape')
+    await expect(off).toBeFocused()
   })
 }
 

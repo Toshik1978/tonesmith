@@ -55,6 +55,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the identity providers to sign in with
+         * @description Enabled identity providers for the sign-in and invite pages.
+         */
+        get: operations["listSignInProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/options": {
         parameters: {
             query?: never;
@@ -169,6 +189,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/oidc/{provider}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Start a sign-in at an identity provider
+         * @description Browser navigation. Creates a flow record and redirects to the provider. `link` requires a session that authenticated within the last 5 minutes; `invite` completes the invite whose token the invite cookie holds, which POST /api/v1/links/inspect sets in this browser, and the address names no invite: it reaches the logs of proxies and the history of the browser. When the sign-in cannot start, the browser is redirected to /sign-in?error=<code> (302, no flow cookie set), like a failed callback: `provider_not_found` for an unknown or disabled provider, `provider_unavailable` for a provider that cannot be reached or has no client secret, `session_required` for a link without a session, `cross_site_request` for a link that was not started on a page of this instance, in a signed-in browser, and for an invite that was not, `reconfirmation_required` for a link with a session that last authenticated more than 5 minutes ago, `other_user_signed_in` for a link whose `expected_user` is not the user of the session, `signed_in` for an invite started with a valid session (joining would replace it), `link_gone` for an invite that is not open or a browser without the invite cookie, and `throttled` for a client address with too many sign-ins in progress. A link or an invite is started only when the browser sends `Sec-Fetch-Site: same-origin`; any other value, `none` included, and a missing header are refused. What a link or an invite requires is checked before the provider is looked up, a link's origin first, then its session and the user it expects, then when that last authenticated. `signin` starts from anywhere. A `signin` with a valid session, which it would replace, is no failure: the browser is redirected to the home page (302, no flow cookie set) before the provider is looked up, and nothing is stored or counted. Password sign-in is not affected.
+         */
+        get: operations["startOidc"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/oidc/{provider}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Finish a sign-in at an identity provider
+         * @description Browser navigation from the provider. On success redirects to the application (signed in, identity linked, or account created). On failure redirects to /sign-in?error=<code>. An invite that comes back to a browser that signed in meanwhile is redirected with signed_in: the session and the invite stay as they are. A sign-in that does so is redirected to the home page: it ends there, its code is not redeemed, the session stays as it is and nothing is counted, also when another tab of that browser started or finished a sign-in since and the flow cookie is no longer the one of this sign-in. The flow cookie is removed only when it is the one of this callback. The time since a link's session authenticated is not checked again.
+         */
+        get: operations["oidcCallback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/links/inspect": {
         parameters: {
             query?: never;
@@ -180,7 +240,7 @@ export interface paths {
         put?: never;
         /**
          * Check a one-time link
-         * @description The web app reads the token from the URL fragment and posts it here.
+         * @description The web app reads the token from the URL fragment and posts it here. For an open invite the response also sets the invite cookie (HttpOnly, SameSite=Lax, Secure with the __Host- prefix except in DEV mode), which holds the token for 10 minutes, or until the invite expires or is completed through a provider in this browser. GET /auth/oidc/{provider}/start with intent `invite` completes the invite it holds, so the start's address carries no ID of the invite.
          */
         post: operations["inspectLink"];
         delete?: never;
@@ -237,7 +297,7 @@ export interface paths {
         get?: never;
         /**
          * Set or change the password
-         * @description Sets or changes the password; ends the user's other sessions. Changing it requires the current password (a wrong one is 403 invalid_credentials); a user without one may set a first password only within 5 minutes of signing in (403 reconfirmation_required otherwise).
+         * @description Sets or changes the password; ends the user's other sessions. Changing it requires the current password (a wrong one is 403 invalid_credentials); a user without one may set a first password only within 5 minutes of signing in (403 reconfirmation_required otherwise). 403 password_sign_in_off while password sign-in is off: no password is then set or changed, and the stored one is kept.
          */
         put: operations["changePassword"];
         post?: never;
@@ -384,7 +444,7 @@ export interface paths {
         put?: never;
         /**
          * Make new recovery codes in place of the earlier ones
-         * @description Needs a sign-in within the last 5 minutes (403 reconfirmation_required). 404 without an authenticator.
+         * @description Needs a sign-in within the last 5 minutes (403 reconfirmation_required). 404 without an authenticator. Ends the other sessions of the user.
          */
         post: operations["renewRecoveryCodes"];
         delete?: never;
@@ -409,6 +469,43 @@ export interface paths {
          * @description Signs out everywhere, including this session.
          */
         delete: operations["endAllMySessions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the linked identities of the user */
+        get: operations["listMyIdentities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/identities/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unlink an identity
+         * @description Needs a sign-in within the last 5 minutes (403 reconfirmation_required). Ends the other sessions of the user. Refused with 409 last_sign_in_method when the user would have no way left to sign in; while password sign-in is off a password does not count as one.
+         */
+        delete: operations["unlinkIdentity"];
         options?: never;
         head?: never;
         patch?: never;
@@ -480,7 +577,7 @@ export interface paths {
         put?: never;
         /**
          * Delete the account of the user
-         * @description Requires the current password (a missing one is 400 invalid_request, a wrong one 403 invalid_credentials), or, for a user without one, a sign-in within the last 5 minutes (403 reconfirmation_required). Refused with 409 last_admin for the last administrator with an active account.
+         * @description Requires the current password (a missing one is 400 invalid_request, a wrong one 403 invalid_credentials), or, for a user without one or while password sign-in is off, a sign-in within the last 5 minutes (403 reconfirmation_required); a password sent while it is off is ignored. Refused with 409 last_admin for the last administrator with an active account.
          */
         post: operations["deleteMyAccount"];
         delete?: never;
@@ -557,7 +654,7 @@ export interface paths {
         put?: never;
         /**
          * Issue a link that resets a password
-         * @description The link revokes the open reset link of the user, if any. For the administrator's own account it is 409 own_account: they change their password in their settings.
+         * @description The link revokes the open reset link of the user, if any. 403 password_sign_in_off while password sign-in is off. For the administrator's own account it is 409 own_account: they change their password in their settings.
          */
         post: operations["adminIssueResetLink"];
         /**
@@ -641,6 +738,116 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/identity-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the identity providers */
+        get: operations["adminListProviders"];
+        put?: never;
+        /** Add an identity provider */
+        post: operations["adminCreateProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/identity-providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change an identity provider
+         * @description Changes everything but the issuer, which is set when the provider is added: a provider at another issuer is another provider, added anew. The request takes only the fields of ProviderUpdate and refuses any other, the issuer included, with 400 invalid_request; a client that sends back a Provider it read leaves out id, issuer, client_secret_set and redirect_uri. Disabling the provider is 409 last_sign_in_method while it is the only way to sign in of some user with an active account, and 409 password_sign_in_off while it is the last enabled provider and password sign-in is off. Disabled accounts do not count. Disabling it ends the sessions of the users linked through it, but not those of the administrator who does it. A new slug takes the stored client secret along; one that cannot be read with the configured keys is 422 invalid_provider naming client_secret, and a new client secret is given with the change.
+         */
+        put: operations["adminPutProvider"];
+        post?: never;
+        /**
+         * Remove an identity provider
+         * @description 409 last_sign_in_method while the provider is the only way to sign in of some user with an active account, and 409 password_sign_in_off while it is the last enabled provider and password sign-in is off. Disabled accounts do not count. A disabled provider is refused alike while an active user linked through it has no other way to sign in. Deleting an enabled provider ends the sessions of the users linked through it, but not those of the administrator who does it.
+         */
+        delete: operations["adminDeleteProvider"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the instance settings
+         * @description The declared instance settings with a key of their own. The client secrets of identity providers (`oidc.<slug>.client_secret`) are not listed: they are managed with their provider.
+         */
+        get: operations["adminListSettings"];
+        /**
+         * Change several instance settings at once
+         * @description Stores every change or none, so that settings that belong together never differ halfway. A value that does not fit is 422 invalid_setting with an entry in `errors` for each refused change, whose `field` is the key; so is a key that is named twice, and a secret, which is set on its own with adminPutSetting. The other refusals are those of adminPutSetting. Each changed setting has a security event of its own.
+         */
+        put: operations["adminPutSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set an instance setting
+         * @description Turning auth.password_sign_in off is 409 no_enabled_provider while no identity provider is enabled, and 409 admin_identity_required unless the acting administrator has a linked identity at an enabled provider or a passkey. A provider's client secret (`oidc.<slug>.client_secret`) is not changed here: 404 not_found, as for an undeclared key; it is set with the provider.
+         */
+        put: operations["adminPutSetting"];
+        post?: never;
+        /**
+         * Reset an instance setting to its default
+         * @description Refused with the problems of adminPutSetting when the default that applies again is refused, and 404 not_found for a provider's client secret, as adminPutSetting.
+         */
+        delete: operations["adminDeleteSetting"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/password-sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the state of password sign-in
+         * @description Whether password sign-in is on, why turning it off would be refused for the acting administrator, and how many users could not sign in while it is off.
+         */
+        get: operations["adminGetPasswordSignIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -654,7 +861,7 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "authenticator_exists" | "busy" | "cross_site_request" | "email_taken" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "reconfirmation_required" | "request_too_large" | "sign_in_expired" | "signed_in" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "admin_identity_required" | "authenticator_exists" | "busy" | "cross_site_request" | "email_taken" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
             correlation_id: string;
             errors?: {
                 field: string;
@@ -667,11 +874,77 @@ export interface components {
             /** Format: date-time */
             built_at: string;
         };
+        PublicProvider: {
+            slug: string;
+            display_name: string;
+        };
+        LinkedIdentity: {
+            /** Format: uuid */
+            id: string;
+            provider_slug: string;
+            provider_name: string;
+            email_hint?: string | null;
+            /** Format: date-time */
+            linked_at: string;
+            /** Format: date-time */
+            last_used_at?: string | null;
+        };
+        Provider: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            display_name: string;
+            /** Format: uri */
+            issuer: string;
+            client_id: string;
+            scopes: string[];
+            enabled: boolean;
+            client_secret_set: boolean;
+            /** @description To register at the provider */
+            redirect_uri?: string;
+        };
+        ProviderWrite: {
+            slug: string;
+            display_name: string;
+            /** Format: uri */
+            issuer: string;
+            client_id: string;
+            /** @description Write-only; omit to add the provider without one */
+            client_secret?: string;
+            scopes?: string[];
+            enabled: boolean;
+        };
+        /** @description A change of a provider: only the fields listed here. Any other is refused with 400 invalid_request, the issuer included, which cannot be changed. */
+        ProviderUpdate: {
+            slug: string;
+            display_name: string;
+            client_id: string;
+            /** @description Write-only; omit to keep the stored one */
+            client_secret?: string;
+            scopes?: string[];
+            /** @description Omit to keep whether the provider is enabled */
+            enabled?: boolean;
+        };
         SignInOptions: {
             /** @description Whether password sign-in is on */
             password_sign_in: boolean;
             /** @description Whether the instance can have passkeys */
             passkeys: boolean;
+            providers: components["schemas"]["PublicProvider"][];
+        };
+        PasswordSignInStatus: {
+            /** @description Whether password sign-in is on */
+            enabled: boolean;
+            /**
+             * @description Why turning it off would be refused for the acting administrator now; null when it would not
+             * @enum {string|null}
+             */
+            refusal: "no_enabled_provider" | "admin_identity_required" | null;
+            /**
+             * Format: int64
+             * @description Active users without a linked identity at an enabled provider and without a passkey, who cannot sign in while it is off
+             */
+            users_without_identity: number;
         };
         SignInRequest: {
             /** Format: email */
@@ -781,7 +1054,7 @@ export interface components {
             /** @description Whether an authenticator app is set up, so that the password asks for a code */
             has_authenticator: boolean;
             has_passkey: boolean;
-            /** @description Whether the user could sign in after signing out now: with their password while password sign-in is on, or with a passkey. While it is false, signing out locks the user out. */
+            /** @description Whether the user could sign in after signing out now: with their password while password sign-in is on, or with an identity at an enabled provider, or with a passkey. While it is false, signing out locks the user out. */
             can_sign_in_again: boolean;
             /** Format: date-time */
             created_at: string;
@@ -844,6 +1117,15 @@ export interface components {
             /** @description Typed per the setting's declaration; a string for secrets */
             value: unknown;
         };
+        SettingsWrite: {
+            changes: components["schemas"]["SettingChange"][];
+        };
+        SettingChange: {
+            /** @description The key of a declared setting */
+            key: string;
+            /** @description Typed per the setting's declaration; null brings its default back */
+            value: unknown;
+        };
         /** @description Account metadata only. */
         AdminUser: {
             /** Format: uuid */
@@ -854,8 +1136,8 @@ export interface components {
             status: "active" | "disabled";
             is_admin: boolean;
             has_authenticator: boolean;
-            /** @description The ways the user can sign in: password while password sign-in is on and they have one, passkey while they have at least one. Never the names of passkeys. */
-            sign_in_methods: ("password" | "passkey")[];
+            /** @description The ways the user can sign in: password while password sign-in is on and they have one, passkey while they have at least one, provider while they have a linked identity at an enabled identity provider. Never the names of passkeys or providers, and never a subject. */
+            sign_in_methods: ("password" | "passkey" | "provider")[];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -945,8 +1227,10 @@ export interface components {
         };
     };
     parameters: {
-        /** @description The id of the user or invite that the path names. */
+        /** @description The id of the user, invite, identity or provider that the path names. */
         Id: string;
+        /** @description The slug of the identity provider, as its Provider.slug. */
+        ProviderSlug: string;
         /** @description The key of a declared setting. */
         SettingKey: string;
         /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
@@ -1019,6 +1303,28 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listSignInProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicProvider"][];
+                };
+            };
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getSignInOptions: {
         parameters: {
             query?: never;
@@ -1074,6 +1380,15 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Problem"];
+            /** @description password_sign_in_off: password sign-in is off; no password was checked and nothing was counted */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             421: components["responses"]["MisdirectedRequest"];
             429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
@@ -1105,6 +1420,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Problem"];
+            /** @description password_sign_in_off: password sign-in was turned off after the sign-in started; the code was not checked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             421: components["responses"]["MisdirectedRequest"];
             429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
@@ -1191,6 +1515,64 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    startOidc: {
+        parameters: {
+            query: {
+                /** @description What the sign-in is for: signin, link (an identity to the signed-in user) or invite. */
+                intent: "signin" | "link" | "invite";
+                /** @description For `link`: the id of the user (Me.id) the page that starts the link was loaded for, the navigation's counterpart of the header ToneSmith-Expected-User. When the session is another user's, the browser is redirected with other_user_signed_in and nothing is linked; a value that is no user id names nobody who could be signed in. Without it the link starts as it is. Ignored for `signin` and `invite`. */
+                expected_user?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The slug of the identity provider, as its Provider.slug. */
+                provider: components["parameters"]["ProviderSlug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the provider, to / for a signin in a signed-in browser, or to /sign-in?error=<code> when the sign-in cannot start */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    oidcCallback: {
+        parameters: {
+            query: {
+                /** @description The state of the flow that the start sent to the provider. */
+                state: string;
+                /** @description The authorization code of the provider, when the sign-in succeeded there. */
+                code?: string;
+                /** @description The error code of the provider, when the sign-in failed there. */
+                error?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The slug of the identity provider, as its Provider.slug. */
+                provider: components["parameters"]["ProviderSlug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect into the application */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
     inspectLink: {
         parameters: {
             query?: never;
@@ -1249,6 +1631,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description password_sign_in_off: password sign-in is off, so a reset link and an invite set no password, and stay open. A setup link is completed all the same. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
             409: components["responses"]["Conflict"];
             410: components["responses"]["Problem"];
@@ -1437,7 +1828,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user or invite that the path names. */
+                /** @description The id of the user, invite, identity or provider that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -1467,7 +1858,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user or invite that the path names. */
+                /** @description The id of the user, invite, identity or provider that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -1681,6 +2072,58 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listMyIdentities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Linked identities */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkedIdentity"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    unlinkIdentity: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity or provider that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unlinked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listMySettings: {
         parameters: {
             query?: never;
@@ -1857,7 +2300,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user or invite that the path names. */
+                /** @description The id of the user, invite, identity or provider that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -1887,7 +2330,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user or invite that the path names. */
+                /** @description The id of the user, invite, identity or provider that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -1921,7 +2364,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user or invite that the path names. */
+                /** @description The id of the user, invite, identity or provider that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -1953,7 +2396,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user or invite that the path names. */
+                /** @description The id of the user, invite, identity or provider that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -1983,7 +2426,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user or invite that the path names. */
+                /** @description The id of the user, invite, identity or provider that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2013,7 +2456,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user or invite that the path names. */
+                /** @description The id of the user, invite, identity or provider that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2075,7 +2518,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user or invite that the path names. */
+                /** @description The id of the user, invite, identity or provider that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2093,6 +2536,271 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminListProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Provider"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminCreateProvider: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderWrite"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Provider"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminPutProvider: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity or provider that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Provider"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminDeleteProvider: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity or provider that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted; linked identities for it are removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminListSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Declared instance settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Setting"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminPutSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsWrite"];
+            };
+        };
+        responses: {
+            /** @description Stored; the changed settings in the order of the changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Setting"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminPutSetting: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The key of a declared setting. */
+                key: components["parameters"]["SettingKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingWrite"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Setting"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminDeleteSetting: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The key of a declared setting. */
+                key: components["parameters"]["SettingKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminGetPasswordSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Password sign-in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordSignInStatus"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             421: components["responses"]["MisdirectedRequest"];
             default: components["responses"]["Problem"];
         };

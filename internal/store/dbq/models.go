@@ -18,10 +18,45 @@ type AuthThrottle struct {
 	BlockedUntil    *time.Time
 }
 
+type ExternalIdentity struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	ProviderID uuid.UUID
+	Issuer     string
+	Subject    string
+	EmailHint  *string
+	LinkedAt   time.Time
+	LastUsedAt *time.Time
+}
+
+type IdentityProvider struct {
+	ID          uuid.UUID
+	Slug        string
+	DisplayName string
+	Issuer      string
+	ClientID    string
+	Scopes      []string
+	Enabled     bool
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
 type KeyCheck struct {
 	KeyID     string
 	Canary    []byte
 	CreatedAt time.Time
+}
+
+type OidcFlow struct {
+	ID           uuid.UUID
+	ProviderID   uuid.UUID
+	Intent       string
+	SessionID    *uuid.UUID
+	LinkID       *uuid.UUID
+	Nonce        string
+	PkceVerifier string
+	ExpiresAt    time.Time
+	Source       *string
 }
 
 type OneTimeLink struct {

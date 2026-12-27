@@ -19,6 +19,7 @@ specs
 # check read no test file. The migrations, which the binary embeds, are not tests.
 **/*_test.go
 **/testdata
+internal/testutil
 **/*.test.ts
 web/e2e
 

@@ -1,5 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, RouterView } from 'vue-router'
 
@@ -34,7 +34,8 @@ async function opened(
 ) {
   let signedIn = false
   const { client, fetch } = stubApi({
-    'GET /api/v1/auth/options': () => Response.json({ password_sign_in: true, passkeys: true }),
+    'GET /api/v1/auth/options': () =>
+      Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
     'GET /api/v1/me': () => {
       if (!signedIn) {
         return problem(401, 'unauthenticated')
@@ -608,5 +609,254 @@ describe('signing in with a passkey', () => {
 
     expect(device.get.mock.calls[0]![0].signal!.aborted).toBe(true)
     expect(posts(page)).toEqual(['/api/v1/auth/passkey/start'])
+  })
+})
+
+const acme = { slug: 'acme-id', display_name: 'Acme ID' }
+
+// options answers what the sign-in page offers.
+const options =
+  (given: { password_sign_in?: boolean; passkeys?: boolean; providers?: (typeof acme)[] } = {}) =>
+  () =>
+    Response.json({ password_sign_in: true, passkeys: true, providers: [acme], ...given })
+
+// signInPage opens the sign-in page at path with what the instance offers.
+function signInPage(
+  given: Parameters<typeof options>[0] = {},
+  path = '/sign-in',
+  signIn: () => Response = signedInResponse,
+  code?: () => Response,
+) {
+  return opened(path, signIn, undefined, code, { 'GET /api/v1/auth/options': options(given) })
+}
+
+const providerLinks = (wrapper: Awaited<ReturnType<typeof opened>>['wrapper']) =>
+  wrapper.findAll('a[href^="/auth/oidc/"]').map((link) => [link.text(), link.attributes('href')])
+
+describe('signing in through a provider', () => {
+  beforeEach(() => window.sessionStorage.clear())
+
+  it('offers a link for each provider beside the password', async () => {
+    const { wrapper } = await signInPage()
+
+    expect(providerLinks(wrapper)).toEqual([
+      ['Sign in with Acme ID', '/auth/oidc/acme-id/start?intent=signin'],
+    ])
+    expect(wrapper.find('input[type="password"]').exists()).toBe(true)
+  })
+
+  it('shows only that it is loading until it is known what the page offers', async () => {
+    const { wrapper } = await opened('/sign-in', signedInResponse, undefined, undefined, {
+      'GET /api/v1/auth/options': () => new Promise<Response>(() => {}),
+    })
+
+    expect(wrapper.find('input').exists()).toBe(false)
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Checking how you can sign in…'))
+  })
+
+  it('offers no provider and the password when the options cannot be had', async () => {
+    const { wrapper } = await opened('/sign-in', signedInResponse, undefined, undefined, {
+      'GET /api/v1/auth/options': () => problem(500, 'internal_error'),
+    })
+
+    expect(providerLinks(wrapper)).toEqual([])
+    expect(wrapper.find('input[type="password"]').exists()).toBe(true)
+  })
+
+  it('has no password form while password sign-in is off', async () => {
+    stubWebAuthn()
+    const { wrapper } = await signInPage({ password_sign_in: false })
+
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Password sign-in is turned off on this instance.')
+    expect(wrapper.text()).toContain('Sign in with a passkey')
+    expect(providerLinks(wrapper)).toHaveLength(1)
+  })
+
+  it('says whom to ask when there is no way to sign in at all', async () => {
+    const { wrapper } = await signInPage({ password_sign_in: false, providers: [] })
+
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.find('button').exists()).toBe(false)
+    expect(wrapper.text()).toContain('no other way to sign in is available here')
+    expect(wrapper.text()).toContain('Ask an administrator')
+  })
+
+  it('takes the form away when the server says that password sign-in was turned off', async () => {
+    let on = true
+    const { wrapper, submit } = await opened(
+      '/sign-in',
+      () => problem(403, 'password_sign_in_off', 'Password sign-in is turned off.'),
+      undefined,
+      undefined,
+      { 'GET /api/v1/auth/options': () => options({ password_sign_in: on })() },
+    )
+
+    on = false
+    await submit()
+
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toBe('Password sign-in is turned off.')
+    expect(providerLinks(wrapper)).toHaveLength(1)
+    expect(document.activeElement).toBe(wrapper.get('h2').element)
+  })
+
+  it('takes the alert away when another try finds password sign-in on', async () => {
+    let answer = options({ password_sign_in: true })
+    const { wrapper, submit } = await opened(
+      '/sign-in',
+      () => problem(403, 'password_sign_in_off', 'Password sign-in is turned off.'),
+      undefined,
+      undefined,
+      { 'GET /api/v1/auth/options': () => answer() },
+    )
+    answer = () => problem(500, 'internal_error')
+    await submit()
+    expect(wrapper.text()).toContain('Password sign-in is turned off.')
+
+    answer = options({ password_sign_in: true })
+    await wrapper.get('[data-action="retry"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Password sign-in is turned off.')
+  })
+
+  it('takes the code step away when password sign-in was turned off meanwhile', async () => {
+    let on = true
+    const { wrapper, submit } = await opened(
+      '/sign-in',
+      () => Response.json({ next: 'code' }),
+      undefined,
+      () => problem(403, 'password_sign_in_off', 'Password sign-in is turned off.'),
+      { 'GET /api/v1/auth/options': () => options({ password_sign_in: on })() },
+    )
+    await submit()
+
+    on = false
+    await wrapper.get('input[name="code"]').setValue('123456')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toBe('Password sign-in is turned off.')
+  })
+
+  it.each([
+    ['provider_unavailable', 'The provider could not be reached.'],
+    ['sign_in_refused', 'This identity is not linked to an account here.'],
+    ['something_new', 'Signing in with the provider failed. Try again.'],
+  ])('announces a sign-in that came back with %s, and cleans the address', async (code, words) => {
+    const { wrapper, router } = await signInPage({}, `/sign-in?error=${code}`)
+
+    expect(wrapper.get('[role="alert"]').text()).toContain(words)
+    expect(wrapper.text()).not.toContain(code)
+    expect(router.currentRoute.value.fullPath).toBe('/sign-in')
+  })
+
+  it('keeps the page to return to for the way through the provider', async () => {
+    await signInPage({}, '/sign-in?redirect=/notes')
+
+    expect(window.sessionStorage.getItem('tonesmith.return_path')).toBe('/notes')
+  })
+
+  it('returns to that page after a sign-in that failed at the provider', async () => {
+    window.sessionStorage.setItem('tonesmith.return_path', '/notes')
+    const { router, submit } = await signInPage({}, '/sign-in?error=provider_denied')
+
+    await submit()
+
+    expect(router.currentRoute.value.path).toBe('/notes')
+    expect(window.sessionStorage.getItem('tonesmith.return_path')).toBeNull()
+  })
+
+  it('forgets a page to return to when the visit has none', async () => {
+    window.sessionStorage.setItem('tonesmith.return_path', '/notes')
+
+    await signInPage()
+
+    expect(window.sessionStorage.getItem('tonesmith.return_path')).toBeNull()
+  })
+})
+
+describe('providers that are not known', () => {
+  beforeEach(() => window.sessionStorage.clear())
+
+  it('are said to be missing, with another try beside the password form', async () => {
+    let failing = true
+    const { wrapper } = await opened('/sign-in', signedInResponse, undefined, undefined, {
+      'GET /api/v1/auth/options': () => (failing ? problem(500, 'internal_error') : options()()),
+    })
+    expect(wrapper.text()).toContain('The identity providers could not be loaded.')
+    expect(wrapper.find('input[type="password"]').exists()).toBe(true)
+
+    failing = false
+    await wrapper.get('[data-action="retry"]').trigger('click')
+    await flushPromises()
+
+    expect(providerLinks(wrapper)).toHaveLength(1)
+    expect(wrapper.text()).not.toContain('could not be loaded')
+  })
+
+  it('are not said to be missing when they were read', async () => {
+    const { wrapper } = await signInPage()
+
+    expect(wrapper.text()).not.toContain('could not be loaded')
+  })
+})
+
+describe('the passkey button and the providers', () => {
+  it('stand in one group, and the empty status takes no room in it', async () => {
+    stubWebAuthn()
+    const { wrapper } = await signInPage()
+
+    const group = wrapper.get('[data-other-ways]')
+    expect(group.find('button').exists()).toBe(true)
+    expect(group.find('a[href^="/auth/oidc/"]').exists()).toBe(true)
+    expect(group.classes()).toContain('gap-2')
+    expect(group.get('[role="status"]').classes()).toEqual(['sr-only'])
+  })
+})
+
+describe('a join that failed', () => {
+  beforeEach(() => window.sessionStorage.clear())
+
+  const message = async (code: string) => {
+    const { wrapper } = await signInPage({}, `/sign-in?error=${code}`)
+
+    return wrapper.get('[role="alert"]').text()
+  }
+
+  it.each([
+    'flow_gone',
+    'provider_denied',
+    'provider_unavailable',
+    'provider_not_found',
+    'not_verified',
+    'identity_linked_elsewhere',
+    'throttled',
+    'internal_error',
+  ])('sends the invitee back to the invite link after %s, once', async (code) => {
+    window.sessionStorage.setItem('tonesmith.joining', '1')
+
+    expect(await message(code)).toContain('pen your invite link again')
+    expect(await message(code)).not.toContain('invite link')
+  })
+
+  it('does not when the invite itself is gone', async () => {
+    window.sessionStorage.setItem('tonesmith.joining', '1')
+
+    const words = await message('link_gone')
+
+    expect(words).toContain('expired or has already been used')
+    expect(words).not.toContain('again')
+  })
+
+  it('is forgotten by a visit without a failure', async () => {
+    window.sessionStorage.setItem('tonesmith.joining', '1')
+
+    await signInPage()
+
+    expect(window.sessionStorage.getItem('tonesmith.joining')).toBeNull()
   })
 })

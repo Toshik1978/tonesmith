@@ -14,13 +14,23 @@ type Responder = (request: Request) => Response | Promise<Response>
 
 // opened mounts the answer to a refused change on the Account page of a signed-in user. The server says who they are
 // with me, and with asked once the page has loaded; signing out ends the session.
-async function opened(me: Partial<Me> = {}, asked?: Responder, signOut?: Responder) {
+async function opened(
+  me: Partial<Me> = {},
+  asked?: Responder,
+  signOut?: Responder,
+  linked: {
+    identities?: string[]
+    passwordSignIn?: boolean
+    options?: Responder
+    listing?: Responder
+  } = {},
+) {
   let loaded = false
   let signedIn = true
   const signOuts = vi.fn()
   const otherUser = vi.fn()
   const toasts = createToasts()
-  const { client } = stubApi({
+  const answers: Record<string, Responder> = {
     'GET /api/v1/me': (request) => {
       if (!signedIn) {
         return problem(401, 'unauthenticated')
@@ -28,6 +38,22 @@ async function opened(me: Partial<Me> = {}, asked?: Responder, signOut?: Respond
 
       return loaded && asked ? asked(request) : meResponse(me)
     },
+    'GET /api/v1/auth/options': () =>
+      Response.json({
+        password_sign_in: linked.passwordSignIn ?? true,
+        passkeys: true,
+        providers: [{ slug: 'acme-id', display_name: 'Acme ID' }],
+      }),
+    // The identity of a provider that is not enabled signs nobody in.
+    'GET /api/v1/me/identities': () =>
+      Response.json(
+        (linked.identities ?? []).map((provider_slug) => ({
+          id: '11111111-1111-4111-8111-111111111111',
+          provider_slug,
+          provider_name: provider_slug === 'acme-id' ? 'Acme ID' : 'Gone ID',
+          linked_at: '2026-03-01T08:00:00Z',
+        })),
+      ),
     'POST /api/v1/auth/sign-out': (request) => {
       signOuts()
       if (signOut) {
@@ -37,7 +63,14 @@ async function opened(me: Partial<Me> = {}, asked?: Responder, signOut?: Respond
 
       return new Response(null, { status: 204 })
     },
-  })
+  }
+  if (linked.options) {
+    answers['GET /api/v1/auth/options'] = linked.options
+  }
+  if (linked.listing) {
+    answers['GET /api/v1/me/identities'] = linked.listing
+  }
+  const { client } = stubApi(answers)
   const session = createSession(client, otherUser)
   await session.ensureLoaded()
   const router = createAppRouter(createMemoryHistory(), session)
@@ -74,7 +107,7 @@ async function press(wrapper: Wrapper) {
 }
 
 const stay = 'Stay signed in and ask an administrator for a password reset link.'
-const couldNot = `Setting a first password needs a recent sign-in, but you could not sign in again now: you have no password. ${stay}`
+const couldNot = `Setting a first password needs a recent sign-in, but you could not sign in again now: you have no password, passkey or linked identity that can sign you in. ${stay}`
 const unknown =
   'Setting a first password needs a recent sign-in, but it could not be checked whether you could sign in again now. Stay signed in and try again, or ask an administrator for help.'
 
@@ -122,7 +155,7 @@ describe('signing in again', () => {
     const { wrapper } = await opened({ has_password: false, has_passkey: true })
 
     expect(message(wrapper)).toBe(
-      `Setting a first password needs a recent sign-in, but you could not sign in again now: this browser cannot use passkeys and you have no password. ${stay}`,
+      `Setting a first password needs a recent sign-in, but you could not sign in again now: this browser cannot use passkeys, and you have no password or linked identity that can sign you in. ${stay}`,
     )
     expect(button(wrapper).exists()).toBe(false)
   })
@@ -264,5 +297,101 @@ describe('the answer to an old sign-in of an account with an authenticator app',
     expect(message(wrapper)).toContain(
       'Sign in again with your password and a code of your authenticator app or a recovery code',
     )
+  })
+})
+
+describe('signing in again with a linked identity', () => {
+  const needs = 'Setting a first password needs a recent sign-in.'
+  const within = 'and then set the password within 5 minutes.'
+  const acme = { identities: ['acme-id'] }
+
+  it.each([
+    [{ has_password: false }, `Sign in again with Acme ID, ${within}`],
+    [{}, `Sign in again with Acme ID, or with your password, ${within}`],
+  ])('names the provider among the ways in: %j', async (me, words) => {
+    const { wrapper } = await opened(me, undefined, undefined, acme)
+
+    expect(message(wrapper)).toBe(`${needs} ${words}`)
+  })
+
+  it('counts it where the browser cannot use the passkey', async () => {
+    const { wrapper } = await opened(
+      { has_password: false, has_passkey: true },
+      undefined,
+      undefined,
+      acme,
+    )
+
+    expect(message(wrapper)).toBe(`${needs} Sign in again with Acme ID, ${within}`)
+    expect(button(wrapper).exists()).toBe(true)
+  })
+
+  it('does not count one whose provider is not enabled', async () => {
+    const { wrapper } = await opened(
+      { has_password: false, has_passkey: true },
+      undefined,
+      undefined,
+      { identities: ['gone-id'] },
+    )
+
+    expect(button(wrapper).exists()).toBe(false)
+  })
+
+  it('does not count the password while password sign-in is off', async () => {
+    const { wrapper } = await opened({}, undefined, undefined, {
+      ...acme,
+      passwordSignIn: false,
+    })
+
+    expect(message(wrapper)).toBe(`${needs} Sign in again with Acme ID, ${within}`)
+  })
+
+  it('tells a user whose password is off what an administrator can do', async () => {
+    const { wrapper } = await opened({ can_sign_in_again: false }, undefined, undefined, {
+      passwordSignIn: false,
+    })
+
+    expect(message(wrapper)).toBe(
+      `${needs.slice(0, -1)}, but you could not sign in again now: password sign-in is turned off, and you have no passkey or linked identity that can sign you in. Stay signed in and ask an administrator to turn password sign-in on.`,
+    )
+  })
+})
+
+describe('signing in again when the ways in are not known', () => {
+  const unknown =
+    'Setting a first password needs a recent sign-in, but it could not be checked whether you could sign in again now. Stay signed in and try again, or ask an administrator for help.'
+  const failing = () => problem(500, 'internal_error')
+
+  it.each([
+    ['a password and a passkey', { has_passkey: true }, []],
+    ['a passkey and a linked identity', { has_password: false, has_passkey: true }, ['acme-id']],
+    ['a password', {}, []],
+  ])('claims nothing without the options, with %s', async (_, me, identities) => {
+    const { wrapper } = await opened(me, undefined, undefined, { identities, options: failing })
+
+    expect(message(wrapper)).toBe(unknown)
+    expect(button(wrapper).exists()).toBe(false)
+  })
+
+  it('offers it with a passkey of this browser all the same', async () => {
+    stubWebAuthn()
+    const { wrapper } = await opened({ has_passkey: true }, undefined, undefined, {
+      options: failing,
+    })
+
+    expect(message(wrapper)).toContain('Sign in again with your passkey,')
+    expect(button(wrapper).exists()).toBe(true)
+    removeWebAuthn()
+  })
+
+  it('claims nothing when the identities cannot be read', async () => {
+    const { wrapper } = await opened(
+      { has_password: false, has_passkey: true },
+      undefined,
+      undefined,
+      { listing: failing },
+    )
+
+    expect(message(wrapper)).toBe(unknown)
   })
 })

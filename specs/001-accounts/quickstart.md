@@ -25,7 +25,7 @@ task dev:setup-link      # prints the link of the first administrator
 | 6 | Settings → Security: set up an authenticator app, sign out, sign in | A code is asked; a recovery code works once in its place |
 | 7 | Add a passkey, sign out, sign in with it | No address, password or code is asked |
 | 8 | As the administrator, disable the member | The member's next click leads to the sign-in page, and signing in is refused |
-| 9 | Settings → Identity providers: add one, link it, turn password sign-in off | Refused before the link, accepted after it; the sign-in page has no password field |
+| 9 | Settings → Identity providers: add one and link it under Linked identities; Settings → Instance settings: turn password sign-in off | Before the link the page says why it cannot; after it, it asks and turns it off; the sign-in page has no password field |
 | 10 | `go run ./cmd/tonesmith admin enable-password-sign-in` | `password sign-in is now on`; the old password works |
 | 11 | Download the data, then delete the member's account | The archive has the documented files and no secret; the account is gone from Users |
 | 12 | Settings → Security events | Everything above is there |

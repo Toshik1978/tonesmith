@@ -58,6 +58,27 @@ func TestStartedSignInCookie(t *testing.T) {
 	}
 }
 
+// The cookies of a sign-in at an identity provider and of an opened invite have names of their own, and drop the
+// prefix and Secure in DEV mode like the session cookie.
+func TestTheCookiesOfSigningInAtAProvider(t *testing.T) {
+	t.Parallel()
+
+	for name, cookie := range map[string]func(dev bool) auth.SessionCookie{
+		"tonesmith_oidc_flow": auth.NewFlowCookie, "tonesmith_oidc_invite": auth.NewInviteCookie,
+	} {
+		for dev, want := range map[bool]string{
+			false: "__Host-" + name + "=" + cookieToken +
+				"; Path=/; Expires=Fri, 08 Jan 2027 10:00:00 GMT; HttpOnly; Secure; SameSite=Lax",
+			true: name + "=" + cookieToken + "; Path=/; Expires=Fri, 08 Jan 2027 10:00:00 GMT; HttpOnly; SameSite=Lax",
+		} {
+			got := setCookieHeader(t, func(w http.ResponseWriter) { cookie(dev).Set(w, cookieToken, cookieExpiry()) })
+			if got != want {
+				t.Errorf("%s (DEV %t):\n Set-Cookie = %q\n want         %q", name, dev, got, want)
+			}
+		}
+	}
+}
+
 func TestSessionCookieSet(t *testing.T) {
 	t.Parallel()
 

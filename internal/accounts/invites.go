@@ -30,16 +30,22 @@ type Invite struct {
 	ExpiresAt time.Time
 }
 
+// Issuer is the administrator who issues a link, and the session they do it from.
+type Issuer struct {
+	UserID, SessionID uuid.UUID
+}
+
 // IssueInvite issues an invite for email on behalf of the administrator admin, who acts from client, and revokes any
 // earlier open invite for the same address. The event invite_issued is recorded in the same transaction. It returns
 // the invite and its URL: the public URL, the link page and the token in the fragment. The URL is shown once to the
 // administrator and must never be logged or stored. It returns [ErrAccountExists], changing nothing, when email has an
-// account. A configured administrator without an account is invited like anybody else.
+// account, and [auth.ErrNoSession] when the session of admin has ended. A configured administrator without an account
+// is invited like anybody else.
 //
 // The caller must have established that admin is a signed-in administrator, and that email is an address.
 func (l *Links) IssueInvite(
 	ctx context.Context,
-	admin uuid.UUID,
+	admin Issuer,
 	email string,
 	client auth.ClientInfo,
 ) (link Link, url string, err error) {
@@ -106,6 +112,49 @@ func (l *Links) ListInvites(ctx context.Context) ([]Invite, error) {
 	}
 
 	return invites, nil
+}
+
+// OpenInvite describes the open invite that token names, and returns [ErrLinkGone] for any other token, also that of
+// another kind of link. An invitee who joins through an identity provider proves the invite by its token, as one who
+// sets a password does: the invite's ID reaches logs and lists, so it proves nothing.
+func (l *Links) OpenInvite(ctx context.Context, token string) (Link, error) {
+	link, err := l.openLink(ctx, token)
+	if err != nil {
+		return Link{}, err
+	}
+
+	if link.Purpose != PurposeInvite {
+		return Link{}, ErrLinkGone
+	}
+
+	return link, nil
+}
+
+// CreateInvitedAccountIn completes the invite id in tx for an invitee who joins through an identity provider instead of
+// setting a password: it uses the invite up, creates the active account for the invited address and records
+// invite_used from client. The account is named name, the name the provider reports, when that can be a display name,
+// and otherwise after the local part of the address. It has no way to sign in yet: the caller adds one, and signs the
+// user in, in tx. It returns [ErrLinkGone] when the invite is not open, also when another completion came first, and
+// [ErrAccountExists] when the address has an account meanwhile.
+func (l *Links) CreateInvitedAccountIn(
+	ctx context.Context,
+	tx store.Tx,
+	id uuid.UUID,
+	name string,
+	client auth.ClientInfo,
+) (uuid.UUID, error) {
+	email, err := dbq.New(tx).GetInviteEmail(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return uuid.Nil(), ErrLinkGone
+	}
+
+	if err != nil {
+		return uuid.Nil(), fmt.Errorf("looking up the invite: %w", err)
+	}
+
+	link := Link{ID: id, Purpose: PurposeInvite, Email: email}
+
+	return l.claimAccount(ctx, tx, link, invitedName(name, email), client)
 }
 
 // recordInviteUsed records, in tx, that userID's account was made from the invite linkID. The new user is actor and

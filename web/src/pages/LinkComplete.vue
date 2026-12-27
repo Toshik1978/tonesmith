@@ -9,12 +9,16 @@ import type { components } from '../api/schema'
 import CodeStep from '../components/CodeStep.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
+import ProviderLinks from '../components/ProviderLinks.vue'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { ask, reasonOf } from '../composables/pageRequest'
+import { rememberJoining } from '../composables/providerTrip'
+import { keepReturnPath } from '../composables/returnPath'
 import { useEnterApp } from '../composables/useEnterApp'
 import { useRetryLoad } from '../composables/useRetryLoad'
 import { useSession } from '../composables/useSession'
 import { useSessionEnded } from '../composables/useSessionEnded'
+import { useSignInProviders } from '../composables/useSignInProviders'
 import { vUnavailable } from '../directives/unavailable'
 
 type LinkInfo = components['schemas']['LinkInfo']
@@ -22,16 +26,22 @@ type LinkInfo = components['schemas']['LinkInfo']
 // The page is in one of these states: checking the token, the token's link is open, the link is gone (expired, used,
 // unknown or missing), the server could not check it (unchecked), or a user is signed in in this browser (occupied).
 // After a reset, an account with an authenticator app is asked for a code (code); when that sign-in is over (lapsed), the
-// link is used up, so the user signs in from the sign-in page. A reset leaves the passkeys of the account, which are
-// shown before the application is (remaining).
+// link is used up, so the user signs in from the sign-in page. A reset leaves the passkeys and the linked identities of
+// the account, which are shown before the application is (remaining).
 type State =
   'checking' | 'open' | 'gone' | 'unchecked' | 'occupied' | 'code' | 'lapsed' | 'remaining'
+
+// leaveFor sends the browser to another address; a test sets its own.
+const { leaveFor = (address: string) => window.location.assign(address) } = defineProps<{
+  leaveFor?: (address: string) => void
+}>()
 
 const api = useApi()
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
 const sessionEnded = useSessionEnded()
+const { status: optionsStatus, providers, passwordSignIn, load: loadOptions } = useSignInProviders()
 
 const state = ref<State>('checking')
 const link = ref<LinkInfo | null>(null)
@@ -71,20 +81,32 @@ const {
   showRemaining,
 )
 
-// The passkeys that a reset has left, null until they are loaded.
-const remaining = ref<components['schemas']['Passkey'][] | null>(null)
+// The passkeys and identities that a reset has left, null until they are loaded.
+const remaining = ref<{
+  passkeys: components['schemas']['Passkey'][]
+  identities: components['schemas']['LinkedIdentity'][]
+} | null>(null)
 const remainingFailed = ref(false)
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 
 // A reset is what a user asks for who fears that somebody else got into the account, and whoever did may have added a
-// passkey, which still signs in. So the user is shown those there are.
+// passkey or linked an identity, which still signs in. So the user is shown those there are.
 async function showRemaining(): Promise<boolean> {
-  if (!isReset.value || !session.user.value?.has_passkey) {
+  if (!isReset.value) {
+    return false
+  }
+
+  // Whether there is a passkey is known already; whether there is an identity, only once asked.
+  if (session.user.value?.has_passkey) {
+    state.value = 'remaining'
+  }
+  await loadRemaining()
+  const none = remaining.value?.passkeys.length === 0 && remaining.value.identities.length === 0
+  if (state.value !== 'remaining' && none) {
     return false
   }
 
   state.value = 'remaining'
-  await loadRemaining()
   await focusAfterAction(() => headingElement.value)
 
   return true
@@ -92,14 +114,18 @@ async function showRemaining(): Promise<boolean> {
 
 async function loadRemaining() {
   remainingFailed.value = false
-  const { data, response } = await ask(() => api.GET('/api/v1/me/security'))
-  if (response?.status === 401) {
+  const [identities, security] = await Promise.all([
+    ask(() => api.GET('/api/v1/me/identities')),
+    session.user.value?.has_passkey ? ask(() => api.GET('/api/v1/me/security')) : null,
+  ])
+  if (identities.response?.status === 401 || security?.response?.status === 401) {
     await sessionEnded()
 
     return
   }
-  remaining.value = data?.passkeys ?? null
-  remainingFailed.value = !data
+  const passkeys = security ? security.data?.passkeys : []
+  remaining.value = identities.data && passkeys ? { passkeys, identities: identities.data } : null
+  remainingFailed.value = !remaining.value
 }
 
 const { retrying: reloading, retry: loadAgain } = useRetryLoad(
@@ -119,6 +145,14 @@ async function check() {
 
   if (data) {
     link.value = data
+    // An invite and a reset depend on what the instance offers, so it is read before a form is shown that might not be.
+    if (data.purpose !== 'setup') {
+      await loadOptions()
+      // Another link may have been opened while that was on its way.
+      if (checked !== token) {
+        return
+      }
+    }
     state.value = 'open'
   } else {
     // A token that the server rejects as malformed names no open link either.
@@ -141,6 +175,8 @@ async function open() {
   remaining.value = null
   remainingFailed.value = false
   await router.replace({ name: 'link-complete' })
+  // Whoever follows a link starts anew: joining through a provider leads to the start page.
+  keepReturnPath(undefined)
 
   if (token === '') {
     state.value = 'gone'
@@ -175,6 +211,49 @@ watch(
 // A reset link is for an account that exists: it sets a new password and asks for no name.
 const isReset = computed(() => link.value?.purpose === 'reset')
 
+// Setting up the first account takes a password even while password sign-in is off, as the first administrator has no
+// other way in. An invite and a reset need password sign-in to be on; where that could not be read, the form is shown
+// and the server refuses what is off.
+const asksPassword = computed(
+  () =>
+    link.value?.purpose === 'setup' ||
+    optionsStatus.value === 'failed' ||
+    passwordSignIn.value === true,
+)
+
+// An invitee may join with an identity of a provider instead.
+const offersProviders = computed(
+  () => link.value?.purpose === 'invite' && providers.value.length > 0,
+)
+
+// join leaves for a provider. The server joins with the invite that this browser inspected last, and remembers it only
+// for some minutes, so the link of this page is inspected again first. A click that opens another tab is let through.
+async function join(_: string, event: MouseEvent) {
+  const start = (event.currentTarget as HTMLAnchorElement).href
+  rememberJoining()
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+    return
+  }
+
+  event.preventDefault()
+  await check()
+  if (state.value === 'open') {
+    leaveFor(start)
+  } else {
+    await focusAfterAction(() => headingElement.value)
+  }
+}
+
+const providersRetry = useRetryLoad(loadOptions, () => headingElement.value)
+
+function openHeading() {
+  if (!isReset.value) {
+    return 'Set up your account'
+  }
+
+  return asksPassword.value ? 'Choose a new password' : 'Password sign-in is off'
+}
+
 const heading = computed(() => {
   if (accountNotLoaded.value) {
     return isReset.value ? 'Your password is set' : 'Your account is ready'
@@ -182,7 +261,7 @@ const heading = computed(() => {
 
   return {
     checking: 'Your link',
-    open: isReset.value ? 'Choose a new password' : 'Set up your account',
+    open: openHeading(),
     gone: 'This link cannot be used',
     unchecked: 'This link could not be checked',
     occupied: 'Someone is already signed in',
@@ -227,7 +306,19 @@ async function submit() {
   )
 }
 
-async function codeExpired() {
+// The refusal that said that password sign-in is off is no longer true once another try finds it on.
+let refusedAsOff = ''
+watch(passwordSignIn, (on) => {
+  if (on && formError.value === refusedAsOff) {
+    formError.value = ''
+  }
+})
+
+// Set when the step of the code ended because password sign-in was turned off.
+const lapsedOff = ref(false)
+
+async function codeExpired(_: string, passwordOff?: boolean) {
+  lapsedOff.value = passwordOff === true
   state.value = 'lapsed'
   await focusAfterAction(() => headingElement.value)
 }
@@ -243,6 +334,14 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
       // Somebody signed in in this browser since the page opened, in another tab.
       await session.refresh()
       state.value = 'occupied'
+
+      return
+    case 'password_sign_in_off':
+      // It was turned off since the page asked. The link stays open, so an invitee can still join with a provider.
+      // The words stand outside the form, which goes.
+      formError.value = refusedAsOff = reasonOf(answer)
+      password.value = ''
+      await loadOptions()
 
       return
     case 'weak_password':
@@ -275,6 +374,10 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
       {{ heading }}
     </h2>
 
+    <p v-if="state === 'open' && formError" role="alert" class="alert alert-error">
+      {{ formError }}
+    </p>
+
     <!-- Hidden and not removed while the account cannot be loaded: the code was accepted and is not asked again. -->
     <CodeStep
       v-if="state === 'code'"
@@ -294,13 +397,11 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
     <LoadingMessage v-else-if="state === 'checking'" text="Checking the link…" />
 
     <form
-      v-else-if="state === 'open'"
+      v-else-if="state === 'open' && asksPassword"
       class="flex flex-col gap-4"
       novalidate
       @submit.prevent="submit"
     >
-      <p v-if="formError" role="alert" class="alert alert-error">{{ formError }}</p>
-
       <!-- Shown as a field, so that a password manager saves the address with the password. -->
       <div class="flex flex-col gap-1">
         <label :for="ids.email" class="font-medium">Email</label>
@@ -369,6 +470,24 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
       </button>
     </form>
 
+    <template v-else-if="state === 'open' && isReset">
+      <p v-if="!formError" role="alert" class="alert alert-warning">
+        Password sign-in is turned off on this instance, so a password cannot be set now. Sign in
+        another way, or ask an administrator for help.
+      </p>
+      <RouterLink :to="{ name: 'sign-in' }" class="link inline-flex min-h-11 items-center"
+        >Go to sign in</RouterLink
+      >
+    </template>
+
+    <p v-else-if="state === 'open' && offersProviders">
+      Password sign-in is turned off on this instance. Join with one of these providers.
+    </p>
+    <p v-else-if="state === 'open'">
+      Password sign-in is turned off on this instance, and no identity provider is available. Ask an
+      administrator for help.
+    </p>
+
     <template v-else-if="state === 'gone'">
       <p role="alert" class="alert alert-error">
         This link is incomplete, has expired or has already been used. Ask for a new one.
@@ -386,7 +505,11 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
     />
 
     <template v-else-if="state === 'lapsed'">
-      <p role="alert" class="alert alert-warning">
+      <p v-if="lapsedOff" role="alert" class="alert alert-warning">
+        Password sign-in is turned off on this instance now. Your new password is kept; sign in
+        another way.
+      </p>
+      <p v-else role="alert" class="alert alert-warning">
         The sign-in took too long or was ended. Sign in with the new password.
       </p>
       <RouterLink :to="{ name: 'sign-in' }" class="link inline-flex min-h-11 items-center"
@@ -397,27 +520,44 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
     <template v-else-if="state === 'remaining'">
       <LoadFailure
         v-if="remainingFailed"
-        message="Your passkeys could not be loaded."
+        message="Your other ways to sign in could not be loaded."
         :busy="reloading"
         @retry="loadAgain"
       />
-      <LoadingMessage v-else-if="!remaining" text="Loading your passkeys…" />
+      <LoadingMessage v-else-if="!remaining" text="Loading your other ways to sign in…" />
       <template v-else>
-        <p>
-          These passkeys can still sign in to your account. Remove any that you do not know under
-          Security.
+        <p v-if="remaining.passkeys.length + remaining.identities.length === 0">
+          No passkey or linked identity can sign in to your account.
+        </p>
+        <p v-else>
+          These can still sign in to your account. Remove any passkey that you do not know under
+          Security, and unlink any identity that you do not know under Linked identities.
         </p>
         <ul role="list" class="flex flex-col gap-2">
           <li
-            v-for="passkey in remaining"
+            v-for="passkey in remaining.passkeys"
             :key="passkey.id"
             class="rounded-box border border-base-300 p-4"
           >
             <p class="font-medium break-words">{{ passkey.name }}</p>
             <p class="text-sm">
-              Added
+              Passkey, added
               <time :datetime="passkey.created_at">{{
                 date.format(new Date(passkey.created_at))
+              }}</time>
+            </p>
+          </li>
+          <li
+            v-for="identity in remaining.identities"
+            :key="identity.id"
+            class="rounded-box border border-base-300 p-4"
+          >
+            <p class="font-medium break-words">{{ identity.provider_name }}</p>
+            <p v-if="identity.email_hint" class="text-sm break-all">{{ identity.email_hint }}</p>
+            <p class="text-sm">
+              Identity, linked
+              <time :datetime="identity.linked_at">{{
+                date.format(new Date(identity.linked_at))
               }}</time>
             </p>
           </li>
@@ -425,6 +565,9 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
       </template>
       <RouterLink to="/settings/security" class="link inline-flex min-h-11 items-center"
         >Go to Security</RouterLink
+      >
+      <RouterLink to="/settings/identities" class="link inline-flex min-h-11 items-center"
+        >Go to Linked identities</RouterLink
       >
       <button type="button" class="btn btn-primary min-h-11" @click="router.replace('/')">
         Continue
@@ -439,6 +582,16 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
       <RouterLink :to="{ name: 'home' }" class="link inline-flex min-h-11 items-center"
         >Go to ToneSmith</RouterLink
       >
+    </template>
+
+    <template v-if="state === 'open' && !accountNotLoaded && link?.purpose === 'invite'">
+      <ProviderLinks :providers="providers" intent="invite" action="Join with" @follow="join" />
+      <LoadFailure
+        v-if="optionsStatus === 'failed'"
+        message="The identity providers could not be loaded."
+        :busy="providersRetry.retrying.value"
+        @retry="providersRetry.retry"
+      />
     </template>
   </section>
 </template>

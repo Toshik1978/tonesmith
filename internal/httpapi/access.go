@@ -71,7 +71,16 @@ var operationAccess = map[string]access{
 	"RemovePasskey":  accessUser,
 	"RemovePassword": accessUser,
 
-	// Users, invites and reset links.
+	// Signing in at an identity provider. The start and the callback are a browser's navigations, which act for the
+	// signed-in user when there is one: a link needs that session, a sign-in and an invite are refused with it.
+	"ListSignInProviders": accessPublic,
+	"StartOidc":           accessAnyone,
+	"OidcCallback":        accessAnyone,
+	// The signed-in user's linked identities.
+	"ListMyIdentities": accessUser,
+	"UnlinkIdentity":   accessUser,
+
+	// Users, invites, reset links, identity providers, instance settings and password sign-in.
 	"AdminListUsers":       accessAdmin,
 	"AdminDeleteUser":      accessAdmin,
 	"AdminSetUserStatus":   accessAdmin,
@@ -82,4 +91,13 @@ var operationAccess = map[string]access{
 	"AdminRemoveAuthenticator": accessAdmin,
 	"AdminCreateInvite":        accessAdmin,
 	"AdminRevokeInvite":        accessAdmin,
+	"AdminListProviders":       accessAdmin,
+	"AdminCreateProvider":      accessAdmin,
+	"AdminPutProvider":         accessAdmin,
+	"AdminDeleteProvider":      accessAdmin,
+	"AdminListSettings":        accessAdmin,
+	"AdminPutSettings":         accessAdmin,
+	"AdminPutSetting":          accessAdmin,
+	"AdminDeleteSetting":       accessAdmin,
+	"AdminGetPasswordSignIn":   accessAdmin,
 }

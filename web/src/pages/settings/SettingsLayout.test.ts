@@ -62,8 +62,11 @@ describe('settings layout', () => {
     expect(listed(wrapper)).toEqual([
       'Account -> /settings/account',
       'Security -> /settings/security',
+      'Linked identities -> /settings/identities',
       'Sessions -> /settings/sessions',
       'Users -> /settings/admin/users',
+      'Identity providers -> /settings/admin/providers',
+      'Instance settings -> /settings/admin/instance',
     ])
     expect(links(wrapper)[0]!.attributes('aria-current')).toBe('page')
   })
@@ -74,6 +77,7 @@ describe('settings layout', () => {
     expect(listed(wrapper)).toEqual([
       'Account -> /settings/account',
       'Security -> /settings/security',
+      'Linked identities -> /settings/identities',
       'Sessions -> /settings/sessions',
     ])
   })

@@ -33,6 +33,9 @@ async function topBar(options: Options = {}) {
   // userId is whom the server answers with, when it is not the user the bar was mounted for.
   const server: { signedIn: boolean; userId?: string } = { signedIn: options.signedIn ?? false }
   const { client, fetch } = stubApi({
+    'GET /api/v1/auth/options': () =>
+      Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
+    'GET /api/v1/me/identities': () => Response.json([]),
     'GET /api/v1/me': () =>
       server.signedIn
         ? meResponse({

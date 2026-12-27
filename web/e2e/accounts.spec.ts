@@ -485,6 +485,7 @@ test.describe('a user and their own account', () => {
     const files = readZip(await readFile(await download.path()))
     const documented = [
       'account.json',
+      'identities.json',
       'manifest.json',
       'passkeys.json',
       'security-events.json',

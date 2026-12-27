@@ -33,3 +33,34 @@ export function returnPath(router: Router, wanted: unknown): string {
 
   return matched.length > 0 && name !== 'not-found' ? path : home
 }
+
+// keptReturnPathKey is where the return address waits in the session storage, which belongs to one tab, while the
+// visitor is at an identity provider.
+const keptReturnPathKey = 'tonesmith.return_path'
+
+// A sign-in through a provider leaves the application and always comes back to the start page, and the server takes no
+// return address, so that of the sign-in page would be lost on the way. The sign-in page keeps it with keepReturnPath,
+// and the router goes on to it from the start page. What is kept is the address as it was given: it goes through
+// returnPath like any other. Storage that is not available costs only the way back.
+
+// keepReturnPath keeps wanted for this tab; anything but a path, such as undefined, forgets the one that was kept.
+export function keepReturnPath(wanted: unknown) {
+  try {
+    if (typeof wanted === 'string') {
+      window.sessionStorage.setItem(keptReturnPathKey, wanted)
+    } else {
+      window.sessionStorage.removeItem(keptReturnPathKey)
+    }
+  } catch {
+    // see above
+  }
+}
+
+// keptReturnPath returns the address that is kept for this tab, or null.
+export function keptReturnPath(): string | null {
+  try {
+    return window.sessionStorage.getItem(keptReturnPathKey)
+  } catch {
+    return null
+  }
+}

@@ -20,6 +20,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/store"
@@ -447,6 +448,8 @@ func (w *sessionWorld) handler(t *testing.T, dev bool) http.Handler {
 		Settings:        &settings.Service{},
 		Authenticators:  &auth.Authenticators{},
 		Passkeys:        &passkey.Passkeys{},
+		Providers:       &oidc.Providers{},
+		Flows:           &oidc.Flows{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

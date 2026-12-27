@@ -68,7 +68,8 @@ A right password that waits for a code: `id`, `token_hash` (unique), `user_id` (
   60), `issuer` (never changed), `client_id`, `scopes` (with `openid`), `enabled`, `created_at`, `updated_at`. The client
   secret is the instance secret setting `oidc.<slug>.client_secret` and moves with the slug.
 - `external_identities`: `id`, `user_id` (owner), `provider_id`, `issuer`, `subject`, `email_hint` (display only),
-  `linked_at`, `last_used_at`. Unique by issuer and subject, and by user and provider.
+  `linked_at`, `last_used_at`. Unique by issuer and subject, and by user and provider. A `subject` has at most 255
+  characters. An `email_hint` has at most 254; a longer one, or one with characters that are not shown, is not kept.
 - `oidc_flows`: `id`, `provider_id`, `intent` (`signin`, `link` with a `session_id`, `invite` with a `link_id`), `nonce`,
   `pkce_verifier`, `expires_at` (10 minutes), `source` (at most 100 open ones each). Taken once.
 
@@ -119,4 +120,5 @@ deleting a provider, and turning password sign-in off.
 ## Order of locks
 
 Changes to an account lock, in this order: the administrators' rows when the last-administrator rule applies, the user,
-then their sessions, links and credentials. A test runs deletion against each other change.
+then their sessions, links and credentials. Issuing a link locks the issuer and their session
+first, then the target. A test runs deletion against each other change.

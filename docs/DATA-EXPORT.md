@@ -9,6 +9,7 @@ The format is `tonesmith-export`, version 1.
 | `manifest.json` | What the archive is and which files it holds. |
 | `account.json` | The account. |
 | `sessions.json` | The active sessions. |
+| `identities.json` | The linked identities of identity providers. |
 | `passkeys.json` | The passkeys. |
 | `settings.json` | The user's settings. |
 | `security-events.json` | The security events by or about the user. |
@@ -31,6 +32,11 @@ A signed-in user downloads the archive of their own data in the web app, under *
     `last_used_at`: when it was last used, recorded at most once a minute.
   - `idle_expires_at`: when it ends unless used before. `absolute_expires_at`: when it ends however much it is used.
   - `device`: what the browser called itself. `ip`: the address it was last recorded at, `null` when unknown.
+- `identities.json`: a list of the identities that the user linked to their account
+  ([Linked sign-in](AUTHENTICATION.md#linked-sign-in)), the first linked first. Each entry has `id`,
+  `provider_slug` and `provider_name`, the provider's short and displayed name; `issuer` and `subject`, by which the
+  provider knows the user; `email_hint`, the email address the provider reported when the identity was linked (`null`
+  when none was kept); `linked_at`; and `last_used_at`, when it last signed in (`null` before the first time).
 - `passkeys.json`: a list of the user's passkeys, the first added first. Each entry has `id`, `name`, `created_at` and
   `last_used_at`, when it last signed in (`null` before the first time).
 - `settings.json`: a list of the user's settings. Settings that the service keeps for itself are not listed. There is
@@ -54,13 +60,22 @@ A signed-in user downloads the archive of their own data in the web app, under *
     there was none.
   - `detail`: an object with further facts, empty when an event has none. It never holds the ID of an account. Its keys
     are:
-    - `method`, of a sign-in: `password`, `passkey`, or `setup_link`, `invite_link` or `reset_link` for a sign-in that followed
-      the use of such a link. A sign-in that was finished with a code has `password`, also after a reset link.
+    - `method`, of a sign-in: `password`, `passkey`, `oidc` (an identity provider, also when an invite was joined with
+      one), or `setup_link`, `invite_link` or `reset_link` for a sign-in that followed the use of such a link. A sign-in
+      that was finished with a code has `password`, also after a reset link.
     - `second`, of a sign-in that needed a second step: `code`, a code of an authenticator app, or `recovery_code`.
     - `reason`, of a failed sign-in: `unknown_email`, `no_password`, `wrong_password`, `account_disabled`, `throttled`,
-      `wrong_current_password` (a wrong password given by a signed-in user) or `wrong_code` (a wrong code of an
-      authenticator app, or a wrong recovery code, after the right password).
+      `wrong_current_password` (a wrong password given by a signed-in user), `wrong_code` (a wrong code of an
+      authenticator app, or a wrong recovery code, after the right password) or `password_sign_in_off` (password sign-in
+      was off, so nothing was checked; recorded once per client address and quarter of an hour). A failed sign-in at an
+      identity provider has `account_disabled`, or `provider_gone` (the provider was disabled or removed while the
+      sign-in was being finished).
     - `link_id`: the ID of the one-time link the event is about. It is not the link's token and opens nothing.
+    - `provider`: the slug of the identity provider that a sign-in used, that an identity was linked to or unlinked
+      from, or that was changed.
+    - `identity_id`: the `id` of the identity that was linked or unlinked, as in `identities.json`.
+    - `action`, of a change of a provider: `created`, `updated` or `deleted`. `previous_slug`: the slug it had before,
+      when the change gave it another.
     - `key`: the name of the instance setting that was changed.
 
 | `kind` | What happened |
@@ -73,6 +88,8 @@ A signed-in user downloads the archive of their own data in the web app, under *
 | `password_removed` | A password was removed. |
 | `passkey_added` | A passkey was added. |
 | `passkey_removed` | A passkey was removed. |
+| `identity_linked` | An identity of an identity provider was linked. |
+| `identity_unlinked` | Such an identity was unlinked. |
 | `authenticator_added` | An authenticator app was set up. |
 | `authenticator_removed` | An authenticator app was removed, by the user, by an administrator or by the operator. |
 | `recovery_codes_created` | New recovery codes were made in place of the earlier ones. |
@@ -88,6 +105,7 @@ A signed-in user downloads the archive of their own data in the web app, under *
 | `user_enabled` | An account was enabled again. |
 | `user_deleted` | An administrator deleted an account. |
 | `instance_setting_changed` | A setting of the instance was changed. |
+| `provider_changed` | An administrator added, changed or removed an identity provider. |
 | `data_exported` | An export of a user's data. |
 
 A later release may add setting types, kinds of event, keys of `detail` and values of them, so a reader should accept
@@ -96,9 +114,9 @@ ones it does not know.
 ## What is never in it
 
 The archive holds no password or password hash, no session or link token or the hash of one, no key of an
-authenticator app, no recovery code or the hash of one, no public key or credential ID of a passkey, and no secret
-setting in any form, neither its value nor its
-encrypted form.
+authenticator app, no recovery code or the hash of one, no public key or credential ID of a passkey, nothing of a
+sign-in in progress at an identity provider, no client secret of a provider, and no secret setting in any form, neither
+its value nor its encrypted form.
 
 ## Record and versions
 

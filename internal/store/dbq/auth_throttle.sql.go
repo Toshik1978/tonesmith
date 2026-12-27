@@ -103,6 +103,22 @@ func (q *Queries) LockAuthThrottleKey(ctx context.Context, arg LockAuthThrottleK
 	return err
 }
 
+const lockSource = `-- name: LockSource :exec
+SELECT pg_advisory_xact_lock($1::integer, hashtext($2::text))
+`
+
+type LockSourceParams struct {
+	Class  int32
+	Source string
+}
+
+// LockSource takes the transaction-scoped advisory lock (class, hash of source) that serialises the starts of one kind
+// by one source, so that counting what it has open and storing one more happen as one step.
+func (q *Queries) LockSource(ctx context.Context, arg LockSourceParams) error {
+	_, err := q.db.Exec(ctx, lockSource, arg.Class, arg.Source)
+	return err
+}
+
 const markRefusalsRecorded = `-- name: MarkRefusalsRecorded :execrows
 INSERT INTO recorded_refusals AS r (subject, period_ends_at)
 SELECT marks.subject, marks.period_ends_at

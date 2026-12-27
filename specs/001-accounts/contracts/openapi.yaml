@@ -159,7 +159,12 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CodeAccepted" }
         "401": { $ref: "#/components/responses/Problem" }
-        "403": { $ref: "#/components/responses/Problem" }
+        "403":
+          description: >
+            password_sign_in_off: password sign-in was turned off after the sign-in started; the code was not checked
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
@@ -680,8 +685,9 @@ paths:
       operationId: unlinkIdentity
       summary: Unlink an identity
       description: >
-        Refused with 409 last_sign_in_method when the user would have no way left to sign in; while password sign-in
-        is off a password does not count as one.
+        Needs a sign-in within the last 5 minutes (403 reconfirmation_required). Refused with 409
+        last_sign_in_method when the user would have no way left to sign in; while password sign-in is off a password
+        does not count as one.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -770,8 +776,8 @@ paths:
       operationId: deleteMyAccount
       summary: Delete the account of the user
       description: >
-        Requires the current password, or (for users without one) a provider sign-in within the last
-        5 minutes. With external_auth (getMe) the typed confirmation is enough. Refused for the last enabled
+        Requires the current password, or (for users without one, or while password sign-in is off) a sign-in within
+        the last 5 minutes (403 reconfirmation_required). With external_auth (getMe) the typed confirmation is enough. Refused for the last enabled
         administrator.
       parameters:
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -1008,9 +1014,11 @@ paths:
         Changes everything but the issuer, which is set when the provider is added: a provider at another issuer is
         another provider, added anew. The request takes only the fields of ProviderUpdate and refuses any other, the
         issuer included, with 400 invalid_request; a client that sends back a Provider it read leaves out id, issuer,
-        client_secret_set and redirect_uri. Disabling the provider is 409 last_sign_in_method while it is some user's
-        only way to sign in, and 409 password_sign_in_off while it is the last enabled provider and password sign-in
-        is off.
+        client_secret_set and redirect_uri. Disabling the provider is 409 last_sign_in_method while it is the only way
+        to sign in of some user with an active account, and 409 password_sign_in_off while it is the last enabled
+        provider and password sign-in is off. Disabled accounts do not count. A new slug takes the stored client secret
+        along; one that cannot be read with the configured keys is 422 invalid_provider naming client_secret, and a new
+        client secret is given with the change.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -1035,8 +1043,10 @@ paths:
       operationId: adminDeleteProvider
       summary: Remove an identity provider
       description: >
-        409 last_sign_in_method while the provider is some user's only way to sign in, and 409 password_sign_in_off
-        while it is the last enabled provider and password sign-in is off.
+        409 last_sign_in_method while the provider is the only way to sign in of some user with an active account,
+        and 409 password_sign_in_off while it is the last enabled provider and password sign-in is off. Disabled
+        accounts do not count. A disabled provider is refused alike while an active user linked through it has no other
+        way to sign in.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -1620,8 +1630,9 @@ components:
           type: array
           description: >
             The ways the user can sign in: password while password sign-in is on and they have one, passkey while they
-            have at least one. Never the names of passkeys.
-          items: { type: string, enum: [password, passkey] }
+            have at least one, provider while they have a linked identity at an enabled identity provider. Never the
+            names of passkeys or providers, and never a subject.
+          items: { type: string, enum: [password, passkey, provider] }
         created_at: { type: string, format: date-time }
         last_sign_in_at: { type: string, format: date-time, nullable: true }
         reset_link_expires_at:

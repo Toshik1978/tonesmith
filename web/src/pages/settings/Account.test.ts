@@ -29,6 +29,8 @@ async function opened(me: Partial<Me> = {}, routes: Record<string, Responder> = 
       return meResponse({ is_admin: false, ...me, display_name: display_name.trim() })
     },
     'PUT /api/v1/me/password': () => new Response(null, { status: 204 }),
+    'GET /api/v1/auth/options': () =>
+      Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
     ...routes,
   })
   const session = createSession(client)
@@ -372,7 +374,7 @@ describe('Account section', () => {
 
     const form = wrapper.get('form[aria-labelledby="password-heading"]')
     expect(form.findAll('[role="alert"]').map((alert) => alert.text())).toEqual([
-      'Setting a first password needs a recent sign-in, but you could not sign in again now: you have no password. Stay signed in and ask an administrator for a password reset link.',
+      'Setting a first password needs a recent sign-in, but you could not sign in again now: you have no password, passkey or linked identity that can sign you in. Stay signed in and ask an administrator for a password reset link.',
     ])
     // A user who could not come back is not offered a sign-out.
     expect(form.find('[data-action="sign-in-again"]').exists()).toBe(false)
@@ -457,4 +459,67 @@ describe('Account section', () => {
       expect(toasted(toasts)).toEqual([`${failed} Something went wrong on the server. Try again.`])
     },
   )
+})
+
+const passwordOff = () => Response.json({ password_sign_in: false, passkeys: true, providers: [] })
+
+describe('the password while password sign-in is off', () => {
+  it.each([true, false])('is neither set nor changed (has one: %s)', async (has_password) => {
+    const { wrapper } = await opened({ has_password }, { 'GET /api/v1/auth/options': passwordOff })
+
+    expect(wrapper.find('input[name="new_password"]').exists()).toBe(false)
+    expect(wrapper.find('input[name="current_password"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Password sign-in is turned off on this instance')
+  })
+
+  it('takes the form away when the server says that it was turned off', async () => {
+    let on = true
+    const { wrapper } = await opened(
+      {},
+      {
+        'GET /api/v1/auth/options': () =>
+          Response.json({ password_sign_in: on, passkeys: true, providers: [] }),
+        'PUT /api/v1/me/password': () =>
+          problem(403, 'password_sign_in_off', 'Password sign-in is turned off.'),
+      },
+    )
+
+    on = false
+    await changePassword(wrapper, oldPassword, newPassword)
+
+    expect(wrapper.find('input[name="new_password"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Password sign-in is turned off on this instance')
+    expect(document.activeElement).toBe(wrapper.get('h3').element)
+  })
+})
+
+describe('the password form before it is known whether password sign-in is on', () => {
+  const options = 'GET /api/v1/auth/options'
+
+  it('is not shown while the options are on their way', async () => {
+    const { wrapper } = await opened({}, { [options]: () => new Promise<Response>(() => {}) })
+
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false)
+  })
+
+  it('gives way to another try when the options cannot be had', async () => {
+    let failing = true
+    const { wrapper } = await opened(
+      {},
+      {
+        [options]: () =>
+          failing
+            ? problem(500, 'internal_error')
+            : Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
+      },
+    )
+    expect(wrapper.text()).toContain('The password settings could not be loaded.')
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false)
+
+    failing = false
+    await wrapper.get('[data-action="retry"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('input[type="password"]').exists()).toBe(true)
+  })
 })

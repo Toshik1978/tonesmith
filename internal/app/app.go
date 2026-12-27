@@ -27,6 +27,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
 	"github.com/Toshik1978/tonesmith/internal/jobs"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/secrets"
 	"github.com/Toshik1978/tonesmith/internal/settings"
@@ -275,6 +276,7 @@ func (a *App) accountOptions(
 	})
 	opts.Settings = settings.NewService(settings.Config{
 		DB: db, Registry: settings.Default(), Keyring: keyring, Clock: a.deps.Clock,
+		Guards: []settings.Guard{oidc.PasswordSignInGuard()},
 	})
 	opts.Export = export.NewBuilder(export.Config{DB: db, Settings: opts.Settings, Clock: a.deps.Clock})
 	authenticators := auth.NewAuthenticators(auth.AuthenticatorsConfig{
@@ -284,8 +286,8 @@ func (a *App) accountOptions(
 	opts.UserAdmin = accounts.NewUserAdmin(accounts.UserAdminConfig{
 		DB: db, Admins: opts.Admins, Authenticators: authenticators, Settings: opts.Settings, Clock: a.deps.Clock,
 	})
-	if opts.Passkeys, err = a.passkeys(db, sessions, opts.Settings); err != nil {
-		return err
+	if otherErr := a.otherSignIns(opts, db, sessions); otherErr != nil {
+		return otherErr
 	}
 
 	opts.PasswordSignIn, err = auth.NewPasswordSignIn(ctx, auth.PasswordSignInConfig{
@@ -300,6 +302,31 @@ func (a *App) accountOptions(
 	if err != nil {
 		return fmt.Errorf("setting up password sign-in: %w", err)
 	}
+
+	return nil
+}
+
+// otherSignIns sets the services of the ways to sign in besides a password of opts, on db: passkeys, the
+// administration of identity providers and the sign-ins at them. No provider is contacted until a sign-in starts, so
+// one that is down never keeps the service from starting. opts.Settings and opts.Links must be set.
+func (a *App) otherSignIns(opts *httpapi.Options, db *store.DB, sessions *auth.Sessions) error {
+	var err error
+	if opts.Passkeys, err = a.passkeys(db, sessions, opts.Settings); err != nil {
+		return err
+	}
+
+	verifier, err := oidc.NewVerifier(oidc.Config{Logger: a.deps.Logger, Clock: a.deps.Clock})
+	if err != nil {
+		return fmt.Errorf("setting up sign-in through identity providers: %w", err)
+	}
+
+	opts.Providers = oidc.NewProviders(oidc.ProvidersConfig{
+		DB: db, Settings: opts.Settings, PublicURL: a.cfg.PublicURL, Clock: a.deps.Clock,
+	})
+	opts.Flows = oidc.NewFlows(oidc.FlowsConfig{
+		DB: db, Verifier: verifier, Providers: opts.Providers, Settings: opts.Settings, Sessions: sessions,
+		Links: opts.Links, Clock: a.deps.Clock, Random: a.deps.Random,
+	})
 
 	return nil
 }

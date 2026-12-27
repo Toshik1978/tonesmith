@@ -5,6 +5,7 @@ import { createMemoryHistory, RouterView } from 'vue-router'
 
 import { apiKey } from '../../api/client'
 import type { components } from '../../api/schema'
+import LoadingMessage from '../../components/LoadingMessage.vue'
 import { createSession, sessionKey } from '../../composables/useSession'
 import { createToasts, toastsKey } from '../../composables/useToasts'
 import { createAppRouter } from '../../router'
@@ -117,6 +118,8 @@ async function opened({
         : problem(401, 'unauthenticated'),
     'GET /api/v1/me/security': () => Response.json(security),
     'GET /api/v1/me/sessions': () => Response.json([]),
+    'GET /api/v1/auth/options': () =>
+      Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
     ...Object.fromEntries(recorded),
   })
   const session = createSession(client)
@@ -642,5 +645,77 @@ describe('removing the password on the Security page', () => {
     expect(page.wrapper.find('[data-key]').exists()).toBe(false)
     expect(page.button('Turn it on')).toBeUndefined()
     expect(page.wrapper.text()).toContain(nothingToProtect)
+  })
+})
+
+describe('the Security page while password sign-in is off or not known', () => {
+  const options = 'GET /api/v1/auth/options'
+  const off = () => Response.json({ password_sign_in: false, passkeys: true, providers: [] })
+  const together = 'Your password signs you in only together with a code'
+
+  it('claims no sign-in by password with an app set up', async () => {
+    const page = await opened({ left: 5, routes: { [options]: off } })
+
+    expect(page.wrapper.text()).not.toContain(together)
+    expect(page.wrapper.text()).toContain('your password signs you in nowhere now')
+    await page.press('Remove the authenticator app')
+    expect(page.dialog()!.text()).not.toContain('signs in by itself')
+  })
+
+  it('says of setting an app up what it protects then', async () => {
+    const page = await opened({ routes: { [options]: off } })
+
+    expect(page.wrapper.text()).toContain('when password sign-in is turned on again')
+    expect(page.wrapper.text()).not.toContain('no longer signs you in')
+  })
+
+  it('offers another try when it cannot be told, and claims nothing', async () => {
+    let failing = true
+    const page = await opened({
+      left: 5,
+      routes: { [options]: () => (failing ? problem(500, 'internal_error') : off()) },
+    })
+    expect(page.wrapper.text()).toContain('Whether password sign-in is on could not be loaded.')
+    expect(page.wrapper.text()).not.toContain(together)
+    expect(page.wrapper.text()).not.toContain('turned off')
+
+    failing = false
+    await page.wrapper.get('[data-action="retry"]').trigger('click')
+    await flushPromises()
+
+    expect(page.wrapper.text()).toContain('turned off')
+  })
+
+  it('says of new codes what they stand in for, as the password signs in nowhere', async () => {
+    const page = await opened({ routes: { [options]: off } })
+    await page.press('Set up an authenticator app')
+    await page.submit('123456')
+
+    expect(page.wrapper.text()).toContain('When it is turned on again')
+    expect(page.wrapper.text()).not.toContain('signs you in together')
+  })
+
+  it('says since when an app has been set up', async () => {
+    const page = await opened({ left: 5, routes: { [options]: off } })
+
+    expect(page.wrapper.text()).toContain('Your authenticator app has been set up since')
+  })
+
+  it('names the password when it cannot be told whether it signs in', async () => {
+    const page = await opened({
+      left: 5,
+      removable: false,
+      routes: { [options]: () => problem(500, 'internal_error') },
+    })
+
+    expect(page.wrapper.text()).toContain('Your password cannot be removed while')
+  })
+
+  it('says that it loads while the options are on their way', async () => {
+    const page = await opened({ routes: { [options]: () => new Promise<Response>(() => {}) } })
+
+    expect(page.wrapper.findComponent(LoadingMessage).props('text')).toBe(
+      'Loading how your account is protected…',
+    )
   })
 })

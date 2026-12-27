@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { useSession } from '../composables/useSession'
 import { useSessionEnded } from '../composables/useSessionEnded'
+import { alternatives } from '../composables/alternatives'
 import { useSignInAgain } from '../composables/useSignInAgain'
 import { vUnavailable } from '../directives/unavailable'
 
@@ -28,19 +29,28 @@ const route = useRoute()
 const router = useRouter()
 const session = useSession()
 const sessionEnded = useSessionEnded()
-const { canSignInAgain, check, reason, help, passkey } = useSignInAgain()
+const {
+  canSignInAgain,
+  check,
+  reason,
+  help,
+  password: byPassword,
+  passkey,
+  identities,
+} = useSignInAgain()
 
 // The ways in of the user. An account with an authenticator app is asked for a code after the password, which whoever
-// signs out has to have; a passkey asks for none.
+// signs out has to have; a passkey and a provider ask for none of this instance.
 const ways = computed(() => {
   const password = session.user.value?.has_authenticator
     ? 'your password and a code of your authenticator app or a recovery code'
     : 'your password'
-  if (!passkey.value) {
-    return password
-  }
-
-  return session.user.value?.has_password ? `your passkey, or with ${password}` : 'your passkey'
+  const ways = [
+    ...(passkey.value ? ['your passkey'] : []),
+    ...identities.value,
+    ...(byPassword.value ? [password] : []),
+  ]
+  return alternatives(ways, ', or with ') || 'a linked identity'
 })
 
 const checked = ref(false)

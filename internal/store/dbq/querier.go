@@ -19,6 +19,9 @@ type Querier interface {
 	// ConfirmAuthenticator confirms the waiting setup of a user and returns how many rows changed: 0 without one. The
 	// caller checks the first code in the same transaction.
 	ConfirmAuthenticator(ctx context.Context, arg ConfirmAuthenticatorParams) (int64, error)
+	// ConsumeOidcFlow deletes and returns the flow a callback's state names, for exactly one caller. It returns no row for
+	// an unknown, used or expired flow.
+	ConsumeOidcFlow(ctx context.Context, arg ConsumeOidcFlowParams) (OidcFlow, error)
 	// ConsumePasskeyAddition deletes the ceremony with which a session adds a passkey and returns its data, for exactly one
 	// caller. It returns no row for an unknown, used or expired ceremony and for one that another session started, which
 	// stays open.
@@ -34,6 +37,15 @@ type Querier interface {
 	CountRecoveryCodesLeft(ctx context.Context, userID uuid.UUID) (int64, error)
 	// CountUsersByEmail tells whether an email has an account, ignoring case (the same rule as the unique index).
 	CountUsersByEmail(ctx context.Context, lower string) (int64, error)
+	// CreateExternalIdentity links an identity to a user. The unique constraints refuse one that is linked already and a
+	// second one of a provider. The caller has locked the user's row.
+	CreateExternalIdentity(ctx context.Context, arg CreateExternalIdentityParams) error
+	// CreateIdentityProvider adds a provider; created_at and updated_at both start at the given time. The client secret is
+	// not stored here.
+	CreateIdentityProvider(ctx context.Context, arg CreateIdentityProviderParams) (IdentityProvider, error)
+	// CreateOidcFlow stores a flow as it starts, unless max_open flows of its source are open at the given time: then it
+	// returns 0. One without a source is always stored. The caller has locked the source.
+	CreateOidcFlow(ctx context.Context, arg CreateOidcFlowParams) (int64, error)
 	// CreateOneTimeLink stores a link by the hash of its token, for an email address (setup, invite) or for a user (reset),
 	// never both. The caller revokes the open link of the same purpose and target first, in the same transaction.
 	// issued_by is null when no user issued the link.
@@ -78,6 +90,12 @@ type Querier interface {
 	DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error)
 	// DeleteExpiredStartedSignIns removes the sign-ins in progress that are past their expiry at the given time.
 	DeleteExpiredStartedSignIns(ctx context.Context, now time.Time) (int64, error)
+	// DeleteExternalIdentity unlinks an identity of the given user, and only theirs, and returns the slug of its provider;
+	// no row when they have no such identity. The caller has locked the user's row and keeps their last way to sign in.
+	DeleteExternalIdentity(ctx context.Context, arg DeleteExternalIdentityParams) (string, error)
+	// DeleteIdentityProvider deletes a provider and, through the cascading references, the identities linked through it
+	// and its sign-ins in progress. The caller has locked the provider.
+	DeleteIdentityProvider(ctx context.Context, id uuid.UUID) error
 	// DeleteOneTimeLinksForEmail removes every setup link and invite for the address, whatever its state.
 	DeleteOneTimeLinksForEmail(ctx context.Context, email string) error
 	// DeleteOtherSessionsForUser ends every session of a user but the one given, and the sign-ins that wait for a code.
@@ -102,6 +120,9 @@ type Querier interface {
 	DeleteSession(ctx context.Context, arg DeleteSessionParams) (int64, error)
 	// DeleteSessionsForUser ends every session of a user and the sign-ins that wait for a code.
 	DeleteSessionsForUser(ctx context.Context, userID uuid.UUID) error
+	// DeleteSessionsLinkedThrough ends every session of the users with an identity linked through the provider, and their
+	// sign-ins that wait for a code, except those of the given user.
+	DeleteSessionsLinkedThrough(ctx context.Context, arg DeleteSessionsLinkedThroughParams) error
 	// DeleteSetting removes the stored setting of a scope, owner and key, so its default applies again; it reports
 	// whether there was one.
 	DeleteSetting(ctx context.Context, arg DeleteSettingParams) (int64, error)
@@ -113,6 +134,9 @@ type Querier interface {
 	// DeleteUser deletes a user and, through the cascading references, everything they own and the links they issued.
 	// Security events stay and name the user by ID.
 	DeleteUser(ctx context.Context, id uuid.UUID) error
+	// EndOidcSignIn removes the sign-in in progress that a callback's state names, whichever provider it is at. It touches
+	// no flow that links an identity or completes an invite, and no expired one.
+	EndOidcSignIn(ctx context.Context, arg EndOidcSignInParams) (int64, error)
 	// ForgetTargetEmail empties the address in every event that names a person by it, ignoring case and surrounding
 	// spaces; the caller gives it trimmed and lower-cased. The events stay.
 	ForgetTargetEmail(ctx context.Context, email string) error
@@ -121,6 +145,13 @@ type Querier interface {
 	GetAuthThrottles(ctx context.Context, buckets []string) ([]AuthThrottle, error)
 	// GetAuthenticatorConfirmedAt returns when a user confirmed their authenticator; no row without a confirmed one.
 	GetAuthenticatorConfirmedAt(ctx context.Context, userID uuid.UUID) (time.Time, error)
+	// GetExternalIdentityByIssuerSubject finds the identity a provider proved, by issuer and subject exactly, never by
+	// email.
+	GetExternalIdentityByIssuerSubject(ctx context.Context, arg GetExternalIdentityByIssuerSubjectParams) (ExternalIdentity, error)
+	// GetIdentityProviderBySlug finds a provider by the slug in its redirect URI, whether or not it is enabled.
+	GetIdentityProviderBySlug(ctx context.Context, slug string) (IdentityProvider, error)
+	// GetInviteEmail returns the address of an invite, whatever its state; no row for any other link.
+	GetInviteEmail(ctx context.Context, id uuid.UUID) (string, error)
 	// GetOneTimeLinkByTokenHash returns the link whatever its state; the caller judges it against its clock.
 	GetOneTimeLinkByTokenHash(ctx context.Context, tokenHash []byte) (OneTimeLink, error)
 	// GetPasskeyByCredentialID returns the passkey that a device names, when it is one of the given user's.
@@ -152,6 +183,15 @@ type Querier interface {
 	InsertSecurityEvent(ctx context.Context, arg InsertSecurityEventParams) error
 	// IsAuthenticatorConfirmed returns whether a user has a confirmed authenticator.
 	IsAuthenticatorConfirmed(ctx context.Context, userID uuid.UUID) (bool, error)
+	// ListActiveUserIDs returns the IDs of the users whose accounts are active.
+	ListActiveUserIDs(ctx context.Context) ([]uuid.UUID, error)
+	// ListEnabledIdentityProviders returns the slug and name of the enabled providers, by name.
+	ListEnabledIdentityProviders(ctx context.Context) ([]ListEnabledIdentityProvidersRow, error)
+	// ListExternalIdentitiesForUser returns the identities of a user, with the slug and name of their provider, in the
+	// order they were linked.
+	ListExternalIdentitiesForUser(ctx context.Context, userID uuid.UUID) ([]ListExternalIdentitiesForUserRow, error)
+	// ListIdentityProviders returns every provider, disabled ones included, oldest first.
+	ListIdentityProviders(ctx context.Context) ([]IdentityProvider, error)
 	// ListKeyChecks returns every stored key check, in key ID order.
 	ListKeyChecks(ctx context.Context) ([]KeyCheck, error)
 	// ListOpenInvites returns the invites that are open at the given time, oldest first.
@@ -173,30 +213,54 @@ type Querier interface {
 	// ListUsers returns every user, disabled ones included, oldest first, each with whether they have a confirmed
 	// authenticator and the end of their reset link that is open at the given time (not used, not revoked, not expired), if
 	// any. A unique index keeps at most one unused reset link per user, and a user has one authenticator at most, so no
-	// user is returned twice. password and passkey say by which of the two the user can sign in, by the definition of
-	// CanSignIn: a password counts while @passwords_count is true.
+	// user is returned twice. password, passkey and provider say by which of the three the user can sign in, by the
+	// definition of CanSignIn: a password counts while @passwords_count is true.
 	ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error)
 	// ListValidSessionsForUser returns the sessions of a user that are before both expiry times at the given time, most
 	// recently used first.
 	ListValidSessionsForUser(ctx context.Context, arg ListValidSessionsForUserParams) ([]Session, error)
+	// LockAllUsers locks the rows of all users until the transaction ends and returns them, in ID order, the order of every
+	// change that locks several users, so that two of them cannot deadlock. A change that decides on the ways to sign in
+	// of anyone thereby waits for the removals that are under way, and those that follow see what it stored.
+	LockAllUsers(ctx context.Context) ([]LockAllUsersRow, error)
 	// LockAuthThrottleKey takes the transaction-scoped advisory lock (class, key) that serialises the sign-in attempts on
 	// the buckets whose key it is, so checking a block and counting an attempt happen as one step. The caller takes the
 	// keys of several buckets in ascending order, so transactions never wait on each other in a cycle.
 	LockAuthThrottleKey(ctx context.Context, arg LockAuthThrottleKeyParams) error
+	// LockEnabledIdentityProviders returns the IDs of the enabled providers and keeps them enabled until the transaction
+	// ends, in ID order; others may sign in through them meanwhile. A change of a provider that would stop it signing
+	// people in waits, and then reads what the caller stored.
+	LockEnabledIdentityProviders(ctx context.Context) ([]uuid.UUID, error)
+	// LockEnabledIdentityProvidersAnd returns the enabled providers and the provider of the ID, and locks their rows until
+	// the transaction ends, in ID order so that concurrent callers cannot deadlock. A change that stops a provider signing
+	// people in thereby knows which others do, and keeps them doing so until it commits.
+	LockEnabledIdentityProvidersAnd(ctx context.Context, id uuid.UUID) ([]IdentityProvider, error)
+	// LockIdentityProvider returns a provider and locks its row until the transaction ends, so that a change decides on the
+	// state it changes; no row for an unknown provider.
+	LockIdentityProvider(ctx context.Context, id uuid.UUID) (IdentityProvider, error)
+	// LockIdentityProviderForSignIn returns an enabled provider and keeps it as it is until the transaction ends; others
+	// may sign in through it meanwhile. It returns no row for a provider that is disabled or gone. The caller locks the
+	// user's row first, as a change of a provider does.
+	LockIdentityProviderForSignIn(ctx context.Context, id uuid.UUID) (IdentityProvider, error)
 	// LockOneTimeLinkTarget takes a transaction-scoped lock on a name, so that issuing links for one target is
 	// serialised: of two concurrent issues the later one revokes the earlier one's link instead of colliding with it
 	// on the open-link unique index.
 	LockOneTimeLinkTarget(ctx context.Context, target string) error
-	// LockPasskeySignInSource takes the transaction-scoped advisory lock (class, hash of source) that serialises the starts
-	// of the sign-ins of one source, so that counting its open ceremonies and storing one more happen as one step.
-	LockPasskeySignInSource(ctx context.Context, arg LockPasskeySignInSourceParams) error
 	// LockPasswordHash returns a user's password hash as it is now and locks it, so that it stays so until the
 	// transaction ends. The caller has locked the user's row already.
 	LockPasswordHash(ctx context.Context, userID uuid.UUID) (string, error)
-	// LockSessionAuthenticatedAt returns when the user of a session last authenticated and locks the session's row until the
-	// transaction ends, so that the session cannot end meanwhile. It returns no row for a session that is not the given
-	// user's. The caller has locked the user's row already.
-	LockSessionAuthenticatedAt(ctx context.Context, arg LockSessionAuthenticatedAtParams) (time.Time, error)
+	// LockPasswordSignInSwitch holds, until the transaction ends, the lock that the change of the password sign-in setting
+	// takes against the accounts that are created with a password meanwhile: those have no row yet that the change could
+	// lock.
+	LockPasswordSignInSwitch(ctx context.Context) error
+	// LockSessionAuthenticatedAt returns when the user of a session last authenticated, and when the session expires, and
+	// locks the session's row until the transaction ends, so that the session cannot end meanwhile. It returns no row for
+	// a session that is not the given user's, and expired ones too: the caller judges both expiry times against its clock.
+	// The caller has locked the user's row already.
+	LockSessionAuthenticatedAt(ctx context.Context, arg LockSessionAuthenticatedAtParams) (LockSessionAuthenticatedAtRow, error)
+	// LockSource takes the transaction-scoped advisory lock (class, hash of source) that serialises the starts of one kind
+	// by one source, so that counting what it has open and storing one more happen as one step.
+	LockSource(ctx context.Context, arg LockSourceParams) error
 	// LockUser returns a user and locks their row until the transaction ends. Every change of an account takes this lock
 	// first, before the user's sessions, links and credentials, so changes of one account run one after another. The lock
 	// leaves the key free: rows that merely refer to the user, such as a link they issued, do not wait for it.
@@ -206,6 +270,10 @@ type Querier interface {
 	// administrator addresses before one of them is disabled or deleted, it makes such changes run one after another: of two
 	// that race, the later one waits and then sees what the earlier one left.
 	LockUsersByEmails(ctx context.Context, emails []string) ([]LockUsersByEmailsRow, error)
+	// LockUsersLinkedThrough locks, in ID order, the rows of the users with an identity linked through the provider, so
+	// that their ways to sign in cannot change until the transaction ends. It returns their IDs and whether their accounts
+	// are active.
+	LockUsersLinkedThrough(ctx context.Context, providerID uuid.UUID) ([]LockUsersLinkedThroughRow, error)
 	// MarkOneTimeLinkUsed completes a link: it changes a row only while the link is open (not used, not revoked, not
 	// expired at the given time), and then for exactly one of the callers that try.
 	MarkOneTimeLinkUsed(ctx context.Context, arg MarkOneTimeLinkUsedParams) (int64, error)
@@ -260,6 +328,9 @@ type Querier interface {
 	// RevokeUnusedResetLink revokes the reset link of a user that is still unused, to make room for a new one. An expired
 	// link counts too: it would otherwise still occupy the unique index.
 	RevokeUnusedResetLink(ctx context.Context, arg RevokeUnusedResetLinkParams) error
+	// SetExternalIdentityLastUsed records a sign-in with an identity of the given user. The caller has locked the user's
+	// row.
+	SetExternalIdentityLastUsed(ctx context.Context, arg SetExternalIdentityLastUsedParams) error
 	// SetPasskeyUsed stores the record of the library, with the new counter, and the time of a sign-in with a passkey of the
 	// given user. The caller has locked the user's row.
 	SetPasskeyUsed(ctx context.Context, arg SetPasskeyUsedParams) error
@@ -273,6 +344,9 @@ type Querier interface {
 	// SetUserStatus enables or disables a user. The caller has locked the user's row and ends what a disabled user may not
 	// keep.
 	SetUserStatus(ctx context.Context, arg SetUserStatusParams) error
+	// SharePasswordSignInSwitch is taken by each transaction that creates an account with a password, many at once, so
+	// that the setting it reads afterwards cannot change before the account is stored.
+	SharePasswordSignInSwitch(ctx context.Context) error
 	// StartAuthenticator starts the setup of a user's authenticator, or starts a waiting one again, and returns how many
 	// rows it stored: 0 while the user has a confirmed one, which stays as it is.
 	StartAuthenticator(ctx context.Context, arg StartAuthenticatorParams) (int64, error)
@@ -289,6 +363,9 @@ type Querier interface {
 	// The previous block had ended when the attempt was admitted. It is restored and not cleared, because an ended block
 	// keeps the window going, and a success must not start a guesser's escalation afresh.
 	UncountAuthFailure(ctx context.Context, arg UncountAuthFailureParams) error
+	// UpdateIdentityProvider replaces a provider's configuration but its issuer, which is set when the provider is added,
+	// and returns it. The caller has locked the provider.
+	UpdateIdentityProvider(ctx context.Context, arg UpdateIdentityProviderParams) (IdentityProvider, error)
 	// UpsertPasswordCredential sets a user's password hash, whether or not they had a password.
 	UpsertPasswordCredential(ctx context.Context, arg UpsertPasswordCredentialParams) error
 	// UpsertSetting stores a setting, replacing the stored one of the same identity. Exactly one of value and ciphertext

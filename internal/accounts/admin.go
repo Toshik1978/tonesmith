@@ -50,6 +50,7 @@ type SignInMethod string
 const (
 	SignInMethodPassword SignInMethod = "password"
 	SignInMethodPasskey  SignInMethod = "passkey"
+	SignInMethodProvider SignInMethod = "provider"
 )
 
 // UserAdminConfig holds what a [UserAdmin] service needs.
@@ -101,9 +102,12 @@ func (a *UserAdmin) List(ctx context.Context) ([]Account, error) {
 	list := make([]Account, len(rows))
 	for i, row := range rows {
 		list[i] = Account{
-			User: userOf(row.User), Status: row.User.Status,
-			LastSignInAt: utc(row.User.LastSignInAt), ResetLinkExpiresAt: utc(row.ResetLinkExpiresAt),
-			HasAuthenticator: row.HasAuthenticator, SignInMethods: signInMethods(row.Password, row.Passkey),
+			User:               userOf(row.User),
+			Status:             row.User.Status,
+			LastSignInAt:       utc(row.User.LastSignInAt),
+			ResetLinkExpiresAt: utc(row.ResetLinkExpiresAt),
+			HasAuthenticator:   row.HasAuthenticator,
+			SignInMethods:      signInMethods(row.Password, row.Passkey, row.Provider),
 		}
 	}
 
@@ -111,7 +115,7 @@ func (a *UserAdmin) List(ctx context.Context) ([]Account, error) {
 }
 
 // signInMethods returns the ways of signing in that hold.
-func signInMethods(password, passkey bool) []SignInMethod {
+func signInMethods(password, passkey, provider bool) []SignInMethod {
 	methods := []SignInMethod{}
 	if password {
 		methods = append(methods, SignInMethodPassword)
@@ -119,6 +123,10 @@ func signInMethods(password, passkey bool) []SignInMethod {
 
 	if passkey {
 		methods = append(methods, SignInMethodPasskey)
+	}
+
+	if provider {
+		methods = append(methods, SignInMethodProvider)
 	}
 
 	return methods

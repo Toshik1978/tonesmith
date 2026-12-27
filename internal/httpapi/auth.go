@@ -102,6 +102,12 @@ func (s *signInAPI) codeRefusal(ctx context.Context, err error) (gen.FinishSignI
 		}, nil
 	}
 
+	if errors.Is(err, auth.ErrPasswordSignInOff) {
+		s.signIns.Count(observability.SignInMethodCode, observability.SignInRefused)
+
+		return gen.FinishSignInWithCode403ApplicationProblemPlusJSONResponse(passwordSignInOff(ctx)), nil
+	}
+
 	if throttled, ok := errors.AsType[*auth.ThrottledError](err); ok {
 		s.signIns.Count(observability.SignInMethodCode, observability.SignInThrottled)
 
@@ -157,6 +163,12 @@ func (s *signInAPI) signInRefusal(ctx context.Context, err error) (gen.SignInRes
 		}, nil
 	}
 
+	if errors.Is(err, auth.ErrPasswordSignInOff) {
+		s.signIns.Count(observability.SignInMethodPassword, observability.SignInRefused)
+
+		return gen.SignIn403ApplicationProblemPlusJSONResponse(passwordSignInOff(ctx)), nil
+	}
+
 	if throttled, ok := errors.AsType[*auth.ThrottledError](err); ok {
 		s.signIns.Count(observability.SignInMethodPassword, observability.SignInThrottled)
 
@@ -189,14 +201,24 @@ func (s *signInAPI) SignOut(ctx context.Context, _ gen.SignOutRequestObject) (ge
 	return signedOut{cookie: s.cookie}, nil
 }
 
-// GetSignInOptions tells anyone what the sign-in page offers: signing in with a password, which nothing turns off here
-// so far, and with a passkey when the instance can have passkeys.
+// GetSignInOptions tells anyone what the sign-in page offers: signing in with a password unless the instance has
+// password sign-in off, with a passkey when the instance can have passkeys, and with the enabled identity providers.
 func (s *signInAPI) GetSignInOptions(
-	context.Context,
-	gen.GetSignInOptionsRequestObject,
+	ctx context.Context,
+	_ gen.GetSignInOptionsRequestObject,
 ) (gen.GetSignInOptionsResponseObject, error) {
+	password, err := s.signIn.Offered(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reading the sign-in options: %w", err)
+	}
+
+	providers, err := s.signInProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	return gen.GetSignInOptions200JSONResponse{
-		PasswordSignIn: true, Passkeys: s.passkeySignIns.Available(),
+		PasswordSignIn: password, Passkeys: s.passkeySignIns.Available(), Providers: providers,
 	}, nil
 }
 

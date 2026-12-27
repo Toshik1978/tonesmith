@@ -19,12 +19,16 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/settings"
 )
 
 // apiPrefix is the path prefix of the JSON API. Paths under it that match no operation get a 404 problem.
 const apiPrefix = "/api/"
+
+// authPrefix is the path prefix of the browser's way to an identity provider and back.
+const authPrefix = "/auth/"
 
 // Options are the dependencies of the public handler.
 type Options struct {
@@ -72,14 +76,19 @@ type Options struct {
 	Authenticators *auth.Authenticators
 	// Passkeys keeps the passkeys of the users and signs them in with one.
 	Passkeys *passkey.Passkeys
+	// Providers lists the identity providers and lets administrators manage them.
+	Providers *oidc.Providers
+	// Flows runs sign-ins through identity providers and lists and unlinks the users' identities.
+	Flows *oidc.Flows
 	// Export builds the archive of the signed-in user's data.
 	Export *export.Builder
-	// Settings reads and changes the settings of the signed-in user.
+	// Settings reads and changes the settings of the signed-in user and, for administrators, of the instance. It needs
+	// the guard of the password sign-in switch ([oidc.PasswordSignInGuard]) to turn password sign-in off.
 	Settings *settings.Service
 	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
 	SignInMetrics *observability.SignInMetrics
 	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
-	// operation handles, except the server's own prefixes (/api, /healthz and /metrics) and the paths whose last
+	// operation handles, except the server's own prefixes (/api, /auth, /healthz and /metrics) and the paths whose last
 	// segment has a file extension, which get a 404 problem. When nil, no web app is served.
 	Assets fs.FS
 }
@@ -90,6 +99,7 @@ type Options struct {
 type server struct {
 	healthAPI
 	signInAPI
+	linkedSignInAPI
 	accountAPI
 	adminAPI
 }
@@ -120,6 +130,26 @@ type signInAPI struct {
 	signInLog      *slog.Logger
 	// startedCookie binds a sign-in that waits for a code to the browser.
 	startedCookie auth.SessionCookie
+	// providers lists the identity providers that the sign-in page offers.
+	providers *oidc.Providers
+	// inviteCookie is set when an open invite is inspected.
+	inviteCookie auth.SessionCookie
+}
+
+// linkedSignInAPI signs users in through identity providers, and lists and unlinks the identities of the signed-in
+// user.
+type linkedSignInAPI struct {
+	linkedLog *slog.Logger
+	// warnings limits the entries about a failing provider.
+	warnings      *observability.LogLimiter
+	flows         *oidc.Flows
+	linkedSignIns *observability.SignInMetrics
+	linkedSession auth.SessionCookie
+	// flowCookie binds a sign-in at a provider to the browser that started it.
+	flowCookie auth.SessionCookie
+	// joinCookie names the invite that a start joins with, and is removed when the invite is completed.
+	joinCookie auth.SessionCookie
+	flowClock  clock.Clock
 }
 
 // accountAPI is what the signed-in user does with their own account and settings.
@@ -136,12 +166,14 @@ type accountAPI struct {
 	ownSession     auth.SessionCookie
 }
 
-// adminAPI is what administrators do to users, invites and reset links. The session middleware lets only an
-// administrator reach it.
+// adminAPI is what administrators do to users, invites, reset links, identity providers and the instance settings. The
+// session middleware lets only an administrator reach it.
 type adminAPI struct {
-	admins     accounts.Admins
-	userAdmin  *accounts.UserAdmin
-	adminLinks *accounts.Links
+	admins         accounts.Admins
+	userAdmin      *accounts.UserAdmin
+	adminLinks     *accounts.Links
+	adminProviders *oidc.Providers
+	adminSettings  *settings.Service
 }
 
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
@@ -153,10 +185,10 @@ type adminAPI struct {
 //  5. metrics, which must see the request the mux routes to label it by route pattern;
 //  6. the host of the public URL, the CSRF rule and the limit of the body, which never copy the request, so the metrics
 //     still see its pattern;
-//  7. the mux with the generated operations, a 404 problem for unknown API paths and, when Options.Assets is set,
-//     the web app for every other path, except one whose last segment has a file extension: that gets a 404 problem.
-//     Each operation's request is checked against api/openapi.yaml before its body is bound, and then it runs only
-//     for whom its access class allows.
+//  7. the mux with the generated operations, a 404 problem for unknown paths under /api and /auth and, when
+//     Options.Assets is set, the web app for every other path, except one whose last segment has a file extension:
+//     that gets a 404 problem. Each operation's request is checked against api/openapi.yaml before its body is bound,
+//     and then it runs only for whom its access class allows.
 //
 // The handler serves no metrics: those live on the separate metrics listener.
 func NewHandler(opts Options) (http.Handler, error) {
@@ -185,7 +217,11 @@ func NewHandler(opts Options) (http.Handler, error) {
 		cookie:   cookie,
 	}
 	startedCookie := auth.NewStartedSignInCookie(opts.Dev)
-	middlewares := []gen.StrictMiddlewareFunc{sessions.middleware, startedSignInToken(startedCookie)}
+	flowCookie, inviteCookie := auth.NewFlowCookie(opts.Dev), auth.NewInviteCookie(opts.Dev)
+	middlewares := []gen.StrictMiddlewareFunc{
+		sessions.middleware, startedSignInToken(startedCookie), flowState(flowCookie), inviteToken(inviteCookie),
+		tellOwnPage,
+	}
 	implementation := newServer(opts, cookie, startedCookie)
 	operations := gen.NewStrictHandlerWithOptions(implementation, middlewares, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestErrorHandler,
@@ -227,7 +263,14 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 		export: opts.Export, settings: opts.Settings, ownSession: cookie, authenticators: opts.Authenticators,
 		passkeys: opts.Passkeys, accountLog: opts.Logger,
 
-		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links,
+		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links, adminProviders: opts.Providers,
+		adminSettings: opts.Settings,
+
+		providers: opts.Providers, inviteCookie: auth.NewInviteCookie(opts.Dev),
+
+		linkedLog: opts.Logger, warnings: observability.NewLogLimiter(opts.Clock), flows: opts.Flows,
+		linkedSignIns: opts.SignInMetrics, linkedSession: cookie, flowCookie: auth.NewFlowCookie(opts.Dev),
+		joinCookie: auth.NewInviteCookie(opts.Dev), flowClock: opts.Clock,
 	}
 }
 
@@ -273,6 +316,8 @@ func missingDependency(opts Options) string {
 		{"settings service", opts.Settings == nil},
 		{"authenticator service", opts.Authenticators == nil},
 		{"passkey service", opts.Passkeys == nil},
+		{"identity provider service", opts.Providers == nil},
+		{"linked sign-in service", opts.Flows == nil},
 	}
 
 	for _, dependency := range dependencies {

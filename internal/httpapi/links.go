@@ -5,14 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/Toshik1978/tonesmith/internal/accounts"
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 )
 
+// inviteCookieLifetime is how long a browser keeps the token of an invite it opened, so that the next user of a shared
+// one cannot join with it. The page inspects its link again right before it leaves for a provider.
+const inviteCookieLifetime = 10 * time.Minute
+
 // InspectLink describes the open one-time link whose token the web app read from the link's URL fragment. A token that
 // names no open link gets a 410 link_gone problem, whatever the reason. The token is never logged.
+//
+// An open invite's token is also kept in the invite cookie for [inviteCookieLifetime], for joining through an identity
+// provider: the browser leaves the page that holds the token, and the start of that sign-in reads it from there
+// ([linkedSignInAPI.StartOidc]).
 func (s *signInAPI) InspectLink(
 	ctx context.Context,
 	request gen.InspectLinkRequestObject,
@@ -28,12 +37,42 @@ func (s *signInAPI) InspectLink(
 		return nil, fmt.Errorf("inspecting a link: %w", err)
 	}
 
-	return gen.InspectLink200JSONResponse{
+	info := gen.InspectLink200JSONResponse{
 		Id:        link.ID,
 		Purpose:   gen.LinkInfoPurpose(link.Purpose),
 		Email:     link.Email,
 		ExpiresAt: link.ExpiresAt,
-	}, nil
+	}
+
+	if link.Purpose == accounts.PurposeInvite {
+		expiresAt := s.clock.Now().Add(inviteCookieLifetime)
+		if link.ExpiresAt.Before(expiresAt) {
+			expiresAt = link.ExpiresAt
+		}
+
+		return openInvite{info: info, cookie: s.inviteCookie, token: request.Body.Token, expiresAt: expiresAt}, nil
+	}
+
+	return info, nil
+}
+
+// openInvite is the response of inspecting an open invite: the description, with the token kept in the invite cookie.
+type openInvite struct {
+	info   gen.InspectLink200JSONResponse
+	cookie auth.SessionCookie
+	token  string
+	// expiresAt is when the browser drops the cookie.
+	expiresAt time.Time
+}
+
+func (o openInvite) VisitInspectLinkResponse(w http.ResponseWriter) error {
+	o.cookie.Set(w, o.token, o.expiresAt)
+
+	if err := o.info.VisitInspectLinkResponse(w); err != nil {
+		return fmt.Errorf("writing the description of an invite: %w", err)
+	}
+
+	return nil
 }
 
 // CompleteLink completes an open link: it creates the account with the display name and password the holder chose and
@@ -73,6 +112,8 @@ func (s *signInAPI) CompleteLink(
 // and passes any other error on.
 func completeLinkRefusal(ctx context.Context, err error) (gen.CompleteLinkResponseObject, error) {
 	switch {
+	case errors.Is(err, auth.ErrPasswordSignInOff):
+		return gen.CompleteLink403ApplicationProblemPlusJSONResponse(passwordSignInOff(ctx)), nil
 	case errors.Is(err, accounts.ErrLinkGone):
 		return gen.CompleteLink410ApplicationProblemPlusJSONResponse{
 			ProblemApplicationProblemPlusJSONResponse: gen.ProblemApplicationProblemPlusJSONResponse(linkGone(ctx)),

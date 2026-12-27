@@ -21,6 +21,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
@@ -79,7 +80,8 @@ func TestEveryContractOperationIsClassified(t *testing.T) {
 // classesAllowed returns the classes that what the document says of operation leaves open: the paths of
 // administrators and of one's own account have their class, and elsewhere the security requirement decides. An
 // operation that needs no session is for anyone when it takes the expected user, as that is compared with the session,
-// and public, never looking at one, when it does not.
+// or is a browser's step to an identity provider and back, which depends on who is signed in there, and public, never
+// looking at a session, when it is neither.
 func classesAllowed(operation testutil.ContractOperation) []access {
 	switch {
 	case strings.HasPrefix(operation.Path, "/api/v1/admin/"):
@@ -88,7 +90,7 @@ func classesAllowed(operation testutil.ContractOperation) []access {
 		return []access{accessUser}
 	case operation.NeedsSession:
 		return []access{accessUser}
-	case takesExpectedUser(operation):
+	case takesExpectedUser(operation), strings.HasPrefix(operation.Path, authPrefix):
 		return []access{accessAnyone}
 	default:
 		return []access{accessPublic}
@@ -151,6 +153,7 @@ func TestClassesThatTheContractAllows(t *testing.T) {
 		{"/api/v1/admin/users", true, nil, []access{accessAdmin}},
 		{"/api/v1/admin/users", false, nil, []access{accessAdmin}},
 		{"/api/v1/menu", false, nil, []access{accessPublic}},
+		{"/auth/oidc/{provider}/callback", false, nil, []access{accessAnyone}},
 	}
 
 	for _, c := range cases {
@@ -233,6 +236,8 @@ func getVersionWith(t *testing.T, logger *slog.Logger) *httptest.ResponseRecorde
 		Settings:        &settings.Service{},
 		Authenticators:  &auth.Authenticators{},
 		Passkeys:        &passkey.Passkeys{},
+		Providers:       &oidc.Providers{},
+		Flows:           &oidc.Flows{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

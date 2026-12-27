@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/Toshik1978/tonesmith/internal/accounts"
+	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 )
 
@@ -202,7 +203,7 @@ func (a *adminAPI) AdminIssueResetLink(
 		return nil, err
 	}
 
-	link, url, err := a.adminLinks.IssueResetLink(ctx, admin.User.ID, request.Id, clientFrom(ctx))
+	link, url, err := a.adminLinks.IssueResetLink(ctx, issuerOf(admin), request.Id, clientFrom(ctx))
 
 	switch {
 	case errors.Is(err, accounts.ErrUserNotFound):
@@ -213,6 +214,12 @@ func (a *adminAPI) AdminIssueResetLink(
 		return gen.AdminIssueResetLink409ApplicationProblemPlusJSONResponse{
 			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, codeOwnAccount,
 				"Change your own password in your settings."),
+		}, nil
+	case errors.Is(err, auth.ErrPasswordSignInOff):
+		return gen.AdminIssueResetLink403ApplicationProblemPlusJSONResponse{
+			ForbiddenApplicationProblemPlusJSONResponse: gen.ForbiddenApplicationProblemPlusJSONResponse(
+				passwordSignInOff(ctx),
+			),
 		}, nil
 	case err != nil:
 		return nil, fmt.Errorf("issuing a reset link: %w", err)
@@ -260,7 +267,7 @@ func (a *adminAPI) AdminCreateInvite(
 		return nil, err
 	}
 
-	link, url, err := a.adminLinks.IssueInvite(ctx, admin.User.ID, string(request.Body.Email), clientFrom(ctx))
+	link, url, err := a.adminLinks.IssueInvite(ctx, issuerOf(admin), string(request.Body.Email), clientFrom(ctx))
 	if errors.Is(err, accounts.ErrAccountExists) {
 		return gen.AdminCreateInvite409ApplicationProblemPlusJSONResponse{
 			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, codeEmailTaken,
@@ -273,6 +280,11 @@ func (a *adminAPI) AdminCreateInvite(
 	}
 
 	return gen.AdminCreateInvite201JSONResponse{Id: link.ID, Url: url, ExpiresAt: link.ExpiresAt}, nil
+}
+
+// issuerOf returns admin as the issuer of a link.
+func issuerOf(admin principal) accounts.Issuer {
+	return accounts.Issuer{UserID: admin.User.ID, SessionID: admin.Session.ID}
 }
 
 // AdminRevokeInvite revokes an open invite. An ID that names none (unknown, used, revoked or expired) gets a 404

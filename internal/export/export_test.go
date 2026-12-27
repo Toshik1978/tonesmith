@@ -59,6 +59,7 @@ const (
 	adaEmail   = "ada@example.com"
 	adminEmail = "root@example.com"
 	bobEmail   = "bob@example.com"
+	corpIssuer = "https://id.example.com"
 	carolEmail = "carol@example.com"
 )
 
@@ -185,7 +186,7 @@ func (f *fixture) putSetting(t *testing.T, userID uuid.UUID, key, value string) 
 // populated is a database in which Ada has data of every kind the export holds, and other people have data the
 // export must leave out.
 type populated struct {
-	passkeyID uuid.UUID
+	passkeyID, identityID uuid.UUID
 
 	ada, admin, bob, gone uuid.UUID
 	current, other        uuid.UUID
@@ -249,10 +250,69 @@ func (f *fixture) populate(t *testing.T) populated {
 	f.putSetting(t, p.bob, "ui.token", `"`+bobSecretValue+`"`)
 	f.putOwnedByTheService(t, p)
 	p.passkeyID = f.populatePasskeys(t, p)
+	p.identityID = f.populateIdentities(t, p)
 	f.populateEvents(t, p)
 	f.clock.Set(exportedAt())
 
 	return p
+}
+
+// Made-up values of a sign-in in progress at the provider, which no export may hold.
+const (
+	flowNonce    = "made-up-nonce-of-a-flow-0123456789abcdefghij"
+	flowVerifier = "made-up-pkce-verifier-of-a-flow-0123456789abcdefghij"
+)
+
+// populateIdentities links an identity to Ada and one to Bob and starts a link from Ada's session, and returns the ID
+// of Ada's identity.
+func (f *fixture) populateIdentities(t *testing.T, p populated) uuid.UUID {
+	t.Helper()
+
+	provider, ada := uuid.NewV7(), uuid.NewV7()
+	f.exec(t, `INSERT INTO identity_providers
+		(id, slug, display_name, issuer, client_id, scopes, enabled, created_at, updated_at)
+		VALUES ($1, 'corp', 'Corp ID', $2, 'made-up-client', '{openid}', true, $3, $3)`,
+		provider, corpIssuer, exportedAt().Add(-48*time.Hour))
+
+	query := `INSERT INTO external_identities
+		(id, user_id, provider_id, issuer, subject, email_hint, linked_at, last_used_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+	f.exec(t, query, ada, p.ada, provider, corpIssuer, "ada-subject-1234", "ada@corp.example.com",
+		exportedAt().Add(-24*time.Hour), exportedAt().Add(-2*time.Hour))
+	f.exec(t, query, uuid.NewV7(), p.bob, provider, corpIssuer, "bob-subject-5678", "bob@corp.example.com",
+		exportedAt().Add(-24*time.Hour), nil)
+
+	f.exec(t, `INSERT INTO oidc_flows (id, provider_id, intent, session_id, nonce, pkce_verifier, expires_at, source)
+		VALUES ($1, $2, 'link', $3, $4, $5, $6, '192.0.2.10')`,
+		uuid.NewV7(), provider, p.current, flowNonce, flowVerifier, exportedAt().Add(10*time.Minute))
+
+	return ada
+}
+
+// The archive lists the user's own identities as their provider knows them, and nothing of anybody else's or of a
+// sign-in in progress.
+func TestTheArchiveListsTheUsersIdentities(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	p := f.populate(t)
+	files, _ := unzip(t, f.build(t, p).Content)
+
+	requireEqualJSON(t, "identities.json", files["identities.json"], []map[string]any{{
+		"id": p.identityID, "provider_slug": "corp", "provider_name": "Corp ID", "issuer": corpIssuer,
+		"subject": "ada-subject-1234", "email_hint": "ada@corp.example.com",
+		"linked_at": ts(exportedAt().Add(-24 * time.Hour)), "last_used_at": ts(exportedAt().Add(-2 * time.Hour)),
+	}})
+
+	for name, content := range files {
+		for _, hidden := range []string{
+			"bob-subject-5678", "bob@corp.example.com", "made-up-client", flowNonce, flowVerifier,
+		} {
+			if strings.Contains(string(content), hidden) {
+				t.Errorf("%s contains %q", name, hidden)
+			}
+		}
+	}
 }
 
 // The made-up credential of Ada's passkey, which no export may hold.
@@ -455,7 +515,7 @@ func TestTheArchiveHoldsTheUsersDataInTheDocumentedFormat(t *testing.T) {
 
 	files, names := unzip(t, archive.Content)
 	dataFiles := []string{
-		"account.json", "sessions.json", "passkeys.json", "settings.json", "security-events.json",
+		"account.json", "sessions.json", "identities.json", "passkeys.json", "settings.json", "security-events.json",
 	}
 
 	if want := append([]string{"manifest.json"}, dataFiles...); !slices.Equal(names, want) {
@@ -730,7 +790,9 @@ func TestAUserWithLittleDataGetsEmptyListsAndNoPassword(t *testing.T) {
 	})
 
 	// The data_exported event is recorded after the events are read, so the first export lists none.
-	for _, name := range []string{"sessions.json", "passkeys.json", "security-events.json"} {
+	for _, name := range []string{
+		"sessions.json", "identities.json", "passkeys.json", "security-events.json",
+	} {
 		requireEqualJSON(t, name, files[name], []any{})
 	}
 }
@@ -755,13 +817,11 @@ func TestAnUnknownUserHasNoExportAndNothingIsRecorded(t *testing.T) {
 	}
 }
 
-// kindsNotExported are the kinds that no export holds yet: nothing records them, or, for account_deleted, the whoever
-// it is about has no account. A
+// kindsNotExported are the kinds that no export holds yet: account_deleted, as whoever it is about has no account. A
 // kind leaves this list for the document when an export can hold it.
 func kindsNotExported() []securitylog.Kind {
 	return []securitylog.Kind{
-		securitylog.AccountDeleted, securitylog.IdentityLinked, securitylog.IdentityUnlinked,
-		securitylog.ProviderChanged,
+		securitylog.AccountDeleted,
 	}
 }
 

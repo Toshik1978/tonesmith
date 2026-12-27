@@ -113,6 +113,27 @@ The operator issues a link that sets a new one:
 ([A forgotten password](DEPLOYMENT.md#a-forgotten-password)). The link works even while sign-in is refused with
 `throttled` after wrong passwords, for it asks for no old password.
 
+## Nobody can sign in
+
+While password sign-in is off, only passkeys and identity providers sign people in, so a provider that is down or set up
+wrongly, or a lost device, can lock everybody out. The operator turns password sign-in on again:
+`docker compose exec tonesmith /tonesmith admin enable-password-sign-in`
+
+It prints `password sign-in is now on`, or `password sign-in is already on` when it was, and exits 0 either way. The
+stored passwords work again, and sessions are not touched. It exits 2 when a setting is wrong, and 1 when the database or
+its schema is not usable. It runs while the service runs, applies no migrations and needs neither the provider nor the
+keys that the stored secrets were encrypted with. The security event `instance_setting_changed` it records names nobody
+who acted.
+
+Then sign in with a password, mend the provider under **Settings**, **Identity providers**
+([Linked sign-in](AUTHENTICATION.md#linked-sign-in)), and turn password sign-in off again under **Instance settings**
+if you want it off. Somebody without a password, or who forgot it, gets a reset link
+([A forgotten password](DEPLOYMENT.md#a-forgotten-password)).
+
+When password sign-in is on and still nobody gets in, see [A password is forgotten](#a-password-is-forgotten),
+[An authenticator app is lost](#an-authenticator-app-is-lost) and
+[Everybody is refused with `throttled`](#everybody-is-refused-with-throttled).
+
 ## An authenticator app is lost
 
 Somebody with neither their authenticator app nor a recovery code cannot finish signing in with their password. The

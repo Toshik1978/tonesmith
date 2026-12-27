@@ -46,6 +46,8 @@ const (
 	codeLinkGone             = "link_gone"
 	codeWeakPassword         = "weak_password"
 	codeInvalidDisplayName   = "invalid_display_name"
+	codeInvalidProvider      = "invalid_provider"
+	codeSlugTaken            = "slug_taken"
 	codeInvalidSetting       = "invalid_setting"
 	codeReconfirmation       = "reconfirmation_required"
 	codeEmailTaken           = "email_taken"
@@ -55,6 +57,9 @@ const (
 	codeSignInExpired        = "sign_in_expired"
 	codeAuthenticatorExists  = "authenticator_exists"
 	codePasswordRequired     = "password_required"
+	codePasswordSignInOff    = "password_sign_in_off"
+	codeNoEnabledProvider    = "no_enabled_provider"
+	codeAdminIdentity        = "admin_identity_required"
 	codeNoSetup              = "no_setup"
 	codeLastSignInMethod     = "last_sign_in_method"
 	codeLimitReached         = "limit_reached"
@@ -115,6 +120,11 @@ func conflict(ctx context.Context, code, detail string) gen.ConflictApplicationP
 // unauthenticated is the problem for a request that has no session.
 func unauthenticated(ctx context.Context) gen.Problem {
 	return newProblem(ctx, http.StatusUnauthorized, codeUnauthenticated, "Sign in to continue.")
+}
+
+// passwordSignInOff is the problem for what needs a password while password sign-in is off.
+func passwordSignInOff(ctx context.Context) gen.Problem {
+	return newProblem(ctx, http.StatusForbidden, codePasswordSignInOff, "Password sign-in is turned off.")
 }
 
 // operationErrorHandler handles an error that an operation returned, or that sending its response raised. The

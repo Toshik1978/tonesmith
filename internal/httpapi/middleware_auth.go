@@ -204,10 +204,12 @@ func refusalOf(ctx context.Context, r *http.Request, required access, p principa
 // be signed in.
 func meantFor(r *http.Request, id uuid.UUID) bool {
 	expected := r.Header.Get(expectedUserHeader)
-	if expected == "" {
-		return true
-	}
 
+	return expected == "" || names(expected, id)
+}
+
+// names reports whether expected, a value that names a user, names the user id.
+func names(expected string, id uuid.UUID) bool {
 	named, err := uuid.Parse(expected)
 
 	return err == nil && named == id

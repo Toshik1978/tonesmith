@@ -13,6 +13,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 )
 
 // MaxRequestBodyBytes is the largest request body an operation accepts. The request bodies of the API are small JSON
@@ -135,9 +137,9 @@ func (s *startTracker) Unwrap() http.ResponseWriter {
 // securityHeaders sets the browser security headers on every response before the handler runs, so error
 // responses and panics carry them too. hsts adds Strict-Transport-Security.
 //
-// Every answer under /api/ also gets Cache-Control: no-store, because it may depend on who asks, and a shared cache
-// that stores answers by default would hand one user's data to another. An operation that sets its own Cache-Control
-// replaces it; the web app's files, outside this prefix, keep the value of the web app.
+// Every answer under /api/ and /auth/ also gets Cache-Control: no-store, because it may depend on who asks, and a
+// shared cache that stores answers by default would hand one user's data to another. An operation that sets its own
+// Cache-Control replaces it; the web app's files, outside these prefixes, keep the value of the web app.
 func securityHeaders(hsts bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -162,10 +164,16 @@ func securityHeaders(hsts bool) func(http.Handler) http.Handler {
 	}
 }
 
-// isAnswerOfTheServer reports whether p is /api or a path under it: the answers there may depend on who asks, unlike
-// the files of the web app.
+// isAnswerOfTheServer reports whether p is /api, /auth or a path under one of them: the answers there may depend on
+// who asks, unlike the files of the web app.
 func isAnswerOfTheServer(p string) bool {
-	return p == strings.TrimSuffix(apiPrefix, "/") || strings.HasPrefix(p, apiPrefix)
+	for _, prefix := range [...]string{apiPrefix, authPrefix} {
+		if p == strings.TrimSuffix(prefix, "/") || strings.HasPrefix(p, prefix) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // guardRequests returns the middleware that holds requests to the public URL: first the host ([pinHost]), then the
@@ -304,6 +312,40 @@ func truncated(value string) string {
 // safeMethod reports whether method is one that must not change state.
 func safeMethod(method string) bool {
 	return method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions
+}
+
+// fromOwnPage reports whether a page of this instance sent the browser to r, which the browser says with
+// Sec-Fetch-Site: same-origin. It is the rule for the one GET that must not be reached from elsewhere, the start of
+// linking an identity ([linkedSignInAPI.StartOidc]), and it is stricter than the CSRF rule of [guardStateChanges]:
+//
+//   - "none" does not pass. A browser sends it for an address the user typed, but also for a link opened from another
+//     program, such as a mail client, so it does not show that the user asked for anything here.
+//   - A request without the header does not pass either. There is nothing else to go by: a browser sends no Origin
+//     with a navigation, and the web app's own pages send no Referer (Referrer-Policy: no-referrer).
+func fromOwnPage(r *http.Request) bool {
+	return r.Header.Get("Sec-Fetch-Site") == "same-origin"
+}
+
+type ownPageKey struct{}
+
+// tellOwnPage is the [gen.StrictMiddlewareFunc] that hands the result of [fromOwnPage] to the start of a sign-in at a
+// provider, which cannot see the request's headers itself.
+func tellOwnPage(next gen.StrictHandlerFunc, operationID string) gen.StrictHandlerFunc {
+	if operationID != operationStartOidc {
+		return next
+	}
+
+	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return next(context.WithValue(ctx, ownPageKey{}, fromOwnPage(r)), w, r, request)
+	}
+}
+
+// startedOnOwnPage reports whether the request of ctx came from a page of this instance, as [fromOwnPage] decides
+// it. It reports false for a request that did not pass through [tellOwnPage].
+func startedOnOwnPage(ctx context.Context) bool {
+	own, ok := ctx.Value(ownPageKey{}).(bool)
+
+	return ok && own
 }
 
 // The schemes a public URL may use.

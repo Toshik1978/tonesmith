@@ -7,8 +7,8 @@ To report a vulnerability, see the [security policy](../SECURITY.md).
 
 ## Trust model
 
-Accounts are being built. Today the API makes accounts from one-time links, signs in and out, shows the signed-in user
-their own account, and lets administrators invite, disable and delete users
+Accounts are being built. Today the API makes accounts from one-time links, signs in and out, also through identity
+providers, shows the signed-in user their own account, and lets administrators invite, disable and delete users
 ([Authentication](AUTHENTICATION.md)). Administrators are given the data of an account only. The files of the web
 app, the health and the version are open to whoever can reach the instance; its start page asks for a sign-in. Accounts
 come before any feature that stores data of a user ([ROADMAP](ROADMAP.md)).
@@ -54,7 +54,15 @@ from a browser, and a program can send whatever it likes anyway. The body of suc
 form on another site cannot send. Every request body is limited to 1 MiB, and no other site is allowed to read an answer
 of the API.
 
-Requests with `GET` are not checked, so an operation with `GET` must not change anything.
+Requests with `GET` are not checked, so an operation with `GET` must not change anything. The two steps of a sign-in
+at an identity provider are `GET`s that do, because the browser navigates to them, and each has a rule of its own:
+
+- A link of an identity and a join with an invite start only when the browser says that a page of the instance sent it
+  (`Sec-Fetch-Site: same-origin`). A sign-in may start from anywhere, and changes nothing in a browser that is signed in.
+- The provider sends the browser back from another site. The service finishes only a sign-in whose `state` the same
+  browser holds in a cookie set at the start, so that nobody can sign another person's browser in to their own account.
+
+The browser is sent only to the authorization endpoint of a configured provider or to fixed pages of the instance.
 
 ## Headers
 
@@ -69,7 +77,7 @@ Every page and file of the web app and every answer of the API carries these hea
 | `Cross-Origin-Opener-Policy` | A page of another site that opens the app, or is opened by it, gets no hold on its window. |
 | `Cross-Origin-Resource-Policy` | Other sites cannot embed files or answers of the instance. |
 | `Strict-Transport-Security` | The browser uses only HTTPS for this host for a year. It is sent only when `PUBLIC_URL` is HTTPS, `DEV` is off and `HSTS` is not `false`. |
-| `Cache-Control` | Answers of the API (`/api/`) carry `no-store`, so a shared cache never keeps one user's data to give to another. The files of the web app carry their own caching. |
+| `Cache-Control` | Answers of the API (`/api/`) and of the sign-in at a provider (`/auth/`) carry `no-store`, so a shared cache never keeps one user's data to give to another. The files of the web app carry their own caching. |
 
 ## Records
 
@@ -79,7 +87,12 @@ never shown. The tests fail when one of the secrets they use turns up in the log
 
 ## What is not covered
 
-- There is no limit on how often somebody asks, other than the one on failed sign-ins.
+- There is no limit on how often somebody asks, other than the one on failed sign-ins and the one on how many sign-ins
+  with a passkey or through an identity provider one client address has in progress.
+- Changes that need a recent sign-in trust the identity provider for it. The service asks every provider to have the
+  user sign in again when their sign-in there is older than a minute, and goes by the time that the provider reports
+  (`auth_time`). A provider that ignores the request and reports no time makes every sign-in through it count as recent,
+  also one that it answered from its own session without asking the user anything.
 - The database is not encrypted, and neither are your backups.
 - The service does not terminate TLS. Between your proxy and the service, traffic is not encrypted.
 

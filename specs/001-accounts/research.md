@@ -74,11 +74,15 @@ Each decision says what was chosen, why, and what was not. Versions are those th
 
 - **Decision**: `github.com/coreos/go-oidc/v3` with `golang.org/x/oauth2`: authorization code flow, PKCE S256, state and
   nonce; flows stored on the server for 10 minutes and bound to the browser by a cookie, linking also to the session.
-  Asymmetric signatures only. Discovery cached for an hour, requests with a 10 s limit and up to 3 tries. Identity is
-  issuer and subject.
+  Asymmetric signatures only. Discovery cached for an hour and a failed one remembered for 5 s, requests with a 10 s
+  limit and up to 3 tries (the code exchange: one). Identity is issuer and subject. The issuer and
+  the authorization, token and key endpoints that discovery names must be HTTPS addresses with a host and without
+  credentials; a fetch of discovery or keys follows at most 3 redirects, to such addresses only. A token with several audiences, or with an `azp`, must have our client ID as
+  `azp`. A token must say when it was issued, and neither that nor `nbf` may be more than 5 minutes ahead.
 - **Rationale**: Both are the established libraries for this in Go. Apache-2.0 and BSD-3-Clause.
 - **Alternatives**: Linking by email address (whoever controls a provider could take over any account); SAML (no
   demand); a full identity server beside ToneSmith (the constitution allows no companion service).
+- **Tests**: a provider inside the test process (`internal/testutil/fakeoidc`) signs real tokens.
 
 ## Cloudflare Access
 

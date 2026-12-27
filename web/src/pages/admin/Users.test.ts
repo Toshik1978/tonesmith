@@ -80,6 +80,8 @@ async function opened(options: Options = {}) {
   const toasts = createToasts()
   const { client, fetch } = stubApi({
     'GET /api/v1/me': options.me ?? (() => meResponse()),
+    'GET /api/v1/auth/options': () =>
+      Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
     'GET /api/v1/admin/users': () => Response.json({ users, invites }),
     'POST /api/v1/admin/invites': async (request) => {
       const { email } = (await request.clone().json()) as { email: string }
@@ -312,6 +314,53 @@ describe('users page', () => {
 
     expect(router.currentRoute.value.fullPath).toBe('/sign-in?redirect=/settings/admin/users')
     expect(messages()).toEqual(['info: Your session has ended. Sign in again.'])
+  })
+})
+
+describe('users page, while password sign-in is off', () => {
+  const options = 'GET /api/v1/auth/options'
+  const off = () => Response.json({ password_sign_in: false, passkeys: true, providers: [] })
+
+  it('offers no reset link and says why', async () => {
+    const { wrapper } = await opened({ others: [olive], routes: { [options]: off } })
+    const dialog = await manage(wrapper, 'Olive Other')
+
+    expect(actions(dialog)).not.toContain('Issue reset link')
+    expect(dialog.text()).toContain('no reset link can be issued')
+    expect(dialog.find('a[href="/settings/admin/instance"]').exists()).toBe(true)
+    expect(dialog.text()).not.toContain('A new reset link ends')
+  })
+
+  it('says nothing of a new link when one that is open is revoked', async () => {
+    const { wrapper } = await opened({
+      others: [{ ...olive, reset_link_expires_at: resetExpires }],
+      routes: { [options]: off },
+    })
+    const dialog = await manage(wrapper, 'Olive Other')
+    await press(dialog, 'Revoke reset link')
+
+    expect(question(wrapper).text()).toContain('The link stops working.')
+    expect(question(wrapper).text()).not.toContain('issue a new one')
+  })
+
+  it('takes the button away when the server says that it was turned off meanwhile', async () => {
+    let on = true
+    const { wrapper } = await opened({
+      others: [olive],
+      routes: {
+        [options]: () => Response.json({ password_sign_in: on, passkeys: true, providers: [] }),
+        [`POST /api/v1/admin/users/${olive.id}/reset-link`]: () => {
+          on = false
+
+          return problem(403, 'password_sign_in_off', 'Password sign-in is turned off.')
+        },
+      },
+    })
+    const dialog = await manage(wrapper, 'Olive Other')
+    await press(dialog, 'Issue reset link')
+
+    expect(actions(dialog)).not.toContain('Issue reset link')
+    expect(dialog.text()).toContain('no reset link can be issued')
   })
 })
 
@@ -795,6 +844,7 @@ describe('users page, the authenticator app of an account', () => {
     [['password'], 'Password'],
     [['passkey'], 'Passkey'],
     [['password', 'passkey'], 'Password, passkey'],
+    [['password', 'provider'], 'Password, identity provider'],
     [[], 'None'],
   ])('says in words how the account signs in: %j', async (methods, words) => {
     const { wrapper } = await opened({ others: [{ ...olive, sign_in_methods: methods }] })

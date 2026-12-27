@@ -706,3 +706,87 @@ func TestSourceNetwork(t *testing.T) {
 		t.Errorf("SourceNetwork of no address = %q, want none", got)
 	}
 }
+
+// startSource takes the lock of a start of class by address, empty for an unknown one, in tx and returns the source to
+// store, empty for none.
+func startSource(ctx context.Context, t *testing.T, tx store.Tx, class int32, address string) string {
+	t.Helper()
+
+	var ip netip.Addr
+	if address != "" {
+		ip = netip.MustParseAddr(address)
+	}
+
+	source, err := auth.LockSource(ctx, tx, class, ip)
+	if err != nil {
+		t.Errorf("LockSource(%d, %q): %v", class, address, err)
+	}
+
+	if source == nil {
+		return ""
+	}
+
+	return *source
+}
+
+// Counting what a source has in progress and storing one more is one step only while its starts take turns.
+func TestTheStartsOfOneSourceTakeTurns(t *testing.T) {
+	t.Parallel()
+
+	const class int32 = 1
+
+	pool := testutil.MigratedPool(t)
+	db := store.NewDB(pool)
+
+	holder, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+
+	t.Cleanup(func() { _ = holder.Rollback(context.Background()) })
+
+	if got := startSource(t.Context(), t, holder, class, "2001:db8:0:1::1"); got != "2001:db8:0:1::/64" {
+		t.Errorf("source = %q, want the /64 network", got)
+	}
+
+	// Others do not wait: another source, another kind of start, and a client whose address is unknown.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	err = db.InTx(ctx, func(tx store.Tx) error {
+		if got := startSource(ctx, t, tx, class, "192.0.2.10"); got != "192.0.2.10" {
+			t.Errorf("source = %q, want the address", got)
+		}
+
+		startSource(ctx, t, tx, class+1, "2001:db8:0:1::1")
+
+		if got := startSource(ctx, t, tx, class, ""); got != "" {
+			t.Errorf("source of an unknown address = %q, want none", got)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("starting beside the lock: %v", err)
+	}
+
+	started := make(chan error, 1)
+
+	go func() {
+		started <- db.InTx(context.Background(), func(tx store.Tx) error {
+			startSource(context.Background(), t, tx, class, "2001:db8:0:1::2")
+
+			return nil
+		})
+	}()
+
+	testutil.AwaitLockWaiters(t, pool, 1)
+
+	if err = holder.Rollback(t.Context()); err != nil {
+		t.Fatalf("Rollback: %v", err)
+	}
+
+	if err = <-started; err != nil {
+		t.Errorf("the start that waited: %v", err)
+	}
+}

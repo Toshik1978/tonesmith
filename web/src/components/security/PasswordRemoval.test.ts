@@ -28,7 +28,9 @@ async function opened({
   authenticator = false,
   me = {},
   remove,
+  passwordSignIn = true,
 }: {
+  passwordSignIn?: boolean | null
   removable?: boolean
   available?: boolean
   authenticator?: boolean
@@ -66,7 +68,7 @@ async function opened({
   const reload = vi.fn(async () => {})
   const wrapper = mount(PasswordRemoval, {
     attachTo: document.body,
-    props: { removable, available, authenticator, reload },
+    props: { removable, available, authenticator, reload, passwordSignIn },
     global: {
       plugins: [router],
       provide: {
@@ -154,8 +156,8 @@ describe('removing the password', () => {
   })
 
   it.each([
-    [{ removable: false }, 'Your password is your only way to sign in'],
-    [{ available: false }, 'This instance cannot use passkeys'],
+    [{ removable: false }, 'Add a passkey or link an identity first.'],
+    [{ removable: false, available: false }, 'Link an identity first.'],
     [{ me: { has_password: false } }, 'Your account has no password.'],
   ])('offers nothing where it is not to be done: %j', async (options, says) => {
     stubWebAuthn()
@@ -219,4 +221,53 @@ describe('removing the password', () => {
       'Removing the password failed. Something went wrong on the server. Try again.',
     ])
   })
+})
+
+describe('removing the password of a user with a linked identity', () => {
+  // The server says whether another way in remains; an identity is one, with or without passkeys.
+  it('is offered where the instance cannot use passkeys', async () => {
+    stubWebAuthn()
+    const page = await opened({ available: false, me: { has_passkey: false } })
+
+    expect(page.button().exists()).toBe(true)
+  })
+
+  it('names the linked identity among what then signs in', async () => {
+    const page = await opened()
+    expect(page.wrapper.text()).toContain('your passkeys and linked identities sign you in')
+
+    await page.press()
+
+    expect(page.dialog().text()).toContain('with a passkey or a linked identity')
+    expect(page.dialog().text()).toContain(
+      'after signing out you could not sign in here again, unless you have linked an identity',
+    )
+  })
+})
+
+describe('the password part while password sign-in is off or not known', () => {
+  const none = { has_password: false }
+
+  it.each([
+    [false, { removable: true }, 'so your password signs you in nowhere now'],
+    [false, { removable: false }, 'Your password is kept'],
+    [false, { me: none }, 'so none can be set'],
+    [null, { removable: false }, 'Your password cannot be removed while you have no passkey'],
+  ])('says only what holds: %s %j', async (passwordSignIn, options, words) => {
+    const page = await opened({ ...options, passwordSignIn })
+
+    expect(page.wrapper.text()).toContain(words)
+    expect(page.wrapper.text()).not.toContain('under Account')
+    expect(page.wrapper.text()).not.toContain('nothing could sign you in')
+  })
+
+  it.each([{ removable: true }, { me: none }, { removable: false }])(
+    'says nothing about the switch when it is not known: %j',
+    async (options) => {
+      const page = await opened({ ...options, passwordSignIn: null })
+
+      expect(page.wrapper.text()).not.toContain('turned off')
+      expect(page.wrapper.text()).not.toContain('under Account')
+    },
+  )
 })

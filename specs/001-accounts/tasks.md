@@ -201,21 +201,21 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: With a test provider: add it, link, sign in, join by invite, turn password sign-in off and on
 
-- [ ] T053 [US6] Test provider in `internal/testutil/fakeoidc/fakeoidc.go`, which signs its tokens and can misbehave; the exception in `docs/DEVELOPMENT.md` and `.claude/rules/tests.md`
-- [ ] T054 [US6] Discovery, code exchange and token check in `internal/oidc/discovery.go` and `verifier.go`
+- [x] T053 [US6] Test provider in `internal/testutil/fakeoidc/fakeoidc.go`, which signs its tokens and can misbehave; the exception in `docs/DEVELOPMENT.md` and `.claude/rules/tests.md`
+- [x] T054 [US6] Discovery, code exchange and token check in `internal/oidc/discovery.go` and `verifier.go`
   - research.md "OpenID Connect": time limits, bounded retries, no redirect at the token endpoint, asymmetric signatures only.
-- [ ] T055 [US6] Providers in `internal/oidc/providers.go` with `internal/store/queries/oidc.sql`
+- [x] T055 [US6] Providers in `internal/oidc/providers.go` with `internal/store/queries/oidc.sql`
   - FR-026, FR-030; `identity_providers.slug`, `identity_providers.display_name`, `identity_providers.issuer` and `identity_providers.scopes` of data-model.md; the client secret is a secret setting that only this package changes.
-- [ ] T056 [US6] Sign-in, linking and joining in `internal/oidc/flows.go` and `identities.go`
+- [x] T056 [US6] Sign-in, linking and joining in `internal/oidc/flows.go` and `identities.go`
   - FR-027 to FR-029, FR-032; `oidc_flows.intent`, `oidc_flows.session_id`, `oidc_flows.link_id`, `oidc_flows.expires_at`, `oidc_flows.source`, `external_identities.issuer`, `external_identities.subject` and `external_identities.user_id` of data-model.md.
-- [ ] T057 [US6] Password sign-in switch in `internal/oidc/passwordsignin.go`, its effect in `internal/auth` and `internal/accounts`, and command `tonesmith admin enable-password-sign-in` in `cmd/tonesmith/admin.go`
+- [x] T057 [US6] Password sign-in switch in `internal/oidc/passwordsignin.go`, its effect in `internal/auth` and `internal/accounts`, and command `tonesmith admin enable-password-sign-in` in `cmd/tonesmith/admin.go`
   - FR-033 to FR-035, SC-005: a guard of the setting `auth.password_sign_in`; while off, no path accepts or sets a password.
-- [ ] T058 [US6] Browser steps and operations of providers and identities in `internal/httpapi/oidc.go`
+- [x] T058 [US6] Browser steps and operations of providers and identities in `internal/httpapi/oidc.go`
   - `startOidc`, `oidcCallback`, `listSignInProviders`, `listMyIdentities`, `unlinkIdentity`, the operations on identity providers; linking only from the instance's own page; failures lead to the sign-in page and are logged at a bounded rate (FR-031).
-- [ ] T059 [US6] Operations on instance settings and the switch in `internal/httpapi/settings.go`; `identities.json` in `internal/export/export.go`
-- [ ] T060 [US6] Linked sign-in in the web app: `web/src/components/ProviderLinks.vue`, `web/src/composables/useSignInProviders.ts`, `web/src/api/oidcFailures.ts`, `web/src/pages/settings/Identities.vue`, and the sign-in and link pages
-- [ ] T061 [US6] Administrator pages `web/src/pages/admin/IdentityProviders.vue` and `InstanceSettings.vue` with `web/src/components/admin/ProviderDialog.vue` and `PasswordSignIn.vue`
-- [ ] T062 [US6] End-to-end tests of linking, the switch and signing in with a passkey while it is off in `web/e2e/shell.spec.ts` and `security.spec.ts`; "Linked sign-in" in `docs/AUTHENTICATION.md`, "Nobody can sign in" in `docs/TROUBLESHOOTING.md`
+- [x] T059 [US6] Operations on instance settings and the switch in `internal/httpapi/settings.go`; `identities.json` in `internal/export/export.go`
+- [x] T060 [US6] Linked sign-in in the web app: `web/src/components/ProviderLinks.vue`, `web/src/composables/useSignInProviders.ts`, `web/src/api/oidcFailures.ts`, `web/src/pages/settings/Identities.vue`, and the sign-in and link pages
+- [x] T061 [US6] Administrator pages `web/src/pages/admin/IdentityProviders.vue` and `InstanceSettings.vue` with `web/src/components/admin/ProviderDialog.vue` and `PasswordSignIn.vue`
+- [x] T062 [US6] End-to-end tests of linking, the switch and signing in with a passkey while it is off in `web/e2e/shell.spec.ts` and `security.spec.ts`; "Linked sign-in" in `docs/AUTHENTICATION.md`, "Nobody can sign in" in `docs/TROUBLESHOOTING.md`
 
 **Checkpoint**: An instance can run without passwords.
 

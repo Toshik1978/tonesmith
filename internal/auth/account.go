@@ -11,6 +11,7 @@ import (
 
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
+	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 )
@@ -85,8 +86,8 @@ type ReconfirmInput struct {
 	UserID uuid.UUID
 	// SessionID is the session the request comes from.
 	SessionID uuid.UUID
-	// Password is the user's password, required when they have one; empty when not given, and ignored for a user who
-	// has none. It must never be logged or stored.
+	// Password is the user's password, required when they have one and password sign-in is on; empty when not given,
+	// and ignored for a user who has none and while password sign-in is off. It must never be logged or stored.
 	Password string
 	// Client is the client making the request; its address is throttled and recorded.
 	Client ClientInfo
@@ -116,8 +117,15 @@ func NewAccount(cfg AccountConfig) *Account {
 // from a session that signed in within [ReconfirmationWindow] ([ErrReconfirmationRequired] otherwise): a session
 // alone, perhaps a stolen one, must not add a lasting way into the account.
 //
+// While password sign-in is off every change, a first password included, is refused with [ErrPasswordSignInOff] before
+// anything is checked, and the stored password is kept.
+//
 // It returns [ErrNoSession] when the user is gone or the session is not, or no longer, one of theirs, changing nothing.
 func (a *Account) ChangePassword(ctx context.Context, input ChangePasswordInput) error {
+	if err := RequirePasswordSignIn(ctx, a.db); err != nil {
+		return fmt.Errorf("changing the password: %w", err)
+	}
+
 	if err := a.policy.Check(input.NewPassword); err != nil {
 		return err
 	}
@@ -160,7 +168,8 @@ func (a *Account) ChangePassword(ctx context.Context, input ChangePasswordInput)
 
 // Reconfirm checks the half of input's confirmation that must not wait in a transaction: a user who has a password
 // must give it ([ErrCurrentPasswordRequired] otherwise), see [Account] for how it is checked. A user who has none
-// confirms with a recent sign-in instead, which [Reconfirmation.CompleteIn] checks. It returns [ErrNoSession] when the
+// confirms with a recent sign-in instead, which [Reconfirmation.CompleteIn] checks, and so does every user while
+// password sign-in is off: a kept password is then neither asked for nor checked. It returns [ErrNoSession] when the
 // user is gone.
 func (a *Account) Reconfirm(ctx context.Context, input ReconfirmInput) (Reconfirmation, error) {
 	email, stored, err := a.lookup(ctx, input.UserID)
@@ -168,7 +177,13 @@ func (a *Account) Reconfirm(ctx context.Context, input ReconfirmInput) (Reconfir
 		return Reconfirmation{}, fmt.Errorf("re-confirming: %w", err)
 	}
 
-	if stored != "" {
+	on, err := settings.PasswordSignIn(ctx, a.db)
+	if err != nil {
+		return Reconfirmation{}, fmt.Errorf("re-confirming: %w", err)
+	}
+
+	byPassword := stored != "" && on
+	if byPassword {
 		err = a.verify(ctx, input.UserID, email, stored, input.Password, input.Client)
 		if err != nil {
 			return Reconfirmation{}, err
@@ -176,25 +191,34 @@ func (a *Account) Reconfirm(ctx context.Context, input ReconfirmInput) (Reconfir
 	}
 
 	return Reconfirmation{
-		userID: input.UserID, sessionID: input.SessionID, byPassword: stored != "", clock: a.clock,
+		userID: input.UserID, sessionID: input.SessionID, byPassword: byPassword, clock: a.clock,
 	}, nil
 }
 
 // CompleteIn completes the confirmation in tx, the transaction of the action it confirms, and locks the session until
 // that ends, so the session cannot end before the action is stored. The caller locks the user's row first. The session
-// must still be one of the user's ([ErrNoSession] otherwise); of a user who gave no password it must also have signed
-// in within [ReconfirmationWindow] ([ErrReconfirmationRequired] otherwise).
+// must still be one of the user's ([ErrNoSession] otherwise); of a user who gave no password, or whose password no
+// longer counts because password sign-in was turned off since, it must also have signed in within
+// [ReconfirmationWindow] ([ErrReconfirmationRequired] otherwise).
 func (r Reconfirmation) CompleteIn(ctx context.Context, tx store.Tx) error {
-	authenticatedAt, err := lockSession(ctx, tx, r.userID, r.sessionID)
+	session, err := lockSession(ctx, tx, r.userID, r.sessionID)
 	if err != nil {
 		return err
 	}
 
 	if r.byPassword {
-		return nil
+		// Read under the lock of the user, which turning password sign-in off takes too.
+		on, err := settings.PasswordSignIn(ctx, tx)
+		if err != nil {
+			return fmt.Errorf("re-confirming: %w", err)
+		}
+
+		if on {
+			return nil
+		}
 	}
 
-	return requireRecent(authenticatedAt, r.clock.Now())
+	return requireRecent(session.AuthenticatedAt, r.clock.Now())
 }
 
 // ListSessions returns the sessions of userID that are valid now, most recently used first.
@@ -370,6 +394,21 @@ func (a *Account) admit(ctx context.Context, userID uuid.UUID, email string, cli
 	return reservation, nil
 }
 
+// lockToStorePassword locks the row of userID in tx and returns [ErrNoSession] unless the account is active, and
+// [ErrPasswordSignInOff] when password sign-in was turned off meanwhile: turning it off takes the same lock.
+func lockToStorePassword(ctx context.Context, tx store.Tx, userID uuid.UUID) error {
+	status, err := lockUser(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+
+	if status != userStatusActive {
+		return ErrNoSession
+	}
+
+	return RequirePasswordSignIn(ctx, tx)
+}
+
 // hashNew returns the hash of input's new password. For a first password it asks for the recent sign-in before the
 // expensive hashing; [Account.storePassword] asks again where the password is stored.
 func (a *Account) hashNew(ctx context.Context, input ChangePasswordInput, first bool) (string, error) {
@@ -401,22 +440,17 @@ func (a *Account) storePassword(ctx context.Context, input ChangePasswordInput, 
 
 		// The user's row is locked first, before their sessions and credentials. A sign-in under way either is stored
 		// before, and its session ends here, or finds the password changed.
-		status, err := lockUser(ctx, tx, input.UserID)
-		if err != nil {
+		if err := lockToStorePassword(ctx, tx, input.UserID); err != nil {
 			return err
 		}
 
-		if status != userStatusActive {
-			return ErrNoSession
-		}
-
-		authenticatedAt, err := lockSession(ctx, tx, input.UserID, input.SessionID)
+		session, err := lockSession(ctx, tx, input.UserID, input.SessionID)
 		if err != nil {
 			return err
 		}
 
 		if verified == "" {
-			if stale := requireRecent(authenticatedAt, now); stale != nil {
+			if stale := requireRecent(session.AuthenticatedAt, now); stale != nil {
 				return stale
 			}
 		}
@@ -492,43 +526,76 @@ func lockUser(ctx context.Context, tx store.Tx, userID uuid.UUID) (string, error
 	return user.Status, nil
 }
 
-// lockSession locks session id of userID in tx and returns when its user signed in, or [ErrNoSession] when it is not
-// one of theirs.
-func lockSession(ctx context.Context, tx store.Tx, userID, id uuid.UUID) (time.Time, error) {
-	authenticatedAt, err := dbq.New(tx).LockSessionAuthenticatedAt(ctx, dbq.LockSessionAuthenticatedAtParams{
+// lockSession locks session id of userID in tx and returns when its user signed in and when it expires, or
+// [ErrNoSession] when it is not one of theirs.
+func lockSession(
+	ctx context.Context,
+	tx store.Tx,
+	userID, id uuid.UUID,
+) (dbq.LockSessionAuthenticatedAtRow, error) {
+	session, err := dbq.New(tx).LockSessionAuthenticatedAt(ctx, dbq.LockSessionAuthenticatedAtParams{
 		ID: id, UserID: userID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, ErrNoSession
+		return dbq.LockSessionAuthenticatedAtRow{}, ErrNoSession
 	}
 
 	if err != nil {
-		return time.Time{}, fmt.Errorf("locking the session: %w", err)
+		return dbq.LockSessionAuthenticatedAtRow{}, fmt.Errorf("locking the session: %w", err)
 	}
 
-	return authenticatedAt, nil
+	return session, nil
 }
 
-// LockRecentSession locks userID and then their session id in tx for a change of what signs them in: the user must be
-// active and the session theirs ([ErrNoSession] otherwise), and they must have signed in within
-// [ReconfirmationWindow] before now ([ErrReconfirmationRequired] otherwise). Both stay locked until tx ends, so changes
-// of one user's ways to sign in run one after another and the session cannot end before the change is stored.
+// LockSession locks userID and then their session id in tx for a change that the session asked for: the user must be
+// active, and the session theirs and not expired at now ([ErrNoSession] otherwise). Both stay locked until tx ends, so
+// changes of one user's ways to sign in run one after another and the session cannot end before the change is stored.
+// It does not ask how long ago the user signed in; [LockRecentSession] does.
+func LockSession(ctx context.Context, tx store.Tx, userID, id uuid.UUID, now time.Time) error {
+	_, err := lockLiveSession(ctx, tx, userID, id, now)
+
+	return err
+}
+
+// LockRecentSession is [LockSession] for a change of what signs the user in: they must also have signed in within
+// [ReconfirmationWindow] before now ([ErrReconfirmationRequired] otherwise).
 func LockRecentSession(ctx context.Context, tx store.Tx, userID, id uuid.UUID, now time.Time) error {
-	status, err := lockUser(ctx, tx, userID)
-	if err != nil {
-		return err
-	}
-
-	if status != userStatusActive {
-		return ErrNoSession
-	}
-
-	authenticatedAt, err := lockSession(ctx, tx, userID, id)
+	authenticatedAt, err := lockLiveSession(ctx, tx, userID, id, now)
 	if err != nil {
 		return err
 	}
 
 	return requireRecent(authenticatedAt, now)
+}
+
+// lockLiveSession does the work of [LockSession] and returns when the user signed in.
+func lockLiveSession(ctx context.Context, tx store.Tx, userID, id uuid.UUID, now time.Time) (time.Time, error) {
+	status, err := lockUser(ctx, tx, userID)
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	if status != userStatusActive {
+		return time.Time{}, ErrNoSession
+	}
+
+	session, err := lockSession(ctx, tx, userID, id)
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	if !now.Before(session.IdleExpiresAt) || !now.Before(session.AbsoluteExpiresAt) {
+		return time.Time{}, ErrNoSession
+	}
+
+	return session.AuthenticatedAt, nil
+}
+
+// RequireRecentAuthentication returns [ErrReconfirmationRequired] unless the user of session, as a request read it,
+// signed in within [ReconfirmationWindow] before now. It refuses early, without a lock: where the change is stored at
+// once, [LockRecentSession] decides.
+func RequireRecentAuthentication(session Session, now time.Time) error {
+	return requireRecent(session.AuthenticatedAt, now)
 }
 
 // requireRecent returns [ErrReconfirmationRequired] when authenticatedAt is more than [ReconfirmationWindow] before

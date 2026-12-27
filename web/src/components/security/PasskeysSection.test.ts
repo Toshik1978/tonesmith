@@ -71,6 +71,9 @@ async function opened({
   const { client } = stubApi({
     'GET /api/v1/me': () =>
       signedIn ? meResponse({ is_admin: false, ...me }) : problem(401, 'unauthenticated'),
+    'GET /api/v1/auth/options': () =>
+      Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
+    'GET /api/v1/me/identities': () => Response.json([]),
     ...Object.fromEntries(recorded),
   })
   const otherUser = vi.fn()

@@ -179,6 +179,11 @@ func (l *Links) InspectLink(ctx context.Context, token string) (Link, error) {
 // transaction that marks the link used, so concurrent completions of one link succeed once and a completion does
 // everything or nothing.
 //
+// While password sign-in is off a reset link and an invite are refused with [auth.ErrPasswordSignInOff], before the
+// password is looked at, and stay open: the invitee can join through an identity provider instead. A setup link works
+// all the same, as the configured administrator it creates has no other way in; the password is kept for when password
+// sign-in is on.
+//
 // It returns [ErrLinkGone] when the link is not open (or another completion won, or the account of a reset link is
 // disabled or gone), [ErrInvalidDisplayName] or an error matching [auth.ErrWeakPassword] for unacceptable input,
 // [auth.ErrBusy] when the password got no turn to be hashed, and [ErrAccountExists] when the email of a setup or invite
@@ -188,6 +193,10 @@ func (l *Links) CompleteLink(ctx context.Context, input CompleteLinkInput) (Comp
 	link, err := l.openLink(ctx, input.Token)
 	if err != nil {
 		return Completion{}, err
+	}
+
+	if err = l.requirePasswordFor(ctx, l.db, link.Purpose); err != nil {
+		return Completion{}, fmt.Errorf("completing a %s link: %w", link.Purpose, err)
 	}
 
 	var displayName string
@@ -229,6 +238,15 @@ func (l *Links) CompleteLink(ctx context.Context, input CompleteLinkInput) (Comp
 	return completion, nil
 }
 
+// requirePasswordFor returns [auth.ErrPasswordSignInOff] when a link of purpose takes no password now, read in db.
+func (l *Links) requirePasswordFor(ctx context.Context, db dbq.DBTX, purpose Purpose) error {
+	if purpose == PurposeSetup {
+		return nil
+	}
+
+	return auth.RequirePasswordSignIn(ctx, db) //nolint:wrapcheck // wrapped by the callers
+}
+
 // issueInput is what issuing a link takes.
 type issueInput struct {
 	purpose Purpose
@@ -237,9 +255,8 @@ type issueInput struct {
 	email    string
 	userID   uuid.UUID
 	lifetime time.Duration
-	// issuer is the user who issues the link, and client where they act from; both are zero for the operator, who is no
-	// actor.
-	issuer uuid.UUID
+	// issuer is who issues the link, and client where they act from; both are zero for the operator, who is no actor.
+	issuer Issuer
 	client auth.ClientInfo
 	// event is the kind of security event that records the issue.
 	event securitylog.Kind
@@ -247,7 +264,8 @@ type issueInput struct {
 
 // issue stores a new link in place of any open one of the same purpose for the same target, records it, and returns it
 // with its URL. It returns, changing nothing, [ErrAccountExists] when the address of a setup link or an invite has an
-// account, and [ErrUserNotFound] when the user of a reset link does not exist.
+// account, [ErrUserNotFound] when the user of a reset link does not exist, and [auth.ErrNoSession] when the session of
+// the issuer has ended.
 func (l *Links) issue(ctx context.Context, input issueInput) (Link, string, error) {
 	input.email = auth.NormalizeEmail(input.email)
 
@@ -265,6 +283,14 @@ func (l *Links) issue(ctx context.Context, input issueInput) (Link, string, erro
 			userID: input.userID,
 		}
 
+		// What ends the sessions of the issuer also ends their unused links, so none may be stored after it.
+		if input.issuer != (Issuer{}) {
+			lockErr := auth.LockSession(ctx, tx, input.issuer.UserID, input.issuer.SessionID, now)
+			if lockErr != nil {
+				return lockErr //nolint:wrapcheck // wrapped by the caller
+			}
+		}
+
 		return l.storeLink(ctx, tx, &link, token, now, input)
 	})
 	if err != nil {
@@ -272,6 +298,17 @@ func (l *Links) issue(ctx context.Context, input issueInput) (Link, string, erro
 	}
 
 	return link, l.publicURL + linkPath + token, nil
+}
+
+// takeResetTarget takes the account of a reset link in tx, as [takeUserTarget] does, and returns
+// [auth.ErrPasswordSignInOff] while password sign-in is off.
+func takeResetTarget(ctx context.Context, tx store.Tx, link *Link, now time.Time) error {
+	if err := takeUserTarget(ctx, dbq.New(tx), link, now); err != nil {
+		return err
+	}
+
+	// Read under the lock of the user, which turning password sign-in off takes too.
+	return auth.RequirePasswordSignIn(ctx, tx) //nolint:wrapcheck // wrapped by the caller
 }
 
 // storeLink stores link, named by token and issued at now as input says, in tx. For a reset link it fills in the
@@ -293,7 +330,7 @@ func (l *Links) storeLink(
 	)
 
 	if link.Purpose == PurposeReset {
-		if err := takeUserTarget(ctx, queries, link, now); err != nil {
+		if err := takeResetTarget(ctx, tx, link, now); err != nil {
 			return err
 		}
 
@@ -307,8 +344,8 @@ func (l *Links) storeLink(
 	}
 
 	var issuedBy *uuid.UUID
-	if input.issuer != uuid.Nil() {
-		issuedBy = &input.issuer
+	if input.issuer != (Issuer{}) {
+		issuedBy = &input.issuer.UserID
 	}
 
 	err := queries.CreateOneTimeLink(ctx, dbq.CreateOneTimeLinkParams{
@@ -327,7 +364,7 @@ func (l *Links) storeLink(
 
 	event := securitylog.Event{
 		Kind:         input.event,
-		ActorUserID:  input.issuer,
+		ActorUserID:  input.issuer.UserID,
 		TargetUserID: link.userID,
 		IP:           input.client.IP,
 		Detail:       linkDetail(link.ID),
@@ -441,8 +478,8 @@ func (l *Links) valid(purpose Purpose, email string) bool {
 	return false
 }
 
-// createAccount claims link in tx and stores what completing it stores: the account, its password, the session and the
-// events.
+// createAccount claims link in tx and stores what completing it with a password stores: the account, its password, the
+// session and the events.
 func (l *Links) createAccount(
 	ctx context.Context,
 	tx store.Tx,
@@ -450,34 +487,61 @@ func (l *Links) createAccount(
 	displayName, hash string,
 	client auth.ClientInfo,
 ) (Completion, error) {
-	queries := dbq.New(tx)
-	now := l.clock.Now()
+	// The account has no row yet that turning password sign-in off could lock, so both take this lock, and the setting
+	// is read after it.
+	if err := dbq.New(tx).SharePasswordSignInSwitch(ctx); err != nil {
+		return Completion{}, fmt.Errorf("locking the password sign-in switch: %w", err)
+	}
 
-	if err := claimLink(ctx, queries, link.ID, now); err != nil {
+	if err := l.requirePasswordFor(ctx, tx, link.Purpose); err != nil {
 		return Completion{}, err
 	}
 
-	// The new user's row is this transaction's own from here on, before their password and session refer to it.
-	userID, err := createUser(ctx, queries, link.Email, displayName, now)
+	userID, err := l.claimAccount(ctx, tx, link, displayName, client)
 	if err != nil {
 		return Completion{}, err
 	}
 
-	err = queries.CreatePasswordCredential(ctx, dbq.CreatePasswordCredentialParams{
-		UserID: userID, Hash: hash, UpdatedAt: now,
+	err = dbq.New(tx).CreatePasswordCredential(ctx, dbq.CreatePasswordCredentialParams{
+		UserID: userID, Hash: hash, UpdatedAt: l.clock.Now(),
 	})
 	if err != nil {
 		return Completion{}, fmt.Errorf("storing the password: %w", err)
 	}
 
+	return l.signIn(ctx, tx, link, userID, client)
+}
+
+// claimAccount marks link, a setup link or an invite, used in tx and creates the account of its address with
+// displayName, recording invite_used for an invite. It is what every way of completing such a link shares.
+func (l *Links) claimAccount(
+	ctx context.Context,
+	tx store.Tx,
+	link Link,
+	displayName string,
+	client auth.ClientInfo,
+) (uuid.UUID, error) {
+	queries := dbq.New(tx)
+	now := l.clock.Now()
+
+	if err := claimLink(ctx, queries, link.ID, now); err != nil {
+		return uuid.Nil(), err
+	}
+
+	// The new user's row is this transaction's own from here on, before anything refers to it.
+	userID, err := createUser(ctx, queries, link.Email, displayName, now)
+	if err != nil {
+		return uuid.Nil(), err
+	}
+
 	if link.Purpose == PurposeInvite {
 		err = l.recordInviteUsed(ctx, tx, link.ID, userID, client)
 		if err != nil {
-			return Completion{}, err
+			return uuid.Nil(), err
 		}
 	}
 
-	return l.signIn(ctx, tx, link, userID, client)
+	return userID, nil
 }
 
 // signIn signs in userID, who completed link: it records the time of the sign-in, creates the session and records

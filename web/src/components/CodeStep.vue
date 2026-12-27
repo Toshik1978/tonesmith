@@ -20,8 +20,8 @@ const emit = defineEmits<{
   // the user is signed in.
   done: []
   // the started sign-in is over, or the user has signed out again, for the reason given: only the password starts a new
-  // one.
-  expired: [reason: string]
+  // one. passwordOff says that it cannot either, since password sign-in was turned off meanwhile.
+  expired: [reason: string, passwordOff?: boolean]
 }>()
 
 const api = useApi()
@@ -108,6 +108,11 @@ async function signedIn(data: { recovery_code_used: boolean; recovery_codes_left
 async function refuse(answer: Parameters<typeof reasonOf>[0]) {
   if (answer.error?.code === 'sign_in_expired') {
     emit('expired', reasonOf(answer))
+
+    return
+  }
+  if (answer.error?.code === 'password_sign_in_off') {
+    emit('expired', reasonOf(answer), true)
 
     return
   }

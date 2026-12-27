@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 )
 
-// maxLength is the most characters a name may have once trimmed.
-const maxLength = 80
+// MaxLength is the most characters a name may have once trimmed.
+const MaxLength = 80
 
 // Normalize trims name of leading and trailing white space, Unicode included, and returns it when it then has 1 to 80
 // characters of valid UTF-8 and no control characters. The error says which of these does not hold, without quoting the
@@ -27,8 +27,8 @@ func Normalize(name string) (string, error) {
 	switch length := utf8.RuneCountInString(trimmed); {
 	case length == 0:
 		return "", errors.New("empty")
-	case length > maxLength:
-		return "", fmt.Errorf("longer than %d characters", maxLength)
+	case length > MaxLength:
+		return "", fmt.Errorf("longer than %d characters", MaxLength)
 	case strings.ContainsFunc(trimmed, unicode.IsControl):
 		return "", errors.New("contains control characters")
 	}

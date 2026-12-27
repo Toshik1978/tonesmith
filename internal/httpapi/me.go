@@ -109,6 +109,12 @@ func (a *accountAPI) changePasswordRefusal(
 	}
 
 	switch {
+	case errors.Is(err, auth.ErrPasswordSignInOff):
+		return gen.ChangePassword403ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: gen.ProblemApplicationProblemPlusJSONResponse(
+				passwordSignInOff(ctx),
+			),
+		}, nil
 	case errors.Is(err, auth.ErrWeakPassword):
 		return gen.ChangePassword422ApplicationProblemPlusJSONResponse(
 			newProblem(ctx, http.StatusUnprocessableEntity, codeWeakPassword, weakPasswordDetail(err)),

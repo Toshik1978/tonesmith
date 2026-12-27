@@ -510,7 +510,13 @@ func TestExportMyDataDownloadsTheUsersOwnArchive(t *testing.T) {
 	files := exportFiles(t, member)
 
 	want := []string{
-		"account.json", "manifest.json", "passkeys.json", "security-events.json", "sessions.json", "settings.json",
+		"account.json",
+		"identities.json",
+		"manifest.json",
+		"passkeys.json",
+		"security-events.json",
+		"sessions.json",
+		"settings.json",
 	}
 	if got := slices.Sorted(maps.Keys(files)); !slices.Equal(got, want) {
 		t.Errorf("the archive holds %v, want %v", got, want)
@@ -666,8 +672,10 @@ func ownOperations() map[string]struct {
 			http.MethodPost, passkeysPath,
 			`{"ceremony_id":"` + unknownID + `","credential":{},"name":"Laptop"}`,
 		},
-		"renamePasskey": {http.MethodPatch, passkeysPath + "/" + unknownID, `{"name":"Laptop"}`},
-		"removePasskey": {http.MethodDelete, passkeysPath + "/" + unknownID, ""},
+		"renamePasskey":    {http.MethodPatch, passkeysPath + "/" + unknownID, `{"name":"Laptop"}`},
+		"removePasskey":    {http.MethodDelete, passkeysPath + "/" + unknownID, ""},
+		"listMyIdentities": {http.MethodGet, "/api/v1/me/identities", ""},
+		"unlinkIdentity":   {http.MethodDelete, "/api/v1/me/identities/" + unknownID, ""},
 	}
 }
 

@@ -135,6 +135,28 @@ func SourceNetwork(ip netip.Addr) (string, bool) {
 	return netip.PrefixFrom(ip, subscriberPrefixBits).Masked().String(), true
 }
 
+// MaxOpenPerSource is how many of what anybody can start without proving who they are, each a stored row until it is
+// finished or expires, one source ([SourceNetwork]) can have in progress at once.
+const MaxOpenPerSource = 100
+
+// LockSource makes the starts of one kind by the source of ip take turns until tx ends, and returns that source, to be
+// stored with what is started: the caller counts what the source has open and stores one more in tx, up to
+// [MaxOpenPerSource]. class is the first key of the advisory lock and tells the kinds apart. An unknown address has no
+// source: nothing is locked and nil is returned.
+func LockSource(ctx context.Context, tx store.Tx, class int32, ip netip.Addr) (*string, error) {
+	source, known := SourceNetwork(ip)
+	if !known {
+		return nil, nil //nolint:nilnil // no source is what an unknown address has
+	}
+
+	err := dbq.New(tx).LockSource(ctx, dbq.LockSourceParams{Class: class, Source: source})
+	if err != nil {
+		return nil, fmt.Errorf("locking the source: %w", err)
+	}
+
+	return &source, nil
+}
+
 // Reserve admits one sign-in attempt on buckets, or refuses it. While any of them is blocked it returns a
 // [*ThrottledError] with the end of the last block and counts nothing. Otherwise it counts the attempt as a failure
 // against every bucket, and returns the reservation that settles the attempt. Checking the blocks and counting are one

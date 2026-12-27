@@ -34,7 +34,7 @@ authentication, so do not publish its port: expose it only to your monitoring sy
 | `http_request_duration_seconds` | How long they took, by route pattern and method. |
 | `jobs` | Background jobs in the queue now, by `kind` and `state`: `queued`, `running` or `failed` (to be retried, or given up; one given up is counted for 7 days). |
 | `jobs_collection_errors_total` | Scrapes that could not read the jobs from the database. Such a scrape has no `jobs` series. |
-| `auth_sign_in_total` | Sign-in attempts, by `method` (`password`; `code` for its second step, with a code of an authenticator app or a recovery code; or `passkey`) and `outcome`: `success`, `code_required` (the password is right and a code is needed, so nobody is signed in yet), `invalid_credentials`, `throttled`, `busy` (no turn to be checked, see `PASSWORD_CHECKS`), `refused` (a code for which no sign-in was waiting, so it was not looked at) or `error` (not completed: a failure of the service, or the client hung up first; also an attempt that got no turn and could not be taken off the count of failures, which is logged as an error). A request that breaks the contract is no attempt. Of `passkey`, `invalid_credentials` is an answer of a device that was refused and `throttled` a sign-in that could not start because the address has too many in progress; a start is not counted otherwise. |
+| `auth_sign_in_total` | Sign-in attempts, by `method` (`password`; `code` for its second step, with a code of an authenticator app or a recovery code; `passkey`; or `oidc`, a sign-in or an invite through an identity provider) and `outcome`: `success`, `code_required` (the password is right and a code is needed, so nobody is signed in yet), `invalid_credentials`, `throttled`, `busy` (no turn to be checked, see `PASSWORD_CHECKS`), `refused` (not looked at: a code for which no sign-in was waiting, or a password or code while password sign-in is off) or `error` (not completed: a failure of the service, or the client hung up first; also an attempt that got no turn and could not be taken off the count of failures, which is logged as an error). A request that breaks the contract is no attempt. Of `passkey`, `invalid_credentials` is an answer of a device that was refused and `throttled` a sign-in that could not start because the address has too many in progress; a start is not counted otherwise. Of `oidc`, `invalid_credentials` is an answer of the provider that did not verify, `refused` a sign-in that was not allowed or a callback that matched none in progress, `provider_unavailable` a provider that could not be reached or used, and `throttled` a start over the limit; linking an identity is not counted ([Linked sign-in](AUTHENTICATION.md#linked-sign-in)). |
 
 The collectors of the Go runtime and the process are there too. No label may name a user or anything a user wrote.
 
@@ -59,6 +59,11 @@ the service's own texts, such as `the answer was made on a page of another origi
 `the answer was made for another host name`, `the device did not verify the person` or
 `no such open ceremony`. The entry quotes nothing of the answer: it holds neither the answer nor the
 challenge, and no email address.
+
+A failure of an identity provider is logged as `identity provider failed`, with its slug in `provider` and the kind of
+failure in `error_class`, at most once a minute for each kind and provider
+([When a provider fails](AUTHENTICATION.md#when-a-provider-fails)). The entry holds nothing of what the provider or the
+browser sent.
 
 The first time after a start that `X-Forwarded-For` arrives from a peer that is not a trusted proxy, the service logs a
 warning, `ignoring X-Forwarded-For from a peer that is not a trusted proxy; ...`: a proxy may be missing in

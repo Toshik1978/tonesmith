@@ -190,12 +190,13 @@ rather than writing the markup again.
 |---|---|---|
 | `AppShell` | The frame of every page. Mounted by `App.vue` only. | Default slot: the page. |
 | `TopBar` | Product name, and the account menu: whose account it is, Settings, the theme, Sign out and the version. | None. |
+| `ProviderLinks` | The identity providers as links that start a sign-in at one: a navigation of the browser, never a form post. | `providers`, `intent` (`signin`, `link` or `invite`), `action` (the words before the name); event `follow(slug)`. |
 | `AccountExport`, `AccountDeletion` | The parts of the Account page that download the user's data and delete the account. | None. |
-| `CodeStep` | The second step of a sign-in to an account with an authenticator app, on the sign-in and link pages. | `note` (what happened before); events `done`, `expired(reason)`. |
+| `CodeStep` | The second step of a sign-in to an account with an authenticator app, on the sign-in and link pages. | `note` (what happened before); events `done`, `expired(reason, passwordOff)`. |
 | `RecentSignInHint` | Says before a change that it needs a recent sign-in, and to a user who could not sign in again not to sign out for it. | `action`. |
-| `security/AuthenticatorSection` | The part of the Security page for the authenticator app. | `authenticator`, `reload`. |
+| `security/AuthenticatorSection` | The part of the Security page for the authenticator app. | `authenticator`, `passwordSignIn`, `reload`. |
 | `security/PasskeysSection` | The part of the Security page for the passkeys. | `passkeys`, `available`, `reload`. |
-| `security/PasswordRemoval` | The part of the Security page that removes the password. | `removable`, `available`, `reload`. |
+| `security/PasswordRemoval` | The part of the Security page that removes the password. | `removable`, `available`, `authenticator`, `passwordSignIn`, `reload`. |
 | `security/RecoveryCodes` | Recovery codes that the server has just made: see [Secrets shown once](#secrets-shown-once). | `codes`; event `saved`. |
 | `SignInAgain` | The answer to a change that was refused because the sign-in is too old: what to do, and for a user who could sign in again the button that signs out and returns. | `action`, `next`; event `signedOut`. |
 | `ThemePicker` | The System, Light and Dark radios. In the menu only. | None. |
@@ -205,6 +206,9 @@ rather than writing the markup again.
 | `LoadFailure` | The content of a page or part could not be loaded; offers Try again. | `message`, `retry` (default true), `busy`, `told`; event `retry(button)`. |
 | `LoadingMessage` | Says that something loads, until the page takes it away. | `text`. |
 | `DetailDialog` | The large dialog for one thing and what can be done to it. | `title`; `v-model:open`; default slot: the content. |
+| `admin/ProviderDialog` | The dialog that adds an identity provider or changes one. | `provider`, `knownAddress`, `reload`; `v-model:open`. |
+| `admin/RedirectAddress` | The address to register at an identity provider, with a button to copy it. | `url`, `describedBy`. |
+| `admin/PasswordSignIn` | The switch of password sign-in under Instance settings: a button and a question, not a toggle, as turning it off locks people out. | None. |
 | `admin/ShownOnceLink` | A one-time link the server has just issued, with a button to copy it. | `kind`, `label`, `url`, `expiresAt`, `dismissible`; event `dismiss`; default slot: the start of the sentence that says what it is for. |
 
 The first comment of each component says more; read it before using one.
@@ -414,6 +418,8 @@ a button needs an `aria-label`.
 | The server is throttling or busy | The codes `throttled` and `busy` get a sentence that says when to try again, from the `Retry-After` header (`composables/pageRequest.ts`). |
 | A page has just signed the user in | `composables/useEnterApp.ts` goes on to the application. When who is signed in cannot be read, the page says so and offers Try again. |
 | A change is refused with `reconfirmation_required` | `SignInAgain` stands where the change was asked for. |
+| What the instance offers to sign in with decides what a page shows | `composables/useSignInProviders.ts` asks for it and says whether it is on its way, failed or known; unless it is known, it gives no value that a page could take for a fact. While it is on its way the page says that it loads; after a failure it offers another try where something depends on it, and claims nothing about password sign-in or the providers. The sign-in and link pages keep the password form then, as the server refuses what is off. While password sign-in is off no password field is shown and no text sends the reader to a password. |
+| The browser leaves for an identity provider | By a link (`ProviderLinks`). What has to outlive the way there is kept in the tab's session storage, the page to return to (`composables/returnPath.ts`), what was being linked and that a join was started (`composables/providerTrip.ts`); a code of failure in the address is put into words (`api/oidcFailures.ts`) and removed. |
 | The browser asks the device for something, such as a passkey | A `role="status"` says "Waiting for your device…", and the controls are unavailable. A dialog that the user closes is no failure: nothing is said. Leaving the page closes it (`AbortSignal`, `api/passkeys.ts`). Nothing is asked of a device before the user presses the button. |
 | The user is about to be signed out | The server is asked right before whether they could sign in again (`composables/useSignInAgain.ts`), and "not known" counts as "could not". Whoever could not is told so: they are not offered a sign-out to sign in again, and are warned before one they ask for. |
 | A request of the signed-in user is answered `401` | The page calls `useSessionEnded()` (`composables/useSessionEnded.ts`), which says that the session ended and leads to the sign-in page, to return afterwards. It does nothing when the same user is signed in again by then. |

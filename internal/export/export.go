@@ -1,6 +1,6 @@
 // Package export builds the archive of what the service stores about one user, in the format of docs/DATA-EXPORT.md:
-// a ZIP of JSON files with the account, its sessions and passkeys, the user's settings and the security events by or
-// about them.
+// a ZIP of JSON files with the account, its sessions, linked identities and passkeys, the user's settings and the
+// security events by or about them.
 //
 // The archive holds nothing that would let anyone act as the user or read what is kept secret: no password hash, no
 // session or link token or the hash of one, and a secret setting only as set or not set. Nor does it hold other
@@ -38,6 +38,7 @@ const (
 	manifestFile       = "manifest.json"
 	accountFile        = "account.json"
 	sessionsFile       = "sessions.json"
+	identitiesFile     = "identities.json"
 	passkeysFile       = "passkeys.json"
 	settingsFile       = "settings.json"
 	securityEventsFile = "security-events.json"
@@ -148,6 +149,11 @@ func (b *Builder) collect(ctx context.Context, tx store.Tx, req Request, now tim
 		return nil, err
 	}
 
+	identities, err := readIdentities(ctx, queries, req.UserID)
+	if err != nil {
+		return nil, err
+	}
+
 	passkeys, err := readPasskeys(ctx, queries, req.UserID)
 	if err != nil {
 		return nil, err
@@ -166,6 +172,7 @@ func (b *Builder) collect(ctx context.Context, tx store.Tx, req Request, now tim
 	data := []file{
 		{name: accountFile, data: user},
 		{name: sessionsFile, data: sessions},
+		{name: identitiesFile, data: identities},
 		{name: passkeysFile, data: passkeys},
 		{name: settingsFile, data: userSettings},
 		{name: securityEventsFile, data: events},
@@ -306,6 +313,44 @@ func readSessions(ctx context.Context, queries *dbq.Queries, req Request, now ti
 	}
 
 	return sessions, nil
+}
+
+// identity is an entry of identities.json: a linked identity with the issuer and subject by which its provider knows
+// the user.
+type identity struct {
+	ID           uuid.UUID  `json:"id"`
+	ProviderSlug string     `json:"provider_slug"`
+	ProviderName string     `json:"provider_name"`
+	Issuer       string     `json:"issuer"`
+	Subject      string     `json:"subject"`
+	EmailHint    *string    `json:"email_hint"`
+	LinkedAt     time.Time  `json:"linked_at"`
+	LastUsedAt   *time.Time `json:"last_used_at"`
+}
+
+// readIdentities returns the user's linked identities, the first linked first.
+func readIdentities(ctx context.Context, queries *dbq.Queries, userID uuid.UUID) ([]identity, error) {
+	rows, err := queries.ListExternalIdentitiesForUser(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("reading the linked identities: %w", err)
+	}
+
+	identities := make([]identity, len(rows))
+	for i := range rows {
+		linked := &rows[i].ExternalIdentity
+		identities[i] = identity{
+			ID:           linked.ID,
+			ProviderSlug: rows[i].ProviderSlug,
+			ProviderName: rows[i].ProviderName,
+			Issuer:       linked.Issuer,
+			Subject:      linked.Subject,
+			EmailHint:    linked.EmailHint,
+			LinkedAt:     linked.LinkedAt.UTC(),
+			LastUsedAt:   utc(linked.LastUsedAt),
+		}
+	}
+
+	return identities, nil
 }
 
 // passkey is an entry of passkeys.json. The credential of the device, its ID and public key, stays out: it is of use to

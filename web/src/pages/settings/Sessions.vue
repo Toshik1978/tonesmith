@@ -12,6 +12,7 @@ import { useGoneRefusal } from '../../composables/useGoneRefusal'
 import { usePageLoad } from '../../composables/usePageLoad'
 import { useSession } from '../../composables/useSession'
 import { useSessionEnded } from '../../composables/useSessionEnded'
+import { alternatives } from '../../composables/alternatives'
 import { useSignInAgain } from '../../composables/useSignInAgain'
 import { useToasts } from '../../composables/useToasts'
 import { vUnavailable } from '../../directives/unavailable'
@@ -25,7 +26,15 @@ const session = useSession()
 const sessionEnded = useSessionEnded()
 const toasts = useToasts()
 const toldElsewhere = useGoneRefusal()
-const { canSignInAgain, check, reason, help, passkey } = useSignInAgain()
+const {
+  canSignInAgain,
+  check,
+  reason,
+  help,
+  password: byPassword,
+  passkey,
+  identities,
+} = useSignInAgain()
 
 const heading = ref<HTMLElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
@@ -65,15 +74,21 @@ onBeforeUnmount(() => {
 })
 
 // An account with an authenticator app is asked for a code after the password, which whoever signs out has to have. A
-// passkey asks for none.
+// passkey and a provider ask for none.
 const secondStep = computed(() => {
-  if (!session.user.value?.has_authenticator) {
+  if (!session.user.value?.has_authenticator || !byPassword.value) {
     return ''
   }
 
   const code = 'a code of your authenticator app or a recovery code'
+  const without = [...(passkey.value ? ['a passkey'] : []), ...identities.value]
 
-  return passkey.value ? `, with a passkey, or with your password and ${code}` : `, with ${code}`
+  if (without.length === 0) {
+    return `, with ${code}`
+  }
+  const ways = [...without.map((way) => `with ${way}`), `with your password and ${code}`]
+
+  return `, ${alternatives(ways, ', or ')}`
 })
 
 // The question says when the user could not sign in again. They may sign out all the same: a session on a shared

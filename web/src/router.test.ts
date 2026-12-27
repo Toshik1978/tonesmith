@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 
+import { keepReturnPath, keptReturnPath } from './composables/returnPath'
 import { createSession } from './composables/useSession'
 import { createAppRouter } from './router'
 import { meResponse, problem, stubApi } from './testing/apiStub'
@@ -114,5 +115,83 @@ describe('router guards', () => {
     await router.push('/')
 
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('coming back from an identity provider', () => {
+  beforeEach(() => window.sessionStorage.clear())
+
+  // The service ends every sign-in through a provider on the start page.
+  it('goes on from the start page to the page that was kept, once', async () => {
+    const { router } = routerFor('signed-in')
+    keepReturnPath('/settings/identities?from=sign-in')
+
+    await router.push('/')
+    expect(router.currentRoute.value.fullPath).toBe('/settings/identities?from=sign-in')
+    expect(keptReturnPath()).toBeNull()
+
+    await router.push('/')
+    expect(router.currentRoute.value.name).toBe('home')
+  })
+
+  it.each(['//evil.example.com/', '/auth/oidc/corp/start?intent=link', '/no/such/page'])(
+    'stays on the start page when what was kept is no page of the application: %s',
+    async (kept) => {
+      const { router } = routerFor('signed-in')
+      keepReturnPath(kept)
+
+      await router.push('/')
+
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    },
+  )
+
+  it('opens the page that was asked for, and forgets what was kept', async () => {
+    const { router } = routerFor('signed-in')
+    keepReturnPath('/settings/sessions')
+
+    await router.push('/settings/identities')
+
+    expect(router.currentRoute.value.name).toBe('identities')
+    expect(keptReturnPath()).toBeNull()
+  })
+
+  it('keeps the return address while the visitor is signed out', async () => {
+    const { router } = routerFor('signed-out')
+    keepReturnPath('/settings/identities')
+
+    await router.push('/sign-in?error=sign_in_refused')
+
+    expect(keptReturnPath()).toBe('/settings/identities')
+  })
+
+  // A link that could not start or did not finish comes back to the sign-in page, which a signed-in user does not see.
+  it('takes a failed link of an identity to the page of the identities, with its code', async () => {
+    const { router } = routerFor('signed-in')
+
+    await router.push('/sign-in?error=provider_unavailable')
+
+    expect(router.currentRoute.value.name).toBe('identities')
+    expect(router.currentRoute.value.query).toEqual({ error: 'provider_unavailable' })
+  })
+})
+
+describe('a kept return address and a later way to the start page', () => {
+  it('leaves a navigation inside the application where it was going', async () => {
+    let signedIn = false
+    const { client } = stubApi({
+      'GET /api/v1/me': () => (signedIn ? meResponse() : problem(401, 'unauthenticated')),
+    })
+    const session = createSession(client)
+    const router = createAppRouter(createMemoryHistory(), session)
+    await router.push('/sign-in')
+    keepReturnPath('/settings/sessions')
+
+    // Signed in meanwhile, in another tab.
+    signedIn = true
+    await session.refresh()
+    await router.push('/')
+
+    expect(router.currentRoute.value.fullPath).toBe('/')
   })
 })

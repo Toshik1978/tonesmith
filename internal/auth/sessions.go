@@ -106,7 +106,7 @@ func NewSessions(cfg SessionsConfig) *Sessions {
 // Create signs userID in: it stores a new session authenticated now, used by client, and returns it with its
 // token. The token goes into the session cookie and nowhere else; it must never be logged or stored.
 func (s *Sessions) Create(ctx context.Context, userID uuid.UUID, client ClientInfo) (Session, string, error) {
-	return s.create(ctx, s.db, userID, client)
+	return s.create(ctx, s.db, userID, client, s.clock.Now())
 }
 
 // CreateIn signs userID in like [Sessions.Create], in tx, so that the session exists only with what the sign-in stores
@@ -114,10 +114,11 @@ func (s *Sessions) Create(ctx context.Context, userID uuid.UUID, client ClientIn
 func (s *Sessions) CreateIn(ctx context.Context, tx store.Tx, userID uuid.UUID, client ClientInfo) (
 	Session, string, error,
 ) {
-	return s.create(ctx, tx, userID, client)
+	return s.create(ctx, tx, userID, client, s.clock.Now())
 }
 
-// SignInIn completes a sign-in of userID, who has proved who they are, in tx, which has locked their row: it records
+// SignInIn completes a sign-in of userID, who proved who they are at authenticatedAt, in tx, which has locked their
+// row: it records
 // the time of the sign-in, creates the session and records sign_in_succeeded with detail, which says how they did. It
 // returns [ErrAccountNotActive], changing nothing, when the account is disabled or gone.
 func (s *Sessions) SignInIn(
@@ -125,6 +126,7 @@ func (s *Sessions) SignInIn(
 	tx store.Tx,
 	userID uuid.UUID,
 	client ClientInfo,
+	authenticatedAt time.Time,
 	detail map[string]string,
 ) (Session, string, error) {
 	rows, err := dbq.New(tx).SetUserLastSignIn(ctx, dbq.SetUserLastSignInParams{
@@ -138,7 +140,7 @@ func (s *Sessions) SignInIn(
 		return Session{}, "", ErrAccountNotActive
 	}
 
-	session, token, err := s.create(ctx, tx, userID, client)
+	session, token, err := s.create(ctx, tx, userID, client, authenticatedAt)
 	if err != nil {
 		return Session{}, "", err
 	}
@@ -253,10 +255,14 @@ func (s *Sessions) SignOut(ctx context.Context, userID, id uuid.UUID, client Cli
 	return nil
 }
 
-// create stores a new session of userID on db.
-func (s *Sessions) create(ctx context.Context, db dbq.DBTX, userID uuid.UUID, client ClientInfo) (
-	Session, string, error,
-) {
+// create stores a new session of userID on db, who proved who they are at authenticatedAt.
+func (s *Sessions) create(
+	ctx context.Context,
+	db dbq.DBTX,
+	userID uuid.UUID,
+	client ClientInfo,
+	authenticatedAt time.Time,
+) (Session, string, error) {
 	token, err := clock.NewToken(s.random)
 	if err != nil {
 		return Session{}, "", fmt.Errorf("generating the session token: %w", err)
@@ -270,7 +276,7 @@ func (s *Sessions) create(ctx context.Context, db dbq.DBTX, userID uuid.UUID, cl
 		TokenHash:         hashToken(token),
 		UserID:            userID,
 		CreatedAt:         now,
-		AuthenticatedAt:   now,
+		AuthenticatedAt:   authenticatedAt,
 		LastUsedAt:        now,
 		IdleExpiresAt:     s.idleExpiry(now, absoluteExpiresAt),
 		AbsoluteExpiresAt: absoluteExpiresAt,

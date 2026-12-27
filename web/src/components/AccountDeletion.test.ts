@@ -34,6 +34,8 @@ async function opened(me: Partial<Me> = {}, routes: Record<string, Responder> = 
 
       return new Response(null, { status: 204 })
     },
+    'GET /api/v1/auth/options': () =>
+      Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
     ...routes,
   })
   const session = createSession(client)
@@ -312,7 +314,7 @@ describe('account deletion', () => {
     await submit(wrapper, { confirm: 'DELETE' })
 
     expect(wrapper.findAll('[role="alert"]').map((alert) => alert.text())).toEqual([
-      'Deleting your account needs a recent sign-in, but you could not sign in again now: you have no password. Stay signed in and ask an administrator for a password reset link.',
+      'Deleting your account needs a recent sign-in, but you could not sign in again now: you have no password, passkey or linked identity that can sign you in. Stay signed in and ask an administrator for a password reset link.',
     ])
     expect(wrapper.find('[data-action="sign-in-again"]').exists()).toBe(false)
     await close(wrapper)
@@ -395,5 +397,94 @@ describe('account deletion', () => {
     expect(errorOf(wrapper, 'password')).toBe('Enter your password.')
     expect(document.activeElement).toBe(input(wrapper, 'password').element)
     expect(session.user.value?.can_sign_in_again).toBe(true)
+  })
+})
+
+describe('deleting the account while password sign-in is off', () => {
+  it('asks for no password and sends none', async () => {
+    const { wrapper, fetch } = await opened(
+      {},
+      {
+        'GET /api/v1/auth/options': () =>
+          Response.json({ password_sign_in: false, passkeys: true, providers: [] }),
+      },
+    )
+    await openDialog(wrapper)
+
+    expect(wrapper.find('input[name="password"]').exists()).toBe(false)
+    await submit(wrapper, { confirm: 'DELETE' })
+
+    const deletion = fetch.mock.calls
+      .map(([request]) => request)
+      .find((request) => request.method === 'POST')!
+    expect(await deletion.clone().json()).toEqual({ confirm: 'DELETE' })
+  })
+})
+
+describe('the dialog before it is known how the deletion is confirmed', () => {
+  const options = 'GET /api/v1/auth/options'
+  const offering = (password_sign_in: boolean) =>
+    Response.json({ password_sign_in, passkeys: true, providers: [] })
+
+  it('shows neither field nor button while the options are on their way', async () => {
+    const { wrapper } = await opened({}, { [options]: () => new Promise<Response>(() => {}) })
+    await openDialog(wrapper)
+
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(wrapper.find('form').exists()).toBe(false)
+  })
+
+  it('offers another try when the options cannot be had', async () => {
+    let failing = true
+    const { wrapper } = await opened(
+      {},
+      { [options]: () => (failing ? problem(500, 'internal_error') : offering(true)) },
+    )
+    await openDialog(wrapper)
+    expect(wrapper.text()).toContain('Whether a password is needed could not be loaded.')
+    expect(wrapper.find('input').exists()).toBe(false)
+
+    failing = false
+    await wrapper.get('[data-action="retry"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('input[name="password"]').exists()).toBe(true)
+  })
+
+  it('shows the field when password sign-in was turned on since the dialog opened', async () => {
+    let on = false
+    const { wrapper } = await opened(
+      {},
+      {
+        [options]: () => offering(on),
+        'POST /api/v1/me/delete': () =>
+          problemWithFields([{ field: 'password', message: 'Enter your password.' }]),
+      },
+    )
+    await openDialog(wrapper)
+    expect(wrapper.find('input[name="password"]').exists()).toBe(false)
+
+    on = true
+    await submit(wrapper, { confirm: 'DELETE' })
+
+    expect(errorOf(wrapper, 'password')).toBe('Enter your password.')
+  })
+
+  it('focuses Try again when the options cannot be read anew after a refusal', async () => {
+    let failing = false
+    const { wrapper } = await opened(
+      {},
+      {
+        [options]: () => (failing ? problem(500, 'internal_error') : offering(false)),
+        'POST /api/v1/me/delete': () =>
+          problemWithFields([{ field: 'password', message: 'Enter your password.' }]),
+      },
+    )
+    await openDialog(wrapper)
+
+    failing = true
+    await submit(wrapper, { confirm: 'DELETE' })
+
+    expect(document.activeElement).toBe(wrapper.get('[data-action="retry"]').element)
   })
 })

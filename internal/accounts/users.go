@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"uuid"
 
@@ -214,4 +215,24 @@ func normalizeDisplayName(name string) (string, error) {
 	}
 
 	return normalized, nil
+}
+
+// invitedName returns the display name of the account of an invitee who was not asked for one, which they can change:
+// reported, when it can be one, and otherwise the part of email before the @.
+func invitedName(reported, email string) string {
+	if name, err := normalizeDisplayName(reported); err == nil {
+		return name
+	}
+
+	local, _, _ := strings.Cut(email, "@")
+	if runes := []rune(local); len(runes) > names.MaxLength {
+		local = string(runes[:names.MaxLength])
+	}
+
+	name, err := normalizeDisplayName(local)
+	if err != nil {
+		return "User"
+	}
+
+	return name
 }

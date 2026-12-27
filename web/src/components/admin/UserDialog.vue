@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { useApi } from '../../api/client'
 import type { components } from '../../api/schema'
@@ -19,9 +20,12 @@ type AdminUser = components['schemas']['AdminUser']
 // reset link, end its sessions, remove its authenticator app, delete it. It shows account metadata only. The page owns
 // the list and which account is open; the dialog has it load the list again after each action, whatever the answer,
 // because a refusal often means that the list was stale.
-const { user, reload } = defineProps<{
+const { user, passwordSignIn, reload } = defineProps<{
   // user is the account to show; the dialog has nothing to show without one.
   user: AdminUser | undefined
+  // passwordSignIn is whether password sign-in is on, null while that is not known. No reset link is issued while it
+  // is off.
+  passwordSignIn: boolean | null
   reload: () => Promise<void>
 }>()
 
@@ -57,6 +61,7 @@ function formatted(value: string) {
 const methodNames: Record<AdminUser['sign_in_methods'][number], string> = {
   password: 'password',
   passkey: 'passkey',
+  provider: 'identity provider',
 }
 
 // waysOf says in words how the account can sign in.
@@ -113,15 +118,22 @@ const questions: Record<Action, { title: (name: string) => string; says: string;
 
 const question = computed(() => questions[confirming.value ?? 'delete'])
 
+// A link that is revoked can be replaced only while reset links are issued.
+const asks = computed(() =>
+  confirming.value === 'revoke-link' && passwordSignIn === false
+    ? 'The link stops working.'
+    : question.value.says,
+)
+
 // On one's own account the question speaks to the reader, who is the one signed out.
 const says = computed(() => {
   if (!isOwn.value) {
-    return question.value.says
+    return asks.value
   }
 
   return confirming.value === 'end-sessions'
     ? 'This is your own account. You are signed out everywhere, this browser included, and have to sign in again.'
-    : `This is your own account. ${question.value.says}`
+    : `This is your own account. ${asks.value}`
 })
 
 const asked = computed({
@@ -358,7 +370,7 @@ async function confirmed(account: AdminUser) {
             {{ user.status === 'active' ? 'Disable' : 'Enable' }}
           </button>
           <button
-            v-if="!isOwn"
+            v-if="!isOwn && passwordSignIn !== false"
             v-unavailable="busy"
             type="button"
             class="btn min-h-11"
@@ -402,7 +414,15 @@ async function confirmed(account: AdminUser) {
             Delete account
           </button>
         </div>
-        <p v-if="!isOwn" class="text-sm">A new reset link ends the one that is open.</p>
+        <div v-if="passwordSignIn === false">
+          <p>Password sign-in is turned off, so no reset link can be issued.</p>
+          <RouterLink
+            :to="{ name: 'admin-instance' }"
+            class="link inline-flex min-h-11 items-center"
+            >Go to Instance settings</RouterLink
+          >
+        </div>
+        <p v-else-if="!isOwn" class="text-sm">A new reset link ends the one that is open.</p>
       </section>
 
       <ShownOnceLink

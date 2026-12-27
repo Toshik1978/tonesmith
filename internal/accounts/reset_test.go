@@ -57,7 +57,7 @@ func (f *fixture) member(t *testing.T, email string) uuid.UUID {
 func (f *fixture) resetLink(t *testing.T, actor, userID uuid.UUID) (accounts.Link, string) {
 	t.Helper()
 
-	link, url, err := f.links.IssueResetLink(context.Background(), actor, userID, issuerClient())
+	link, url, err := f.issueResetLink(t, actor, userID)
 	if err != nil {
 		t.Fatalf("IssueResetLink: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestTheOperatorIssuesAResetLinkWithoutAnActor(t *testing.T) {
 	f := newFixture(t)
 	user := f.member(t, userEmail)
 
-	link, url, err := f.links.IssueResetLink(context.Background(), uuid.Nil(), user, auth.ClientInfo{})
+	link, url, err := f.links.IssueResetLink(context.Background(), accounts.Issuer{}, user, auth.ClientInfo{})
 	if err != nil {
 		t.Fatalf("IssueResetLink: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestResetLinksOfAnUnknownUserAreRefused(t *testing.T) {
 	admin := f.issuer(t)
 	unknown := uuid.NewV7()
 
-	_, _, err := f.links.IssueResetLink(context.Background(), admin, unknown, issuerClient())
+	_, _, err := f.issueResetLink(t, admin, unknown)
 	if !errors.Is(err, accounts.ErrUserNotFound) {
 		t.Errorf("IssueResetLink = %v, want ErrUserNotFound", err)
 	}
@@ -269,7 +269,7 @@ func TestConcurrentResetLinksOfOneUserLeaveOneOpen(t *testing.T) {
 
 	for range attempts {
 		go func() {
-			_, _, err := f.links.IssueResetLink(context.Background(), admin, user, issuerClient())
+			_, _, err := f.issueResetLink(t, admin, user)
 			results <- err
 		}()
 	}
@@ -640,7 +640,7 @@ func (f *fixture) resetRace(t *testing.T) resetRace {
 		return f.links.RevokeResetLink(context.Background(), race.admin, race.user, issuerClient())
 	}
 	race.issue = func() error {
-		_, _, err := f.links.IssueResetLink(context.Background(), race.admin, race.user, issuerClient())
+		_, _, err := f.issueResetLink(t, race.admin, race.user)
 		if err != nil {
 			return fmt.Errorf("issuing: %w", err)
 		}

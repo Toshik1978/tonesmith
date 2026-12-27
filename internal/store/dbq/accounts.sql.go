@@ -291,6 +291,18 @@ func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const getInviteEmail = `-- name: GetInviteEmail :one
+SELECT email::text AS email FROM one_time_links WHERE id = $1 AND purpose = 'invite'
+`
+
+// GetInviteEmail returns the address of an invite, whatever its state; no row for any other link.
+func (q *Queries) GetInviteEmail(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getInviteEmail, id)
+	var email string
+	err := row.Scan(&email)
+	return email, err
+}
+
 const getOneTimeLinkByTokenHash = `-- name: GetOneTimeLinkByTokenHash :one
 SELECT id, purpose, token_hash, email, user_id, issued_by, created_at, expires_at, used_at, revoked_at FROM one_time_links WHERE token_hash = $1
 `
@@ -429,6 +441,31 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 	return i, err
 }
 
+const listActiveUserIDs = `-- name: ListActiveUserIDs :many
+SELECT id FROM users WHERE status = 'active' ORDER BY id
+`
+
+// ListActiveUserIDs returns the IDs of the users whose accounts are active.
+func (q *Queries) ListActiveUserIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listActiveUserIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenInvites = `-- name: ListOpenInvites :many
 SELECT id, email::text AS email, created_at, expires_at
 FROM one_time_links
@@ -475,7 +512,12 @@ SELECT users.id, users.email, users.display_name, users.status, users.created_at
     ($1::boolean
         AND EXISTS (SELECT 1 FROM password_credentials WHERE password_credentials.user_id = users.id)
     )::boolean AS password,
-    EXISTS (SELECT 1 FROM passkeys WHERE passkeys.user_id = users.id)::boolean AS passkey
+    EXISTS (SELECT 1 FROM passkeys WHERE passkeys.user_id = users.id)::boolean AS passkey,
+    EXISTS (
+        SELECT 1 FROM external_identities
+        JOIN identity_providers ON identity_providers.id = external_identities.provider_id
+        WHERE external_identities.user_id = users.id AND identity_providers.enabled
+    )::boolean AS provider
 FROM users
 LEFT JOIN authenticators ON authenticators.user_id = users.id AND authenticators.confirmed_at IS NOT NULL
 LEFT JOIN one_time_links ON one_time_links.user_id = users.id AND one_time_links.purpose = 'reset'
@@ -495,13 +537,14 @@ type ListUsersRow struct {
 	HasAuthenticator   bool
 	Password           bool
 	Passkey            bool
+	Provider           bool
 }
 
 // ListUsers returns every user, disabled ones included, oldest first, each with whether they have a confirmed
 // authenticator and the end of their reset link that is open at the given time (not used, not revoked, not expired), if
 // any. A unique index keeps at most one unused reset link per user, and a user has one authenticator at most, so no
-// user is returned twice. password and passkey say by which of the two the user can sign in, by the definition of
-// CanSignIn: a password counts while @passwords_count is true.
+// user is returned twice. password, passkey and provider say by which of the three the user can sign in, by the
+// definition of CanSignIn: a password counts while @passwords_count is true.
 func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error) {
 	rows, err := q.db.Query(ctx, listUsers, arg.PasswordsCount, arg.Now)
 	if err != nil {
@@ -522,6 +565,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 			&i.HasAuthenticator,
 			&i.Password,
 			&i.Passkey,
+			&i.Provider,
 		); err != nil {
 			return nil, err
 		}
@@ -578,6 +622,38 @@ func (q *Queries) ListValidSessionsForUser(ctx context.Context, arg ListValidSes
 	return items, nil
 }
 
+const lockAllUsers = `-- name: LockAllUsers :many
+SELECT id, status FROM users ORDER BY id FOR NO KEY UPDATE
+`
+
+type LockAllUsersRow struct {
+	ID     uuid.UUID
+	Status string
+}
+
+// LockAllUsers locks the rows of all users until the transaction ends and returns them, in ID order, the order of every
+// change that locks several users, so that two of them cannot deadlock. A change that decides on the ways to sign in
+// of anyone thereby waits for the removals that are under way, and those that follow see what it stored.
+func (q *Queries) LockAllUsers(ctx context.Context) ([]LockAllUsersRow, error) {
+	rows, err := q.db.Query(ctx, lockAllUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockAllUsersRow{}
+	for rows.Next() {
+		var i LockAllUsersRow
+		if err := rows.Scan(&i.ID, &i.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOneTimeLinkTarget = `-- name: LockOneTimeLinkTarget :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 `
@@ -603,8 +679,20 @@ func (q *Queries) LockPasswordHash(ctx context.Context, userID uuid.UUID) (strin
 	return hash, err
 }
 
+const lockPasswordSignInSwitch = `-- name: LockPasswordSignInSwitch :exec
+SELECT pg_advisory_xact_lock(hashtextextended('auth.password_sign_in', 0))
+`
+
+// LockPasswordSignInSwitch holds, until the transaction ends, the lock that the change of the password sign-in setting
+// takes against the accounts that are created with a password meanwhile: those have no row yet that the change could
+// lock.
+func (q *Queries) LockPasswordSignInSwitch(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockPasswordSignInSwitch)
+	return err
+}
+
 const lockSessionAuthenticatedAt = `-- name: LockSessionAuthenticatedAt :one
-SELECT authenticated_at FROM sessions WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE
+SELECT authenticated_at, idle_expires_at, absolute_expires_at FROM sessions WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE
 `
 
 type LockSessionAuthenticatedAtParams struct {
@@ -612,14 +700,21 @@ type LockSessionAuthenticatedAtParams struct {
 	UserID uuid.UUID
 }
 
-// LockSessionAuthenticatedAt returns when the user of a session last authenticated and locks the session's row until the
-// transaction ends, so that the session cannot end meanwhile. It returns no row for a session that is not the given
-// user's. The caller has locked the user's row already.
-func (q *Queries) LockSessionAuthenticatedAt(ctx context.Context, arg LockSessionAuthenticatedAtParams) (time.Time, error) {
+type LockSessionAuthenticatedAtRow struct {
+	AuthenticatedAt   time.Time
+	IdleExpiresAt     time.Time
+	AbsoluteExpiresAt time.Time
+}
+
+// LockSessionAuthenticatedAt returns when the user of a session last authenticated, and when the session expires, and
+// locks the session's row until the transaction ends, so that the session cannot end meanwhile. It returns no row for
+// a session that is not the given user's, and expired ones too: the caller judges both expiry times against its clock.
+// The caller has locked the user's row already.
+func (q *Queries) LockSessionAuthenticatedAt(ctx context.Context, arg LockSessionAuthenticatedAtParams) (LockSessionAuthenticatedAtRow, error) {
 	row := q.db.QueryRow(ctx, lockSessionAuthenticatedAt, arg.ID, arg.UserID)
-	var authenticated_at time.Time
-	err := row.Scan(&authenticated_at)
-	return authenticated_at, err
+	var i LockSessionAuthenticatedAtRow
+	err := row.Scan(&i.AuthenticatedAt, &i.IdleExpiresAt, &i.AbsoluteExpiresAt)
+	return i, err
 }
 
 const lockUser = `-- name: LockUser :one
@@ -904,6 +999,17 @@ type SetUserStatusParams struct {
 // keep.
 func (q *Queries) SetUserStatus(ctx context.Context, arg SetUserStatusParams) error {
 	_, err := q.db.Exec(ctx, setUserStatus, arg.ID, arg.Status)
+	return err
+}
+
+const sharePasswordSignInSwitch = `-- name: SharePasswordSignInSwitch :exec
+SELECT pg_advisory_xact_lock_shared(hashtextextended('auth.password_sign_in', 0))
+`
+
+// SharePasswordSignInSwitch is taken by each transaction that creates an account with a password, many at once, so
+// that the setting it reads afterwards cannot change before the account is stored.
+func (q *Queries) SharePasswordSignInSwitch(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, sharePasswordSignInSwitch)
 	return err
 }
 

@@ -8,7 +8,160 @@ package dbq
 import (
 	"context"
 	"time"
+
+	"uuid"
 )
+
+const consumeOidcFlow = `-- name: ConsumeOidcFlow :one
+DELETE FROM oidc_flows WHERE id = $1 AND expires_at > $2::timestamptz
+RETURNING id, provider_id, intent, session_id, link_id, nonce, pkce_verifier, expires_at, source
+`
+
+type ConsumeOidcFlowParams struct {
+	ID  uuid.UUID
+	Now time.Time
+}
+
+// ConsumeOidcFlow deletes and returns the flow a callback's state names, for exactly one caller. It returns no row for
+// an unknown, used or expired flow.
+func (q *Queries) ConsumeOidcFlow(ctx context.Context, arg ConsumeOidcFlowParams) (OidcFlow, error) {
+	row := q.db.QueryRow(ctx, consumeOidcFlow, arg.ID, arg.Now)
+	var i OidcFlow
+	err := row.Scan(
+		&i.ID,
+		&i.ProviderID,
+		&i.Intent,
+		&i.SessionID,
+		&i.LinkID,
+		&i.Nonce,
+		&i.PkceVerifier,
+		&i.ExpiresAt,
+		&i.Source,
+	)
+	return i, err
+}
+
+const createExternalIdentity = `-- name: CreateExternalIdentity :exec
+INSERT INTO external_identities (id, user_id, provider_id, issuer, subject, email_hint, linked_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type CreateExternalIdentityParams struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	ProviderID uuid.UUID
+	Issuer     string
+	Subject    string
+	EmailHint  *string
+	LinkedAt   time.Time
+}
+
+// CreateExternalIdentity links an identity to a user. The unique constraints refuse one that is linked already and a
+// second one of a provider. The caller has locked the user's row.
+func (q *Queries) CreateExternalIdentity(ctx context.Context, arg CreateExternalIdentityParams) error {
+	_, err := q.db.Exec(ctx, createExternalIdentity,
+		arg.ID,
+		arg.UserID,
+		arg.ProviderID,
+		arg.Issuer,
+		arg.Subject,
+		arg.EmailHint,
+		arg.LinkedAt,
+	)
+	return err
+}
+
+const createIdentityProvider = `-- name: CreateIdentityProvider :one
+INSERT INTO identity_providers (id, slug, display_name, issuer, client_id, scopes, enabled, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+RETURNING id, slug, display_name, issuer, client_id, scopes, enabled, created_at, updated_at
+`
+
+type CreateIdentityProviderParams struct {
+	ID          uuid.UUID
+	Slug        string
+	DisplayName string
+	Issuer      string
+	ClientID    string
+	Scopes      []string
+	Enabled     bool
+	CreatedAt   time.Time
+}
+
+// CreateIdentityProvider adds a provider; created_at and updated_at both start at the given time. The client secret is
+// not stored here.
+func (q *Queries) CreateIdentityProvider(ctx context.Context, arg CreateIdentityProviderParams) (IdentityProvider, error) {
+	row := q.db.QueryRow(ctx, createIdentityProvider,
+		arg.ID,
+		arg.Slug,
+		arg.DisplayName,
+		arg.Issuer,
+		arg.ClientID,
+		arg.Scopes,
+		arg.Enabled,
+		arg.CreatedAt,
+	)
+	var i IdentityProvider
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.DisplayName,
+		&i.Issuer,
+		&i.ClientID,
+		&i.Scopes,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const createOidcFlow = `-- name: CreateOidcFlow :execrows
+INSERT INTO oidc_flows (id, provider_id, intent, session_id, link_id, nonce, pkce_verifier, expires_at, source)
+SELECT $1::uuid, $2::uuid, $3::text, $4::uuid,
+    $5::uuid, $6::text, $7::text,
+    $8::timestamptz, $9::text
+WHERE $9::text IS NULL OR (
+    SELECT count(*) FROM oidc_flows AS open
+    WHERE open.source = $9::text AND open.expires_at > $10::timestamptz
+) < $11::bigint
+`
+
+type CreateOidcFlowParams struct {
+	ID           uuid.UUID
+	ProviderID   uuid.UUID
+	Intent       string
+	SessionID    *uuid.UUID
+	LinkID       *uuid.UUID
+	Nonce        string
+	PkceVerifier string
+	ExpiresAt    time.Time
+	Source       *string
+	Now          time.Time
+	MaxOpen      int64
+}
+
+// CreateOidcFlow stores a flow as it starts, unless max_open flows of its source are open at the given time: then it
+// returns 0. One without a source is always stored. The caller has locked the source.
+func (q *Queries) CreateOidcFlow(ctx context.Context, arg CreateOidcFlowParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createOidcFlow,
+		arg.ID,
+		arg.ProviderID,
+		arg.Intent,
+		arg.SessionID,
+		arg.LinkID,
+		arg.Nonce,
+		arg.PkceVerifier,
+		arg.ExpiresAt,
+		arg.Source,
+		arg.Now,
+		arg.MaxOpen,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
 
 const deleteExpiredOidcFlows = `-- name: DeleteExpiredOidcFlows :execrows
 DELETE FROM oidc_flows WHERE id IN (
@@ -26,4 +179,448 @@ func (q *Queries) DeleteExpiredOidcFlows(ctx context.Context, now time.Time) (in
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteExternalIdentity = `-- name: DeleteExternalIdentity :one
+DELETE FROM external_identities WHERE external_identities.id = $1 AND external_identities.user_id = $2
+RETURNING (SELECT slug FROM identity_providers WHERE identity_providers.id = external_identities.provider_id)::text
+`
+
+type DeleteExternalIdentityParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// DeleteExternalIdentity unlinks an identity of the given user, and only theirs, and returns the slug of its provider;
+// no row when they have no such identity. The caller has locked the user's row and keeps their last way to sign in.
+func (q *Queries) DeleteExternalIdentity(ctx context.Context, arg DeleteExternalIdentityParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteExternalIdentity, arg.ID, arg.UserID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const deleteIdentityProvider = `-- name: DeleteIdentityProvider :exec
+DELETE FROM identity_providers WHERE id = $1
+`
+
+// DeleteIdentityProvider deletes a provider and, through the cascading references, the identities linked through it
+// and its sign-ins in progress. The caller has locked the provider.
+func (q *Queries) DeleteIdentityProvider(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteIdentityProvider, id)
+	return err
+}
+
+const deleteSessionsLinkedThrough = `-- name: DeleteSessionsLinkedThrough :exec
+WITH linked AS (
+    SELECT external_identities.user_id FROM external_identities
+    WHERE external_identities.provider_id = $1
+        AND external_identities.user_id <> $2
+), started AS (
+    DELETE FROM started_sign_ins WHERE started_sign_ins.user_id IN (SELECT linked.user_id FROM linked)
+)
+DELETE FROM sessions WHERE sessions.user_id IN (SELECT linked.user_id FROM linked)
+`
+
+type DeleteSessionsLinkedThroughParams struct {
+	ProviderID uuid.UUID
+	KeptUserID uuid.UUID
+}
+
+// DeleteSessionsLinkedThrough ends every session of the users with an identity linked through the provider, and their
+// sign-ins that wait for a code, except those of the given user.
+func (q *Queries) DeleteSessionsLinkedThrough(ctx context.Context, arg DeleteSessionsLinkedThroughParams) error {
+	_, err := q.db.Exec(ctx, deleteSessionsLinkedThrough, arg.ProviderID, arg.KeptUserID)
+	return err
+}
+
+const endOidcSignIn = `-- name: EndOidcSignIn :execrows
+DELETE FROM oidc_flows WHERE id = $1 AND intent = 'signin' AND expires_at > $2::timestamptz
+`
+
+type EndOidcSignInParams struct {
+	ID  uuid.UUID
+	Now time.Time
+}
+
+// EndOidcSignIn removes the sign-in in progress that a callback's state names, whichever provider it is at. It touches
+// no flow that links an identity or completes an invite, and no expired one.
+func (q *Queries) EndOidcSignIn(ctx context.Context, arg EndOidcSignInParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endOidcSignIn, arg.ID, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getExternalIdentityByIssuerSubject = `-- name: GetExternalIdentityByIssuerSubject :one
+SELECT id, user_id, provider_id, issuer, subject, email_hint, linked_at, last_used_at FROM external_identities WHERE issuer = $1 AND subject = $2
+`
+
+type GetExternalIdentityByIssuerSubjectParams struct {
+	Issuer  string
+	Subject string
+}
+
+// GetExternalIdentityByIssuerSubject finds the identity a provider proved, by issuer and subject exactly, never by
+// email.
+func (q *Queries) GetExternalIdentityByIssuerSubject(ctx context.Context, arg GetExternalIdentityByIssuerSubjectParams) (ExternalIdentity, error) {
+	row := q.db.QueryRow(ctx, getExternalIdentityByIssuerSubject, arg.Issuer, arg.Subject)
+	var i ExternalIdentity
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ProviderID,
+		&i.Issuer,
+		&i.Subject,
+		&i.EmailHint,
+		&i.LinkedAt,
+		&i.LastUsedAt,
+	)
+	return i, err
+}
+
+const getIdentityProviderBySlug = `-- name: GetIdentityProviderBySlug :one
+SELECT id, slug, display_name, issuer, client_id, scopes, enabled, created_at, updated_at FROM identity_providers WHERE slug = $1
+`
+
+// GetIdentityProviderBySlug finds a provider by the slug in its redirect URI, whether or not it is enabled.
+func (q *Queries) GetIdentityProviderBySlug(ctx context.Context, slug string) (IdentityProvider, error) {
+	row := q.db.QueryRow(ctx, getIdentityProviderBySlug, slug)
+	var i IdentityProvider
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.DisplayName,
+		&i.Issuer,
+		&i.ClientID,
+		&i.Scopes,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const listEnabledIdentityProviders = `-- name: ListEnabledIdentityProviders :many
+SELECT slug, display_name FROM identity_providers WHERE enabled ORDER BY display_name, slug
+`
+
+type ListEnabledIdentityProvidersRow struct {
+	Slug        string
+	DisplayName string
+}
+
+// ListEnabledIdentityProviders returns the slug and name of the enabled providers, by name.
+func (q *Queries) ListEnabledIdentityProviders(ctx context.Context) ([]ListEnabledIdentityProvidersRow, error) {
+	rows, err := q.db.Query(ctx, listEnabledIdentityProviders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEnabledIdentityProvidersRow{}
+	for rows.Next() {
+		var i ListEnabledIdentityProvidersRow
+		if err := rows.Scan(&i.Slug, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExternalIdentitiesForUser = `-- name: ListExternalIdentitiesForUser :many
+SELECT external_identities.id, external_identities.user_id, external_identities.provider_id, external_identities.issuer, external_identities.subject, external_identities.email_hint, external_identities.linked_at, external_identities.last_used_at, identity_providers.slug AS provider_slug,
+    identity_providers.display_name AS provider_name
+FROM external_identities
+JOIN identity_providers ON identity_providers.id = external_identities.provider_id
+WHERE external_identities.user_id = $1
+ORDER BY external_identities.linked_at, external_identities.id
+`
+
+type ListExternalIdentitiesForUserRow struct {
+	ExternalIdentity ExternalIdentity
+	ProviderSlug     string
+	ProviderName     string
+}
+
+// ListExternalIdentitiesForUser returns the identities of a user, with the slug and name of their provider, in the
+// order they were linked.
+func (q *Queries) ListExternalIdentitiesForUser(ctx context.Context, userID uuid.UUID) ([]ListExternalIdentitiesForUserRow, error) {
+	rows, err := q.db.Query(ctx, listExternalIdentitiesForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListExternalIdentitiesForUserRow{}
+	for rows.Next() {
+		var i ListExternalIdentitiesForUserRow
+		if err := rows.Scan(
+			&i.ExternalIdentity.ID,
+			&i.ExternalIdentity.UserID,
+			&i.ExternalIdentity.ProviderID,
+			&i.ExternalIdentity.Issuer,
+			&i.ExternalIdentity.Subject,
+			&i.ExternalIdentity.EmailHint,
+			&i.ExternalIdentity.LinkedAt,
+			&i.ExternalIdentity.LastUsedAt,
+			&i.ProviderSlug,
+			&i.ProviderName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIdentityProviders = `-- name: ListIdentityProviders :many
+SELECT id, slug, display_name, issuer, client_id, scopes, enabled, created_at, updated_at FROM identity_providers ORDER BY created_at, id
+`
+
+// ListIdentityProviders returns every provider, disabled ones included, oldest first.
+func (q *Queries) ListIdentityProviders(ctx context.Context) ([]IdentityProvider, error) {
+	rows, err := q.db.Query(ctx, listIdentityProviders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IdentityProvider{}
+	for rows.Next() {
+		var i IdentityProvider
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.DisplayName,
+			&i.Issuer,
+			&i.ClientID,
+			&i.Scopes,
+			&i.Enabled,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockEnabledIdentityProviders = `-- name: LockEnabledIdentityProviders :many
+SELECT id FROM identity_providers WHERE enabled ORDER BY id FOR SHARE
+`
+
+// LockEnabledIdentityProviders returns the IDs of the enabled providers and keeps them enabled until the transaction
+// ends, in ID order; others may sign in through them meanwhile. A change of a provider that would stop it signing
+// people in waits, and then reads what the caller stored.
+func (q *Queries) LockEnabledIdentityProviders(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockEnabledIdentityProviders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockEnabledIdentityProvidersAnd = `-- name: LockEnabledIdentityProvidersAnd :many
+SELECT id, slug, display_name, issuer, client_id, scopes, enabled, created_at, updated_at FROM identity_providers WHERE enabled OR id = $1 ORDER BY id FOR UPDATE
+`
+
+// LockEnabledIdentityProvidersAnd returns the enabled providers and the provider of the ID, and locks their rows until
+// the transaction ends, in ID order so that concurrent callers cannot deadlock. A change that stops a provider signing
+// people in thereby knows which others do, and keeps them doing so until it commits.
+func (q *Queries) LockEnabledIdentityProvidersAnd(ctx context.Context, id uuid.UUID) ([]IdentityProvider, error) {
+	rows, err := q.db.Query(ctx, lockEnabledIdentityProvidersAnd, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IdentityProvider{}
+	for rows.Next() {
+		var i IdentityProvider
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.DisplayName,
+			&i.Issuer,
+			&i.ClientID,
+			&i.Scopes,
+			&i.Enabled,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockIdentityProvider = `-- name: LockIdentityProvider :one
+SELECT id, slug, display_name, issuer, client_id, scopes, enabled, created_at, updated_at FROM identity_providers WHERE id = $1 FOR UPDATE
+`
+
+// LockIdentityProvider returns a provider and locks its row until the transaction ends, so that a change decides on the
+// state it changes; no row for an unknown provider.
+func (q *Queries) LockIdentityProvider(ctx context.Context, id uuid.UUID) (IdentityProvider, error) {
+	row := q.db.QueryRow(ctx, lockIdentityProvider, id)
+	var i IdentityProvider
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.DisplayName,
+		&i.Issuer,
+		&i.ClientID,
+		&i.Scopes,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockIdentityProviderForSignIn = `-- name: LockIdentityProviderForSignIn :one
+SELECT id, slug, display_name, issuer, client_id, scopes, enabled, created_at, updated_at FROM identity_providers WHERE id = $1 AND enabled FOR SHARE
+`
+
+// LockIdentityProviderForSignIn returns an enabled provider and keeps it as it is until the transaction ends; others
+// may sign in through it meanwhile. It returns no row for a provider that is disabled or gone. The caller locks the
+// user's row first, as a change of a provider does.
+func (q *Queries) LockIdentityProviderForSignIn(ctx context.Context, id uuid.UUID) (IdentityProvider, error) {
+	row := q.db.QueryRow(ctx, lockIdentityProviderForSignIn, id)
+	var i IdentityProvider
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.DisplayName,
+		&i.Issuer,
+		&i.ClientID,
+		&i.Scopes,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockUsersLinkedThrough = `-- name: LockUsersLinkedThrough :many
+SELECT users.id, (users.status = 'active')::boolean AS active FROM users
+WHERE users.id IN (
+    SELECT external_identities.user_id FROM external_identities WHERE external_identities.provider_id = $1
+)
+ORDER BY users.id
+FOR NO KEY UPDATE OF users
+`
+
+type LockUsersLinkedThroughRow struct {
+	ID     uuid.UUID
+	Active bool
+}
+
+// LockUsersLinkedThrough locks, in ID order, the rows of the users with an identity linked through the provider, so
+// that their ways to sign in cannot change until the transaction ends. It returns their IDs and whether their accounts
+// are active.
+func (q *Queries) LockUsersLinkedThrough(ctx context.Context, providerID uuid.UUID) ([]LockUsersLinkedThroughRow, error) {
+	rows, err := q.db.Query(ctx, lockUsersLinkedThrough, providerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockUsersLinkedThroughRow{}
+	for rows.Next() {
+		var i LockUsersLinkedThroughRow
+		if err := rows.Scan(&i.ID, &i.Active); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setExternalIdentityLastUsed = `-- name: SetExternalIdentityLastUsed :exec
+UPDATE external_identities SET last_used_at = $1::timestamptz WHERE id = $2 AND user_id = $3
+`
+
+type SetExternalIdentityLastUsedParams struct {
+	LastUsedAt time.Time
+	ID         uuid.UUID
+	UserID     uuid.UUID
+}
+
+// SetExternalIdentityLastUsed records a sign-in with an identity of the given user. The caller has locked the user's
+// row.
+func (q *Queries) SetExternalIdentityLastUsed(ctx context.Context, arg SetExternalIdentityLastUsedParams) error {
+	_, err := q.db.Exec(ctx, setExternalIdentityLastUsed, arg.LastUsedAt, arg.ID, arg.UserID)
+	return err
+}
+
+const updateIdentityProvider = `-- name: UpdateIdentityProvider :one
+UPDATE identity_providers
+SET slug = $1, display_name = $2, client_id = $3, scopes = $4, enabled = $5,
+    updated_at = $6
+WHERE id = $7
+RETURNING id, slug, display_name, issuer, client_id, scopes, enabled, created_at, updated_at
+`
+
+type UpdateIdentityProviderParams struct {
+	Slug        string
+	DisplayName string
+	ClientID    string
+	Scopes      []string
+	Enabled     bool
+	UpdatedAt   time.Time
+	ID          uuid.UUID
+}
+
+// UpdateIdentityProvider replaces a provider's configuration but its issuer, which is set when the provider is added,
+// and returns it. The caller has locked the provider.
+func (q *Queries) UpdateIdentityProvider(ctx context.Context, arg UpdateIdentityProviderParams) (IdentityProvider, error) {
+	row := q.db.QueryRow(ctx, updateIdentityProvider,
+		arg.Slug,
+		arg.DisplayName,
+		arg.ClientID,
+		arg.Scopes,
+		arg.Enabled,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i IdentityProvider
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.DisplayName,
+		&i.Issuer,
+		&i.ClientID,
+		&i.Scopes,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

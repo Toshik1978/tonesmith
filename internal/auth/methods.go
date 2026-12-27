@@ -9,8 +9,13 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 )
 
-// ErrLastSignInMethod is returned for a removal that would leave its user with no way to sign in.
-var ErrLastSignInMethod = errors.New("auth: the last sign-in method cannot be removed")
+var (
+	// ErrLastSignInMethod is returned for a removal that would leave its user with no way to sign in.
+	ErrLastSignInMethod = errors.New("auth: the last sign-in method cannot be removed")
+	// ErrPasswordSignInOff is returned for what cannot be done while password sign-in is off: anything with a
+	// password, and taking away the last enabled identity provider.
+	ErrPasswordSignInOff = errors.New("auth: password sign-in is off")
+)
 
 // CanSignIn reports whether userID has a way to sign in: a password while passwordsCount, which is whether password
 // sign-in is on; a passkey, which counts whether it is on or off; or an identity at an enabled provider. It is the one

@@ -48,8 +48,8 @@ type DeleteAccountInput struct {
 	SessionID uuid.UUID
 	// Confirmation is the text the user typed; it must be exactly [DeletionConfirmation].
 	Confirmation string
-	// Password is the user's password, required when they have one; empty when not given. It must never be logged or
-	// stored.
+	// Password is the user's password, required when they have one and password sign-in is on; empty when not given,
+	// and ignored otherwise. It must never be logged or stored.
 	Password string
 	// Client is the client making the request; its address is throttled and recorded.
 	Client auth.ClientInfo
@@ -65,9 +65,9 @@ func NewAccountDeletion(cfg AccountDeletionConfig) *AccountDeletion {
 //
 // The confirmation text is looked at first ([ErrDeletionNotConfirmed]). The user then confirms who they are as
 // [auth.Account.Reconfirm] and [auth.Reconfirmation.CompleteIn] describe, whose errors are returned: with their
-// password, or, when they have none, with a recent sign-in. It returns [ErrLastAdministrator] for the last active
-// administrator, and [auth.ErrNoSession] when the user is gone or the session is not, or no longer, one of theirs. A
-// refused deletion changes nothing.
+// password, or, when they have none or password sign-in is off, with a recent sign-in. It returns
+// [ErrLastAdministrator] for the last active administrator, and [auth.ErrNoSession] when the user is gone or the
+// session is not, or no longer, one of theirs. A refused deletion changes nothing.
 func (d *AccountDeletion) Delete(ctx context.Context, input DeleteAccountInput) error {
 	if input.Confirmation != DeletionConfirmation {
 		return ErrDeletionNotConfirmed

@@ -1,18 +1,25 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { useApi } from '../api/client'
+import { oidcFailureMessage } from '../api/oidcFailures'
 import { passkeysSupported, signInWithPasskey } from '../api/passkeys'
 import { fieldErrors } from '../api/problems'
 import CodeStep from '../components/CodeStep.vue'
 import LoadFailure from '../components/LoadFailure.vue'
+import LoadingMessage from '../components/LoadingMessage.vue'
+import ProviderLinks from '../components/ProviderLinks.vue'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { ask, reasonOf } from '../composables/pageRequest'
-import { returnPath } from '../composables/returnPath'
+import { alternatives } from '../composables/alternatives'
+import { takeJoining } from '../composables/providerTrip'
+import { keepReturnPath, keptReturnPath, returnPath } from '../composables/returnPath'
 import { useEnterApp } from '../composables/useEnterApp'
 import { useGoneRefusal } from '../composables/useGoneRefusal'
+import { useRetryLoad } from '../composables/useRetryLoad'
 import { useSession } from '../composables/useSession'
+import { useSignInProviders } from '../composables/useSignInProviders'
 import { vUnavailable } from '../directives/unavailable'
 
 const api = useApi()
@@ -29,11 +36,33 @@ const passwordError = ref('')
 const formError = ref('')
 // Set once the password of an account with an authenticator app was accepted: the code step takes the form's place.
 const asksCode = ref(false)
-// Whether the instance can have passkeys, null until the server was asked. When it cannot be asked, the button is
-// offered all the same: whoever has no password has nothing else, and the server refuses in its own words.
-const instanceHasPasskeys = ref<boolean | null>(null)
+const {
+  status: optionsStatus,
+  providers,
+  passwordSignIn,
+  passkeys,
+  load: loadOptions,
+} = useSignInProviders()
+const loaded = computed(() => optionsStatus.value !== 'loading')
+// What could not be read is not taken for off. Signing in must not depend on that request: whoever has no password has
+// nothing but a passkey or a provider, and what is in fact off the server refuses in its own words.
+const asksPassword = computed(
+  () => optionsStatus.value === 'failed' || passwordSignIn.value === true,
+)
 const supported = passkeysSupported()
-const offersPasskey = computed(() => supported && instanceHasPasskeys.value === true)
+const offersPasskey = computed(() => supported && loaded.value && passkeys.value !== false)
+// Whether there is a way to sign in besides the password.
+const offersOther = computed(() => offersPasskey.value || providers.value.length > 0)
+
+// The ways that are left while password sign-in is off.
+const otherWays = computed(() => {
+  const ways = [
+    ...(offersPasskey.value ? ['a passkey'] : []),
+    ...(providers.value.length > 0 ? ['one of these providers'] : []),
+  ]
+
+  return alternatives(ways)
+})
 // Set while the dialog of the browser is open.
 const waiting = ref(false)
 
@@ -47,10 +76,39 @@ const passkeyButton = ref<HTMLButtonElement | null>(null)
 const left = new AbortController()
 onBeforeUnmount(() => left.abort())
 
+// A sign-in through a provider that failed comes back with the code of what went wrong.
+const failedCode = typeof route.query.error === 'string' ? route.query.error : ''
+
+// Where the visitor goes after signing in. A sign-in through a provider loses the address of this page, so it is kept
+// for the way back; after one that failed, what was kept still holds.
+const wanted = route.query.redirect ?? (failedCode ? keptReturnPath() : null)
+keepReturnPath(wanted)
+
+// Whether the visitor left this tab to join with an invite; any visit of this page ends that.
+const joining = takeJoining()
+
+// The refusal that said that password sign-in is off is no longer true once another try finds it on.
+let refusedAsOff = ''
+watch(passwordSignIn, (on) => {
+  if (on && formError.value === refusedAsOff) {
+    formError.value = ''
+  }
+})
+
+const providersRetry = useRetryLoad(
+  loadOptions,
+  () => passkeyButton.value,
+  () => heading.value,
+)
+
 onMounted(async () => {
-  if (supported) {
-    const { data } = await ask(() => api.GET('/api/v1/auth/options'))
-    instanceHasPasskeys.value = data?.passkeys ?? true
+  await loadOptions()
+  if (failedCode) {
+    // Said once the page is there, so that it is announced; the address is cleaned, so that a reload says it no more.
+    formError.value = oidcFailureMessage(failedCode, { joining })
+    const query = { ...route.query }
+    delete query.error
+    await router.replace({ query })
   }
 })
 
@@ -62,7 +120,7 @@ const {
   retrying,
   retry,
 } = useEnterApp(
-  () => returnPath(router, route.query.redirect),
+  () => returnPath(router, wanted),
   () => heading.value,
 )
 
@@ -128,12 +186,18 @@ async function passkeySignIn() {
   )
 }
 
-// The started sign-in is over: only the password starts a new one.
-async function codeExpired(reason: string) {
+// The started sign-in is over: only the password starts a new one, unless it was turned off.
+async function codeExpired(reason: string, passwordOff?: boolean) {
   asksCode.value = false
   formError.value = reason
-  await nextTick()
-  passwordInput.value?.focus()
+  if (passwordOff) {
+    refusedAsOff = reason
+    await loadOptions()
+  }
+  await focusAfterAction(
+    () => passwordInput.value,
+    () => heading.value,
+  )
 }
 
 // showRefusal shows why the server refused the sign-in: next to a field that it finds malformed, and otherwise above
@@ -150,7 +214,12 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
   }
 
   formError.value = reasonOf(answer)
-  if (answer.error?.code === 'invalid_credentials') {
+  if (answer.error?.code === 'password_sign_in_off') {
+    // It was turned off since the page asked: the form goes, and what is left takes its place.
+    refusedAsOff = formError.value
+    password.value = ''
+    await loadOptions()
+  } else if (answer.error?.code === 'invalid_credentials') {
     password.value = ''
     await nextTick()
     passwordInput.value?.focus()
@@ -170,9 +239,15 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
       @retry="retry"
     />
 
+    <LoadingMessage v-if="!loaded" text="Checking how you can sign in…" />
     <!-- Hidden and not removed while the account cannot be loaded: the code was accepted and is not asked again. -->
-    <CodeStep v-if="asksCode" v-show="!accountNotLoaded" @done="enter" @expired="codeExpired" />
-    <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="submit">
+    <CodeStep
+      v-else-if="asksCode"
+      v-show="!accountNotLoaded"
+      @done="enter"
+      @expired="codeExpired"
+    />
+    <form v-else-if="asksPassword" class="flex flex-col gap-4" novalidate @submit.prevent="submit">
       <div class="flex flex-col gap-1">
         <label :for="ids.email" class="font-medium"
           >Email<span aria-hidden="true" class="font-normal"> (required)</span></label
@@ -221,17 +296,39 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
       </button>
     </form>
 
-    <template v-if="offersPasskey && !asksCode">
-      <button
-        ref="passkeyButton"
-        v-unavailable="submitting"
-        type="button"
-        class="btn min-h-11"
-        @click="passkeySignIn"
-      >
-        Sign in with a passkey
-      </button>
-      <p role="status" class="text-sm">{{ waiting ? 'Waiting for your device…' : '' }}</p>
+    <p v-else-if="offersOther">
+      Password sign-in is turned off on this instance. Sign in with {{ otherWays }}.
+    </p>
+    <p v-else>
+      Password sign-in is turned off on this instance, and no other way to sign in is available
+      here. Ask an administrator for help.
+    </p>
+
+    <template v-if="loaded && !asksCode">
+      <!-- The status takes no room while it is empty, so that the buttons stand evenly. -->
+      <div v-if="offersOther" data-other-ways class="flex flex-col gap-2">
+        <template v-if="offersPasskey">
+          <button
+            ref="passkeyButton"
+            v-unavailable="submitting"
+            type="button"
+            class="btn min-h-11"
+            @click="passkeySignIn"
+          >
+            Sign in with a passkey
+          </button>
+          <p role="status" :class="waiting ? 'text-sm' : 'sr-only'">
+            {{ waiting ? 'Waiting for your device…' : '' }}
+          </p>
+        </template>
+        <ProviderLinks :providers="providers" intent="signin" action="Sign in with" />
+      </div>
+      <LoadFailure
+        v-if="optionsStatus === 'failed'"
+        message="The identity providers could not be loaded."
+        :busy="providersRetry.retrying.value"
+        @retry="providersRetry.retry"
+      />
     </template>
   </section>
 </template>

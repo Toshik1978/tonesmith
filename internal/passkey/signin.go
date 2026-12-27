@@ -18,9 +18,6 @@ import (
 )
 
 const (
-	// maxOpenSignInsPerSource is how many sign-ins can be in progress at once for one source ([auth.SourceNetwork]).
-	// Anybody can start one without an account, and each is a row until it is finished or expires.
-	maxOpenSignInsPerSource = 100
 	// sourceLockClass is the first key of the advisory locks that serialise the starts of one source ("pkey" in ASCII).
 	sourceLockClass int32 = 0x706b6579
 	// failedSignInSubject is the subject that failed sign-ins are recorded once for ([auth.RecordRefusalOnce]).
@@ -99,28 +96,19 @@ func (p *Passkeys) storeSignIn(ctx context.Context, id uuid.UUID, data []byte, c
 	}
 
 	params := dbq.CreatePasskeySignInParams{
-		ID: id, Data: data, ExpiresAt: now.Add(ceremonyLifetime), Now: now, MaxOpen: maxOpenSignInsPerSource,
-	}
-
-	source, known := auth.SourceNetwork(client.IP)
-	if known {
-		params.Source = &source
+		ID: id, Data: data, ExpiresAt: now.Add(ceremonyLifetime), Now: now, MaxOpen: auth.MaxOpenPerSource,
 	}
 
 	return p.db.InTx(ctx, func(tx store.Tx) error { //nolint:wrapcheck // StartSignIn wraps it.
-		queries := dbq.New(tx)
-
-		if known {
-			// Before the count, which sees what the starts that held the lock stored.
-			err := queries.LockPasskeySignInSource(ctx, dbq.LockPasskeySignInSourceParams{
-				Class: sourceLockClass, Source: source,
-			})
-			if err != nil {
-				return fmt.Errorf("locking the source: %w", err)
-			}
+		// Before the count, which sees what the starts that held the lock stored.
+		source, err := auth.LockSource(ctx, tx, sourceLockClass, client.IP)
+		if err != nil {
+			return err //nolint:wrapcheck // StartSignIn wraps it.
 		}
 
-		stored, err := queries.CreatePasskeySignIn(ctx, params)
+		params.Source = source
+
+		stored, err := dbq.New(tx).CreatePasskeySignIn(ctx, params)
 		if err != nil {
 			return fmt.Errorf("storing the ceremony: %w", err)
 		}
@@ -246,7 +234,7 @@ func (p *Passkeys) signIn(
 		return auth.SignInResult{}, fmt.Errorf("storing the use of the passkey: %w", err)
 	}
 
-	session, token, err := p.sessions.SignInIn(ctx, tx, userID, client, signInDetail())
+	session, token, err := p.sessions.SignInIn(ctx, tx, userID, client, p.clock.Now(), signInDetail())
 	if errors.Is(err, auth.ErrAccountNotActive) {
 		return auth.SignInResult{}, fmt.Errorf("%w: %w", ErrRefused, err)
 	}

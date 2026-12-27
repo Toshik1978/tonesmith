@@ -70,9 +70,9 @@ A request to the public listener passes these steps in this order:
 6. A request with any method other than `GET`, `HEAD` and `OPTIONS` is refused when it comes from another site.
    [SECURITY](SECURITY.md#cross-site-requests) says what both rules leave open.
 7. The size of the body is limited.
-8. The router picks an operation of the API, or else the web app. An unknown path under `/api/` is an error, not a page.
-   A path outside the API whose last segment has a file extension, such as a missing image, is an error too: it gets a
-   404 problem, not the web app's HTML.
+8. The router picks an operation of the API, or else the web app. An unknown path under `/api/` or `/auth/` is an error,
+   not a page. A path outside the API whose last segment has a file extension, such as a missing image, is an error too:
+   it gets a 404 problem, not the web app's HTML.
 9. For an operation, the request is checked against the OpenAPI document.
 10. The access class of the operation is checked. Every operation has one, and an operation without one is not served.
     Unless the operation is public, the session of the request is checked, its use is recorded, and the status of the
@@ -120,8 +120,9 @@ deleted meanwhile, the error is `store.ErrUserGone`.
 The web app is a single-page application in `web/`. Its build is embedded in the binary, so one image holds both the app
 and the API it was built for. It uses only the API of `api/openapi.yaml`, on its own origin.
 The rules are in the server; the app shows what the server decided. It loads nothing from other sites, fonts included,
-and keeps two things in the browser's storage: the chosen theme and, in the tab's session storage, the message to show
-after a reload for another account.
+and keeps little in the browser's storage: the chosen theme and, in the tab's session storage, the message to show after
+a reload for another account and, for the way through an identity provider, the page to return to, the provider that
+was being linked and that a join was started.
 
 Every page but the sign-in page and the page of a one-time link (`/link`) needs a signed-in user; the app asks the
 server who that is (`GET /api/v1/me`), sends a signed-out visitor to sign in and afterwards back to the page asked for,
@@ -166,7 +167,7 @@ another name for an icon.
 
 | Path | What it holds |
 |---|---|
-| `cmd/tonesmith` | The command line: `serve`, `migrate`, `healthcheck`, `version`, `admin setup-link`, `admin reset-link` and `admin remove-authenticator`. |
+| `cmd/tonesmith` | The command line: `serve`, `migrate`, `healthcheck`, `version`, `admin setup-link`, `admin reset-link`, `admin remove-authenticator` and `admin enable-password-sign-in`. |
 | `internal/accounts` | The accounts, who is an administrator, and the one-time links that create or recover them: the setup link of an administrator, invites, and reset links; what administrators do to accounts, the removal of a lost authenticator app among them; what users change about their account: its name, and its deletion. |
 | `internal/app` | The wiring: starts and stops the parts of the service. |
 | `internal/auth` | The rules for new passwords; the hashing and checking of passwords, only so many at once; server-side sessions, their cookie and signing out; the throttling of failed sign-ins; signing in with a password; what users do to their own account: changing the password, listing and ending their sessions, and confirming who they are before a sensitive action; authenticator apps, their codes and recovery codes; what counts as a way to sign in, and removing the password while another remains; the step of the code that follows a right password or a reset link of an account with such an app. |
@@ -179,12 +180,13 @@ another name for an icon.
 | `internal/keyset` | The cursors of the lists that are read page by page. |
 | `internal/names` | The rule for a name that a person types, such as a display name or the name of a passkey. |
 | `internal/observability` | Logs, correlation IDs and metrics. |
+| `internal/oidc` | Sign-in through an OpenID Connect provider: discovery, the authorization URL, the exchange of a code and the check of the ID token. Also the providers that administrators manage, with their client secrets, and what keeps a provider that somebody needs to sign in from being disabled or deleted. Also the flows that sign a person in through a provider, link an identity to their account or let an invitee join, and the unlinking of identities. |
 | `internal/passkey` | The passkeys of the users: adding, listing, renaming and removing them, and signing in with one. |
 | `internal/secrets` | Encryption of secret values with the configured keys, and the check of the keys at start. |
 | `internal/securitylog` | Records the security events, in the transaction of the change they describe. |
 | `internal/settings` | Declares the settings of the instance and of users, checks their values, and stores them. |
 | `internal/store` | Migrations, queries and transactions: the only place with SQL. |
-| `internal/testutil` | Helpers of the tests: databases, the contract check, captured logs. |
+| `internal/testutil` | Helpers of the tests: databases, the contract check, captured logs, an OpenID provider. |
 | `web` | The web app, and the Go file that embeds its build. |
 
 A feature adds a domain package of its own under `internal/`, which knows neither HTTP nor the PostgreSQL driver, and

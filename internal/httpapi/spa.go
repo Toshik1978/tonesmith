@@ -137,7 +137,7 @@ func contentTypeOf(name string) string {
 func isBackendPath(p string) bool {
 	// Never fall back for these: an unknown one is a 404 problem, not an HTML page that a client would take for an
 	// answer. Known paths under them are routed to their operations before the web app is consulted.
-	for _, prefix := range [...]string{"/api", "/healthz", "/metrics"} {
+	for _, prefix := range [...]string{"/api", "/auth", "/healthz", "/metrics"} {
 		if p == prefix || strings.HasPrefix(p, prefix+"/") {
 			return true
 		}
