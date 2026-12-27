@@ -22,8 +22,8 @@ What decides whether the release is good happens here.
 
 - **The commit passed CI** (`.github/workflows/ci.yml`, every job of it). CI runs on pull requests and on pushes to
   `main`, so tag a commit of `main` and wait for its run to succeed first: the workflow's `CI passed` job
-  (`scripts/require-ci.sh`) refuses a tag on a commit that never reached `main` through a push, whose CI is still
-  running or failed, or whose run was cancelled by a newer push.
+  (`scripts/require-ci.sh`) refuses a commit without any successful run. It does not look at the branch: a successful
+  run of a pull request on the same commit passes it too, so check yourself that the run on `main` succeeded.
 - **The tree is clean** - check `git status` itself. A dirty tree builds as `<describe>-dirty`
   (`VERSION` in `Taskfile.yml` is `git describe --tags --always --dirty`).
 - **The full gate passes** on that commit: the quality-gate skill. Add `task sonar`, `task cover:floors` on
