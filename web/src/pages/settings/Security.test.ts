@@ -47,15 +47,27 @@ const noContent = () => new Response(null, { status: 204 })
 async function opened({
   left,
   me = {},
+  removable = false,
   routes = {},
-}: { left?: number; me?: Partial<Me>; routes?: Record<string, Responder> } = {}) {
+}: {
+  left?: number
+  me?: Partial<Me>
+  // removable is whether the password can be removed, as with a passkey.
+  removable?: boolean
+  routes?: Record<string, Responder>
+} = {}) {
   const authenticator = (count: number) => ({
     added_at: '2026-12-01T08:00:00Z',
     recovery_codes_left: count,
   })
   const security: AccountSecurity = {
     authenticator: left === undefined ? null : authenticator(left),
+    passkeys: [],
+    passkeys_available: true,
+    password_removable: removable,
   }
+  // What the server holds of the user, which the removal of the password changes.
+  const held: Partial<Me> = { ...me }
   let signedIn = true
   const sent: { request: string; body: string }[] = []
   const answers: Record<string, Responder> = {
@@ -72,6 +84,13 @@ async function opened({
     },
     'DELETE /api/v1/me/authenticator': () => {
       security.authenticator = null
+
+      return noContent()
+    },
+    'DELETE /api/v1/me/password': () => {
+      security.authenticator = null
+      security.password_removable = false
+      Object.assign(held, { has_password: false, has_authenticator: false })
 
       return noContent()
     },
@@ -94,7 +113,7 @@ async function opened({
   const { client, fetch } = stubApi({
     'GET /api/v1/me': () =>
       signedIn
-        ? meResponse({ is_admin: false, has_authenticator: left !== undefined, ...me })
+        ? meResponse({ is_admin: false, has_authenticator: left !== undefined, ...held })
         : problem(401, 'unauthenticated'),
     'GET /api/v1/me/security': () => Response.json(security),
     'GET /api/v1/me/sessions': () => Response.json([]),
@@ -183,12 +202,29 @@ describe('Security section', () => {
     expect(wrapper.get('nav a[href="/settings/security"]').text()).toBe('Security')
   })
 
+  it('shows the passkeys and the password beside the authenticator app', async () => {
+    const { wrapper } = await opened()
+
+    expect(wrapper.findAll('h4').map((heading) => heading.text())).toEqual([
+      'Authenticator app',
+      'Passkeys',
+      'Password',
+    ])
+  })
+
   it('says when it could not be loaded, and offers another try', async () => {
     let fail = true
     const { wrapper, press, button } = await opened({
       routes: {
         'GET /api/v1/me/security': () =>
-          fail ? problem(500, 'internal_error') : Response.json({ authenticator: null }),
+          fail
+            ? problem(500, 'internal_error')
+            : Response.json({
+                authenticator: null,
+                passkeys: [],
+                passkeys_available: true,
+                password_removable: false,
+              }),
       },
     })
     expect(wrapper.get('[role="alert"]').text()).toBe(
@@ -573,5 +609,38 @@ describe('Security section', () => {
     expect(page.toasted()).toEqual([`${said} Make new ones under Security.`])
     expect(page.wrapper.html()).not.toContain(newCodes[0])
     vi.useRealTimers()
+  })
+})
+
+describe('removing the password on the Security page', () => {
+  const lost = 'Your authenticator app and its recovery codes go with it.'
+  const nothingToProtect = 'there is nothing that an authenticator app could protect'
+  const withPasskey = () => opened({ removable: true, me: { has_passkey: true } })
+
+  it('names the app that was just set up, and drops its codes with it', async () => {
+    const page = await withPasskey()
+    await setUp(page)
+    expect(page.shownCodes()).toEqual(codes)
+
+    await page.press('Remove the password')
+
+    expect(page.dialog()!.text()).toContain(lost)
+    await page.answer('confirm')
+    expect(page.shownCodes()).toEqual([])
+    expect(page.wrapper.html()).not.toContain(codes[0])
+    expect(page.wrapper.text()).toContain(nothingToProtect)
+  })
+
+  it('drops a setup that waits for its code', async () => {
+    const page = await withPasskey()
+    await page.press('Set up an authenticator app')
+
+    await page.press('Remove the password')
+    expect(page.dialog()!.text()).not.toContain(lost)
+    await page.answer('confirm')
+
+    expect(page.wrapper.find('[data-key]').exists()).toBe(false)
+    expect(page.button('Turn it on')).toBeUndefined()
+    expect(page.wrapper.text()).toContain(nothingToProtect)
   })
 })

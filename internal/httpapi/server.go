@@ -19,6 +19,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/settings"
 )
 
@@ -69,6 +70,8 @@ type Options struct {
 	AccountDeletion *accounts.AccountDeletion
 	// Authenticators sets up and removes the signed-in user's authenticator app and makes their recovery codes.
 	Authenticators *auth.Authenticators
+	// Passkeys keeps the passkeys of the users and signs them in with one.
+	Passkeys *passkey.Passkeys
 	// Export builds the archive of the signed-in user's data.
 	Export *export.Builder
 	// Settings reads and changes the settings of the signed-in user.
@@ -103,8 +106,8 @@ type healthAPI struct {
 	notReady atomic.Bool
 }
 
-// signInAPI signs users in with a password or a one-time link and signs them out, and tells the sign-in page what it
-// can offer.
+// signInAPI signs users in with a password, a passkey or a one-time link and signs them out, and tells the sign-in
+// page what it can offer.
 type signInAPI struct {
 	clock    clock.Clock
 	sessions *auth.Sessions
@@ -112,6 +115,9 @@ type signInAPI struct {
 	links    *accounts.Links
 	signIns  *observability.SignInMetrics
 	cookie   auth.SessionCookie
+	// passkeySignIns signs users in with their passkeys, and signInLog gets why one was refused.
+	passkeySignIns *passkey.Passkeys
+	signInLog      *slog.Logger
 	// startedCookie binds a sign-in that waits for a code to the browser.
 	startedCookie auth.SessionCookie
 }
@@ -122,6 +128,8 @@ type accountAPI struct {
 	users          *accounts.Users
 	account        *auth.Account
 	authenticators *auth.Authenticators
+	passkeys       *passkey.Passkeys
+	accountLog     *slog.Logger
 	deletion       *accounts.AccountDeletion
 	export         *export.Builder
 	settings       *settings.Service
@@ -184,8 +192,9 @@ func NewHandler(opts Options) (http.Handler, error) {
 		ResponseErrorHandlerFunc: operationErrorHandler(opts.Logger),
 	})
 	gen.HandlerWithOptions(operations, gen.StdHTTPServerOptions{
-		BaseRouter:       mux,
-		Middlewares:      []gen.MiddlewareFunc{validator.middleware},
+		BaseRouter: mux,
+		// The last one runs first.
+		Middlewares:      []gen.MiddlewareFunc{validator.middleware, limitCredentialBodies},
 		ErrorHandlerFunc: requestErrorHandler,
 	})
 	mux.HandleFunc(apiPrefix, notFound)
@@ -212,9 +221,11 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 
 		clock: opts.Clock, sessions: opts.Sessions, signIn: opts.PasswordSignIn, links: opts.Links,
 		signIns: opts.SignInMetrics, cookie: cookie, startedCookie: startedCookie,
+		passkeySignIns: opts.Passkeys, signInLog: opts.Logger,
 
 		now: opts.Clock, users: opts.Users, account: opts.Account, deletion: opts.AccountDeletion,
 		export: opts.Export, settings: opts.Settings, ownSession: cookie, authenticators: opts.Authenticators,
+		passkeys: opts.Passkeys, accountLog: opts.Logger,
 
 		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links,
 	}
@@ -261,6 +272,7 @@ func missingDependency(opts Options) string {
 		{"export builder", opts.Export == nil},
 		{"settings service", opts.Settings == nil},
 		{"authenticator service", opts.Authenticators == nil},
+		{"passkey service", opts.Passkeys == nil},
 	}
 
 	for _, dependency := range dependencies {

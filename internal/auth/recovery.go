@@ -34,7 +34,7 @@ func (a *Authenticators) RenewRecoveryCodes(
 	var codes []string
 
 	err := a.db.InTx(ctx, func(tx store.Tx) error {
-		if err := lockRecentSession(ctx, tx, userID, sessionID, a.clock.Now()); err != nil {
+		if err := LockRecentSession(ctx, tx, userID, sessionID, a.clock.Now()); err != nil {
 			return err
 		}
 

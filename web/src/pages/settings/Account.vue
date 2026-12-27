@@ -146,7 +146,7 @@ async function changePassword() {
 function holdsPassword(id: string | undefined) {
   const user = session.user.value
   if (user && user.id === id) {
-    session.update({ ...user, has_password: true })
+    session.update({ ...user, has_password: true, can_sign_in_again: true })
   }
 }
 

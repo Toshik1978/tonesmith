@@ -37,6 +37,16 @@ type OneTimeLink struct {
 	RevokedAt *time.Time
 }
 
+type Passkey struct {
+	ID           uuid.UUID
+	UserID       uuid.UUID
+	CredentialID []byte
+	Credential   []byte
+	Name         string
+	CreatedAt    time.Time
+	LastUsedAt   *time.Time
+}
+
 type Session struct {
 	ID                uuid.UUID
 	TokenHash         []byte

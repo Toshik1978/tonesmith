@@ -169,6 +169,10 @@ paths:
       operationId: startPasskeySignIn
       summary: Start a sign-in with a passkey
       security: []
+      description: >
+        Asks for no email address. 409 passkeys_unavailable when the instance has no domain name, 429 throttled while
+        the client's address has as many sign-ins in progress as it may. A request that carries a session is served as
+        any other, as for the password.
       parameters:
         - { $ref: "#/components/parameters/ExpectedUser" }
       responses:
@@ -188,7 +192,10 @@ paths:
       summary: Finish a sign-in with a passkey
       security: []
       description: >
-        Every failure is 401 passkey_refused.
+        Every answer of a device that is refused is 401 passkey_refused; the cause is in the log of the service only.
+        409 passkeys_unavailable when the instance has no domain name. A request that carries a session is served as
+        any other, as for the password: the browser gets the new session in its place. The body is at most 64 KiB
+        (413 request_too_large).
       parameters:
         - { $ref: "#/components/parameters/ExpectedUser" }
       requestBody:
@@ -460,7 +467,9 @@ paths:
       operationId: addPasskey
       summary: Add the passkey that the device made
       description: >
-        409 passkey_exists for one that is in use already; an answer that does not hold is 422 passkey_refused.
+        409 passkey_exists for one that is in use already; an answer that does not hold is 422 passkey_refused. 403
+        reconfirmation_required when the sign-in of the session is no longer recent, 409 limit_reached and
+        passkeys_unavailable as for the start. The body is at most 64 KiB (413 request_too_large).
       parameters:
         - { $ref: "#/components/parameters/ExpectedUser" }
       requestBody:
@@ -475,6 +484,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Passkey" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Problem" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
@@ -1596,7 +1606,8 @@ components:
           description: Typed per the setting's declaration; null brings its default back
     AdminUser:
       type: object
-      required: [id, email, display_name, status, is_admin, has_authenticator, created_at, reset_link_expires_at]
+      required: [id, email, display_name, status, is_admin, has_authenticator, sign_in_methods, created_at,
+        reset_link_expires_at]
       description: Account metadata only.
       properties:
         id: { type: string, format: uuid }
@@ -1605,6 +1616,12 @@ components:
         status: { type: string, enum: [active, disabled] }
         is_admin: { type: boolean }
         has_authenticator: { type: boolean }
+        sign_in_methods:
+          type: array
+          description: >
+            The ways the user can sign in: password while password sign-in is on and they have one, passkey while they
+            have at least one. Never the names of passkeys.
+          items: { type: string, enum: [password, passkey] }
         created_at: { type: string, format: date-time }
         last_sign_in_at: { type: string, format: date-time, nullable: true }
         reset_link_expires_at:

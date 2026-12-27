@@ -42,6 +42,7 @@ func TestSignInMetricsCountSignInsByMethodAndOutcome(t *testing.T) {
 	signIns.Count(observability.SignInMethodPassword, observability.SignInSucceeded)
 	signIns.Count(observability.SignInMethodPassword, observability.SignInCodeRequired)
 	signIns.Count(observability.SignInMethodCode, observability.SignInInvalidCredentials)
+	signIns.Count(observability.SignInMethodPasskey, observability.SignInSucceeded)
 
 	// Every outcome is exported from the start, so a rate over it never starts from a missing series.
 	want := map[string]float64{
@@ -56,6 +57,10 @@ func TestSignInMetricsCountSignInsByMethodAndOutcome(t *testing.T) {
 		"code/throttled":               0,
 		"code/error":                   0,
 		"code/refused":                 0,
+		"passkey/success":              1,
+		"passkey/invalid_credentials":  0,
+		"passkey/throttled":            0,
+		"passkey/error":                0,
 	}
 
 	got := signInSeries(t, registry)

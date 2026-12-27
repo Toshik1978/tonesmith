@@ -13,13 +13,14 @@ import (
 	"uuid"
 
 	"github.com/authelia/otp/totp"
-	"github.com/jackc/pgx/v5"
+	"github.com/descope/virtualwebauthn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Toshik1978/tonesmith/internal/accounts"
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/config"
+	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/secrets"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
@@ -40,6 +41,9 @@ func (f *fixture) userAdmin() *accounts.UserAdmin {
 		DB:     store.NewDB(f.pool),
 		Admins: accounts.NewAdmins([]string{adminEmail, opsEmail}),
 		Clock:  f.clock,
+		Settings: settings.NewService(settings.Config{
+			DB: store.NewDB(f.pool), Registry: settings.Default(), Clock: f.clock,
+		}),
 		// Removing an authenticator app reads no key, so these settings need none to encrypt with.
 		Authenticators: auth.NewAuthenticators(auth.AuthenticatorsConfig{
 			DB: store.NewDB(f.pool),
@@ -1083,6 +1087,11 @@ func ownChanges() map[string]accountChange {
 				return err
 			}
 		}, refused: auth.ErrInvalidCredentials},
+		"signing in with a passkey": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			return a.passkeySignIn(t, a.f.passkeys(t))
+		}, refused: passkey.ErrRefused},
 		"finishing a sign-in with a code": {prepare: func(t *testing.T, a raceAccount) func() error {
 			t.Helper()
 
@@ -1148,6 +1157,48 @@ func ownChanges() map[string]accountChange {
 				return err //nolint:wrapcheck // compared by the test as it is
 			}
 		}, refused: auth.ErrNoSession},
+		"removing its password": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			a.addPasskey(t)
+			authenticators, _ := a.setUpAuthenticator(t)
+
+			return func() error { return authenticators.RemovePassword(ctx, a.user, a.session, issuerClient()) }
+		}, refused: auth.ErrNoSession},
+		"starting to add a passkey": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			passkeys := a.f.passkeys(t)
+
+			return func() error {
+				_, err := passkeys.Start(ctx, a.user, a.session)
+
+				return err //nolint:wrapcheck // compared by the test as it is
+			}
+		}, refused: auth.ErrNoSession},
+		"adding a passkey": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			return a.passkeyAddition(t, a.f.passkeys(t))
+		}, refused: auth.ErrNoSession},
+		"renaming a passkey": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			passkeys, id := a.f.passkeys(t), a.addPasskey(t)
+
+			return func() error {
+				_, err := passkeys.Rename(ctx, a.user, id, "Phone")
+
+				return err //nolint:wrapcheck // compared by the test as it is
+			}
+		}, refused: auth.ErrNoSession},
+		"removing a passkey": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			passkeys, id := a.f.passkeys(t), a.addPasskey(t)
+
+			return func() error { return passkeys.Remove(ctx, a.user, a.session, id, issuerClient()) }
+		}, refused: auth.ErrNoSession},
 		"removing its authenticator app": {prepare: func(t *testing.T, a raceAccount) func() error {
 			t.Helper()
 
@@ -1209,6 +1260,115 @@ func (a raceAccount) startAuthenticator(t *testing.T, authenticators *auth.Authe
 	}
 
 	return code
+}
+
+// passkeys returns the service of the passkeys on the database and clock of f.
+func (f *fixture) passkeys(t *testing.T) *passkey.Passkeys {
+	t.Helper()
+
+	passkeys, err := passkey.New(passkey.Config{
+		DB:       store.NewDB(f.pool),
+		Sessions: f.sessions,
+		Settings: settings.NewService(settings.Config{
+			DB: store.NewDB(f.pool), Registry: settings.Default(), Clock: f.clock,
+		}),
+		PublicURL: "https://tonesmith.example.com", Clock: f.clock, Random: f.random,
+	})
+	if err != nil {
+		t.Fatalf("passkey.New: %v", err)
+	}
+
+	return passkeys
+}
+
+// passkeyAddition starts to add a passkey to the account and returns what finishes it with the answer of a device.
+func (a raceAccount) passkeyAddition(t *testing.T, passkeys *passkey.Passkeys) func() error {
+	t.Helper()
+
+	ceremony, err := passkeys.Start(t.Context(), a.user, a.session)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	options, err := virtualwebauthn.ParseAttestationOptions(string(ceremony.Options))
+	if err != nil {
+		t.Fatalf("ParseAttestationOptions: %v", err)
+	}
+
+	answer := virtualwebauthn.CreateAttestationResponse(
+		virtualwebauthn.RelyingParty{ID: "tonesmith.example.com", Origin: "https://tonesmith.example.com"},
+		virtualwebauthn.NewAuthenticator(), virtualwebauthn.NewCredential(virtualwebauthn.KeyTypeEC2), *options,
+	)
+
+	return func() error {
+		_, err := passkeys.Finish(context.Background(), passkey.FinishInput{
+			UserID: a.user, SessionID: a.session, CeremonyID: ceremony.ID, Credential: []byte(answer),
+			Name: "Laptop", Client: issuerClient(),
+		})
+
+		return err //nolint:wrapcheck // compared by the test as it is
+	}
+}
+
+// passkeySignIn gives the account a passkey, starts a sign-in with it and returns what finishes it.
+func (a raceAccount) passkeySignIn(t *testing.T, passkeys *passkey.Passkeys) func() error {
+	t.Helper()
+
+	rp := virtualwebauthn.RelyingParty{ID: "tonesmith.example.com", Origin: "https://tonesmith.example.com"}
+	authenticator := virtualwebauthn.NewAuthenticatorWithOptions(
+		virtualwebauthn.AuthenticatorOptions{UserHandle: a.user[:]},
+	)
+	credential := virtualwebauthn.NewCredential(virtualwebauthn.KeyTypeEC2)
+
+	addition, err := passkeys.Start(t.Context(), a.user, a.session)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	creation, err := virtualwebauthn.ParseAttestationOptions(string(addition.Options))
+	if err != nil {
+		t.Fatalf("ParseAttestationOptions: %v", err)
+	}
+
+	_, err = passkeys.Finish(t.Context(), passkey.FinishInput{
+		UserID: a.user, SessionID: a.session, CeremonyID: addition.ID, Name: "Laptop", Client: issuerClient(),
+		Credential: []byte(virtualwebauthn.CreateAttestationResponse(rp, authenticator, credential, *creation)),
+	})
+	if err != nil {
+		t.Fatalf("Finish: %v", err)
+	}
+
+	ceremony, err := passkeys.StartSignIn(t.Context(), issuerClient())
+	if err != nil {
+		t.Fatalf("StartSignIn: %v", err)
+	}
+
+	assertion, err := virtualwebauthn.ParseAssertionOptions(string(ceremony.Options))
+	if err != nil {
+		t.Fatalf("ParseAssertionOptions: %v", err)
+	}
+
+	answer := virtualwebauthn.CreateAssertionResponse(rp, authenticator, credential, *assertion)
+
+	return func() error {
+		result, err := passkeys.FinishSignIn(context.Background(), passkey.SignInInput{
+			CeremonyID: ceremony.ID, Credential: []byte(answer), Client: issuerClient(),
+		})
+		registerIfAny(t, result.Token)
+
+		return err //nolint:wrapcheck // compared by the test as it is
+	}
+}
+
+// addPasskey gives the account a passkey, another way to sign in than its password, and returns its ID.
+func (a raceAccount) addPasskey(t *testing.T) uuid.UUID {
+	t.Helper()
+
+	id := uuid.NewV7()
+	a.f.exec(t, `INSERT INTO passkeys (id, user_id, credential_id, credential, name, created_at)
+		VALUES ($1, $2, $3, '{}', 'Laptop', $4)`, id, a.user, id[:], a.f.clock.Now())
+
+	return id
 }
 
 // setUpAuthenticator gives the account a confirmed authenticator app and returns the service of it and the recovery
@@ -1503,6 +1663,8 @@ func TestWhatAUserDoesWhileTheirAccountIsDeletedFinishes(t *testing.T) {
 	}
 }
 
+const removingThePassword = "removing the password"
+
 // After the account come its sessions, then its links and credentials: whoever waits for the sessions holds none of
 // those yet.
 func TestAChangeOfAnAccountLocksItsSessionsBeforeItsLinks(t *testing.T) {
@@ -1535,6 +1697,31 @@ func TestAChangeOfAnAccountLocksItsSessionsBeforeItsLinks(t *testing.T) {
 				return err //nolint:wrapcheck // reported by the test as it is
 			}
 		},
+		removingThePassword: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			a.addPasskey(t)
+			authenticators, _ := a.setUpAuthenticator(t)
+			a.f.session(t, a.user) // another session, for the removal to end
+
+			return func() error {
+				return authenticators.RemovePassword(context.Background(), a.user, a.session, issuerClient())
+			}
+		},
+		"adding a passkey": func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			return a.passkeyAddition(t, a.f.passkeys(t))
+		},
+		"removing a passkey": func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			passkeys, id := a.f.passkeys(t), a.addPasskey(t)
+
+			return func() error {
+				return passkeys.Remove(context.Background(), a.user, a.session, id, issuerClient())
+			}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1549,7 +1736,16 @@ func TestAChangeOfAnAccountLocksItsSessionsBeforeItsLinks(t *testing.T) {
 			}
 			defer func() { _ = holder.Rollback(context.Background()) }()
 
-			_, err = holder.Exec(t.Context(), "SELECT 1 FROM sessions WHERE user_id = $1 FOR UPDATE", a.user)
+			// The removal of the password locks the session it is asked from first, to see how recent its sign-in is,
+			// so
+			// there the others are held.
+			var free uuid.UUID
+			if name == removingThePassword {
+				free = a.session
+			}
+
+			_, err = holder.Exec(t.Context(), "SELECT 1 FROM sessions WHERE user_id = $1 AND id <> $2 FOR UPDATE",
+				a.user, free)
 			if err != nil {
 				t.Fatalf("locking the sessions: %v", err)
 			}
@@ -1560,22 +1756,16 @@ func TestAChangeOfAnAccountLocksItsSessionsBeforeItsLinks(t *testing.T) {
 
 			f.waitForLockWaits(t, 1)
 
-			_, err = f.pool.Exec(
-				t.Context(),
-				"SELECT 1 FROM one_time_links WHERE user_id = $1 FOR UPDATE NOWAIT",
-				a.user,
-			)
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				t.Errorf("the link is locked while the sessions are waited for: %v", err)
-			}
-
-			_, err = f.pool.Exec(
-				t.Context(),
-				"SELECT 1 FROM authenticators WHERE user_id = $1 FOR UPDATE NOWAIT",
-				a.user,
-			)
-			if err != nil {
-				t.Errorf("the authenticator app is locked while the sessions are waited for: %v", err)
+			// None of these is locked yet: NOWAIT fails on a row that is.
+			for what, query := range map[string]string{
+				"the link":              "SELECT 1 FROM one_time_links WHERE user_id = $1 FOR UPDATE NOWAIT",
+				"the authenticator app": "SELECT 1 FROM authenticators WHERE user_id = $1 FOR UPDATE NOWAIT",
+				"the password":          "SELECT 1 FROM password_credentials WHERE user_id = $1 FOR UPDATE NOWAIT",
+				"the passkey":           "SELECT 1 FROM passkeys WHERE user_id = $1 FOR UPDATE NOWAIT",
+			} {
+				if _, err = f.pool.Exec(t.Context(), query, a.user); err != nil {
+					t.Errorf("%s is locked while the sessions are waited for: %v", what, err)
+				}
 			}
 
 			if err = holder.Rollback(t.Context()); err != nil {

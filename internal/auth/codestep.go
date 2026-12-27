@@ -129,7 +129,7 @@ func (s *PasswordSignIn) FinishWithCode(ctx context.Context, input CodeSignInInp
 		return CodeSignInResult{}, err
 	}
 
-	ctx, cancel := settling(ctx)
+	ctx, cancel := Settling(ctx)
 	defer cancel()
 
 	result, err := s.useCode(ctx, started.ID, started.UserID, input, reservation)

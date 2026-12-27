@@ -1,5 +1,6 @@
 // Package export builds the archive of what the service stores about one user, in the format of docs/DATA-EXPORT.md:
-// a ZIP of JSON files with the account, its sessions, the user's settings and the security events by or about them.
+// a ZIP of JSON files with the account, its sessions and passkeys, the user's settings and the security events by or
+// about them.
 //
 // The archive holds nothing that would let anyone act as the user or read what is kept secret: no password hash, no
 // session or link token or the hash of one, and a secret setting only as set or not set. Nor does it hold other
@@ -37,6 +38,7 @@ const (
 	manifestFile       = "manifest.json"
 	accountFile        = "account.json"
 	sessionsFile       = "sessions.json"
+	passkeysFile       = "passkeys.json"
 	settingsFile       = "settings.json"
 	securityEventsFile = "security-events.json"
 )
@@ -146,6 +148,11 @@ func (b *Builder) collect(ctx context.Context, tx store.Tx, req Request, now tim
 		return nil, err
 	}
 
+	passkeys, err := readPasskeys(ctx, queries, req.UserID)
+	if err != nil {
+		return nil, err
+	}
+
 	userSettings, err := b.readSettings(ctx, tx, req.UserID)
 	if err != nil {
 		return nil, err
@@ -159,6 +166,7 @@ func (b *Builder) collect(ctx context.Context, tx store.Tx, req Request, now tim
 	data := []file{
 		{name: accountFile, data: user},
 		{name: sessionsFile, data: sessions},
+		{name: passkeysFile, data: passkeys},
 		{name: settingsFile, data: userSettings},
 		{name: securityEventsFile, data: events},
 	}
@@ -298,6 +306,32 @@ func readSessions(ctx context.Context, queries *dbq.Queries, req Request, now ti
 	}
 
 	return sessions, nil
+}
+
+// passkey is an entry of passkeys.json. The credential of the device, its ID and public key, stays out: it is of use to
+// this service only.
+type passkey struct {
+	ID         uuid.UUID  `json:"id"`
+	Name       string     `json:"name"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+}
+
+// readPasskeys returns the user's passkeys, the first added first.
+func readPasskeys(ctx context.Context, queries *dbq.Queries, userID uuid.UUID) ([]passkey, error) {
+	rows, err := queries.ListPasskeys(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("reading the passkeys: %w", err)
+	}
+
+	passkeys := make([]passkey, len(rows))
+	for i := range rows {
+		passkeys[i] = passkey{
+			ID: rows[i].ID, Name: rows[i].Name, CreatedAt: rows[i].CreatedAt.UTC(), LastUsedAt: utc(rows[i].LastUsedAt),
+		}
+	}
+
+	return passkeys, nil
 }
 
 // setting is an entry of settings.json. The value of a secret is always null.

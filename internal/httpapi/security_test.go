@@ -43,6 +43,9 @@ type accountSecurity struct {
 		AddedAt           time.Time `json:"added_at"`
 		RecoveryCodesLeft int       `json:"recovery_codes_left"`
 	} `json:"authenticator"`
+	Passkeys          []passkeyView `json:"passkeys"`
+	PasskeysAvailable bool          `json:"passkeys_available"`
+	PasswordRemovable bool          `json:"password_removable"`
 }
 
 type codeAccepted struct {
@@ -230,8 +233,9 @@ func TestAWaitingSetupIsNoAuthenticatorApp(t *testing.T) {
 	wantStatus(t, resp, http.StatusOK)
 
 	body, err := io.ReadAll(resp.Body)
-	if err != nil || strings.TrimSpace(string(body)) != `{"authenticator":null}` {
-		t.Errorf("security = %s, %v; want the authenticator null and nothing else", body, err)
+	if err != nil || strings.TrimSpace(string(body)) !=
+		`{"authenticator":null,"passkeys":[],"passkeys_available":true,"password_removable":false}` {
+		t.Errorf("security = %s, %v; want the authenticator null and no passkey", body, err)
 	}
 
 	setup := startSetup(t, a.admin)
@@ -305,6 +309,16 @@ func TestSigningInWithACodeOfTheAppOrARecoveryCode(t *testing.T) {
 	want := map[string]float64{"success": 2, "invalid_credentials": 2}
 	if got := codeSignIns(t, a.h); !maps.Equal(got, want) {
 		t.Errorf("sign-ins with a code counted = %v, want %v", got, want)
+	}
+
+	// A browser that is signed in gets the new session in place of its own.
+	sessions := a.f.count(t, "SELECT count(*) FROM sessions")
+	wantStatus(t, signIn(recovery, adminEmail, goodPassword), http.StatusOK)
+	wantSignedInByCode(t, recovery, finishWithCode(recovery, set.codes[1]),
+		codeAccepted{RecoveryCodeUsed: true, RecoveryCodesLeft: 8})
+
+	if n := a.f.count(t, "SELECT count(*) FROM sessions"); n != sessions {
+		t.Errorf("%d sessions after signing in again, want %d", n, sessions)
 	}
 }
 

@@ -14,6 +14,7 @@ import { ask, reasonOf } from '../composables/pageRequest'
 import { useEnterApp } from '../composables/useEnterApp'
 import { useRetryLoad } from '../composables/useRetryLoad'
 import { useSession } from '../composables/useSession'
+import { useSessionEnded } from '../composables/useSessionEnded'
 import { vUnavailable } from '../directives/unavailable'
 
 type LinkInfo = components['schemas']['LinkInfo']
@@ -21,13 +22,16 @@ type LinkInfo = components['schemas']['LinkInfo']
 // The page is in one of these states: checking the token, the token's link is open, the link is gone (expired, used,
 // unknown or missing), the server could not check it (unchecked), or a user is signed in in this browser (occupied).
 // After a reset, an account with an authenticator app is asked for a code (code); when that sign-in is over (lapsed), the
-// link is used up, so the user signs in from the sign-in page.
-type State = 'checking' | 'open' | 'gone' | 'unchecked' | 'occupied' | 'code' | 'lapsed'
+// link is used up, so the user signs in from the sign-in page. A reset leaves the passkeys of the account, which are
+// shown before the application is (remaining).
+type State =
+  'checking' | 'open' | 'gone' | 'unchecked' | 'occupied' | 'code' | 'lapsed' | 'remaining'
 
 const api = useApi()
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
+const sessionEnded = useSessionEnded()
 
 const state = ref<State>('checking')
 const link = ref<LinkInfo | null>(null)
@@ -64,6 +68,43 @@ const {
 } = useEnterApp(
   () => '/',
   () => headingElement.value,
+  showRemaining,
+)
+
+// The passkeys that a reset has left, null until they are loaded.
+const remaining = ref<components['schemas']['Passkey'][] | null>(null)
+const remainingFailed = ref(false)
+const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+
+// A reset is what a user asks for who fears that somebody else got into the account, and whoever did may have added a
+// passkey, which still signs in. So the user is shown those there are.
+async function showRemaining(): Promise<boolean> {
+  if (!isReset.value || !session.user.value?.has_passkey) {
+    return false
+  }
+
+  state.value = 'remaining'
+  await loadRemaining()
+  await focusAfterAction(() => headingElement.value)
+
+  return true
+}
+
+async function loadRemaining() {
+  remainingFailed.value = false
+  const { data, response } = await ask(() => api.GET('/api/v1/me/security'))
+  if (response?.status === 401) {
+    await sessionEnded()
+
+    return
+  }
+  remaining.value = data?.passkeys ?? null
+  remainingFailed.value = !data
+}
+
+const { retrying: reloading, retry: loadAgain } = useRetryLoad(
+  loadRemaining,
+  () => headingElement.value,
 )
 
 async function check() {
@@ -97,6 +138,8 @@ async function open() {
   displayName.value = password.value = ''
   nameError.value = passwordError.value = formError.value = ''
   accountNotLoaded.value = false
+  remaining.value = null
+  remainingFailed.value = false
   await router.replace({ name: 'link-complete' })
 
   if (token === '') {
@@ -145,6 +188,7 @@ const heading = computed(() => {
     occupied: 'Someone is already signed in',
     code: 'Enter your code',
     lapsed: 'Your password is set',
+    remaining: 'Your password is set',
   }[state.value]
 })
 
@@ -348,6 +392,43 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
       <RouterLink :to="{ name: 'sign-in' }" class="link inline-flex min-h-11 items-center"
         >Go to sign in</RouterLink
       >
+    </template>
+
+    <template v-else-if="state === 'remaining'">
+      <LoadFailure
+        v-if="remainingFailed"
+        message="Your passkeys could not be loaded."
+        :busy="reloading"
+        @retry="loadAgain"
+      />
+      <LoadingMessage v-else-if="!remaining" text="Loading your passkeys…" />
+      <template v-else>
+        <p>
+          These passkeys can still sign in to your account. Remove any that you do not know under
+          Security.
+        </p>
+        <ul role="list" class="flex flex-col gap-2">
+          <li
+            v-for="passkey in remaining"
+            :key="passkey.id"
+            class="rounded-box border border-base-300 p-4"
+          >
+            <p class="font-medium break-words">{{ passkey.name }}</p>
+            <p class="text-sm">
+              Added
+              <time :datetime="passkey.created_at">{{
+                date.format(new Date(passkey.created_at))
+              }}</time>
+            </p>
+          </li>
+        </ul>
+      </template>
+      <RouterLink to="/settings/security" class="link inline-flex min-h-11 items-center"
+        >Go to Security</RouterLink
+      >
+      <button type="button" class="btn btn-primary min-h-11" @click="router.replace('/')">
+        Continue
+      </button>
     </template>
 
     <template v-else-if="state === 'occupied'">

@@ -509,7 +509,9 @@ func TestExportMyDataDownloadsTheUsersOwnArchive(t *testing.T) {
 
 	files := exportFiles(t, member)
 
-	want := []string{"account.json", "manifest.json", "security-events.json", "sessions.json", "settings.json"}
+	want := []string{
+		"account.json", "manifest.json", "passkeys.json", "security-events.json", "sessions.json", "settings.json",
+	}
 	if got := slices.Sorted(maps.Keys(files)); !slices.Equal(got, want) {
 		t.Errorf("the archive holds %v, want %v", got, want)
 	}
@@ -633,6 +635,9 @@ func TestDeleteMyAccountWithoutAPasswordNeedsARecentSignIn(t *testing.T) {
 	wantCookieRemoved(t, recent, resp)
 }
 
+// unknownID names no passkey and no ceremony.
+const unknownID = "019ea4f2-0000-7000-8000-000000000000"
+
 // ownOperations are the operations of one's own account and settings, each with a request it would accept.
 func ownOperations() map[string]struct {
 	method, path, body string
@@ -655,6 +660,14 @@ func ownOperations() map[string]struct {
 		"removeAuthenticator":  {http.MethodDelete, authenticatorPath, ""},
 		"renewRecoveryCodes":   {http.MethodPost, recoveryPath, ""},
 		"deleteMyAccount":      {http.MethodPost, deletePath, `{"confirm":"DELETE","password":"` + goodPassword + `"}`},
+		"removePassword":       {http.MethodDelete, passwordPath, ""},
+		"startPasskey":         {http.MethodPost, passkeyStartPath, ""},
+		"addPasskey": {
+			http.MethodPost, passkeysPath,
+			`{"ceremony_id":"` + unknownID + `","credential":{},"name":"Laptop"}`,
+		},
+		"renamePasskey": {http.MethodPatch, passkeysPath + "/" + unknownID, `{"name":"Laptop"}`},
+		"removePasskey": {http.MethodDelete, passkeysPath + "/" + unknownID, ""},
 	}
 }
 
@@ -736,6 +749,10 @@ func TestADatabaseFailureIsNotTakenForAnAnswer(t *testing.T) {
 		"exportMyData":     "security_events",
 		"deleteMyAccount":  "security_events",
 		"updateMe":         "password_credentials",
+		"removePassword":   "password_credentials",
+		"startPasskey":     "passkeys",
+		"renamePasskey":    "passkeys",
+		"removePasskey":    "passkeys",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

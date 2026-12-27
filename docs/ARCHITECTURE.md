@@ -169,7 +169,7 @@ another name for an icon.
 | `cmd/tonesmith` | The command line: `serve`, `migrate`, `healthcheck`, `version`, `admin setup-link`, `admin reset-link` and `admin remove-authenticator`. |
 | `internal/accounts` | The accounts, who is an administrator, and the one-time links that create or recover them: the setup link of an administrator, invites, and reset links; what administrators do to accounts, the removal of a lost authenticator app among them; what users change about their account: its name, and its deletion. |
 | `internal/app` | The wiring: starts and stops the parts of the service. |
-| `internal/auth` | The rules for new passwords; the hashing and checking of passwords, only so many at once; server-side sessions, their cookie and signing out; the throttling of failed sign-ins; signing in with a password; what users do to their own account: changing the password, listing and ending their sessions, and confirming who they are before a sensitive action; authenticator apps, their codes and recovery codes; the step of the code that follows a right password or a reset link of an account with such an app. |
+| `internal/auth` | The rules for new passwords; the hashing and checking of passwords, only so many at once; server-side sessions, their cookie and signing out; the throttling of failed sign-ins; signing in with a password; what users do to their own account: changing the password, listing and ending their sessions, and confirming who they are before a sensitive action; authenticator apps, their codes and recovery codes; what counts as a way to sign in, and removing the password while another remains; the step of the code that follows a right password or a reset link of an account with such an app. |
 | `internal/buildinfo` | The version, commit and time of the build. |
 | `internal/clock` | Time and randomness, with fakes for the tests. |
 | `internal/config` | The settings from the environment. |
@@ -177,7 +177,9 @@ another name for an icon.
 | `internal/httpapi` | The handlers of the API, the middleware and the delivery of the web app. |
 | `internal/jobs` | The runner of background jobs, on the River queue in PostgreSQL, its jobs and its metrics. |
 | `internal/keyset` | The cursors of the lists that are read page by page. |
+| `internal/names` | The rule for a name that a person types, such as a display name or the name of a passkey. |
 | `internal/observability` | Logs, correlation IDs and metrics. |
+| `internal/passkey` | The passkeys of the users: adding, listing, renaming and removing them, and signing in with one. |
 | `internal/secrets` | Encryption of secret values with the configured keys, and the check of the keys at start. |
 | `internal/securitylog` | Records the security events, in the transaction of the change they describe. |
 | `internal/settings` | Declares the settings of the instance and of users, checks their values, and stores them. |

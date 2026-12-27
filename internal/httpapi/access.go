@@ -34,10 +34,13 @@ var operationAccess = map[string]access{
 
 	// Signing in, and the one-time link that creates an account.
 	"GetSignInOptions": accessPublic,
-	"SignIn":           accessPublic,
-	// The second step names its sign-in by a cookie of its own; a session plays no part in it.
-	"FinishSignInWithCode": accessPublic,
-	"InspectLink":          accessPublic,
+	"InspectLink":      accessPublic,
+	// Whatever session the browser has, a sign-in ends it for the new one, so these need to see it; they take the
+	// expected user, which is compared with that session.
+	"SignIn":               accessAnyone,
+	"FinishSignInWithCode": accessAnyone,
+	"StartPasskeySignIn":   accessAnyone,
+	"FinishPasskeySignIn":  accessAnyone,
 	// A signed-in browser gets a 409, so this one needs to see the session.
 	"CompleteLink": accessAnyone,
 	"SignOut":      accessUser,
@@ -60,6 +63,13 @@ var operationAccess = map[string]access{
 	"ConfirmAuthenticator": accessUser,
 	"RemoveAuthenticator":  accessUser,
 	"RenewRecoveryCodes":   accessUser,
+
+	// The signed-in user's passkeys, and the removal of the password in favour of another way to sign in.
+	"StartPasskey":   accessUser,
+	"AddPasskey":     accessUser,
+	"RenamePasskey":  accessUser,
+	"RemovePasskey":  accessUser,
+	"RemovePassword": accessUser,
 
 	// Users, invites and reset links.
 	"AdminListUsers":       accessAdmin,

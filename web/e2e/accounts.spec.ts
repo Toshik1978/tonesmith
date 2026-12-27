@@ -26,7 +26,7 @@ const heading = (of: Page, text: string) => of.getByRole('heading', { name: text
 async function signIn(of: Page, email: string, secret: string) {
   await of.getByLabel('Email').fill(email)
   await of.getByLabel('Password').fill(secret)
-  await of.getByRole('button', { name: 'Sign in' }).click()
+  await of.getByRole('button', { name: 'Sign in', exact: true }).click()
 }
 
 async function signOut(of: Page, user = name) {
@@ -486,6 +486,7 @@ test.describe('a user and their own account', () => {
     const documented = [
       'account.json',
       'manifest.json',
+      'passkeys.json',
       'security-events.json',
       'sessions.json',
       'settings.json',

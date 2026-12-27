@@ -90,7 +90,7 @@ async function showRefusal(answer: PageAnswer<unknown>) {
     // A password was set since the page loaded, as in another tab: the server asks for it, so the field is shown.
     const user = session.user.value
     if (fields.password && user && !user.has_password) {
-      session.update({ ...user, has_password: true })
+      session.update({ ...user, has_password: true, can_sign_in_again: true })
     }
     passwordError.value = fields.password ?? ''
     confirmError.value = fields.confirm ?? ''

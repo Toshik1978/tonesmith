@@ -194,6 +194,8 @@ rather than writing the markup again.
 | `CodeStep` | The second step of a sign-in to an account with an authenticator app, on the sign-in and link pages. | `note` (what happened before); events `done`, `expired(reason)`. |
 | `RecentSignInHint` | Says before a change that it needs a recent sign-in, and to a user who could not sign in again not to sign out for it. | `action`. |
 | `security/AuthenticatorSection` | The part of the Security page for the authenticator app. | `authenticator`, `reload`. |
+| `security/PasskeysSection` | The part of the Security page for the passkeys. | `passkeys`, `available`, `reload`. |
+| `security/PasswordRemoval` | The part of the Security page that removes the password. | `removable`, `available`, `reload`. |
 | `security/RecoveryCodes` | Recovery codes that the server has just made: see [Secrets shown once](#secrets-shown-once). | `codes`; event `saved`. |
 | `SignInAgain` | The answer to a change that was refused because the sign-in is too old: what to do, and for a user who could sign in again the button that signs out and returns. | `action`, `next`; event `signedOut`. |
 | `ThemePicker` | The System, Light and Dark radios. In the menu only. | None. |
@@ -412,6 +414,7 @@ a button needs an `aria-label`.
 | The server is throttling or busy | The codes `throttled` and `busy` get a sentence that says when to try again, from the `Retry-After` header (`composables/pageRequest.ts`). |
 | A page has just signed the user in | `composables/useEnterApp.ts` goes on to the application. When who is signed in cannot be read, the page says so and offers Try again. |
 | A change is refused with `reconfirmation_required` | `SignInAgain` stands where the change was asked for. |
+| The browser asks the device for something, such as a passkey | A `role="status"` says "Waiting for your device…", and the controls are unavailable. A dialog that the user closes is no failure: nothing is said. Leaving the page closes it (`AbortSignal`, `api/passkeys.ts`). Nothing is asked of a device before the user presses the button. |
 | The user is about to be signed out | The server is asked right before whether they could sign in again (`composables/useSignInAgain.ts`), and "not known" counts as "could not". Whoever could not is told so: they are not offered a sign-out to sign in again, and are warned before one they ask for. |
 | A request of the signed-in user is answered `401` | The page calls `useSessionEnded()` (`composables/useSessionEnded.ts`), which says that the session ended and leads to the sign-in page, to return afterwards. It does nothing when the same user is signed in again by then. |
 | The answer to a form comes after the user left the page, or closed its dialog | A refusal is a toast that says what did not work, then why (`composables/useGoneRefusal.ts`); a success is a toast already. |

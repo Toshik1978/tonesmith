@@ -181,15 +181,15 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: Add a passkey, sign out, sign in with it, remove the password, sign in with the passkey again
 
-- [ ] T047 [US5] The rule on usable ways to sign in in `internal/auth/methods.go` and removing the password in `internal/auth/removepassword.go`
+- [x] T047 [US5] The rule on usable ways to sign in in `internal/auth/methods.go` and removing the password in `internal/auth/removepassword.go`
   - FR-024, FR-025; data-model.md "Ways to sign in".
-- [ ] T048 [US5] Adding, listing, renaming and removing passkeys in `internal/passkey/passkeys.go` with `internal/store/queries/passkeys.sql`
+- [x] T048 [US5] Adding, listing, renaming and removing passkeys in `internal/passkey/passkeys.go` with `internal/store/queries/passkeys.sql`
   - FR-022; `passkeys.credential_id`, `passkeys.name`, `passkey_ceremonies.intent`, `passkey_ceremonies.session_id` and `passkey_ceremonies.expires_at` of data-model.md; unavailable without a host name.
-- [ ] T049 [US5] Signing in with a passkey in `internal/passkey/signin.go`
+- [x] T049 [US5] Signing in with a passkey in `internal/passkey/signin.go`
   - FR-023; `passkey_ceremonies.source` of data-model.md limits the open ceremonies of a client.
-- [ ] T050 [US5] Operations of passkeys and `removePassword` in `internal/httpapi/passkeys.go` and `me.go`; `passkeys.json` in `internal/export/export.go`
-- [ ] T051 [US5] Passkeys in the web app: `web/src/api/passkeys.ts`, the button of `web/src/pages/SignIn.vue`, `web/src/components/security/PasskeysSection.vue` and `PasswordRemoval.vue`, and the remaining passkeys after a reset in `web/src/pages/LinkComplete.vue`
-- [ ] T052 [US5] End-to-end tests with the browser's virtual authenticator in `web/e2e/security.spec.ts`; "Passkeys and removing the password" in `docs/AUTHENTICATION.md`
+- [x] T050 [US5] Operations of passkeys and `removePassword` in `internal/httpapi/passkeys.go` and `me.go`; `passkeys.json` in `internal/export/export.go`
+- [x] T051 [US5] Passkeys in the web app: `web/src/api/passkeys.ts`, the button of `web/src/pages/SignIn.vue`, `web/src/components/security/PasskeysSection.vue` and `PasswordRemoval.vue`, and the remaining passkeys after a reset in `web/src/pages/LinkComplete.vue`
+- [x] T052 [US5] End-to-end tests with the browser's virtual authenticator in `web/e2e/security.spec.ts`; "Passkeys and removing the password" in `docs/AUTHENTICATION.md`
 
 **Checkpoint**: An account can live without a password.
 

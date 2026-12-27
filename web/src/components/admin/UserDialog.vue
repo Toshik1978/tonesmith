@@ -54,6 +54,18 @@ function formatted(value: string) {
   return dateTime.format(new Date(value))
 }
 
+const methodNames: Record<AdminUser['sign_in_methods'][number], string> = {
+  password: 'password',
+  passkey: 'passkey',
+}
+
+// waysOf says in words how the account can sign in.
+function waysOf(account: AdminUser) {
+  const names = account.sign_in_methods.map((method) => methodNames[method]).join(', ')
+
+  return names ? names[0]!.toUpperCase() + names.slice(1) : 'None'
+}
+
 // The server refuses to disable or delete the account of whoever asks.
 const isOwn = computed(() => user !== undefined && user.id === session.user.value?.id)
 
@@ -312,6 +324,8 @@ async function confirmed(account: AdminUser) {
         <dd>{{ user.is_admin ? 'Administrator' : 'User' }}</dd>
         <dt class="font-medium">Status</dt>
         <dd>{{ user.status === 'active' ? 'Active' : 'Disabled' }}</dd>
+        <dt class="font-medium">Ways to sign in</dt>
+        <dd>{{ waysOf(user) }}</dd>
         <dt class="font-medium">Authenticator app</dt>
         <dd>{{ user.has_authenticator ? 'Set up' : 'Not set up' }}</dd>
         <template v-if="user.reset_link_expires_at">

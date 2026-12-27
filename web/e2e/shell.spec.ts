@@ -180,6 +180,7 @@ for (const width of [360, 1280]) {
       status: 'disabled',
       is_admin: false,
       has_authenticator: true,
+      sign_in_methods: ['password', 'passkey'],
       created_at: '2026-01-02T03:04:05Z',
       last_sign_in_at: '2026-01-03T03:04:05Z',
       reset_link_expires_at: expires,
@@ -260,7 +261,7 @@ test.describe('signed out', () => {
 
       await page.getByLabel('Email').fill('nobody@example.com')
       await page.getByLabel('Password').fill('not the right passphrase')
-      await page.getByRole('button', { name: 'Sign in' }).click()
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
       await expect(page.getByRole('alert')).toHaveText('The email or password is not correct.')
       await expectToFit(page, width, fieldsAndButtons(page))
       await expectNoViolations(page)
@@ -324,7 +325,7 @@ test.describe('signed out', () => {
 
     await page.getByLabel('Email').fill(administrators().shared)
     await page.getByLabel('Password').fill(adminPassword)
-    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
     await expect(page.getByRole('heading', { name: 'Nothing here yet' })).toBeVisible()
     await expect(page).toHaveURL(`${publicURL}/?from=bookmark#top`)

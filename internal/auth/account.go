@@ -292,7 +292,7 @@ func (a *Account) verify(
 	}
 
 	// The attempt is decided, so a client that hangs up must not keep it from being recorded or settled.
-	ctx, cancel := settling(ctx)
+	ctx, cancel := Settling(ctx)
 	defer cancel()
 
 	if !ok {
@@ -347,12 +347,12 @@ func (a *Account) settleRightPasswordIn(
 // admit counts an attempt on the current password of userID and returns the reservation that settles it, or records
 // and returns its refusal as a [*ThrottledError].
 func (a *Account) admit(ctx context.Context, userID uuid.UUID, email string, client ClientInfo) (Reservation, error) {
-	ctx, cancel := settling(ctx)
+	ctx, cancel := Settling(ctx)
 	defer cancel()
 
 	reservation, err := a.throttle.Reserve(ctx, signInBuckets(email, client.IP)...)
 	if throttled, ok := errors.AsType[*ThrottledError](err); ok {
-		err = recordOnce(ctx, a.db, throttled.blocks, func(tx store.Tx) error {
+		err = recordOnce(ctx, a.db, refusalPeriods{ends: throttled.blocks}, func(tx store.Tx) error {
 			return recordFailure(ctx, tx, a.clock, securitylog.Event{TargetUserID: userID, IP: client.IP},
 				reasonThrottled)
 		})
@@ -375,16 +375,7 @@ func (a *Account) admit(ctx context.Context, userID uuid.UUID, email string, cli
 func (a *Account) hashNew(ctx context.Context, input ChangePasswordInput, first bool) (string, error) {
 	if first {
 		err := a.db.InTx(ctx, func(tx store.Tx) error {
-			if _, err := lockUser(ctx, tx, input.UserID); err != nil {
-				return err
-			}
-
-			authenticatedAt, err := lockSession(ctx, tx, input.UserID, input.SessionID)
-			if err != nil {
-				return err
-			}
-
-			return requireRecent(authenticatedAt, a.clock.Now())
+			return LockRecentSession(ctx, tx, input.UserID, input.SessionID, a.clock.Now())
 		})
 		if err != nil {
 			return "", fmt.Errorf("asking for a recent sign-in: %w", err)
@@ -518,10 +509,11 @@ func lockSession(ctx context.Context, tx store.Tx, userID, id uuid.UUID) (time.T
 	return authenticatedAt, nil
 }
 
-// lockRecentSession locks userID and then their session id in tx for a change of what signs them in: the user must be
+// LockRecentSession locks userID and then their session id in tx for a change of what signs them in: the user must be
 // active and the session theirs ([ErrNoSession] otherwise), and they must have signed in within
-// [ReconfirmationWindow] before now ([ErrReconfirmationRequired] otherwise).
-func lockRecentSession(ctx context.Context, tx store.Tx, userID, id uuid.UUID, now time.Time) error {
+// [ReconfirmationWindow] before now ([ErrReconfirmationRequired] otherwise). Both stay locked until tx ends, so changes
+// of one user's ways to sign in run one after another and the session cannot end before the change is stored.
+func LockRecentSession(ctx context.Context, tx store.Tx, userID, id uuid.UUID, now time.Time) error {
 	status, err := lockUser(ctx, tx, userID)
 	if err != nil {
 		return err

@@ -25,7 +25,7 @@ const session = useSession()
 const sessionEnded = useSessionEnded()
 const toasts = useToasts()
 const toldElsewhere = useGoneRefusal()
-const { canSignInAgain, check, reason, help } = useSignInAgain()
+const { canSignInAgain, check, reason, help, passkey } = useSignInAgain()
 
 const heading = ref<HTMLElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
@@ -64,12 +64,17 @@ onBeforeUnmount(() => {
   left = true
 })
 
-// An account with an authenticator app is asked for a code after the password, which whoever signs out has to have.
-const secondStep = computed(() =>
-  session.user.value?.has_authenticator
-    ? ', with a code of your authenticator app or a recovery code'
-    : '',
-)
+// An account with an authenticator app is asked for a code after the password, which whoever signs out has to have. A
+// passkey asks for none.
+const secondStep = computed(() => {
+  if (!session.user.value?.has_authenticator) {
+    return ''
+  }
+
+  const code = 'a code of your authenticator app or a recovery code'
+
+  return passkey.value ? `, with a passkey, or with your password and ${code}` : `, with ${code}`
+})
 
 // The question says when the user could not sign in again. They may sign out all the same: a session on a shared
 // computer must be endable.

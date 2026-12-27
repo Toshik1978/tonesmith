@@ -28,14 +28,20 @@ const route = useRoute()
 const router = useRouter()
 const session = useSession()
 const sessionEnded = useSessionEnded()
-const { canSignInAgain, check, reason, help } = useSignInAgain()
+const { canSignInAgain, check, reason, help, passkey } = useSignInAgain()
 
-// An account with an authenticator app is asked for a code after the password, which whoever signs out has to have.
-const secondStep = computed(() =>
-  session.user.value?.has_authenticator
-    ? ' and a code of your authenticator app or a recovery code'
-    : '',
-)
+// The ways in of the user. An account with an authenticator app is asked for a code after the password, which whoever
+// signs out has to have; a passkey asks for none.
+const ways = computed(() => {
+  const password = session.user.value?.has_authenticator
+    ? 'your password and a code of your authenticator app or a recovery code'
+    : 'your password'
+  if (!passkey.value) {
+    return password
+  }
+
+  return session.user.value?.has_password ? `your passkey, or with ${password}` : 'your passkey'
+})
 
 const checked = ref(false)
 const leaving = ref(false)
@@ -108,8 +114,8 @@ async function signOutToReturn() {
     <!-- The alert holds the message only, so that it is announced without the button. -->
     <div ref="message" role="alert" tabindex="-1">
       <p v-if="canSignInAgain">
-        {{ action }} needs a recent sign-in. Sign in again with your password{{ secondStep }}, and
-        then {{ next }} within 5 minutes.
+        {{ action }} needs a recent sign-in. Sign in again with {{ ways }}, and then {{ next }}
+        within 5 minutes.
       </p>
       <p v-else>
         {{ action }} needs a recent sign-in, but {{ reason }}. Stay signed in and {{ help }}.

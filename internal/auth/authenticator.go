@@ -94,7 +94,7 @@ func (a *Authenticators) Start(ctx context.Context, userID, sessionID uuid.UUID)
 	err := a.db.InTx(ctx, func(tx store.Tx) error {
 		now := a.clock.Now()
 
-		if err := lockRecentSession(ctx, tx, userID, sessionID, now); err != nil {
+		if err := LockRecentSession(ctx, tx, userID, sessionID, now); err != nil {
 			return err
 		}
 
@@ -158,7 +158,7 @@ func (a *Authenticators) Confirm(
 	err := a.db.InTx(ctx, func(tx store.Tx) error {
 		now := a.clock.Now()
 
-		if err := lockRecentSession(ctx, tx, userID, sessionID, now); err != nil {
+		if err := LockRecentSession(ctx, tx, userID, sessionID, now); err != nil {
 			return err
 		}
 
@@ -201,7 +201,7 @@ func (a *Authenticators) Confirm(
 // without a recent sign-in.
 func (a *Authenticators) Remove(ctx context.Context, userID, sessionID uuid.UUID, client ClientInfo) error {
 	err := a.db.InTx(ctx, func(tx store.Tx) error {
-		if err := lockRecentSession(ctx, tx, userID, sessionID, a.clock.Now()); err != nil {
+		if err := LockRecentSession(ctx, tx, userID, sessionID, a.clock.Now()); err != nil {
 			return err
 		}
 

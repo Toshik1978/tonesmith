@@ -12,6 +12,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
+	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 )
@@ -37,7 +38,19 @@ type Account struct {
 	ResetLinkExpiresAt *time.Time
 	// HasAuthenticator reports whether an authenticator app is set up; a setup that waits is none.
 	HasAuthenticator bool
+	// SignInMethods are the ways the user can sign in now, by the definition of [auth.CanSignIn]; empty, not nil, when
+	// there is none.
+	SignInMethods []SignInMethod
 }
+
+// SignInMethod is a way of signing in.
+type SignInMethod string
+
+// The ways of signing in.
+const (
+	SignInMethodPassword SignInMethod = "password"
+	SignInMethodPasskey  SignInMethod = "passkey"
+)
 
 // UserAdminConfig holds what a [UserAdmin] service needs.
 type UserAdminConfig struct {
@@ -47,6 +60,8 @@ type UserAdminConfig struct {
 	Admins Admins
 	// Authenticators removes the authenticator apps.
 	Authenticators *auth.Authenticators
+	// Settings tells whether password sign-in is on, for [UserAdmin.List].
+	Settings *settings.Service
 	// Clock times the security events.
 	Clock clock.Clock
 }
@@ -60,17 +75,25 @@ type UserAdmin struct {
 	db             *store.DB
 	admins         Admins
 	authenticators *auth.Authenticators
+	settings       *settings.Service
 	clock          clock.Clock
 }
 
 // NewUserAdmin returns a UserAdmin service built from cfg.
 func NewUserAdmin(cfg UserAdminConfig) *UserAdmin {
-	return &UserAdmin{db: cfg.DB, admins: cfg.Admins, authenticators: cfg.Authenticators, clock: cfg.Clock}
+	return &UserAdmin{
+		db: cfg.DB, admins: cfg.Admins, authenticators: cfg.Authenticators, settings: cfg.Settings, clock: cfg.Clock,
+	}
 }
 
 // List returns every account, disabled ones included, oldest first.
 func (a *UserAdmin) List(ctx context.Context) ([]Account, error) {
-	rows, err := dbq.New(a.db).ListUsers(ctx, a.clock.Now())
+	passwordsCount, err := a.settings.Boolean(ctx, settings.ScopeInstance, uuid.Nil(), settings.PasswordSignInKey)
+	if err != nil {
+		return nil, fmt.Errorf("reading whether password sign-in is on: %w", err)
+	}
+
+	rows, err := dbq.New(a.db).ListUsers(ctx, dbq.ListUsersParams{Now: a.clock.Now(), PasswordsCount: passwordsCount})
 	if err != nil {
 		return nil, fmt.Errorf("listing the users: %w", err)
 	}
@@ -80,11 +103,25 @@ func (a *UserAdmin) List(ctx context.Context) ([]Account, error) {
 		list[i] = Account{
 			User: userOf(row.User), Status: row.User.Status,
 			LastSignInAt: utc(row.User.LastSignInAt), ResetLinkExpiresAt: utc(row.ResetLinkExpiresAt),
-			HasAuthenticator: row.HasAuthenticator,
+			HasAuthenticator: row.HasAuthenticator, SignInMethods: signInMethods(row.Password, row.Passkey),
 		}
 	}
 
 	return list, nil
+}
+
+// signInMethods returns the ways of signing in that hold.
+func signInMethods(password, passkey bool) []SignInMethod {
+	methods := []SignInMethod{}
+	if password {
+		methods = append(methods, SignInMethodPassword)
+	}
+
+	if passkey {
+		methods = append(methods, SignInMethodPasskey)
+	}
+
+	return methods
 }
 
 // utc returns t in UTC, or nil for nil.

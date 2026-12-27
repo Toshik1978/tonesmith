@@ -29,6 +29,7 @@ const admin: AdminUser = {
   status: 'active',
   is_admin: true,
   has_authenticator: false,
+  sign_in_methods: ['password'],
   created_at: '2026-01-02T03:04:05Z',
   last_sign_in_at: '2026-01-03T03:04:05Z',
   reset_link_expires_at: null,
@@ -41,6 +42,7 @@ const olive: AdminUser = {
   status: 'active',
   is_admin: false,
   has_authenticator: false,
+  sign_in_methods: ['password'],
   created_at: '2026-02-03T04:05:06Z',
   last_sign_in_at: null,
   reset_link_expires_at: null,
@@ -788,6 +790,20 @@ describe('users page, the authenticator app of an account', () => {
       },
     }
   }
+
+  it.each<[AdminUser['sign_in_methods'], string]>([
+    [['password'], 'Password'],
+    [['passkey'], 'Passkey'],
+    [['password', 'passkey'], 'Password, passkey'],
+    [[], 'None'],
+  ])('says in words how the account signs in: %j', async (methods, words) => {
+    const { wrapper } = await opened({ others: [{ ...olive, sign_in_methods: methods }] })
+
+    const dialog = await manage(wrapper, olive.display_name)
+
+    const term = dialog.findAll('dt').find((found) => found.text() === 'Ways to sign in')!
+    expect(term.element.nextElementSibling!.textContent!.trim()).toBe(words)
+  })
 
   it('offers to remove it only where there is one', async () => {
     const { wrapper } = await opened({ others: [olive] })

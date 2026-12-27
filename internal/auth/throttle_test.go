@@ -685,3 +685,24 @@ func TestThrottleTakeBackUndoesAnAttemptOnEveryBucket(t *testing.T) {
 	// The block that the attempt set is gone with it.
 	f.reserve(t, accountBucket, sourceBucket)
 }
+
+// Clients are counted by their network: an IPv4 address as it is, an IPv6 address as its /64.
+func TestSourceNetwork(t *testing.T) {
+	t.Parallel()
+
+	for address, want := range map[string]string{
+		"192.0.2.7":                "192.0.2.7",
+		"::ffff:192.0.2.7":         "192.0.2.7",
+		"2001:db8:1:2:3:4:5:6":     "2001:db8:1:2::/64",
+		"fe80::1%eth0":             "fe80::/64",
+		"2001:db8:1:2:ffff::1%any": "2001:db8:1:2::/64",
+	} {
+		if got, ok := auth.SourceNetwork(netip.MustParseAddr(address)); !ok || got != want {
+			t.Errorf("SourceNetwork(%s) = %q, %v, want %q", address, got, ok, want)
+		}
+	}
+
+	if got, ok := auth.SourceNetwork(netip.Addr{}); ok {
+		t.Errorf("SourceNetwork of no address = %q, want none", got)
+	}
+}

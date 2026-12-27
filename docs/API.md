@@ -6,8 +6,9 @@ and only there. The web app uses the same API.
 
 ## Requests
 
-An operation needs a session unless the document says that it has no security. A sign-in (`POST /api/v1/auth/sign-in`)
-or a completed link sets the session cookie, which a program sends back with its requests; the token is in no body. For
+An operation needs a session unless the document says that it has no security. A sign-in (`POST /api/v1/auth/sign-in`,
+or with a passkey `finishPasskeySignIn`) or a completed link sets the session cookie, which a program sends back with
+its requests; the token is in no body. For
 an account with an authenticator app, a sign-in or a reset link answers `200` with `{"next":"code"}` instead: there is
 no session yet, only a cookie for the sign-in that waits for a code. The operation `finishSignInWithCode` takes that
 cookie with the code and sets the session cookie. A request without a valid session is answered with `401` and the code
@@ -24,7 +25,7 @@ says where it comes from on its own, and a program sends neither `Sec-Fetch-Site
 that sends one of them must send what a page of the instance would: `Sec-Fetch-Site: same-origin`, or `Origin` with the
 origin of `PUBLIC_URL`; anything else is answered with `403` and the code `cross_site_request`.
 
-A request body must be `application/json` and may have 1 MiB. A larger one is refused with `413` and the code
+A request body must be `application/json` and may have 1 MiB, and one with the answer of a passkey 64 KiB. A larger one is refused with `413` and the code
 `request_too_large`, one of another media type with `415` and the code `unsupported_media_type`.
 
 ## Errors

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { useApi } from '../api/client'
+import { passkeysSupported, signInWithPasskey } from '../api/passkeys'
 import { fieldErrors } from '../api/problems'
 import CodeStep from '../components/CodeStep.vue'
 import LoadFailure from '../components/LoadFailure.vue'
@@ -10,11 +11,15 @@ import { focusAfterAction } from '../composables/focusAfterAction'
 import { ask, reasonOf } from '../composables/pageRequest'
 import { returnPath } from '../composables/returnPath'
 import { useEnterApp } from '../composables/useEnterApp'
+import { useGoneRefusal } from '../composables/useGoneRefusal'
+import { useSession } from '../composables/useSession'
 import { vUnavailable } from '../directives/unavailable'
 
 const api = useApi()
 const route = useRoute()
 const router = useRouter()
+const session = useSession()
+const toldElsewhere = useGoneRefusal()
 
 const email = ref('')
 const password = ref('')
@@ -24,11 +29,30 @@ const passwordError = ref('')
 const formError = ref('')
 // Set once the password of an account with an authenticator app was accepted: the code step takes the form's place.
 const asksCode = ref(false)
+// Whether the instance can have passkeys, null until the server was asked. When it cannot be asked, the button is
+// offered all the same: whoever has no password has nothing else, and the server refuses in its own words.
+const instanceHasPasskeys = ref<boolean | null>(null)
+const supported = passkeysSupported()
+const offersPasskey = computed(() => supported && instanceHasPasskeys.value === true)
+// Set while the dialog of the browser is open.
+const waiting = ref(false)
 
 const heading = ref<HTMLElement | null>(null)
 const emailInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
+const passkeyButton = ref<HTMLButtonElement | null>(null)
+
+// Leaving the page closes the dialog of the browser, which would otherwise stay over the next one.
+const left = new AbortController()
+onBeforeUnmount(() => left.abort())
+
+onMounted(async () => {
+  if (supported) {
+    const { data } = await ask(() => api.GET('/api/v1/auth/options'))
+    instanceHasPasskeys.value = data?.passkeys ?? true
+  }
+})
 
 const ids = { email: useId(), emailError: useId(), password: useId(), passwordError: useId() }
 
@@ -69,6 +93,37 @@ async function submit() {
   submitting.value = false
   await focusAfterAction(
     () => button.value,
+    () => heading.value,
+  )
+}
+
+// A passkey signs in by itself, with no address and no code. It starts only when asked for: each start takes one of
+// the places that the client's network has.
+async function passkeySignIn() {
+  if (submitting.value) {
+    return
+  }
+
+  submitting.value = waiting.value = true
+  emailError.value = passwordError.value = formError.value = ''
+  accountNotLoaded.value = false
+
+  const answer = await signInWithPasskey(api, left.signal)
+  waiting.value = false
+  if (answer === 'failed') {
+    formError.value = 'The passkey could not be used. Try again.'
+  } else if (answer !== 'cancelled') {
+    if (answer.response?.ok) {
+      password.value = ''
+      // Whoever has left is signed in, and is not led anywhere.
+      await (left.signal.aborted ? session.refresh() : enter())
+    } else if (!toldElsewhere(answer, 'Signing in failed.')) {
+      formError.value = reasonOf(answer, 'sign-ins in progress')
+    }
+  }
+  submitting.value = false
+  await focusAfterAction(
+    () => passkeyButton.value,
     () => heading.value,
   )
 }
@@ -165,5 +220,18 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
         Sign in
       </button>
     </form>
+
+    <template v-if="offersPasskey && !asksCode">
+      <button
+        ref="passkeyButton"
+        v-unavailable="submitting"
+        type="button"
+        class="btn min-h-11"
+        @click="passkeySignIn"
+      >
+        Sign in with a passkey
+      </button>
+      <p role="status" class="text-sm">{{ waiting ? 'Waiting for your device…' : '' }}</p>
+    </template>
   </section>
 </template>

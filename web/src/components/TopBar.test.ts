@@ -1,22 +1,30 @@
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { apiKey } from '../api/client'
 import { createSession, sessionKey } from '../composables/useSession'
 import { createTheme, themeKey } from '../composables/useTheme'
 import { createToasts, toastsKey } from '../composables/useToasts'
 import { meResponse, problem, stubApi, versionResponse } from '../testing/apiStub'
+import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { memoryStorage } from '../testing/memoryStorage'
 import { shellRouter } from '../testing/shellRouter'
 import TopBar from './TopBar.vue'
 
 enableAutoUnmount(afterEach)
 
+let removePolyfill: () => void
+beforeAll(() => {
+  removePolyfill = installDialogPolyfill()
+})
+afterAll(() => removePolyfill())
+
 type Options = {
   version?: () => Response
   signedIn?: boolean
   signOut?: () => Response | Promise<Response>
   isAdmin?: boolean
+  canSignInAgain?: boolean
 }
 
 // topBar mounts the top bar on the start page. version and signOut are the answers to those requests; signedIn says
@@ -29,6 +37,8 @@ async function topBar(options: Options = {}) {
       server.signedIn
         ? meResponse({
             is_admin: options.isAdmin ?? true,
+            can_sign_in_again: options.canSignInAgain ?? true,
+            has_password: options.canSignInAgain ?? true,
             ...(server.userId ? { id: server.userId } : {}),
           })
         : problem(401, 'unauthenticated'),
@@ -231,6 +241,33 @@ describe('account menu', () => {
 
     expect(menuButton(wrapper).attributes('aria-label')).toBeUndefined()
     expect(signOutButton(wrapper)).toBeUndefined()
+  })
+
+  const signOuts = (fetch: Awaited<ReturnType<typeof topBar>>['fetch']) =>
+    fetch.mock.calls.filter(([request]) => request.method === 'POST')
+
+  it('warns whoever could not sign in again, and signs out only if they confirm', async () => {
+    const { wrapper, fetch, router } = await signedIn({ canSignInAgain: false })
+    const question = () => wrapper.get('dialog[role="alertdialog"]')
+
+    await signOut(wrapper)
+
+    expect(signOuts(fetch)).toHaveLength(0)
+    expect(question().get('h2').text()).toBe('Sign out?')
+    expect(question().text()).toContain('you could not sign in again now: you have no password')
+    expect(question().text()).toContain('ask an administrator for a password reset link')
+    await question().get('[data-action="cancel"]').trigger('click')
+    await flushPromises()
+    expect(signOuts(fetch)).toHaveLength(0)
+    expect(document.activeElement).toBe(menuButton(wrapper).element)
+
+    await menuButton(wrapper).trigger('click')
+    await signOut(wrapper)
+    await question().get('[data-action="confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(signOuts(fetch)).toHaveLength(1)
+    expect(router.currentRoute.value.fullPath).toBe('/sign-in')
   })
 
   it('signs out and goes to the sign-in page, with the focus on the menu button', async () => {

@@ -289,8 +289,36 @@ func (a *accountAPI) deleteAccountRefusal(
 	}
 }
 
+// RemovePassword removes the password of the signed-in user, with their authenticator app and its recovery codes, and
+// ends their other sessions; it does nothing for a user without a password. It needs a sign-in within the last five
+// minutes (403 reconfirmation_required), and a user with no other way to sign in gets a 409 last_sign_in_method
+// problem.
+func (a *accountAPI) RemovePassword(
+	ctx context.Context,
+	_ gen.RemovePasswordRequestObject,
+) (gen.RemovePasswordResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if err = a.authenticators.RemovePassword(ctx, p.User.ID, p.Session.ID, clientFrom(ctx)); err != nil {
+		problem, ok := passkeyProblem(ctx, err)
+		if !ok {
+			return nil, fmt.Errorf("removing the password: %w", err)
+		}
+
+		return gen.RemovePassworddefaultApplicationProblemPlusJSONResponse{
+			Body: problem, StatusCode: problem.Status,
+		}, nil
+	}
+
+	return gen.RemovePassword204Response{}, nil
+}
+
 // GetMySecurity tells how the signed-in user's account is protected: whether it has an authenticator app, and when it
-// has, since when and how many recovery codes are left.
+// has, since when and how many recovery codes are left; its passkeys, and whether more can be added; and whether the
+// password can be removed because another way to sign in remains.
 func (a *accountAPI) GetMySecurity(
 	ctx context.Context,
 	_ gen.GetMySecurityRequestObject,
@@ -305,7 +333,24 @@ func (a *accountAPI) GetMySecurity(
 		return nil, fmt.Errorf("describing the security of the account: %w", err)
 	}
 
-	var security gen.AccountSecurity
+	passkeys, err := a.passkeys.List(ctx, p.User.ID)
+	if err != nil {
+		return nil, fmt.Errorf("describing the security of the account: %w", err)
+	}
+
+	removable, err := a.authenticators.PasswordRemovable(ctx, p.User.ID)
+	if err != nil {
+		return nil, fmt.Errorf("describing the security of the account: %w", err)
+	}
+
+	security := gen.AccountSecurity{
+		Passkeys:          make([]gen.Passkey, len(passkeys)),
+		PasskeysAvailable: a.passkeys.Available(),
+		PasswordRemovable: removable,
+	}
+	for i := range passkeys {
+		security.Passkeys[i] = passkeyOf(passkeys[i])
+	}
 
 	if addedAt != nil {
 		left, err := a.authenticators.RecoveryCodesLeft(ctx, p.User.ID)
@@ -458,8 +503,8 @@ func changeAuthenticatorAgain(ctx context.Context) gen.ForbiddenApplicationProbl
 		"Sign in again to change this; the last sign-in was too long ago."))
 }
 
-// describe returns user, the signed-in user of p, as the Me of the contract. Whether they have a password, and with it
-// whether they could sign in again, is read for each answer, as it can change at any time.
+// describe returns user, the signed-in user of p, as the Me of the contract. How they sign in, and whether they could
+// again, is read for each answer, as it can change at any time.
 func (a *accountAPI) describe(ctx context.Context, p principal, user accounts.User) (gen.Me, error) {
 	hasPassword, err := a.users.HasPassword(ctx, user.ID)
 	if err != nil {
@@ -467,6 +512,16 @@ func (a *accountAPI) describe(ctx context.Context, p principal, user accounts.Us
 	}
 
 	addedAt, err := a.authenticators.AddedAt(ctx, user.ID)
+	if err != nil {
+		return gen.Me{}, fmt.Errorf("describing the signed-in user: %w", err)
+	}
+
+	passkeys, err := a.passkeys.List(ctx, user.ID)
+	if err != nil {
+		return gen.Me{}, fmt.Errorf("describing the signed-in user: %w", err)
+	}
+
+	canSignInAgain, err := a.authenticators.CanSignInAgain(ctx, user.ID)
 	if err != nil {
 		return gen.Me{}, fmt.Errorf("describing the signed-in user: %w", err)
 	}
@@ -479,9 +534,9 @@ func (a *accountAPI) describe(ctx context.Context, p principal, user accounts.Us
 		HasPassword: hasPassword,
 
 		HasAuthenticator: addedAt != nil,
-		// A password is the one way in there is.
-		CanSignInAgain: hasPassword,
-		CreatedAt:      user.CreatedAt,
+		HasPasskey:       len(passkeys) > 0,
+		CanSignInAgain:   canSignInAgain,
+		CreatedAt:        user.CreatedAt,
 	}, nil
 }
 

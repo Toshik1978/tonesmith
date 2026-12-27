@@ -38,8 +38,8 @@ const dummyPassword = "dummy password for sign-ins with nothing to check"
 // indistinguishable, so [PasswordSignIn.SignIn] returns this very value, unwrapped, for each of them.
 var ErrInvalidCredentials = errors.New("auth: invalid email or password")
 
-// errAccountNotActive reports that the account was disabled or deleted after its password was checked.
-var errAccountNotActive = errors.New("auth: account is no longer active")
+// ErrAccountNotActive reports that the account to sign in is disabled or gone.
+var ErrAccountNotActive = errors.New("auth: account is no longer active")
 
 // errCommit marks the failure of a sign-in's COMMIT, which may or may not have stored it.
 var errCommit = errors.New("auth: the sign-in may or may not be stored")
@@ -242,7 +242,7 @@ func (s *PasswordSignIn) conclude(
 		}
 
 		switch {
-		case errors.Is(err, errAccountNotActive):
+		case errors.Is(err, ErrAccountNotActive):
 			return SignInResult{}, s.refuse(ctx, attempt, reasonAccountDisabled)
 		case errors.Is(err, errCommit):
 			return SignInResult{}, err
@@ -262,22 +262,22 @@ func acceptable(input SignInInput) bool {
 		utf8.RuneCountInString(input.Password) <= MaxPasswordLength
 }
 
-// settling returns the context of a write that counts an attempt or settles it. It outlives ctx: a client that hangs
+// Settling returns the context of a write that counts an attempt or settles it. It outlives ctx: a client that hangs
 // up must not thereby keep a failure off the record, nor leave an unchecked attempt counted.
-func settling(ctx context.Context) (context.Context, context.CancelFunc) {
+func Settling(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 }
 
 // admit counts attempt against the account and the source and returns the reservation that settles it, or records and
 // returns its refusal as a [*ThrottledError].
 func (s *PasswordSignIn) admit(ctx context.Context, attempt signInAttempt) (Reservation, error) {
-	ctx, cancel := settling(ctx)
+	ctx, cancel := Settling(ctx)
 	defer cancel()
 
 	reservation, err := s.throttle.Reserve(ctx, signInBuckets(attempt.email, attempt.ip)...)
 	if throttled, ok := errors.AsType[*ThrottledError](err); ok {
 		// Once per block, so that a client that keeps trying cannot fill the security events.
-		err = recordOnce(ctx, s.db, throttled.blocks, func(tx store.Tx) error {
+		err = recordOnce(ctx, s.db, refusalPeriods{ends: throttled.blocks}, func(tx store.Tx) error {
 			return s.recordFailure(ctx, tx, attempt, reasonThrottled)
 		})
 		if err != nil {
@@ -307,7 +307,7 @@ func signInBuckets(email string, ip netip.Addr) []string {
 // takeBack settles an attempt that cause kept from being decided, and returns cause, joined with
 // [ErrAttemptStillCounted] and the error that kept the attempt counted, if any.
 func takeBack(ctx context.Context, throttle *Throttle, reservation Reservation, cause error) error {
-	ctx, cancel := settling(ctx)
+	ctx, cancel := Settling(ctx)
 	defer cancel()
 
 	if err := throttle.TakeBack(ctx, reservation); err != nil {
@@ -320,7 +320,7 @@ func takeBack(ctx context.Context, throttle *Throttle, reservation Reservation, 
 // refuse records the failed attempt, whose password was checked, and returns [ErrInvalidCredentials], or the error that
 // kept the failure from being recorded. Every such attempt is recorded: it was counted, so the throttle bounds them.
 func (s *PasswordSignIn) refuse(ctx context.Context, attempt signInAttempt, reason failureReason) error {
-	ctx, cancel := settling(ctx)
+	ctx, cancel := Settling(ctx)
 	defer cancel()
 
 	if err := s.recordFailure(ctx, s.db, attempt, reason); err != nil {
@@ -419,7 +419,7 @@ func recordFailure(
 
 // succeed signs in the account of attempt, whose password input carries and was verified, or starts the step of the
 // code when the account has an authenticator app. The password is rehashed first when its stored hash was made with
-// other parameters; then one transaction does the rest. It changes nothing and returns errAccountNotActive when the
+// other parameters; then one transaction does the rest. It changes nothing and returns ErrAccountNotActive when the
 // account was disabled or deleted after the check, or a [*passwordChangedError] when its password was. An error that
 // matches errCommit leaves open whether the transaction took effect.
 func (s *PasswordSignIn) succeed(
@@ -434,7 +434,7 @@ func (s *PasswordSignIn) succeed(
 	}
 
 	// The transaction settles the attempt, so it must not be cut off by a client that hangs up.
-	ctx, cancel := settling(ctx)
+	ctx, cancel := Settling(ctx)
 	defer cancel()
 
 	var (
@@ -484,7 +484,7 @@ func (s *PasswordSignIn) succeed(
 	}
 }
 
-// confirmPasswordIn locks account in tx and returns errAccountNotActive unless it is still active, or a
+// confirmPasswordIn locks account in tx and returns ErrAccountNotActive unless it is still active, or a
 // [*passwordChangedError] unless its password is still the one that was verified. It stores rehashed, unless empty, in
 // place of that hash.
 func (s *PasswordSignIn) confirmPasswordIn(
@@ -496,7 +496,7 @@ func (s *PasswordSignIn) confirmPasswordIn(
 	// The user's row is locked first, before their credentials and sessions.
 	status, err := lockUser(ctx, tx, account.userID)
 	if errors.Is(err, ErrNoSession) || (err == nil && status != userStatusActive) {
-		return errAccountNotActive
+		return ErrAccountNotActive
 	}
 
 	if err != nil {
@@ -510,8 +510,8 @@ func (s *PasswordSignIn) confirmPasswordIn(
 	return s.storeRehashed(ctx, tx, account, rehashed)
 }
 
-// createSession signs userID in, in tx, which has locked their row: it records the time of the sign-in, creates the
-// session and records sign_in_succeeded, with second as the step that followed the password, or "" for none.
+// createSession signs userID in, in tx, which has locked their row, with second as the step that followed the password,
+// or "" for none.
 func (s *PasswordSignIn) createSession(
 	ctx context.Context,
 	tx store.Tx,
@@ -519,35 +519,12 @@ func (s *PasswordSignIn) createSession(
 	client ClientInfo,
 	second string,
 ) (Session, string, error) {
-	rows, err := dbq.New(tx).SetUserLastSignIn(ctx, dbq.SetUserLastSignInParams{
-		ID: userID, LastSignInAt: s.clock.Now(),
-	})
-	if err != nil {
-		return Session{}, "", fmt.Errorf("recording the sign-in time: %w", err)
-	}
-
-	if rows == 0 {
-		return Session{}, "", errAccountNotActive
-	}
-
-	session, token, err := s.sessions.CreateIn(ctx, tx, userID, client)
-	if err != nil {
-		return Session{}, "", err
-	}
-
 	detail := map[string]string{"method": passwordMethod}
 	if second != "" {
 		detail["second"] = second
 	}
 
-	err = securitylog.NewRecorder(tx, s.clock).Record(ctx, securitylog.Event{
-		Kind: securitylog.SignInSucceeded, ActorUserID: userID, TargetUserID: userID, IP: client.IP, Detail: detail,
-	})
-	if err != nil {
-		return Session{}, "", fmt.Errorf("recording the sign-in: %w", err)
-	}
-
-	return session, token, nil
+	return s.sessions.SignInIn(ctx, tx, userID, client, detail)
 }
 
 // requireHash locks the password of userID in tx and returns a [*passwordChangedError] unless its hash is verified, the

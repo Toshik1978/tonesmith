@@ -24,6 +24,24 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AdminUserSignInMethods.
+const (
+	AdminUserSignInMethodsPasskey  AdminUserSignInMethods = "passkey"
+	AdminUserSignInMethodsPassword AdminUserSignInMethods = "password"
+)
+
+// Valid indicates whether the value is a known member of the AdminUserSignInMethods enum.
+func (e AdminUserSignInMethods) Valid() bool {
+	switch e {
+	case AdminUserSignInMethodsPasskey:
+		return true
+	case AdminUserSignInMethodsPassword:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminUserStatus.
 const (
 	AdminUserStatusActive   AdminUserStatus = "active"
@@ -92,6 +110,8 @@ const (
 	ProblemCodeInvalidRequest         ProblemCode = "invalid_request"
 	ProblemCodeInvalidSetting         ProblemCode = "invalid_setting"
 	ProblemCodeLastAdmin              ProblemCode = "last_admin"
+	ProblemCodeLastSignInMethod       ProblemCode = "last_sign_in_method"
+	ProblemCodeLimitReached           ProblemCode = "limit_reached"
 	ProblemCodeLinkGone               ProblemCode = "link_gone"
 	ProblemCodeMethodNotAllowed       ProblemCode = "method_not_allowed"
 	ProblemCodeMisdirectedRequest     ProblemCode = "misdirected_request"
@@ -100,6 +120,9 @@ const (
 	ProblemCodeNotReady               ProblemCode = "not_ready"
 	ProblemCodeOtherUserSignedIn      ProblemCode = "other_user_signed_in"
 	ProblemCodeOwnAccount             ProblemCode = "own_account"
+	ProblemCodePasskeyExists          ProblemCode = "passkey_exists"
+	ProblemCodePasskeyRefused         ProblemCode = "passkey_refused"
+	ProblemCodePasskeysUnavailable    ProblemCode = "passkeys_unavailable"
 	ProblemCodePasswordRequired       ProblemCode = "password_required"
 	ProblemCodeReconfirmationRequired ProblemCode = "reconfirmation_required"
 	ProblemCodeRequestTooLarge        ProblemCode = "request_too_large"
@@ -138,6 +161,10 @@ func (e ProblemCode) Valid() bool {
 		return true
 	case ProblemCodeLastAdmin:
 		return true
+	case ProblemCodeLastSignInMethod:
+		return true
+	case ProblemCodeLimitReached:
+		return true
 	case ProblemCodeLinkGone:
 		return true
 	case ProblemCodeMethodNotAllowed:
@@ -153,6 +180,12 @@ func (e ProblemCode) Valid() bool {
 	case ProblemCodeOtherUserSignedIn:
 		return true
 	case ProblemCodeOwnAccount:
+		return true
+	case ProblemCodePasskeyExists:
+		return true
+	case ProblemCodePasskeyRefused:
+		return true
+	case ProblemCodePasskeysUnavailable:
 		return true
 	case ProblemCodePasswordRequired:
 		return true
@@ -244,6 +277,13 @@ type AccountSecurity struct {
 		AddedAt           time.Time `json:"added_at"`
 		RecoveryCodesLeft int       `json:"recovery_codes_left"`
 	} `json:"authenticator"`
+	Passkeys []Passkey `json:"passkeys"`
+
+	// PasskeysAvailable Whether the instance can have passkeys
+	PasskeysAvailable bool `json:"passkeys_available"`
+
+	// PasswordRemovable Whether another way to sign in remains without the password, so that removing it is offered
+	PasswordRemovable bool `json:"password_removable"`
 }
 
 // AdminUser Account metadata only.
@@ -257,9 +297,15 @@ type AdminUser struct {
 	LastSignInAt     *time.Time `json:"last_sign_in_at"`
 
 	// ResetLinkExpiresAt When the user's open reset link ends; null when none is open
-	ResetLinkExpiresAt *time.Time      `json:"reset_link_expires_at"`
-	Status             AdminUserStatus `json:"status"`
+	ResetLinkExpiresAt *time.Time `json:"reset_link_expires_at"`
+
+	// SignInMethods The ways the user can sign in: password while password sign-in is on and they have one, passkey while they have at least one. Never the names of passkeys.
+	SignInMethods []AdminUserSignInMethods `json:"sign_in_methods"`
+	Status        AdminUserStatus          `json:"status"`
 }
+
+// AdminUserSignInMethods defines model for AdminUser.SignInMethods.
+type AdminUserSignInMethods string
 
 // AdminUserStatus defines model for AdminUser.Status.
 type AdminUserStatus string
@@ -354,7 +400,7 @@ type LinkToken struct {
 
 // Me defines model for Me.
 type Me struct {
-	// CanSignInAgain Whether the user could sign in again after signing out now, which holds when they have a password. A page asks before it leads them to sign out.
+	// CanSignInAgain Whether the user could sign in after signing out now: with their password while password sign-in is on, or with a passkey. While it is false, signing out locks the user out.
 	CanSignInAgain bool      `json:"can_sign_in_again"`
 	CreatedAt      time.Time `json:"created_at"`
 	DisplayName    string    `json:"display_name"`
@@ -362,6 +408,7 @@ type Me struct {
 
 	// HasAuthenticator Whether an authenticator app is set up, so that the password asks for a code
 	HasAuthenticator bool      `json:"has_authenticator"`
+	HasPasskey       bool      `json:"has_passkey"`
 	HasPassword      bool      `json:"has_password"`
 	Id               uuid.UUID `json:"id"`
 	IsAdmin          bool      `json:"is_admin"`
@@ -370,6 +417,38 @@ type Me struct {
 // MeUpdate defines model for MeUpdate.
 type MeUpdate struct {
 	DisplayName *string `json:"display_name,omitempty"`
+}
+
+// NewPasskey defines model for NewPasskey.
+type NewPasskey struct {
+	CeremonyId uuid.UUID      `json:"ceremony_id"`
+	Credential map[string]any `json:"credential"`
+	Name       string         `json:"name"`
+}
+
+// Passkey defines model for Passkey.
+type Passkey struct {
+	CreatedAt  time.Time  `json:"created_at"`
+	Id         uuid.UUID  `json:"id"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	Name       string     `json:"name"`
+}
+
+// PasskeyAnswer defines model for PasskeyAnswer.
+type PasskeyAnswer struct {
+	CeremonyId uuid.UUID      `json:"ceremony_id"`
+	Credential map[string]any `json:"credential"`
+}
+
+// PasskeyCeremony defines model for PasskeyCeremony.
+type PasskeyCeremony struct {
+	CeremonyId uuid.UUID      `json:"ceremony_id"`
+	Options    map[string]any `json:"options"`
+}
+
+// PasskeyName defines model for PasskeyName.
+type PasskeyName struct {
+	Name string `json:"name"`
 }
 
 // Problem defines model for Problem.
@@ -454,6 +533,9 @@ type SignInNextNext string
 
 // SignInOptions defines model for SignInOptions.
 type SignInOptions struct {
+	// Passkeys Whether the instance can have passkeys
+	Passkeys bool `json:"passkeys"`
+
 	// PasswordSignIn Whether password sign-in is on
 	PasswordSignIn bool `json:"password_sign_in"`
 }
@@ -551,6 +633,30 @@ type AdminSetUserStatusParams struct {
 	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
 }
 
+// FinishPasskeySignInParams defines parameters for FinishPasskeySignIn.
+type FinishPasskeySignInParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// StartPasskeySignInParams defines parameters for StartPasskeySignIn.
+type StartPasskeySignInParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// SignInParams defines parameters for SignIn.
+type SignInParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// FinishSignInWithCodeParams defines parameters for FinishSignInWithCode.
+type FinishSignInWithCodeParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
 // SignOutParams defines parameters for SignOut.
 type SignOutParams struct {
 	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
@@ -605,6 +711,36 @@ type ExportMyDataParams struct {
 	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
 }
 
+// AddPasskeyParams defines parameters for AddPasskey.
+type AddPasskeyParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// StartPasskeyParams defines parameters for StartPasskey.
+type StartPasskeyParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// RemovePasskeyParams defines parameters for RemovePasskey.
+type RemovePasskeyParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// RenamePasskeyParams defines parameters for RenamePasskey.
+type RenamePasskeyParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
+// RemovePasswordParams defines parameters for RemovePassword.
+type RemovePasswordParams struct {
+	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
+	ToneSmithExpectedUser *ExpectedUser `json:"ToneSmith-Expected-User,omitempty"`
+}
+
 // ChangePasswordParams defines parameters for ChangePassword.
 type ChangePasswordParams struct {
 	// ToneSmithExpectedUser The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own.
@@ -635,6 +771,9 @@ type AdminCreateInviteJSONRequestBody = InviteWrite
 // AdminSetUserStatusJSONRequestBody defines body for AdminSetUserStatus for application/json ContentType.
 type AdminSetUserStatusJSONRequestBody = UserStatusWrite
 
+// FinishPasskeySignInJSONRequestBody defines body for FinishPasskeySignIn for application/json ContentType.
+type FinishPasskeySignInJSONRequestBody = PasskeyAnswer
+
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
 
@@ -655,6 +794,12 @@ type ConfirmAuthenticatorJSONRequestBody = CodeRequest
 
 // DeleteMyAccountJSONRequestBody defines body for DeleteMyAccount for application/json ContentType.
 type DeleteMyAccountJSONRequestBody = DeleteAccountRequest
+
+// AddPasskeyJSONRequestBody defines body for AddPasskey for application/json ContentType.
+type AddPasskeyJSONRequestBody = NewPasskey
+
+// RenamePasskeyJSONRequestBody defines body for RenamePasskey for application/json ContentType.
+type RenamePasskeyJSONRequestBody = PasskeyName
 
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody = ChangePasswordRequest
@@ -694,12 +839,18 @@ type ServerInterface interface {
 	// GetSignInOptions Get what the sign-in page offers
 	// (GET /api/v1/auth/options)
 	GetSignInOptions(w http.ResponseWriter, r *http.Request)
+	// FinishPasskeySignIn Finish a sign-in with a passkey
+	// (POST /api/v1/auth/passkey/finish)
+	FinishPasskeySignIn(w http.ResponseWriter, r *http.Request, params FinishPasskeySignInParams)
+	// StartPasskeySignIn Start a sign-in with a passkey
+	// (POST /api/v1/auth/passkey/start)
+	StartPasskeySignIn(w http.ResponseWriter, r *http.Request, params StartPasskeySignInParams)
 	// SignIn Sign in with a password
 	// (POST /api/v1/auth/sign-in)
-	SignIn(w http.ResponseWriter, r *http.Request)
+	SignIn(w http.ResponseWriter, r *http.Request, params SignInParams)
 	// FinishSignInWithCode Finish a sign-in with a code
 	// (POST /api/v1/auth/sign-in/code)
-	FinishSignInWithCode(w http.ResponseWriter, r *http.Request)
+	FinishSignInWithCode(w http.ResponseWriter, r *http.Request, params FinishSignInWithCodeParams)
 	// SignOut Sign out of this session
 	// (POST /api/v1/auth/sign-out)
 	SignOut(w http.ResponseWriter, r *http.Request, params SignOutParams)
@@ -733,6 +884,21 @@ type ServerInterface interface {
 	// ExportMyData Export the data of the user
 	// (POST /api/v1/me/export)
 	ExportMyData(w http.ResponseWriter, r *http.Request, params ExportMyDataParams)
+	// AddPasskey Add the passkey that the device made
+	// (POST /api/v1/me/passkeys)
+	AddPasskey(w http.ResponseWriter, r *http.Request, params AddPasskeyParams)
+	// StartPasskey Start adding a passkey
+	// (POST /api/v1/me/passkeys/start)
+	StartPasskey(w http.ResponseWriter, r *http.Request, params StartPasskeyParams)
+	// RemovePasskey Remove a passkey
+	// (DELETE /api/v1/me/passkeys/{id})
+	RemovePasskey(w http.ResponseWriter, r *http.Request, id Id, params RemovePasskeyParams)
+	// RenamePasskey Rename a passkey
+	// (PATCH /api/v1/me/passkeys/{id})
+	RenamePasskey(w http.ResponseWriter, r *http.Request, id Id, params RenamePasskeyParams)
+	// RemovePassword Remove the password
+	// (DELETE /api/v1/me/password)
+	RemovePassword(w http.ResponseWriter, r *http.Request, params RemovePasswordParams)
 	// ChangePassword Set or change the password
 	// (PUT /api/v1/me/password)
 	ChangePassword(w http.ResponseWriter, r *http.Request, params ChangePasswordParams)
@@ -1193,11 +1359,120 @@ func (siw *ServerInterfaceWrapper) GetSignInOptions(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// FinishPasskeySignIn operation middleware
+func (siw *ServerInterfaceWrapper) FinishPasskeySignIn(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FinishPasskeySignInParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FinishPasskeySignIn(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartPasskeySignIn operation middleware
+func (siw *ServerInterfaceWrapper) StartPasskeySignIn(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StartPasskeySignInParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartPasskeySignIn(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SignIn operation middleware
 func (siw *ServerInterfaceWrapper) SignIn(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SignInParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SignIn(w, r)
+		siw.Handler.SignIn(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1210,8 +1485,35 @@ func (siw *ServerInterfaceWrapper) SignIn(w http.ResponseWriter, r *http.Request
 // FinishSignInWithCode operation middleware
 func (siw *ServerInterfaceWrapper) FinishSignInWithCode(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FinishSignInWithCodeParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.FinishSignInWithCode(w, r)
+		siw.Handler.FinishSignInWithCode(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1618,6 +1920,229 @@ func (siw *ServerInterfaceWrapper) ExportMyData(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// AddPasskey operation middleware
+func (siw *ServerInterfaceWrapper) AddPasskey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AddPasskeyParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddPasskey(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartPasskey operation middleware
+func (siw *ServerInterfaceWrapper) StartPasskey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StartPasskeyParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartPasskey(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemovePasskey operation middleware
+func (siw *ServerInterfaceWrapper) RemovePasskey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RemovePasskeyParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemovePasskey(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenamePasskey operation middleware
+func (siw *ServerInterfaceWrapper) RenamePasskey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RenamePasskeyParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenamePasskey(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemovePassword operation middleware
+func (siw *ServerInterfaceWrapper) RemovePassword(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RemovePasswordParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "ToneSmith-Expected-User" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("ToneSmith-Expected-User")]; found {
+		var ToneSmithExpectedUser ExpectedUser
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "ToneSmith-Expected-User", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "ToneSmith-Expected-User", valueList[0], &ToneSmithExpectedUser, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ToneSmith-Expected-User", Err: err})
+			return
+		}
+
+		params.ToneSmithExpectedUser = &ToneSmithExpectedUser
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemovePassword(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ChangePassword operation middleware
 func (siw *ServerInterfaceWrapper) ChangePassword(w http.ResponseWriter, r *http.Request) {
 
@@ -2010,12 +2535,19 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/auth/options", wrapper.GetSignInOptions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/sign-in", wrapper.SignIn)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/sign-in/code", wrapper.FinishSignInWithCode)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/passkey/start", wrapper.StartPasskeySignIn)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/passkey/finish", wrapper.FinishPasskeySignIn)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/sign-out", wrapper.SignOut)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/links/inspect", wrapper.InspectLink)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/links/complete", wrapper.CompleteLink)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/me", wrapper.UpdateMe)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/me/password", wrapper.RemovePassword)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/me/password", wrapper.ChangePassword)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/me/passkeys/start", wrapper.StartPasskey)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/me/passkeys", wrapper.AddPasskey)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/me/passkeys/{id}", wrapper.RemovePasskey)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/me/passkeys/{id}", wrapper.RenamePasskey)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/me/security", wrapper.GetMySecurity)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/me/authenticator", wrapper.RemoveAuthenticator)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/me/authenticator", wrapper.StartAuthenticator)
@@ -3102,8 +3634,178 @@ func (response GetSignInOptionsdefaultApplicationProblemPlusJSONResponse) VisitG
 	return err
 }
 
+type FinishPasskeySignInRequestObject struct {
+	Params FinishPasskeySignInParams
+	Body   *FinishPasskeySignInJSONRequestBody
+}
+
+type FinishPasskeySignInResponseObject interface {
+	VisitFinishPasskeySignInResponse(w http.ResponseWriter) error
+}
+
+type FinishPasskeySignIn204Response struct {
+}
+
+func (response FinishPasskeySignIn204Response) VisitFinishPasskeySignInResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type FinishPasskeySignIn401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response FinishPasskeySignIn401ApplicationProblemPlusJSONResponse) VisitFinishPasskeySignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinishPasskeySignIn409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response FinishPasskeySignIn409ApplicationProblemPlusJSONResponse) VisitFinishPasskeySignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinishPasskeySignIn421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response FinishPasskeySignIn421ApplicationProblemPlusJSONResponse) VisitFinishPasskeySignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinishPasskeySignIndefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response FinishPasskeySignIndefaultApplicationProblemPlusJSONResponse) VisitFinishPasskeySignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartPasskeySignInRequestObject struct {
+	Params StartPasskeySignInParams
+}
+
+type StartPasskeySignInResponseObject interface {
+	VisitStartPasskeySignInResponse(w http.ResponseWriter) error
+}
+
+type StartPasskeySignIn200JSONResponse PasskeyCeremony
+
+func (response StartPasskeySignIn200JSONResponse) VisitStartPasskeySignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartPasskeySignIn409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response StartPasskeySignIn409ApplicationProblemPlusJSONResponse) VisitStartPasskeySignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartPasskeySignIn421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response StartPasskeySignIn421ApplicationProblemPlusJSONResponse) VisitStartPasskeySignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartPasskeySignIn429ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response StartPasskeySignIn429ApplicationProblemPlusJSONResponse) VisitStartPasskeySignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartPasskeySignIndefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response StartPasskeySignIndefaultApplicationProblemPlusJSONResponse) VisitStartPasskeySignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SignInRequestObject struct {
-	Body *SignInJSONRequestBody
+	Params SignInParams
+	Body   *SignInJSONRequestBody
 }
 
 type SignInResponseObject interface {
@@ -3196,7 +3898,8 @@ func (response SignIndefaultApplicationProblemPlusJSONResponse) VisitSignInRespo
 }
 
 type FinishSignInWithCodeRequestObject struct {
-	Body *FinishSignInWithCodeJSONRequestBody
+	Params FinishSignInWithCodeParams
+	Body   *FinishSignInWithCodeJSONRequestBody
 }
 
 type FinishSignInWithCodeResponseObject interface {
@@ -4330,6 +5033,545 @@ func (response ExportMyDatadefaultApplicationProblemPlusJSONResponse) VisitExpor
 	return err
 }
 
+type AddPasskeyRequestObject struct {
+	Params AddPasskeyParams
+	Body   *AddPasskeyJSONRequestBody
+}
+
+type AddPasskeyResponseObject interface {
+	VisitAddPasskeyResponse(w http.ResponseWriter) error
+}
+
+type AddPasskey201JSONResponse Passkey
+
+func (response AddPasskey201JSONResponse) VisitAddPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPasskey401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response AddPasskey401ApplicationProblemPlusJSONResponse) VisitAddPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPasskey403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AddPasskey403ApplicationProblemPlusJSONResponse) VisitAddPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPasskey409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response AddPasskey409ApplicationProblemPlusJSONResponse) VisitAddPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPasskey421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response AddPasskey421ApplicationProblemPlusJSONResponse) VisitAddPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPasskey422ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AddPasskey422ApplicationProblemPlusJSONResponse) VisitAddPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPasskeydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AddPasskeydefaultApplicationProblemPlusJSONResponse) VisitAddPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartPasskeyRequestObject struct {
+	Params StartPasskeyParams
+}
+
+type StartPasskeyResponseObject interface {
+	VisitStartPasskeyResponse(w http.ResponseWriter) error
+}
+
+type StartPasskey200JSONResponse PasskeyCeremony
+
+func (response StartPasskey200JSONResponse) VisitStartPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartPasskey401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response StartPasskey401ApplicationProblemPlusJSONResponse) VisitStartPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartPasskey403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response StartPasskey403ApplicationProblemPlusJSONResponse) VisitStartPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartPasskey409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response StartPasskey409ApplicationProblemPlusJSONResponse) VisitStartPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartPasskey421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response StartPasskey421ApplicationProblemPlusJSONResponse) VisitStartPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartPasskeydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response StartPasskeydefaultApplicationProblemPlusJSONResponse) VisitStartPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePasskeyRequestObject struct {
+	Id     Id `json:"id"`
+	Params RemovePasskeyParams
+}
+
+type RemovePasskeyResponseObject interface {
+	VisitRemovePasskeyResponse(w http.ResponseWriter) error
+}
+
+type RemovePasskey204Response struct {
+}
+
+func (response RemovePasskey204Response) VisitRemovePasskeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemovePasskey401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response RemovePasskey401ApplicationProblemPlusJSONResponse) VisitRemovePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePasskey403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response RemovePasskey403ApplicationProblemPlusJSONResponse) VisitRemovePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePasskey404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RemovePasskey404ApplicationProblemPlusJSONResponse) VisitRemovePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePasskey409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response RemovePasskey409ApplicationProblemPlusJSONResponse) VisitRemovePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePasskey421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response RemovePasskey421ApplicationProblemPlusJSONResponse) VisitRemovePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePasskeydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RemovePasskeydefaultApplicationProblemPlusJSONResponse) VisitRemovePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenamePasskeyRequestObject struct {
+	Id     Id `json:"id"`
+	Params RenamePasskeyParams
+	Body   *RenamePasskeyJSONRequestBody
+}
+
+type RenamePasskeyResponseObject interface {
+	VisitRenamePasskeyResponse(w http.ResponseWriter) error
+}
+
+type RenamePasskey200JSONResponse Passkey
+
+func (response RenamePasskey200JSONResponse) VisitRenamePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenamePasskey401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response RenamePasskey401ApplicationProblemPlusJSONResponse) VisitRenamePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenamePasskey404ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RenamePasskey404ApplicationProblemPlusJSONResponse) VisitRenamePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenamePasskey409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response RenamePasskey409ApplicationProblemPlusJSONResponse) VisitRenamePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenamePasskey421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response RenamePasskey421ApplicationProblemPlusJSONResponse) VisitRenamePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenamePasskeydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RenamePasskeydefaultApplicationProblemPlusJSONResponse) VisitRenamePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePasswordRequestObject struct {
+	Params RemovePasswordParams
+}
+
+type RemovePasswordResponseObject interface {
+	VisitRemovePasswordResponse(w http.ResponseWriter) error
+}
+
+type RemovePassword204Response struct {
+}
+
+func (response RemovePassword204Response) VisitRemovePasswordResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemovePassword401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response RemovePassword401ApplicationProblemPlusJSONResponse) VisitRemovePasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePassword403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response RemovePassword403ApplicationProblemPlusJSONResponse) VisitRemovePasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePassword409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response RemovePassword409ApplicationProblemPlusJSONResponse) VisitRemovePasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePassword421ApplicationProblemPlusJSONResponse struct {
+	MisdirectedRequestApplicationProblemPlusJSONResponse
+}
+
+func (response RemovePassword421ApplicationProblemPlusJSONResponse) VisitRemovePasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.MisdirectedRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(421)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePassworddefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RemovePassworddefaultApplicationProblemPlusJSONResponse) VisitRemovePasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ChangePasswordRequestObject struct {
 	Params ChangePasswordParams
 	Body   *ChangePasswordJSONRequestBody
@@ -5100,6 +6342,12 @@ type StrictServerInterface interface {
 	// GetSignInOptions Get what the sign-in page offers
 	// (GET /api/v1/auth/options)
 	GetSignInOptions(ctx context.Context, request GetSignInOptionsRequestObject) (GetSignInOptionsResponseObject, error)
+	// FinishPasskeySignIn Finish a sign-in with a passkey
+	// (POST /api/v1/auth/passkey/finish)
+	FinishPasskeySignIn(ctx context.Context, request FinishPasskeySignInRequestObject) (FinishPasskeySignInResponseObject, error)
+	// StartPasskeySignIn Start a sign-in with a passkey
+	// (POST /api/v1/auth/passkey/start)
+	StartPasskeySignIn(ctx context.Context, request StartPasskeySignInRequestObject) (StartPasskeySignInResponseObject, error)
 	// SignIn Sign in with a password
 	// (POST /api/v1/auth/sign-in)
 	SignIn(ctx context.Context, request SignInRequestObject) (SignInResponseObject, error)
@@ -5139,6 +6387,21 @@ type StrictServerInterface interface {
 	// ExportMyData Export the data of the user
 	// (POST /api/v1/me/export)
 	ExportMyData(ctx context.Context, request ExportMyDataRequestObject) (ExportMyDataResponseObject, error)
+	// AddPasskey Add the passkey that the device made
+	// (POST /api/v1/me/passkeys)
+	AddPasskey(ctx context.Context, request AddPasskeyRequestObject) (AddPasskeyResponseObject, error)
+	// StartPasskey Start adding a passkey
+	// (POST /api/v1/me/passkeys/start)
+	StartPasskey(ctx context.Context, request StartPasskeyRequestObject) (StartPasskeyResponseObject, error)
+	// RemovePasskey Remove a passkey
+	// (DELETE /api/v1/me/passkeys/{id})
+	RemovePasskey(ctx context.Context, request RemovePasskeyRequestObject) (RemovePasskeyResponseObject, error)
+	// RenamePasskey Rename a passkey
+	// (PATCH /api/v1/me/passkeys/{id})
+	RenamePasskey(ctx context.Context, request RenamePasskeyRequestObject) (RenamePasskeyResponseObject, error)
+	// RemovePassword Remove the password
+	// (DELETE /api/v1/me/password)
+	RemovePassword(ctx context.Context, request RemovePasswordRequestObject) (RemovePasswordResponseObject, error)
 	// ChangePassword Set or change the password
 	// (PUT /api/v1/me/password)
 	ChangePassword(ctx context.Context, request ChangePasswordRequestObject) (ChangePasswordResponseObject, error)
@@ -5490,9 +6753,70 @@ func (sh *strictHandler) GetSignInOptions(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// FinishPasskeySignIn operation middleware
+func (sh *strictHandler) FinishPasskeySignIn(w http.ResponseWriter, r *http.Request, params FinishPasskeySignInParams) {
+	var request FinishPasskeySignInRequestObject
+
+	request.Params = params
+
+	var body FinishPasskeySignInJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.FinishPasskeySignIn(ctx, request.(FinishPasskeySignInRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FinishPasskeySignIn")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FinishPasskeySignInResponseObject); ok {
+		if err := validResponse.VisitFinishPasskeySignInResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartPasskeySignIn operation middleware
+func (sh *strictHandler) StartPasskeySignIn(w http.ResponseWriter, r *http.Request, params StartPasskeySignInParams) {
+	var request StartPasskeySignInRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartPasskeySignIn(ctx, request.(StartPasskeySignInRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartPasskeySignIn")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartPasskeySignInResponseObject); ok {
+		if err := validResponse.VisitStartPasskeySignInResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SignIn operation middleware
-func (sh *strictHandler) SignIn(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) SignIn(w http.ResponseWriter, r *http.Request, params SignInParams) {
 	var request SignInRequestObject
+
+	request.Params = params
 
 	var body SignInJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -5522,8 +6846,10 @@ func (sh *strictHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 }
 
 // FinishSignInWithCode operation middleware
-func (sh *strictHandler) FinishSignInWithCode(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) FinishSignInWithCode(w http.ResponseWriter, r *http.Request, params FinishSignInWithCodeParams) {
 	var request FinishSignInWithCodeRequestObject
+
+	request.Params = params
 
 	var body FinishSignInWithCodeJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -5869,6 +7195,152 @@ func (sh *strictHandler) ExportMyData(w http.ResponseWriter, r *http.Request, pa
 	}
 }
 
+// AddPasskey operation middleware
+func (sh *strictHandler) AddPasskey(w http.ResponseWriter, r *http.Request, params AddPasskeyParams) {
+	var request AddPasskeyRequestObject
+
+	request.Params = params
+
+	var body AddPasskeyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddPasskey(ctx, request.(AddPasskeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddPasskey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddPasskeyResponseObject); ok {
+		if err := validResponse.VisitAddPasskeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartPasskey operation middleware
+func (sh *strictHandler) StartPasskey(w http.ResponseWriter, r *http.Request, params StartPasskeyParams) {
+	var request StartPasskeyRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartPasskey(ctx, request.(StartPasskeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartPasskey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartPasskeyResponseObject); ok {
+		if err := validResponse.VisitStartPasskeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemovePasskey operation middleware
+func (sh *strictHandler) RemovePasskey(w http.ResponseWriter, r *http.Request, id Id, params RemovePasskeyParams) {
+	var request RemovePasskeyRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemovePasskey(ctx, request.(RemovePasskeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemovePasskey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemovePasskeyResponseObject); ok {
+		if err := validResponse.VisitRemovePasskeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenamePasskey operation middleware
+func (sh *strictHandler) RenamePasskey(w http.ResponseWriter, r *http.Request, id Id, params RenamePasskeyParams) {
+	var request RenamePasskeyRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body RenamePasskeyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RenamePasskey(ctx, request.(RenamePasskeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenamePasskey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenamePasskeyResponseObject); ok {
+		if err := validResponse.VisitRenamePasskeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemovePassword operation middleware
+func (sh *strictHandler) RemovePassword(w http.ResponseWriter, r *http.Request, params RemovePasswordParams) {
+	var request RemovePasswordRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemovePassword(ctx, request.(RemovePasswordRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemovePassword")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemovePasswordResponseObject); ok {
+		if err := validResponse.VisitRemovePasswordResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ChangePassword operation middleware
 func (sh *strictHandler) ChangePassword(w http.ResponseWriter, r *http.Request, params ChangePasswordParams) {
 	var request ChangePasswordRequestObject
@@ -6138,108 +7610,123 @@ func (sh *strictHandler) GetReadiness(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"VQ7sy6QeuoDkUEvdtFGCrZObDzf/PwA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

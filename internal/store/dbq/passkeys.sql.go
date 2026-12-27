@@ -8,7 +8,150 @@ package dbq
 import (
 	"context"
 	"time"
+
+	"uuid"
 )
+
+const consumePasskeyAddition = `-- name: ConsumePasskeyAddition :one
+DELETE FROM passkey_ceremonies
+WHERE id = $1 AND intent = 'add' AND session_id = $2::uuid AND expires_at > $3::timestamptz
+RETURNING data
+`
+
+type ConsumePasskeyAdditionParams struct {
+	ID        uuid.UUID
+	SessionID uuid.UUID
+	Now       time.Time
+}
+
+// ConsumePasskeyAddition deletes the ceremony with which a session adds a passkey and returns its data, for exactly one
+// caller. It returns no row for an unknown, used or expired ceremony and for one that another session started, which
+// stays open.
+func (q *Queries) ConsumePasskeyAddition(ctx context.Context, arg ConsumePasskeyAdditionParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, consumePasskeyAddition, arg.ID, arg.SessionID, arg.Now)
+	var data []byte
+	err := row.Scan(&data)
+	return data, err
+}
+
+const consumePasskeySignIn = `-- name: ConsumePasskeySignIn :one
+DELETE FROM passkey_ceremonies
+WHERE id = $1 AND intent = 'sign_in' AND expires_at > $2::timestamptz
+RETURNING data
+`
+
+type ConsumePasskeySignInParams struct {
+	ID  uuid.UUID
+	Now time.Time
+}
+
+// ConsumePasskeySignIn deletes the ceremony of a sign-in and returns its data, for exactly one caller. It returns no row
+// for an unknown, used or expired ceremony and for one that adds a passkey, which stays open.
+func (q *Queries) ConsumePasskeySignIn(ctx context.Context, arg ConsumePasskeySignInParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, consumePasskeySignIn, arg.ID, arg.Now)
+	var data []byte
+	err := row.Scan(&data)
+	return data, err
+}
+
+const createPasskey = `-- name: CreatePasskey :one
+INSERT INTO passkeys (id, user_id, credential_id, credential, name, created_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, user_id, credential_id, credential, name, created_at, last_used_at
+`
+
+type CreatePasskeyParams struct {
+	ID           uuid.UUID
+	UserID       uuid.UUID
+	CredentialID []byte
+	Credential   []byte
+	Name         string
+	CreatedAt    time.Time
+}
+
+// CreatePasskey stores a passkey of a user. The unique constraint on credential_id refuses one that is stored already,
+// for whichever user. The caller has locked the user's row.
+func (q *Queries) CreatePasskey(ctx context.Context, arg CreatePasskeyParams) (Passkey, error) {
+	row := q.db.QueryRow(ctx, createPasskey,
+		arg.ID,
+		arg.UserID,
+		arg.CredentialID,
+		arg.Credential,
+		arg.Name,
+		arg.CreatedAt,
+	)
+	var i Passkey
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.CredentialID,
+		&i.Credential,
+		&i.Name,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+	)
+	return i, err
+}
+
+const createPasskeyAddition = `-- name: CreatePasskeyAddition :exec
+WITH replaced AS (DELETE FROM passkey_ceremonies WHERE passkey_ceremonies.session_id = $1::uuid)
+INSERT INTO passkey_ceremonies (id, intent, session_id, data, expires_at)
+VALUES ($2, 'add', $1::uuid, $3, $4)
+`
+
+type CreatePasskeyAdditionParams struct {
+	SessionID uuid.UUID
+	ID        uuid.UUID
+	Data      []byte
+	ExpiresAt time.Time
+}
+
+// CreatePasskeyAddition stores the ceremony that a session started to add a passkey, in place of an earlier one of the
+// session. The caller has locked the session.
+func (q *Queries) CreatePasskeyAddition(ctx context.Context, arg CreatePasskeyAdditionParams) error {
+	_, err := q.db.Exec(ctx, createPasskeyAddition,
+		arg.SessionID,
+		arg.ID,
+		arg.Data,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
+const createPasskeySignIn = `-- name: CreatePasskeySignIn :execrows
+INSERT INTO passkey_ceremonies (id, intent, data, expires_at, source)
+SELECT $1::uuid, 'sign_in', $2::jsonb, $3::timestamptz, $4::text
+WHERE $4::text IS NULL OR (
+    SELECT count(*) FROM passkey_ceremonies AS open
+    WHERE open.source = $4::text AND open.expires_at > $5::timestamptz
+) < $6::bigint
+`
+
+type CreatePasskeySignInParams struct {
+	ID        uuid.UUID
+	Data      []byte
+	ExpiresAt time.Time
+	Source    *string
+	Now       time.Time
+	MaxOpen   int64
+}
+
+// CreatePasskeySignIn stores the ceremony of a sign-in, unless max_open ceremonies of its source are open at the given
+// time: then it returns 0. One without a source is always stored. The caller has locked the source.
+func (q *Queries) CreatePasskeySignIn(ctx context.Context, arg CreatePasskeySignInParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createPasskeySignIn,
+		arg.ID,
+		arg.Data,
+		arg.ExpiresAt,
+		arg.Source,
+		arg.Now,
+		arg.MaxOpen,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
 
 const deleteExpiredPasskeyCeremonies = `-- name: DeleteExpiredPasskeyCeremonies :execrows
 DELETE FROM passkey_ceremonies WHERE id IN (
@@ -26,4 +169,148 @@ func (q *Queries) DeleteExpiredPasskeyCeremonies(ctx context.Context, now time.T
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deletePasskey = `-- name: DeletePasskey :execrows
+DELETE FROM passkeys WHERE id = $1 AND user_id = $2
+`
+
+type DeletePasskeyParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// DeletePasskey removes a passkey of the given user, and only theirs; it returns how many rows were deleted. The caller
+// has locked the user's row and keeps their last way to sign in.
+func (q *Queries) DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePasskey, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getPasskeyByCredentialID = `-- name: GetPasskeyByCredentialID :one
+SELECT id, user_id, credential_id, credential, name, created_at, last_used_at FROM passkeys WHERE credential_id = $1 AND user_id = $2
+`
+
+type GetPasskeyByCredentialIDParams struct {
+	CredentialID []byte
+	UserID       uuid.UUID
+}
+
+// GetPasskeyByCredentialID returns the passkey that a device names, when it is one of the given user's.
+func (q *Queries) GetPasskeyByCredentialID(ctx context.Context, arg GetPasskeyByCredentialIDParams) (Passkey, error) {
+	row := q.db.QueryRow(ctx, getPasskeyByCredentialID, arg.CredentialID, arg.UserID)
+	var i Passkey
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.CredentialID,
+		&i.Credential,
+		&i.Name,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+	)
+	return i, err
+}
+
+const listPasskeys = `-- name: ListPasskeys :many
+SELECT id, user_id, credential_id, credential, name, created_at, last_used_at FROM passkeys WHERE user_id = $1 ORDER BY created_at, id
+`
+
+// ListPasskeys returns the passkeys of a user, the first added first.
+func (q *Queries) ListPasskeys(ctx context.Context, userID uuid.UUID) ([]Passkey, error) {
+	rows, err := q.db.Query(ctx, listPasskeys, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Passkey{}
+	for rows.Next() {
+		var i Passkey
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.CredentialID,
+			&i.Credential,
+			&i.Name,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockPasskeySignInSource = `-- name: LockPasskeySignInSource :exec
+SELECT pg_advisory_xact_lock($1::integer, hashtext($2::text))
+`
+
+type LockPasskeySignInSourceParams struct {
+	Class  int32
+	Source string
+}
+
+// LockPasskeySignInSource takes the transaction-scoped advisory lock (class, hash of source) that serialises the starts
+// of the sign-ins of one source, so that counting its open ceremonies and storing one more happen as one step.
+func (q *Queries) LockPasskeySignInSource(ctx context.Context, arg LockPasskeySignInSourceParams) error {
+	_, err := q.db.Exec(ctx, lockPasskeySignInSource, arg.Class, arg.Source)
+	return err
+}
+
+const renamePasskey = `-- name: RenamePasskey :one
+UPDATE passkeys SET name = $3 WHERE id = $1 AND user_id = $2 RETURNING id, user_id, credential_id, credential, name, created_at, last_used_at
+`
+
+type RenamePasskeyParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+	Name   string
+}
+
+// RenamePasskey renames a passkey of the given user, and only theirs; no row when they have no such passkey. The caller
+// has locked the user's row.
+func (q *Queries) RenamePasskey(ctx context.Context, arg RenamePasskeyParams) (Passkey, error) {
+	row := q.db.QueryRow(ctx, renamePasskey, arg.ID, arg.UserID, arg.Name)
+	var i Passkey
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.CredentialID,
+		&i.Credential,
+		&i.Name,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+	)
+	return i, err
+}
+
+const setPasskeyUsed = `-- name: SetPasskeyUsed :exec
+UPDATE passkeys SET credential = $1, last_used_at = $2::timestamptz
+WHERE id = $3 AND user_id = $4
+`
+
+type SetPasskeyUsedParams struct {
+	Credential []byte
+	LastUsedAt time.Time
+	ID         uuid.UUID
+	UserID     uuid.UUID
+}
+
+// SetPasskeyUsed stores the record of the library, with the new counter, and the time of a sign-in with a passkey of the
+// given user. The caller has locked the user's row.
+func (q *Queries) SetPasskeyUsed(ctx context.Context, arg SetPasskeyUsedParams) error {
+	_, err := q.db.Exec(ctx, setPasskeyUsed,
+		arg.Credential,
+		arg.LastUsedAt,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
 }

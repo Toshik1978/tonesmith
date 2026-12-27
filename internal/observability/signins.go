@@ -17,6 +17,8 @@ const (
 	SignInMethodPassword SignInMethod = "password"
 	// SignInMethodCode is the second step of a password sign-in: a code of the authenticator app or a recovery code.
 	SignInMethodCode SignInMethod = "code"
+	// SignInMethodPasskey is a sign-in with a passkey.
+	SignInMethodPasskey SignInMethod = "passkey"
 )
 
 const (
@@ -45,6 +47,8 @@ var signInOutcomes = map[SignInMethod][]SignInOutcome{
 		SignInSucceeded, SignInCodeRequired, SignInInvalidCredentials, SignInThrottled, SignInBusy, SignInFailed,
 	},
 	SignInMethodCode: {SignInSucceeded, SignInInvalidCredentials, SignInThrottled, SignInRefused, SignInFailed},
+	// A throttled one is a start that was refused.
+	SignInMethodPasskey: {SignInSucceeded, SignInInvalidCredentials, SignInThrottled, SignInFailed},
 }
 
 // SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total). Its labels are fixed values,

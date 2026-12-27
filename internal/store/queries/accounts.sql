@@ -65,6 +65,25 @@ WHERE user_id = sqlc.arg(user_id) AND hash = sqlc.arg(verified_hash)::text;
 -- transaction ends. The caller has locked the user's row already.
 SELECT hash FROM password_credentials WHERE user_id = $1 FOR UPDATE;
 
+-- name: DeletePasswordCredential :exec
+-- DeletePasswordCredential removes a user's password. The caller has locked the user's row.
+DELETE FROM password_credentials WHERE user_id = $1;
+
+-- name: CanSignIn :one
+-- CanSignIn returns whether a user has a way to sign in: a password while @passwords_count is true, which the caller
+-- passes as whether password sign-in is on; a passkey; or an identity whose provider is enabled. It is the one
+-- definition of a way to sign in.
+SELECT (
+    (@passwords_count::boolean
+        AND EXISTS (SELECT 1 FROM password_credentials WHERE password_credentials.user_id = @user_id))
+    OR EXISTS (SELECT 1 FROM passkeys WHERE passkeys.user_id = @user_id)
+    OR EXISTS (
+        SELECT 1 FROM external_identities
+        JOIN identity_providers ON identity_providers.id = external_identities.provider_id
+        WHERE external_identities.user_id = @user_id AND identity_providers.enabled
+    )
+)::boolean AS can_sign_in;
+
 -- name: CreateUser :exec
 -- CreateUser adds an active user. The caller gives the email in the spelling that sign-in looks up.
 INSERT INTO users (id, email, display_name, status, created_at)
@@ -184,9 +203,14 @@ DELETE FROM sessions WHERE sessions.user_id = $1;
 -- ListUsers returns every user, disabled ones included, oldest first, each with whether they have a confirmed
 -- authenticator and the end of their reset link that is open at the given time (not used, not revoked, not expired), if
 -- any. A unique index keeps at most one unused reset link per user, and a user has one authenticator at most, so no
--- user is returned twice.
+-- user is returned twice. password and passkey say by which of the two the user can sign in, by the definition of
+-- CanSignIn: a password counts while @passwords_count is true.
 SELECT sqlc.embed(users), one_time_links.expires_at AS reset_link_expires_at,
-    (authenticators.user_id IS NOT NULL)::boolean AS has_authenticator
+    (authenticators.user_id IS NOT NULL)::boolean AS has_authenticator,
+    (sqlc.arg(passwords_count)::boolean
+        AND EXISTS (SELECT 1 FROM password_credentials WHERE password_credentials.user_id = users.id)
+    )::boolean AS password,
+    EXISTS (SELECT 1 FROM passkeys WHERE passkeys.user_id = users.id)::boolean AS passkey
 FROM users
 LEFT JOIN authenticators ON authenticators.user_id = users.id AND authenticators.confirmed_at IS NOT NULL
 LEFT JOIN one_time_links ON one_time_links.user_id = users.id AND one_time_links.purpose = 'reset'

@@ -44,6 +44,7 @@ func userSettings() []settings.Declaration {
 		{Key: "ui.vault", Scope: settings.ScopeUser, Type: settings.TypeSecret, Internal: true},
 		{Key: "site.title", Scope: settings.ScopeInstance, Type: settings.TypeString},
 		{Key: settings.AuthenticatorKeyKey, Scope: settings.ScopeUser, Type: settings.TypeSecret, Internal: true},
+		{Key: settings.PasswordSignInKey, Scope: settings.ScopeInstance, Type: settings.TypeBoolean, Default: true},
 	}
 }
 

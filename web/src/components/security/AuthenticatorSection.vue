@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, useId } from 'vue'
+import { onBeforeUnmount, ref, useId, watch } from 'vue'
 
 import { useApi } from '../../api/client'
 import { fieldErrors } from '../../api/problems'
@@ -72,6 +72,17 @@ let left = false
 onBeforeUnmount(() => {
   left = true
 })
+
+// The app and its recovery codes go with the password, so a setup that waits and codes on show are of no use then.
+watch(
+  () => session.user.value?.has_password,
+  (hasPassword) => {
+    if (hasPassword === false) {
+      setup.value = null
+      codes.value = []
+    }
+  },
+)
 
 // send runs a change and returns the answer when it worked. Otherwise the section says why not.
 async function send<T>(change: keyof typeof changes, request: () => Promise<PageAnswer<T>>) {

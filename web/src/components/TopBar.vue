@@ -7,8 +7,10 @@ import { focusAfterAction } from '../composables/focusAfterAction'
 import { useMenu } from '../composables/useMenu'
 import { useSession } from '../composables/useSession'
 import { useSessionEnded } from '../composables/useSessionEnded'
+import { useSignInAgain } from '../composables/useSignInAgain'
 import { useToasts } from '../composables/useToasts'
 import { vUnavailable } from '../directives/unavailable'
+import ConfirmDialog from './ConfirmDialog.vue'
 import ThemePicker from './ThemePicker.vue'
 
 const api = useApi()
@@ -44,11 +46,33 @@ watch(open, (isOpen) => {
   }
 })
 
-async function signOut() {
+// Whoever could not sign in again is warned before they are signed out: they may all the same, as a session on a
+// shared computer must be endable.
+const { check, reason, help } = useSignInAgain()
+const warning = ref(false)
+
+async function askToSignOut() {
   if (signingOut.value) {
     return
   }
 
+  signingOut.value = true
+  signOutFailed.value = false
+  const answer = await check()
+  // A session that has ended is told by the sign-out.
+  if (answer === 'yes' || answer === 'ended') {
+    await signOut()
+
+    return
+  }
+
+  // Closed first, so that the question gives the focus back to the button of the menu.
+  close()
+  signingOut.value = false
+  warning.value = true
+}
+
+async function signOut() {
   signingOut.value = true
   signOutFailed.value = false
   const signedIn = user.value?.id
@@ -162,7 +186,7 @@ const focusRing =
               v-unavailable="signingOut"
               type="button"
               class="btn min-h-11"
-              @click="signOut"
+              @click="askToSignOut"
             >
               Sign out
             </button>
@@ -171,5 +195,9 @@ const focusRing =
         </div>
       </div>
     </div>
+    <!-- Outside the menu, which closes when the focus leaves it. -->
+    <ConfirmDialog v-model:open="warning" title="Sign out?" confirm="Sign out" @confirm="signOut">
+      You can sign out, but {{ reason }}. Before you do, {{ help }}.
+    </ConfirmDialog>
   </header>
 </template>

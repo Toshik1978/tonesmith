@@ -7,6 +7,7 @@ import { createSession, sessionKey } from '../composables/useSession'
 import { createToasts, toastsKey } from '../composables/useToasts'
 import { createAppRouter } from '../router'
 import { meResponse, problem, stubApi, type Me } from '../testing/apiStub'
+import { removeWebAuthn, stubWebAuthn } from '../testing/webauthn'
 import SignInAgain from './SignInAgain.vue'
 
 type Responder = (request: Request) => Response | Promise<Response>
@@ -80,6 +81,7 @@ const unknown =
 const without = { has_password: false, can_sign_in_again: false }
 
 enableAutoUnmount(afterEach)
+afterEach(removeWebAuthn)
 
 describe('signing in again', () => {
   it('offers it to a user who could, and returns to the page afterwards', async () => {
@@ -96,6 +98,33 @@ describe('signing in again', () => {
     expect(router.currentRoute.value.name).toBe('sign-in')
     expect(router.currentRoute.value.query.redirect).toBe('/settings/account')
     expect(wrapper.emitted('signedOut')).toHaveLength(1)
+  })
+
+  const needs = 'Setting a first password needs a recent sign-in.'
+  const within = 'and then set the password within 5 minutes.'
+
+  it.each([
+    [{ has_password: false, has_passkey: true }, `Sign in again with your passkey, ${within}`],
+    [{ has_passkey: true }, `Sign in again with your passkey, or with your password, ${within}`],
+    [
+      { has_passkey: true, has_authenticator: true },
+      `Sign in again with your passkey, or with your password and a code of your authenticator app or a recovery code, ${within}`,
+    ],
+  ])('names the ways in of an account with a passkey: %j', async (me, words) => {
+    stubWebAuthn()
+    const { wrapper } = await opened(me)
+
+    expect(message(wrapper)).toBe(`${needs} ${words}`)
+    expect(button(wrapper).exists()).toBe(true)
+  })
+
+  it('does not count a passkey in a browser that cannot use one', async () => {
+    const { wrapper } = await opened({ has_password: false, has_passkey: true })
+
+    expect(message(wrapper)).toBe(
+      `Setting a first password needs a recent sign-in, but you could not sign in again now: this browser cannot use passkeys and you have no password. ${stay}`,
+    )
+    expect(button(wrapper).exists()).toBe(false)
   })
 
   it('tells a user who could not to stay signed in, and whom to ask', async () => {

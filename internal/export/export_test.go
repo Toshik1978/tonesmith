@@ -185,6 +185,8 @@ func (f *fixture) putSetting(t *testing.T, userID uuid.UUID, key, value string) 
 // populated is a database in which Ada has data of every kind the export holds, and other people have data the
 // export must leave out.
 type populated struct {
+	passkeyID uuid.UUID
+
 	ada, admin, bob, gone uuid.UUID
 	current, other        uuid.UUID
 	tokens                []string
@@ -246,10 +248,58 @@ func (f *fixture) populate(t *testing.T) populated {
 	f.putSetting(t, p.ada, "ui.token", `"`+secretValue+`"`)
 	f.putSetting(t, p.bob, "ui.token", `"`+bobSecretValue+`"`)
 	f.putOwnedByTheService(t, p)
+	p.passkeyID = f.populatePasskeys(t, p)
 	f.populateEvents(t, p)
 	f.clock.Set(exportedAt())
 
 	return p
+}
+
+// The made-up credential of Ada's passkey, which no export may hold.
+const (
+	credentialID     = "made-up-credential-id-of-ada"
+	credentialRecord = `{"publicKey":"made-up-public-key-of-ada"}`
+)
+
+// populatePasskeys gives Ada a passkey that has signed in once and Bob one that Ada's export must leave out, and
+// returns the ID of Ada's.
+func (f *fixture) populatePasskeys(t *testing.T, p populated) uuid.UUID {
+	t.Helper()
+
+	id := uuid.NewV7()
+	query := `INSERT INTO passkeys (id, user_id, credential_id, credential, name, created_at, last_used_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`
+
+	f.exec(t, query, id, p.ada, []byte(credentialID), credentialRecord, "Laptop",
+		exportedAt().Add(-12*time.Hour), exportedAt().Add(-6*time.Hour))
+	f.exec(t, query, uuid.NewV7(), p.bob, []byte("made-up-credential-id-of-bob"), `{}`, "Bob Phone",
+		exportedAt().Add(-12*time.Hour), nil)
+
+	return id
+}
+
+// The archive lists the user's own passkeys by name and dates, and nothing of their credentials.
+func TestTheArchiveListsTheUsersPasskeys(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	p := f.populate(t)
+	files, _ := unzip(t, f.build(t, p).Content)
+
+	requireEqualJSON(t, "passkeys.json", files["passkeys.json"], []map[string]any{{
+		"id": p.passkeyID, "name": "Laptop", "created_at": ts(exportedAt().Add(-12 * time.Hour)),
+		"last_used_at": ts(exportedAt().Add(-6 * time.Hour)),
+	}})
+
+	for name, content := range files {
+		for _, hidden := range []string{
+			credentialID, base64.StdEncoding.EncodeToString([]byte(credentialID)), "made-up-public-key", "Bob Phone",
+		} {
+			if strings.Contains(string(content), hidden) {
+				t.Errorf("%s contains %q", name, hidden)
+			}
+		}
+	}
 }
 
 // putOwnedByTheService stores the settings no user's export holds: an internal one of Ada's and one of the instance.
@@ -404,7 +454,9 @@ func TestTheArchiveHoldsTheUsersDataInTheDocumentedFormat(t *testing.T) {
 	}
 
 	files, names := unzip(t, archive.Content)
-	dataFiles := []string{"account.json", "sessions.json", "settings.json", "security-events.json"}
+	dataFiles := []string{
+		"account.json", "sessions.json", "passkeys.json", "settings.json", "security-events.json",
+	}
 
 	if want := append([]string{"manifest.json"}, dataFiles...); !slices.Equal(names, want) {
 		t.Fatalf("archive files = %v, want %v", names, want)
@@ -678,7 +730,7 @@ func TestAUserWithLittleDataGetsEmptyListsAndNoPassword(t *testing.T) {
 	})
 
 	// The data_exported event is recorded after the events are read, so the first export lists none.
-	for _, name := range []string{"sessions.json", "security-events.json"} {
+	for _, name := range []string{"sessions.json", "passkeys.json", "security-events.json"} {
 		requireEqualJSON(t, name, files[name], []any{})
 	}
 }
@@ -709,7 +761,7 @@ func TestAnUnknownUserHasNoExportAndNothingIsRecorded(t *testing.T) {
 func kindsNotExported() []securitylog.Kind {
 	return []securitylog.Kind{
 		securitylog.AccountDeleted, securitylog.IdentityLinked, securitylog.IdentityUnlinked,
-		securitylog.ProviderChanged, securitylog.PasskeyAdded, securitylog.PasskeyRemoved, securitylog.PasswordRemoved,
+		securitylog.ProviderChanged,
 	}
 }
 

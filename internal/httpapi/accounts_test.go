@@ -20,6 +20,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
+	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
@@ -90,6 +91,13 @@ func (f *accountsFixture) links(admins ...string) *accounts.Links {
 func (f *accountsFixture) harness(t *testing.T, admins ...string) harness {
 	t.Helper()
 
+	return f.harnessWith(t, nil, admins...)
+}
+
+// harnessWith is [accountsFixture.harness] with options that adjust, unless it is nil, may change.
+func (f *accountsFixture) harnessWith(t *testing.T, adjust func(*httpapi.Options), admins ...string) harness {
+	t.Helper()
+
 	throttle := auth.NewThrottle(store.NewDB(f.pool), f.clock)
 
 	settingsService := f.settingsService(t)
@@ -117,7 +125,8 @@ func (f *accountsFixture) harness(t *testing.T, admins ...string) harness {
 		opts.PasswordSignIn = signIn
 		opts.Links = f.links(admins...)
 		opts.UserAdmin = accounts.NewUserAdmin(accounts.UserAdminConfig{
-			DB: store.NewDB(f.pool), Admins: opts.Admins, Authenticators: authenticators, Clock: f.clock,
+			DB: store.NewDB(f.pool), Admins: opts.Admins, Authenticators: authenticators, Settings: settingsService,
+			Clock: f.clock,
 		})
 		opts.Authenticators = authenticators
 		opts.Account = account
@@ -128,7 +137,27 @@ func (f *accountsFixture) harness(t *testing.T, admins ...string) harness {
 		opts.Export = export.NewBuilder(export.Config{
 			DB: store.NewDB(f.pool), Settings: settingsService, Clock: f.clock,
 		})
+		opts.Passkeys = f.passkeys(t, publicURL)
+
+		if adjust != nil {
+			adjust(opts)
+		}
 	})
+}
+
+// passkeys returns a passkey service on the fixture for an instance at url.
+func (f *accountsFixture) passkeys(t *testing.T, url string) *passkey.Passkeys {
+	t.Helper()
+
+	passkeys, err := passkey.New(passkey.Config{
+		DB: store.NewDB(f.pool), Sessions: f.sessions, Settings: f.settingsService(t), PublicURL: url,
+		Clock: f.clock, Random: clock.RealRandom{},
+	})
+	if err != nil {
+		t.Fatalf("passkey.New: %v", err)
+	}
+
+	return passkeys
 }
 
 // issue issues a setup link for email and returns its token.
@@ -383,6 +412,7 @@ type me struct {
 	IsAdmin          bool      `json:"is_admin"`
 	HasPassword      bool      `json:"has_password"`
 	HasAuthenticator bool      `json:"has_authenticator"`
+	HasPasskey       bool      `json:"has_passkey"`
 	CanSignInAgain   bool      `json:"can_sign_in_again"`
 	CreatedAt        time.Time `json:"created_at"`
 }
@@ -562,7 +592,8 @@ func TestSignInRefusesInputTheContractDoesNotAllow(t *testing.T) {
 	}
 }
 
-// Signing in is public, so a browser that is signed in gets the new session in place of the one it had.
+// Signing in is public, so a browser that is signed in gets the new session in place of the one it had, which ends: a
+// copy of its cookie would otherwise outlive the sign-out.
 func TestSigningInWhileSignedInStartsANewSession(t *testing.T) {
 	t.Parallel()
 
@@ -576,6 +607,10 @@ func TestSigningInWhileSignedInStartsANewSession(t *testing.T) {
 
 	if after := sessionToken(c); after == "" || after == before {
 		t.Error("the browser holds no new session")
+	}
+
+	if n := f.count(t, "SELECT count(*) FROM sessions"); n != 1 {
+		t.Errorf("%d sessions, want the new one only", n)
 	}
 
 	wantStatus(t, c.Get("/api/v1/me"), http.StatusOK)
@@ -874,7 +909,7 @@ func TestSignInOptionsSayThatPasswordSignInIsOn(t *testing.T) {
 	var got map[string]any
 	decodeBody(t, resp, &got)
 
-	if len(got) != 1 || got["password_sign_in"] != any(true) {
-		t.Errorf("options = %v, want password_sign_in true alone", got)
+	if len(got) != 2 || got["password_sign_in"] != any(true) || got["passkeys"] != any(false) {
+		t.Errorf("options = %v, want password_sign_in true and, without a passkey service, no passkeys", got)
 	}
 }

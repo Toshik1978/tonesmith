@@ -9,6 +9,7 @@ The format is `tonesmith-export`, version 1.
 | `manifest.json` | What the archive is and which files it holds. |
 | `account.json` | The account. |
 | `sessions.json` | The active sessions. |
+| `passkeys.json` | The passkeys. |
 | `settings.json` | The user's settings. |
 | `security-events.json` | The security events by or about the user. |
 
@@ -30,6 +31,8 @@ A signed-in user downloads the archive of their own data in the web app, under *
     `last_used_at`: when it was last used, recorded at most once a minute.
   - `idle_expires_at`: when it ends unless used before. `absolute_expires_at`: when it ends however much it is used.
   - `device`: what the browser called itself. `ip`: the address it was last recorded at, `null` when unknown.
+- `passkeys.json`: a list of the user's passkeys, the first added first. Each entry has `id`, `name`, `created_at` and
+  `last_used_at`, when it last signed in (`null` before the first time).
 - `settings.json`: a list of the user's settings. Settings that the service keeps for itself are not listed. There is
   no setting of a user's own to list yet, so the list is empty. Each entry has:
   - `key`: the name of the setting.
@@ -51,7 +54,7 @@ A signed-in user downloads the archive of their own data in the web app, under *
     there was none.
   - `detail`: an object with further facts, empty when an event has none. It never holds the ID of an account. Its keys
     are:
-    - `method`, of a sign-in: `password`, or `setup_link`, `invite_link` or `reset_link` for a sign-in that followed
+    - `method`, of a sign-in: `password`, `passkey`, or `setup_link`, `invite_link` or `reset_link` for a sign-in that followed
       the use of such a link. A sign-in that was finished with a code has `password`, also after a reset link.
     - `second`, of a sign-in that needed a second step: `code`, a code of an authenticator app, or `recovery_code`.
     - `reason`, of a failed sign-in: `unknown_email`, `no_password`, `wrong_password`, `account_disabled`, `throttled`,
@@ -67,6 +70,9 @@ A signed-in user downloads the archive of their own data in the web app, under *
 | `signed_out` | A sign-out. |
 | `sessions_ended` | Sessions were ended, by the user or by an administrator. |
 | `password_changed` | A password was set or replaced. |
+| `password_removed` | A password was removed. |
+| `passkey_added` | A passkey was added. |
+| `passkey_removed` | A passkey was removed. |
 | `authenticator_added` | An authenticator app was set up. |
 | `authenticator_removed` | An authenticator app was removed, by the user, by an administrator or by the operator. |
 | `recovery_codes_created` | New recovery codes were made in place of the earlier ones. |
@@ -90,7 +96,8 @@ ones it does not know.
 ## What is never in it
 
 The archive holds no password or password hash, no session or link token or the hash of one, no key of an
-authenticator app, no recovery code or the hash of one, and no secret setting in any form, neither its value nor its
+authenticator app, no recovery code or the hash of one, no public key or credential ID of a passkey, and no secret
+setting in any form, neither its value nor its
 encrypted form.
 
 ## Record and versions

@@ -109,8 +109,9 @@ DELETE FROM recorded_refusals WHERE subject IN (
 -- caller waits for the row and then finds it marked, or marks it itself if the first one rolled back. The rows are
 -- taken in the order of the subjects, so callers never wait on each other in a cycle.
 --
--- A period is new when its end differs from the marked one. It may be earlier than the marked end: a successful
--- sign-in clears a block but not its mark, and the blocks that follow start short again.
+-- With only_later a period is new only when it ends later than the marked one, so that an instance whose clock is
+-- behind does not record again what another recorded. Without it any other end is new: a successful sign-in clears a
+-- block but not its mark, and the blocks that follow start short again, so one may end earlier than the marked one.
 INSERT INTO recorded_refusals AS r (subject, period_ends_at)
 SELECT marks.subject, marks.period_ends_at
 FROM (
@@ -119,4 +120,5 @@ FROM (
 ) AS marks
 ORDER BY marks.subject
 ON CONFLICT (subject) DO UPDATE SET period_ends_at = excluded.period_ends_at
-WHERE r.period_ends_at <> excluded.period_ends_at;
+WHERE r.period_ends_at < excluded.period_ends_at
+    OR (NOT sqlc.arg(only_later)::boolean AND r.period_ends_at <> excluded.period_ends_at);

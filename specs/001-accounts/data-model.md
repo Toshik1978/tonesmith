@@ -60,7 +60,7 @@ A right password that waits for a code: `id`, `token_hash` (unique), `user_id` (
 - `passkeys`: `id`, `user_id` (owner), `credential_id` (unique), `credential` (public key and counters as the library
   needs them), `name` (1 to 80 characters), `created_at`, `last_used_at`. At most 20 per user.
 - `passkey_ceremonies`: `id`, `intent` (`add` with a `session_id`, `sign_in` without), `data`, `expires_at` (5 minutes),
-  `source` (client address or network, for the limit). Taken once.
+  `source` (client address or network, for the limit). Taken once. A session has one `add` at a time: a new start replaces it.
 
 ## identity_providers, external_identities, oidc_flows
 
@@ -93,6 +93,9 @@ people without an account: whom a setup link or an invite is for, or the address
 spelled as `users.email` is; a failed sign-in of an existing account names the user in `target_user_id` instead; emptied
 when an account of that address is deleted), `ip`, `correlation_id`, `detail`
 (JSON without personal data or secrets). Read newest first by `(occurred_at, id)`; removed after 180 days.
+
+A failed sign-in with a passkey names nobody, whatever the cause: the user the device names is only a claim until the
+signature holds. The event has the address of the client and the method; the cause is in the log.
 
 Kinds: `sign_in_succeeded`, `sign_in_failed`, `signed_out`, `sessions_ended`, `invite_issued`, `invite_revoked`,
 `invite_used`, `setup_link_issued`, `reset_link_issued`, `reset_link_revoked`, `password_changed`, `password_removed`,

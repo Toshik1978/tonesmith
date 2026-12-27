@@ -117,6 +117,42 @@ func (s *Sessions) CreateIn(ctx context.Context, tx store.Tx, userID uuid.UUID, 
 	return s.create(ctx, tx, userID, client)
 }
 
+// SignInIn completes a sign-in of userID, who has proved who they are, in tx, which has locked their row: it records
+// the time of the sign-in, creates the session and records sign_in_succeeded with detail, which says how they did. It
+// returns [ErrAccountNotActive], changing nothing, when the account is disabled or gone.
+func (s *Sessions) SignInIn(
+	ctx context.Context,
+	tx store.Tx,
+	userID uuid.UUID,
+	client ClientInfo,
+	detail map[string]string,
+) (Session, string, error) {
+	rows, err := dbq.New(tx).SetUserLastSignIn(ctx, dbq.SetUserLastSignInParams{
+		ID: userID, LastSignInAt: s.clock.Now(),
+	})
+	if err != nil {
+		return Session{}, "", fmt.Errorf("recording the sign-in time: %w", err)
+	}
+
+	if rows == 0 {
+		return Session{}, "", ErrAccountNotActive
+	}
+
+	session, token, err := s.create(ctx, tx, userID, client)
+	if err != nil {
+		return Session{}, "", err
+	}
+
+	err = securitylog.NewRecorder(tx, s.clock).Record(ctx, securitylog.Event{
+		Kind: securitylog.SignInSucceeded, ActorUserID: userID, TargetUserID: userID, IP: client.IP, Detail: detail,
+	})
+	if err != nil {
+		return Session{}, "", fmt.Errorf("recording the sign-in: %w", err)
+	}
+
+	return session, token, nil
+}
+
 // Validate returns the session that token names if it is valid now: both expiry times are in the future and its
 // user is active. Otherwise it returns [ErrNoSession]. It does not record the use; see [Sessions.Touch].
 func (s *Sessions) Validate(ctx context.Context, token string) (Session, error) {

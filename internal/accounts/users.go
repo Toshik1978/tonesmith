@@ -5,22 +5,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/names"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 )
 
 const (
-	// maxDisplayNameLength is the most characters a display name may have once trimmed.
-	maxDisplayNameLength = 80
 	// usersEmailKey is the unique index that keeps one account per email, ignoring case.
 	usersEmailKey = "users_email_lower_key"
 )
@@ -210,23 +206,12 @@ func createUser(
 	return id, nil
 }
 
-// normalizeDisplayName trims name of leading and trailing white space, Unicode included, and checks the result: 1 to
-// 80 characters, valid UTF-8, no control characters.
+// normalizeDisplayName applies the rule of [names.Normalize] to a display name.
 func normalizeDisplayName(name string) (string, error) {
-	if !utf8.ValidString(name) {
-		return "", fmt.Errorf("%w: not valid UTF-8", ErrInvalidDisplayName)
+	normalized, err := names.Normalize(name)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalidDisplayName, err)
 	}
 
-	trimmed := strings.TrimSpace(name)
-
-	switch length := utf8.RuneCountInString(trimmed); {
-	case length == 0:
-		return "", fmt.Errorf("%w: empty", ErrInvalidDisplayName)
-	case length > maxDisplayNameLength:
-		return "", fmt.Errorf("%w: longer than %d characters", ErrInvalidDisplayName, maxDisplayNameLength)
-	case strings.ContainsFunc(trimmed, unicode.IsControl):
-		return "", fmt.Errorf("%w: contains control characters", ErrInvalidDisplayName)
-	}
-
-	return trimmed, nil
+	return normalized, nil
 }

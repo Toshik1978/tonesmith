@@ -5,8 +5,10 @@ import { createMemoryHistory, RouterView } from 'vue-router'
 
 import { apiKey } from '../api/client'
 import { createSession, sessionKey } from '../composables/useSession'
+import { createToasts, toastsKey } from '../composables/useToasts'
 import { createAppRouter } from '../router'
 import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiStub'
+import { refusing, removeWebAuthn, stubWebAuthn, waiting as open } from '../testing/webauthn'
 
 enableAutoUnmount(afterEach)
 
@@ -28,9 +30,11 @@ async function opened(
   signIn: () => Response,
   me?: () => Response,
   code?: () => Response,
+  routes: Record<string, () => Response | Promise<Response>> = {},
 ) {
   let signedIn = false
   const { client, fetch } = stubApi({
+    'GET /api/v1/auth/options': () => Response.json({ password_sign_in: true, passkeys: true }),
     'GET /api/v1/me': () => {
       if (!signedIn) {
         return problem(401, 'unauthenticated')
@@ -50,8 +54,22 @@ async function opened(
 
       return response
     },
+    ...Object.fromEntries(
+      Object.entries(routes).map(([key, respond]) => [
+        key,
+        async () => {
+          const response = await respond()
+          if (key.endsWith('/finish')) {
+            signedIn = response.status === 204
+          }
+
+          return response
+        },
+      ]),
+    ),
   })
   const session = createSession(client)
+  const toasts = createToasts()
   const router = createAppRouter(createMemoryHistory(), session)
   // A page beside the start page, which is where a sign-in leads when there is no page to return to.
   router.addRoute({ path: '/notes', component: Notes })
@@ -62,7 +80,11 @@ async function opened(
       attachTo: document.body,
       global: {
         plugins: [router],
-        provide: { [sessionKey as symbol]: session, [apiKey as symbol]: client },
+        provide: {
+          [sessionKey as symbol]: session,
+          [apiKey as symbol]: client,
+          [toastsKey as symbol]: toasts,
+        },
       },
     },
   )
@@ -75,8 +97,10 @@ async function opened(
     await flushPromises()
   }
 
-  return { wrapper, router, session, fetch, submit }
+  return { wrapper, router, session, fetch, submit, toasts }
 }
+
+afterEach(removeWebAuthn)
 
 describe('signing in', () => {
   it('sends the email and password and leaves for the start page', async () => {
@@ -380,5 +404,209 @@ describe('an account with an authenticator app', () => {
     broken.me = false
     await press(page, 'Try again')
     expect(page.router.currentRoute.value.fullPath).toBe('/notes')
+  })
+})
+
+describe('signing in with a passkey', () => {
+  const ceremony = () =>
+    Response.json({ ceremony_id: '0192f3a0-1c1e-7000-8000-000000000001', options: {} })
+  const passkeys = {
+    'POST /api/v1/auth/passkey/start': ceremony,
+    'POST /api/v1/auth/passkey/finish': signedInResponse,
+  }
+  const passwordOnly = () => new Response(null, { status: 500 })
+
+  const withRoutes = (
+    routes: Record<string, () => Response | Promise<Response>> = {},
+    path = '/notes',
+  ) => opened(path, passwordOnly, undefined, undefined, { ...passkeys, ...routes })
+
+  type Opened = Awaited<ReturnType<typeof opened>>
+
+  const button = (page: Opened) =>
+    page.wrapper.findAll('button').find((found) => found.text() === 'Sign in with a passkey')
+  const press = async (page: Opened) => {
+    ;(button(page)!.element as HTMLElement).focus()
+    await button(page)!.trigger('click')
+    await flushPromises()
+  }
+  const posts = (page: Opened) =>
+    page.fetch.mock.calls
+      .map(([request]) => request)
+      .filter((request) => request.method === 'POST')
+      .map((request) => new URL(request.url).pathname)
+
+  it('signs in without an address or a password and returns to the page asked for', async () => {
+    stubWebAuthn()
+    const page = await withRoutes()
+
+    // Nothing is started before the person asks: each start takes a place of their network.
+    expect(posts(page)).toEqual([])
+    await press(page)
+
+    expect(posts(page)).toEqual(['/api/v1/auth/passkey/start', '/api/v1/auth/passkey/finish'])
+    expect(page.session.isSignedIn.value).toBe(true)
+    expect(page.router.currentRoute.value.fullPath).toBe('/notes')
+  })
+
+  it('is not offered where the browser cannot use passkeys', async () => {
+    const page = await withRoutes()
+
+    expect(button(page)).toBeUndefined()
+  })
+
+  it('is not offered where the instance cannot use passkeys', async () => {
+    stubWebAuthn()
+    const page = await withRoutes({
+      'GET /api/v1/auth/options': () => Response.json({ password_sign_in: true, passkeys: false }),
+    })
+
+    expect(button(page)).toBeUndefined()
+  })
+
+  it('is offered when the server cannot say what the instance can do', async () => {
+    stubWebAuthn()
+    const page = await withRoutes({
+      'GET /api/v1/auth/options': () => problem(500, 'internal_error'),
+    })
+
+    expect(button(page)).toBeDefined()
+  })
+
+  it('says nothing when the person closes the dialog of the device', async () => {
+    stubWebAuthn({ get: refusing('NotAllowedError') })
+    const page = await withRoutes()
+
+    await press(page)
+
+    expect(page.wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(button(page)!.attributes('aria-disabled')).toBeUndefined()
+    expect(document.activeElement).toBe(button(page)!.element)
+  })
+
+  it.each([
+    [
+      'a refused answer',
+      () => problem(401, 'passkey_refused', 'The passkey was not accepted.'),
+      'The passkey was not accepted.',
+    ],
+    [
+      'a failing server',
+      () => problem(500, 'internal_error'),
+      'Something went wrong on the server. Try again.',
+    ],
+  ])('says so for %s', async (_, respond, says) => {
+    stubWebAuthn()
+    const page = await withRoutes({ 'POST /api/v1/auth/passkey/finish': respond })
+
+    await press(page)
+
+    expect(page.wrapper.get('[role="alert"]').text()).toBe(says)
+    expect(page.router.currentRoute.value.name).toBe('sign-in')
+  })
+
+  it('says when to try again when too many sign-ins are under way', async () => {
+    stubWebAuthn()
+    const page = await withRoutes({
+      'POST /api/v1/auth/passkey/start': () => waiting(429, 'throttled', '60'),
+    })
+
+    await press(page)
+
+    expect(page.wrapper.get('[role="alert"]').text()).toBe(
+      'Too many sign-ins in progress. Try again in 1 minute.',
+    )
+  })
+
+  it('says so when the device fails', async () => {
+    stubWebAuthn({ get: refusing('SecurityError') })
+    const page = await withRoutes()
+
+    await press(page)
+
+    expect(page.wrapper.get('[role="alert"]').text()).toBe(
+      'The passkey could not be used. Try again.',
+    )
+  })
+
+  it('takes no other press while the dialog of the device is open', async () => {
+    const device = stubWebAuthn({ get: open })
+    const page = await withRoutes()
+
+    await press(page)
+    await press(page)
+    await page.submit()
+
+    expect(device.get).toHaveBeenCalledTimes(1)
+    expect(posts(page)).toEqual(['/api/v1/auth/passkey/start'])
+    expect(button(page)!.attributes('aria-disabled')).toBe('true')
+    expect(page.wrapper.get('button[type="submit"]').attributes('aria-disabled')).toBe('true')
+    expect(page.wrapper.get('[role="status"]').text()).toBe('Waiting for your device…')
+  })
+
+  it('says no more that it waits once the dialog of the device is closed', async () => {
+    stubWebAuthn({ get: refusing('NotAllowedError') })
+    const page = await withRoutes()
+
+    await press(page)
+
+    expect(page.wrapper.get('[role="status"]').text()).toBe('')
+  })
+
+  it('is not offered while the code of the authenticator app is asked for', async () => {
+    stubWebAuthn()
+    const page = await opened('/', () => Response.json({ next: 'code' }))
+    expect(button(page)).toBeDefined()
+
+    await page.submit()
+
+    expect(page.wrapper.find('input[name="code"]').exists()).toBe(true)
+    expect(button(page)).toBeUndefined()
+  })
+
+  // leftBeforeTheAnswer leaves the page while the server has the answer of the device, and then lets it answer.
+  async function leftBeforeTheAnswer(response: Response) {
+    stubWebAuthn()
+    let respond!: (answered: Response) => void
+    const page = await withRoutes({
+      'POST /api/v1/auth/passkey/finish': () => new Promise<Response>((done) => (respond = done)),
+    })
+    await press(page)
+
+    // To another page: unmounting the whole application would reset the router too.
+    await page.router.push('/link')
+    respond(response)
+    await flushPromises()
+
+    return page
+  }
+
+  it('leads nowhere when the sign-in is answered after the page was left', async () => {
+    const page = await leftBeforeTheAnswer(signedInResponse())
+
+    expect(page.session.isSignedIn.value).toBe(true)
+    expect(page.router.currentRoute.value.name).toBe('link-complete')
+  })
+
+  it('says in a toast what was refused after the page was left', async () => {
+    const page = await leftBeforeTheAnswer(
+      problem(401, 'passkey_refused', 'The passkey was not accepted.'),
+    )
+
+    expect(page.toasts.items.value.map((toast) => toast.message)).toEqual([
+      'Signing in failed. The passkey was not accepted.',
+    ])
+  })
+
+  it('closes the dialog of the device when the page is left', async () => {
+    const device = stubWebAuthn({ get: open })
+    const page = await withRoutes()
+    await press(page)
+
+    page.wrapper.unmount()
+    await flushPromises()
+
+    expect(device.get.mock.calls[0]![0].signal!.aborted).toBe(true)
+    expect(posts(page)).toEqual(['/api/v1/auth/passkey/start'])
   })
 })

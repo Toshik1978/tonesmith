@@ -13,6 +13,34 @@ import (
 	"uuid"
 )
 
+const canSignIn = `-- name: CanSignIn :one
+SELECT (
+    ($1::boolean
+        AND EXISTS (SELECT 1 FROM password_credentials WHERE password_credentials.user_id = $2))
+    OR EXISTS (SELECT 1 FROM passkeys WHERE passkeys.user_id = $2)
+    OR EXISTS (
+        SELECT 1 FROM external_identities
+        JOIN identity_providers ON identity_providers.id = external_identities.provider_id
+        WHERE external_identities.user_id = $2 AND identity_providers.enabled
+    )
+)::boolean AS can_sign_in
+`
+
+type CanSignInParams struct {
+	PasswordsCount bool
+	UserID         uuid.UUID
+}
+
+// CanSignIn returns whether a user has a way to sign in: a password while @passwords_count is true, which the caller
+// passes as whether password sign-in is on; a passkey; or an identity whose provider is enabled. It is the one
+// definition of a way to sign in.
+func (q *Queries) CanSignIn(ctx context.Context, arg CanSignInParams) (bool, error) {
+	row := q.db.QueryRow(ctx, canSignIn, arg.PasswordsCount, arg.UserID)
+	var can_sign_in bool
+	err := row.Scan(&can_sign_in)
+	return can_sign_in, err
+}
+
 const countUsersByEmail = `-- name: CountUsersByEmail :one
 SELECT count(*) FROM users WHERE lower(email) = lower($1)
 `
@@ -200,6 +228,16 @@ type DeleteOtherSessionsForUserParams struct {
 // DeleteOtherSessionsForUser ends every session of a user but the one given, and the sign-ins that wait for a code.
 func (q *Queries) DeleteOtherSessionsForUser(ctx context.Context, arg DeleteOtherSessionsForUserParams) error {
 	_, err := q.db.Exec(ctx, deleteOtherSessionsForUser, arg.UserID, arg.KeptID)
+	return err
+}
+
+const deletePasswordCredential = `-- name: DeletePasswordCredential :exec
+DELETE FROM password_credentials WHERE user_id = $1
+`
+
+// DeletePasswordCredential removes a user's password. The caller has locked the user's row.
+func (q *Queries) DeletePasswordCredential(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePasswordCredential, userID)
 	return err
 }
 
@@ -433,27 +471,39 @@ func (q *Queries) ListOpenInvites(ctx context.Context, now time.Time) ([]ListOpe
 
 const listUsers = `-- name: ListUsers :many
 SELECT users.id, users.email, users.display_name, users.status, users.created_at, users.last_sign_in_at, one_time_links.expires_at AS reset_link_expires_at,
-    (authenticators.user_id IS NOT NULL)::boolean AS has_authenticator
+    (authenticators.user_id IS NOT NULL)::boolean AS has_authenticator,
+    ($1::boolean
+        AND EXISTS (SELECT 1 FROM password_credentials WHERE password_credentials.user_id = users.id)
+    )::boolean AS password,
+    EXISTS (SELECT 1 FROM passkeys WHERE passkeys.user_id = users.id)::boolean AS passkey
 FROM users
 LEFT JOIN authenticators ON authenticators.user_id = users.id AND authenticators.confirmed_at IS NOT NULL
 LEFT JOIN one_time_links ON one_time_links.user_id = users.id AND one_time_links.purpose = 'reset'
     AND one_time_links.used_at IS NULL AND one_time_links.revoked_at IS NULL
-    AND one_time_links.expires_at > $1::timestamptz
+    AND one_time_links.expires_at > $2::timestamptz
 ORDER BY users.created_at, users.id
 `
+
+type ListUsersParams struct {
+	PasswordsCount bool
+	Now            time.Time
+}
 
 type ListUsersRow struct {
 	User               User
 	ResetLinkExpiresAt *time.Time
 	HasAuthenticator   bool
+	Password           bool
+	Passkey            bool
 }
 
 // ListUsers returns every user, disabled ones included, oldest first, each with whether they have a confirmed
 // authenticator and the end of their reset link that is open at the given time (not used, not revoked, not expired), if
 // any. A unique index keeps at most one unused reset link per user, and a user has one authenticator at most, so no
-// user is returned twice.
-func (q *Queries) ListUsers(ctx context.Context, now time.Time) ([]ListUsersRow, error) {
-	rows, err := q.db.Query(ctx, listUsers, now)
+// user is returned twice. password and passkey say by which of the two the user can sign in, by the definition of
+// CanSignIn: a password counts while @passwords_count is true.
+func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error) {
+	rows, err := q.db.Query(ctx, listUsers, arg.PasswordsCount, arg.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -470,6 +520,8 @@ func (q *Queries) ListUsers(ctx context.Context, now time.Time) ([]ListUsersRow,
 			&i.User.LastSignInAt,
 			&i.ResetLinkExpiresAt,
 			&i.HasAuthenticator,
+			&i.Password,
+			&i.Passkey,
 		); err != nil {
 			return nil, err
 		}

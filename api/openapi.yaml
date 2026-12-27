@@ -91,6 +91,11 @@ paths:
       operationId: signIn
       summary: Sign in with a password
       security: []
+      description: >
+        A request that carries a session is served as any other: the browser gets the new session in its place, and the
+        other one ends.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
       requestBody:
         required: true
         content:
@@ -116,6 +121,8 @@ paths:
       description: >
         The sign-in started with a password, named by its cookie. Takes a code of the authenticator app or a recovery
         code.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
       requestBody:
         required: true
         content:
@@ -129,6 +136,52 @@ paths:
               schema: { $ref: "#/components/schemas/CodeAccepted" }
         "401": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/passkey/start:
+    post:
+      tags: [auth]
+      operationId: startPasskeySignIn
+      summary: Start a sign-in with a passkey
+      security: []
+      description: >
+        Asks for no email address. 409 passkeys_unavailable when the instance has no domain name, 429 throttled while
+        the client's address has as many sign-ins in progress as it may. A request that carries a session is served as
+        any other, as for the password.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "200":
+          description: What the browser asks the device for
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyCeremony" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/passkey/finish:
+    post:
+      tags: [auth]
+      operationId: finishPasskeySignIn
+      summary: Finish a sign-in with a passkey
+      security: []
+      description: >
+        Every answer of a device that is refused is 401 passkey_refused; the cause is in the log of the service only.
+        409 passkeys_unavailable when the instance has no domain name. A request that carries a session is served as
+        any other, as for the password: the browser gets the new session in its place, and the other one ends. The body is at most 64 KiB
+        (413 request_too_large).
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyAnswer" }
+      responses:
+        "204": { description: Signed in; session cookie set }
+        "401": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
   /api/v1/auth/sign-out:
@@ -256,6 +309,113 @@ paths:
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [me]
+      operationId: removePassword
+      summary: Remove the password
+      description: >
+        Needs a sign-in within the last 5 minutes (403 reconfirmation_required). 409 last_sign_in_method without
+        another way to sign in. Removes the authenticator app with its recovery codes and ends the other sessions.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: Removed (or none set) }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/me/passkeys/start:
+    post:
+      tags: [me]
+      operationId: startPasskey
+      summary: Start adding a passkey
+      description: >
+        Needs a sign-in within the last 5 minutes (403 reconfirmation_required). 409 limit_reached with 20 passkeys,
+        409 passkeys_unavailable when the instance has no domain name.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "200":
+          description: What the browser asks the device for
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyCeremony" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/me/passkeys:
+    post:
+      tags: [me]
+      operationId: addPasskey
+      summary: Add the passkey that the device made
+      description: >
+        409 passkey_exists for one that is in use already; an answer that does not hold is 422 passkey_refused. 403
+        reconfirmation_required when the sign-in of the session is no longer recent, 409 limit_reached and
+        passkeys_unavailable as for the start. The body is at most 64 KiB (413 request_too_large).
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewPasskey" }
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Passkey" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/me/passkeys/{id}:
+    patch:
+      tags: [me]
+      operationId: renamePasskey
+      summary: Rename a passkey
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyName" }
+      responses:
+        "200":
+          description: Renamed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Passkey" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [me]
+      operationId: removePasskey
+      summary: Remove a passkey
+      description: >
+        Needs a sign-in within the last 5 minutes (403 reconfirmation_required). 409 last_sign_in_method when the user
+        would have no way left to sign in.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/me/security:
     get:
       tags: [me]
@@ -263,7 +423,7 @@ paths:
       summary: Get how the account is protected
       responses:
         "200":
-          description: The authenticator app
+          description: Authenticator and passkeys
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AccountSecurity" }
@@ -754,6 +914,8 @@ components:
             - invalid_request
             - invalid_setting
             - last_admin
+            - last_sign_in_method
+            - limit_reached
             - link_gone
             - method_not_allowed
             - misdirected_request
@@ -762,6 +924,9 @@ components:
             - not_ready
             - other_user_signed_in
             - own_account
+            - passkey_exists
+            - passkey_refused
+            - passkeys_unavailable
             - password_required
             - reconfirmation_required
             - request_too_large
@@ -789,9 +954,10 @@ components:
         built_at: { type: string, format: date-time }
     SignInOptions:
       type: object
-      required: [password_sign_in]
+      required: [password_sign_in, passkeys]
       properties:
         password_sign_in: { type: boolean, description: Whether password sign-in is on }
+        passkeys: { type: boolean, description: Whether the instance can have passkeys }
     SignInRequest:
       type: object
       additionalProperties: false
@@ -818,7 +984,7 @@ components:
         recovery_codes_left: { type: integer }
     AccountSecurity:
       type: object
-      required: [authenticator]
+      required: [authenticator, passkeys, passkeys_available, password_removable]
       properties:
         authenticator:
           type: object
@@ -828,6 +994,11 @@ components:
           properties:
             added_at: { type: string, format: date-time }
             recovery_codes_left: { type: integer }
+        passkeys: { type: array, items: { $ref: "#/components/schemas/Passkey" } }
+        passkeys_available: { type: boolean, description: Whether the instance can have passkeys }
+        password_removable:
+          type: boolean
+          description: Whether another way to sign in remains without the password, so that removing it is offered
     AuthenticatorSetup:
       type: object
       required: [key, qr_code]
@@ -839,6 +1010,41 @@ components:
       required: [codes]
       properties:
         codes: { type: array, items: { type: string }, minItems: 10, maxItems: 10 }
+    Passkey:
+      type: object
+      required: [id, name, created_at, last_used_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time, nullable: true }
+    PasskeyName:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+    PasskeyCeremony:
+      type: object
+      required: [ceremony_id, options]
+      properties:
+        ceremony_id: { type: string, format: uuid }
+        options: { type: object, additionalProperties: true }
+    PasskeyAnswer:
+      type: object
+      additionalProperties: false
+      required: [ceremony_id, credential]
+      properties:
+        ceremony_id: { type: string, format: uuid }
+        credential: { type: object, additionalProperties: true }
+    NewPasskey:
+      type: object
+      additionalProperties: false
+      required: [ceremony_id, credential, name]
+      properties:
+        ceremony_id: { type: string, format: uuid }
+        credential: { type: object, additionalProperties: true }
+        name: { type: string, minLength: 1, maxLength: 80 }
     LinkToken:
       type: object
       additionalProperties: false
@@ -871,7 +1077,7 @@ components:
     Me:
       type: object
       required:
-        [id, email, display_name, is_admin, has_password, has_authenticator, can_sign_in_again, created_at]
+        [id, email, display_name, is_admin, has_password, has_authenticator, has_passkey, can_sign_in_again, created_at]
       properties:
         id: { type: string, format: uuid }
         email: { type: string }
@@ -881,11 +1087,12 @@ components:
         has_authenticator:
           type: boolean
           description: Whether an authenticator app is set up, so that the password asks for a code
+        has_passkey: { type: boolean }
         can_sign_in_again:
           type: boolean
           description: >
-            Whether the user could sign in again after signing out now, which holds when they have a password. A page
-            asks before it leads them to sign out.
+            Whether the user could sign in after signing out now: with their password while password sign-in is on, or
+            with a passkey. While it is false, signing out locks the user out.
         created_at: { type: string, format: date-time }
     MeUpdate:
       type: object
@@ -950,7 +1157,8 @@ components:
         value: { description: Typed per the setting's declaration; a string for secrets }
     AdminUser:
       type: object
-      required: [id, email, display_name, status, is_admin, has_authenticator, created_at, reset_link_expires_at]
+      required: [id, email, display_name, status, is_admin, has_authenticator, sign_in_methods, created_at,
+        reset_link_expires_at]
       description: Account metadata only.
       properties:
         id: { type: string, format: uuid }
@@ -959,6 +1167,12 @@ components:
         status: { type: string, enum: [active, disabled] }
         is_admin: { type: boolean }
         has_authenticator: { type: boolean }
+        sign_in_methods:
+          type: array
+          description: >
+            The ways the user can sign in: password while password sign-in is on and they have one, passkey while they
+            have at least one. Never the names of passkeys.
+          items: { type: string, enum: [password, passkey] }
         created_at: { type: string, format: date-time }
         last_sign_in_at: { type: string, format: date-time, nullable: true }
         reset_link_expires_at:

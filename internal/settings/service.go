@@ -310,22 +310,34 @@ func (s *Service) SecretIn(ctx context.Context, tx store.Tx, scope Scope, owner 
 // [ErrUnknownSetting] when the key is not declared in the scope as a whole number with a default, and [ErrForbidden]
 // for a user setting of no user.
 func (s *Service) Integer(ctx context.Context, scope Scope, owner uuid.UUID, key string) (int64, error) {
-	return valueInEffect[int64](ctx, s, scope, owner, key, TypeInteger)
+	return valueInEffect[int64](ctx, s, s.db, scope, owner, key, TypeInteger)
 }
 
 // Boolean is [Service.Integer] for a yes/no setting.
 func (s *Service) Boolean(ctx context.Context, scope Scope, owner uuid.UUID, key string) (bool, error) {
-	return valueInEffect[bool](ctx, s, scope, owner, key, TypeBoolean)
+	return valueInEffect[bool](ctx, s, s.db, scope, owner, key, TypeBoolean)
+}
+
+// BooleanIn is [Service.Boolean] read in tx, for a change that depends on the value and must not wait for a second
+// connection while it holds its own.
+func (s *Service) BooleanIn(
+	ctx context.Context,
+	tx store.Tx,
+	scope Scope,
+	owner uuid.UUID,
+	key string,
+) (bool, error) {
+	return valueInEffect[bool](ctx, s, tx, scope, owner, key, TypeBoolean)
 }
 
 // Choice is [Service.Integer] for a choice.
 func (s *Service) Choice(ctx context.Context, scope Scope, owner uuid.UUID, key string) (string, error) {
-	return valueInEffect[string](ctx, s, scope, owner, key, TypeChoice)
+	return valueInEffect[string](ctx, s, s.db, scope, owner, key, TypeChoice)
 }
 
 // Text is [Service.Integer] for a text.
 func (s *Service) Text(ctx context.Context, scope Scope, owner uuid.UUID, key string) (string, error) {
-	return valueInEffect[string](ctx, s, scope, owner, key, TypeString)
+	return valueInEffect[string](ctx, s, s.db, scope, owner, key, TypeString)
 }
 
 // valueInEffect returns the value in effect of the setting key of scope declared with the type typ, as
@@ -333,7 +345,7 @@ func (s *Service) Text(ctx context.Context, scope Scope, owner uuid.UUID, key st
 //
 //nolint:ireturn // A value of the type parameter, not an interface.
 func valueInEffect[T bool | int64 | string](
-	ctx context.Context, s *Service, scope Scope, owner uuid.UUID, key string, typ Type,
+	ctx context.Context, s *Service, db dbq.DBTX, scope Scope, owner uuid.UUID, key string, typ Type,
 ) (T, error) {
 	var none T
 
@@ -347,7 +359,7 @@ func valueInEffect[T bool | int64 | string](
 		return none, err
 	}
 
-	row, err := getSetting(ctx, dbq.New(s.db), scope, owner, key)
+	row, err := getSetting(ctx, dbq.New(db), scope, owner, key)
 	if err != nil {
 		return none, err
 	}

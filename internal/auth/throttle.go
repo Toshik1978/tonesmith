@@ -107,22 +107,32 @@ func NormalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
 }
 
-// SourceBucket returns the bucket of the source a sign-in comes from: the client address as the HTTP layer resolved
-// it, an IPv4-mapped IPv6 address as IPv4, or for an IPv6 address the /64 network it belongs to. The network is
-// counted because one subscriber holds all of it and could use a new address for every guess. It reports false for
-// the zero Addr: an unknown source has no bucket, as one shared by all unknown sources would let any of them lock the
-// others out, and the account's bucket still limits the guesses.
+// SourceBucket returns the bucket of the source a sign-in comes from: the network that [SourceNetwork] names for the
+// client address as the HTTP layer resolved it. It reports false for the zero Addr: an unknown source has no bucket.
 func SourceBucket(ip netip.Addr) (string, bool) {
+	network, ok := SourceNetwork(ip)
+	if !ok {
+		return "", false
+	}
+
+	return sourceBucketPrefix + network, true
+}
+
+// SourceNetwork returns the network that a client address stands for when clients are counted: an IPv4 address, an
+// IPv4-mapped IPv6 address included, as it is, and an IPv6 address as its /64 network, without zone. A subscriber gets
+// a whole /64, so counting single IPv6 addresses would let one client pass for as many as it likes. It reports false
+// for the zero Addr: an unknown address has no network.
+func SourceNetwork(ip netip.Addr) (string, bool) {
 	if !ip.IsValid() {
 		return "", false
 	}
 
 	ip = ip.Unmap().WithZone("")
 	if ip.Is4() {
-		return sourceBucketPrefix + ip.String(), true
+		return ip.String(), true
 	}
 
-	return sourceBucketPrefix + netip.PrefixFrom(ip, subscriberPrefixBits).Masked().String(), true
+	return netip.PrefixFrom(ip, subscriberPrefixBits).Masked().String(), true
 }
 
 // Reserve admits one sign-in attempt on buckets, or refuses it. While any of them is blocked it returns a

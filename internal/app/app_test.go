@@ -1011,6 +1011,8 @@ func TestRunServesTheAccountOperations(t *testing.T) {
 		t.Errorf("signing in = %d %s, want 204", resp.StatusCode, body)
 	}
 
+	checkPasskeys(t, r)
+
 	_, body = testutil.Fetch(t, http.MethodGet, "http://"+r.app.MetricsAddr()+"/metrics")
 	if !strings.Contains(body, `auth_sign_in_total{method="password",outcome="success"} 1`) {
 		t.Error("the metrics do not count the sign-in")
@@ -1018,6 +1020,16 @@ func TestRunServesTheAccountOperations(t *testing.T) {
 
 	if _, err := r.stop(t); err != nil {
 		t.Errorf("Run after cancellation = %v, want nil", err)
+	}
+}
+
+// checkPasskeys checks that passkeys are wired, for the host of the public URL.
+func checkPasskeys(t *testing.T, r *running) {
+	t.Helper()
+
+	resp, body := sendJSON(t, r, http.MethodPost, "/api/v1/auth/passkey/start", nil, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"rpId":"`+publicHost+`"`) {
+		t.Errorf("starting a sign-in with a passkey = %d %s, want 200 for the host", resp.StatusCode, body)
 	}
 }
 

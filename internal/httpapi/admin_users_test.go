@@ -5,7 +5,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -294,6 +294,7 @@ func TestTheUserListShowsAccountDataOnly(t *testing.T) {
 			"status":                "active",
 			"is_admin":              true,
 			"has_authenticator":     false,
+			"sign_in_methods":       []any{"password"},
 			"created_at":            "2026-12-09T10:00:00Z",
 			"last_sign_in_at":       "2026-12-09T10:00:00Z",
 			"reset_link_expires_at": nil,
@@ -305,13 +306,14 @@ func TestTheUserListShowsAccountDataOnly(t *testing.T) {
 			"status":                "active",
 			"is_admin":              false,
 			"has_authenticator":     false,
+			"sign_in_methods":       []any{"password"},
 			"created_at":            "2026-12-09T11:00:00Z",
 			"last_sign_in_at":       "2026-12-09T11:00:00Z",
 			"reset_link_expires_at": "2026-12-10T11:00:00Z",
 		},
 	}
 
-	if !slices.EqualFunc(list.Users, want, maps.Equal) {
+	if !reflect.DeepEqual(list.Users, want) {
 		t.Errorf("users = %v, want %v", list.Users, want)
 	}
 
@@ -586,5 +588,42 @@ func TestTheLastActiveAdministratorIsKept(t *testing.T) {
 
 	if n := a.f.count(t, "SELECT count(*) FROM users WHERE id = $1 AND status = 'active'", opsID); n != 1 {
 		t.Error("the last active administrator is gone")
+	}
+}
+
+// The list says how each user can sign in, by the rule that keeps their last way in, and names no passkey.
+func TestTheUserListSaysHowEachUserCanSignIn(t *testing.T) {
+	t.Parallel()
+
+	a := newAdministration(t)
+	member, _ := a.join(t, memberEmail)
+	addPasskey(t, member, newDevice(), "Name Of A Passkey")
+
+	methods := func() []any {
+		t.Helper()
+
+		list, body := a.list(t)
+		if strings.Contains(body, "Name Of A Passkey") {
+			t.Errorf("the list names a passkey: %s", body)
+		}
+
+		got := make([]any, len(list.Users))
+		for i, user := range list.Users {
+			got[i] = user["sign_in_methods"]
+		}
+
+		return got
+	}
+
+	want := []any{[]any{"password"}, []any{"password", "passkey"}}
+	if got := methods(); !reflect.DeepEqual(got, want) {
+		t.Errorf("sign_in_methods = %v, want %v", got, want)
+	}
+
+	a.f.setPasswordSignIn(t, false)
+
+	want = []any{[]any{}, []any{"passkey"}}
+	if got := methods(); !reflect.DeepEqual(got, want) {
+		t.Errorf("sign_in_methods while password sign-in is off = %v, want %v", got, want)
 	}
 }

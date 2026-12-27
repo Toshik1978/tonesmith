@@ -322,7 +322,10 @@ describe('Account section', () => {
   })
 
   it('asks a user who has no password for none, and for it once one is set', async () => {
-    const { wrapper, fetch, toasts } = await opened({ has_password: false })
+    const { wrapper, fetch, toasts, session } = await opened({
+      has_password: false,
+      can_sign_in_again: false,
+    })
     expect(wrapper.get('#password-heading').text()).toBe('Set a password')
     expect(wrapper.get('form[aria-labelledby="password-heading"] button').text()).toBe(
       'Set password',
@@ -334,6 +337,8 @@ describe('Account section', () => {
     expect(await sent(fetch, 'PUT')).toEqual([{ new_password: newPassword }])
     expect(wrapper.find('input[name="current_password"]').exists()).toBe(true)
     expect(wrapper.get('#password-heading').text()).toBe('Change password')
+    // A password is a way to sign in, also for whoever had none before.
+    expect(session.user.value?.can_sign_in_again).toBe(true)
     expect(toasted(toasts)).toEqual(['Your password is set. Your other sessions are signed out.'])
   })
 

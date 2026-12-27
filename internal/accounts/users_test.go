@@ -121,7 +121,7 @@ func TestSetDisplayNameRefusesAnInvalidNameAndAnUnknownAccount(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 
-	for _, name := range []string{"  ", "Grace\aHopper"} {
+	for _, name := range []string{"  ", "Grace\aHopper", "Grace\xffHopper"} {
 		_, err = users.SetDisplayName(ctx, id, name, auth.ClientInfo{})
 		if !errors.Is(err, accounts.ErrInvalidDisplayName) {
 			t.Errorf("SetDisplayName(%q) = %v, want accounts.ErrInvalidDisplayName", name, err)

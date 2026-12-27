@@ -112,12 +112,14 @@ FROM (
 ) AS marks
 ORDER BY marks.subject
 ON CONFLICT (subject) DO UPDATE SET period_ends_at = excluded.period_ends_at
-WHERE r.period_ends_at <> excluded.period_ends_at
+WHERE r.period_ends_at < excluded.period_ends_at
+    OR (NOT $3::boolean AND r.period_ends_at <> excluded.period_ends_at)
 `
 
 type MarkRefusalsRecordedParams struct {
 	Subjects   []string
 	PeriodEnds []time.Time
+	OnlyLater  bool
 }
 
 // MarkRefusalsRecorded marks the refusals of the given subjects as recorded until the given ends of their periods, one
@@ -126,10 +128,11 @@ type MarkRefusalsRecordedParams struct {
 // caller waits for the row and then finds it marked, or marks it itself if the first one rolled back. The rows are
 // taken in the order of the subjects, so callers never wait on each other in a cycle.
 //
-// A period is new when its end differs from the marked one. It may be earlier than the marked end: a successful
-// sign-in clears a block but not its mark, and the blocks that follow start short again.
+// With only_later a period is new only when it ends later than the marked one, so that an instance whose clock is
+// behind does not record again what another recorded. Without it any other end is new: a successful sign-in clears a
+// block but not its mark, and the blocks that follow start short again, so one may end earlier than the marked one.
 func (q *Queries) MarkRefusalsRecorded(ctx context.Context, arg MarkRefusalsRecordedParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markRefusalsRecorded, arg.Subjects, arg.PeriodEnds)
+	result, err := q.db.Exec(ctx, markRefusalsRecorded, arg.Subjects, arg.PeriodEnds, arg.OnlyLater)
 	if err != nil {
 		return 0, err
 	}

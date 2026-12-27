@@ -23,6 +23,8 @@ interface Options {
   me?: () => Response
   // code answers the code that an account with an authenticator app is asked for.
   code?: () => Response
+  // security answers how the account is protected, which is asked after a reset of one with passkeys.
+  security?: () => Response
 }
 
 const openLink = () =>
@@ -57,6 +59,7 @@ async function opened(options: Options = {}) {
 
         return new Response(null, { status: 204 })
       }),
+    'GET /api/v1/me/security': () => options.security!(),
     'POST /api/v1/auth/sign-in/code': () => {
       const response = options.code!()
       signedIn = response.ok
@@ -517,5 +520,133 @@ describe('a reset link for an account with an authenticator app', () => {
     broken = false
     await press('Try again')
     expect(page.router.currentRoute.value.name).toBe('home')
+  })
+})
+
+describe('a reset link for an account with passkeys', () => {
+  const passkey = {
+    id: '0192f3a0-1c1e-7000-8000-00000000000a',
+    name: 'Old phone',
+    created_at: '2026-12-01T08:00:00Z',
+    last_used_at: null,
+  }
+  const security = () =>
+    Response.json({
+      authenticator: null,
+      passkeys: [passkey],
+      passkeys_available: true,
+      password_removable: true,
+    })
+  const reset = () =>
+    Response.json({
+      id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
+      purpose: 'reset',
+      email: 'admin@example.com',
+      expires_at: '2026-12-10T00:00:00Z',
+    })
+  const me = () => meResponse({ has_passkey: true })
+
+  async function setPassword(page: Opened) {
+    await page.wrapper.get('input[name="password"]').setValue(password)
+    await page.wrapper.get('form').trigger('submit')
+    await flushPromises()
+  }
+
+  const press = async (page: Opened, name: string) => {
+    await page.wrapper
+      .findAll('button')
+      .find((button) => button.text() === name)!
+      .trigger('click')
+    await flushPromises()
+  }
+
+  // theRemaining expects the page to show the passkeys that the reset has left.
+  function theRemaining(page: Opened) {
+    expect(page.wrapper.get('h2').text()).toBe('Your password is set')
+    expect(page.wrapper.findAll('li').map((item) => item.text())).toEqual([
+      expect.stringContaining('Old phone'),
+    ])
+    expect(page.wrapper.text()).toContain('can still sign in to your account')
+    expect(page.wrapper.get('a').attributes('href')).toBe('/settings/security')
+    expect(page.router.currentRoute.value.name).toBe('link-complete')
+  }
+
+  it('shows the passkeys that remain before it goes on', async () => {
+    const page = await opened({ inspect: reset, me, security })
+
+    await setPassword(page)
+
+    theRemaining(page)
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+
+    await press(page, 'Continue')
+
+    expect(page.router.currentRoute.value.name).toBe('home')
+  })
+
+  it('shows them after the code of the authenticator app too', async () => {
+    const page = await opened({
+      inspect: reset,
+      me,
+      security,
+      complete: () => Response.json({ next: 'code' }),
+      code: () => Response.json({ recovery_code_used: false, recovery_codes_left: 8 }),
+    })
+    await setPassword(page)
+
+    await page.wrapper.get('input[name="code"]').setValue('123456')
+    await page.wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    theRemaining(page)
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+  })
+
+  it('shows them when the account could first not be read', async () => {
+    let broken = true
+    const page = await opened({
+      inspect: reset,
+      security,
+      me: () => (broken ? problem(500, 'internal_error') : me()),
+    })
+    await setPassword(page)
+
+    broken = false
+    await press(page, 'Try again')
+
+    theRemaining(page)
+  })
+
+  it('leads to sign in when the session has ended before the passkeys are read', async () => {
+    let ended = false
+    const page = await opened({
+      inspect: reset,
+      me: () => (ended ? problem(401, 'unauthenticated') : me()),
+      security: () => {
+        ended = true
+
+        return problem(401, 'unauthenticated')
+      },
+    })
+
+    await setPassword(page)
+
+    expect(page.router.currentRoute.value.name).toBe('sign-in')
+  })
+
+  it('offers another try when the passkeys cannot be loaded', async () => {
+    let broken = true
+    const page = await opened({
+      inspect: reset,
+      me,
+      security: () => (broken ? problem(500, 'internal_error') : security()),
+    })
+    await setPassword(page)
+    expect(page.wrapper.get('[role="alert"]').text()).toBe('Your passkeys could not be loaded.')
+
+    broken = false
+    await press(page, 'Try again')
+
+    theRemaining(page)
   })
 })

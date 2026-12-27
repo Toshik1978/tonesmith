@@ -12,9 +12,20 @@ import (
 )
 
 type Querier interface {
+	// CanSignIn returns whether a user has a way to sign in: a password while @passwords_count is true, which the caller
+	// passes as whether password sign-in is on; a passkey; or an identity whose provider is enabled. It is the one
+	// definition of a way to sign in.
+	CanSignIn(ctx context.Context, arg CanSignInParams) (bool, error)
 	// ConfirmAuthenticator confirms the waiting setup of a user and returns how many rows changed: 0 without one. The
 	// caller checks the first code in the same transaction.
 	ConfirmAuthenticator(ctx context.Context, arg ConfirmAuthenticatorParams) (int64, error)
+	// ConsumePasskeyAddition deletes the ceremony with which a session adds a passkey and returns its data, for exactly one
+	// caller. It returns no row for an unknown, used or expired ceremony and for one that another session started, which
+	// stays open.
+	ConsumePasskeyAddition(ctx context.Context, arg ConsumePasskeyAdditionParams) ([]byte, error)
+	// ConsumePasskeySignIn deletes the ceremony of a sign-in and returns its data, for exactly one caller. It returns no row
+	// for an unknown, used or expired ceremony and for one that adds a passkey, which stays open.
+	ConsumePasskeySignIn(ctx context.Context, arg ConsumePasskeySignInParams) ([]byte, error)
 	// CountJobs counts the unfinished and given-up jobs of the queue by kind and by the state the metrics report: a job
 	// that waits for a worker or for its time is queued, and one whose last attempt failed is failed, whether it will be
 	// tried again or not. Completed and cancelled jobs are finished and not counted.
@@ -27,6 +38,15 @@ type Querier interface {
 	// never both. The caller revokes the open link of the same purpose and target first, in the same transaction.
 	// issued_by is null when no user issued the link.
 	CreateOneTimeLink(ctx context.Context, arg CreateOneTimeLinkParams) error
+	// CreatePasskey stores a passkey of a user. The unique constraint on credential_id refuses one that is stored already,
+	// for whichever user. The caller has locked the user's row.
+	CreatePasskey(ctx context.Context, arg CreatePasskeyParams) (Passkey, error)
+	// CreatePasskeyAddition stores the ceremony that a session started to add a passkey, in place of an earlier one of the
+	// session. The caller has locked the session.
+	CreatePasskeyAddition(ctx context.Context, arg CreatePasskeyAdditionParams) error
+	// CreatePasskeySignIn stores the ceremony of a sign-in, unless max_open ceremonies of its source are open at the given
+	// time: then it returns 0. One without a source is always stored. The caller has locked the source.
+	CreatePasskeySignIn(ctx context.Context, arg CreatePasskeySignInParams) (int64, error)
 	// CreatePasswordCredential sets the password of a user who has none yet.
 	CreatePasswordCredential(ctx context.Context, arg CreatePasswordCredentialParams) error
 	// CreateRecoveryCodes stores the hashes of new recovery codes of a user.
@@ -62,6 +82,11 @@ type Querier interface {
 	DeleteOneTimeLinksForEmail(ctx context.Context, email string) error
 	// DeleteOtherSessionsForUser ends every session of a user but the one given, and the sign-ins that wait for a code.
 	DeleteOtherSessionsForUser(ctx context.Context, arg DeleteOtherSessionsForUserParams) error
+	// DeletePasskey removes a passkey of the given user, and only theirs; it returns how many rows were deleted. The caller
+	// has locked the user's row and keeps their last way to sign in.
+	DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (int64, error)
+	// DeletePasswordCredential removes a user's password. The caller has locked the user's row.
+	DeletePasswordCredential(ctx context.Context, userID uuid.UUID) error
 	// DeleteQuietAuthThrottles removes the buckets that no longer count: those whose window started, and whose last block
 	// (if any) ended, at or before window_cutoff (now minus the window length). A row inside a block, or within a window
 	// length after one, stays, as the next block is longer because of it.
@@ -98,6 +123,8 @@ type Querier interface {
 	GetAuthenticatorConfirmedAt(ctx context.Context, userID uuid.UUID) (time.Time, error)
 	// GetOneTimeLinkByTokenHash returns the link whatever its state; the caller judges it against its clock.
 	GetOneTimeLinkByTokenHash(ctx context.Context, tokenHash []byte) (OneTimeLink, error)
+	// GetPasskeyByCredentialID returns the passkey that a device names, when it is one of the given user's.
+	GetPasskeyByCredentialID(ctx context.Context, arg GetPasskeyByCredentialIDParams) (Passkey, error)
 	// GetPasswordChangeAccount returns what a check of a signed-in user's password needs: the email, whose sign-in throttle
 	// a wrong password counts against, and the password hash, NULL when the user has no password.
 	GetPasswordChangeAccount(ctx context.Context, id uuid.UUID) (GetPasswordChangeAccountRow, error)
@@ -129,6 +156,8 @@ type Querier interface {
 	ListKeyChecks(ctx context.Context) ([]KeyCheck, error)
 	// ListOpenInvites returns the invites that are open at the given time, oldest first.
 	ListOpenInvites(ctx context.Context, now time.Time) ([]ListOpenInvitesRow, error)
+	// ListPasskeys returns the passkeys of a user, the first added first.
+	ListPasskeys(ctx context.Context, userID uuid.UUID) ([]Passkey, error)
 	// ListSecurityEventsAboutUser returns every stored event that a user is the actor or the target of, oldest first,
 	// including those that name them only by their address, from before they had an account; the caller gives the address
 	// trimmed and lower-cased. It never returns an address, only whether an event names the user or anybody by one.
@@ -144,8 +173,9 @@ type Querier interface {
 	// ListUsers returns every user, disabled ones included, oldest first, each with whether they have a confirmed
 	// authenticator and the end of their reset link that is open at the given time (not used, not revoked, not expired), if
 	// any. A unique index keeps at most one unused reset link per user, and a user has one authenticator at most, so no
-	// user is returned twice.
-	ListUsers(ctx context.Context, now time.Time) ([]ListUsersRow, error)
+	// user is returned twice. password and passkey say by which of the two the user can sign in, by the definition of
+	// CanSignIn: a password counts while @passwords_count is true.
+	ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error)
 	// ListValidSessionsForUser returns the sessions of a user that are before both expiry times at the given time, most
 	// recently used first.
 	ListValidSessionsForUser(ctx context.Context, arg ListValidSessionsForUserParams) ([]Session, error)
@@ -157,6 +187,9 @@ type Querier interface {
 	// serialised: of two concurrent issues the later one revokes the earlier one's link instead of colliding with it
 	// on the open-link unique index.
 	LockOneTimeLinkTarget(ctx context.Context, target string) error
+	// LockPasskeySignInSource takes the transaction-scoped advisory lock (class, hash of source) that serialises the starts
+	// of the sign-ins of one source, so that counting its open ceremonies and storing one more happen as one step.
+	LockPasskeySignInSource(ctx context.Context, arg LockPasskeySignInSourceParams) error
 	// LockPasswordHash returns a user's password hash as it is now and locks it, so that it stays so until the
 	// transaction ends. The caller has locked the user's row already.
 	LockPasswordHash(ctx context.Context, userID uuid.UUID) (string, error)
@@ -182,8 +215,9 @@ type Querier interface {
 	// caller waits for the row and then finds it marked, or marks it itself if the first one rolled back. The rows are
 	// taken in the order of the subjects, so callers never wait on each other in a cycle.
 	//
-	// A period is new when its end differs from the marked one. It may be earlier than the marked end: a successful
-	// sign-in clears a block but not its mark, and the blocks that follow start short again.
+	// With only_later a period is new only when it ends later than the marked one, so that an instance whose clock is
+	// behind does not record again what another recorded. Without it any other end is new: a successful sign-in clears a
+	// block but not its mark, and the blocks that follow start short again, so one may end earlier than the marked one.
 	MarkRefusalsRecorded(ctx context.Context, arg MarkRefusalsRecordedParams) (int64, error)
 	// Ping runs the cheapest round trip to the database; the readiness check uses it.
 	Ping(ctx context.Context) (int32, error)
@@ -206,6 +240,9 @@ type Querier interface {
 	// parameters, but only while the stored hash is still the one that was verified, so it never undoes a password change
 	// made meanwhile. It returns how many rows changed.
 	RehashPasswordCredential(ctx context.Context, arg RehashPasswordCredentialParams) (int64, error)
+	// RenamePasskey renames a passkey of the given user, and only theirs; no row when they have no such passkey. The caller
+	// has locked the user's row.
+	RenamePasskey(ctx context.Context, arg RenamePasskeyParams) (Passkey, error)
 	// RevokeOpenInvite revokes an invite that is still open (not used, not revoked, not expired at the given time) and
 	// returns the address it was for; any other link returns no row. Of several callers, and of a caller and a completion,
 	// exactly one changes the row.
@@ -223,6 +260,9 @@ type Querier interface {
 	// RevokeUnusedResetLink revokes the reset link of a user that is still unused, to make room for a new one. An expired
 	// link counts too: it would otherwise still occupy the unique index.
 	RevokeUnusedResetLink(ctx context.Context, arg RevokeUnusedResetLinkParams) error
+	// SetPasskeyUsed stores the record of the library, with the new counter, and the time of a sign-in with a passkey of the
+	// given user. The caller has locked the user's row.
+	SetPasskeyUsed(ctx context.Context, arg SetPasskeyUsedParams) error
 	// SetUserDisplayName stores the name a user chose for themselves and returns the user. The caller has locked the
 	// user's row and records the change.
 	SetUserDisplayName(ctx context.Context, arg SetUserDisplayNameParams) (User, error)

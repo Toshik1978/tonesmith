@@ -21,6 +21,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
@@ -231,6 +232,7 @@ func getVersionWith(t *testing.T, logger *slog.Logger) *httptest.ResponseRecorde
 		Export:          &export.Builder{},
 		Settings:        &settings.Service{},
 		Authenticators:  &auth.Authenticators{},
+		Passkeys:        &passkey.Passkeys{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

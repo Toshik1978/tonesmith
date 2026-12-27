@@ -11,6 +11,7 @@ import { createToasts, toastsKey } from '../../composables/useToasts'
 import { createAppRouter } from '../../router'
 import { meResponse, problem, stubApi, type Me } from '../../testing/apiStub'
 import { installDialogPolyfill } from '../../testing/dialogPolyfill'
+import { removeWebAuthn, stubWebAuthn } from '../../testing/webauthn'
 
 type SessionInfo = components['schemas']['Session']
 
@@ -39,6 +40,7 @@ beforeAll(() => {
 })
 afterAll(() => removePolyfill())
 enableAutoUnmount(afterEach)
+afterEach(removeWebAuthn)
 
 // opened mounts the application's router view on the Sessions section, signed in as me. Ending every session signs the
 // user out: the stubbed server answers GET /api/v1/me with 401 afterwards.
@@ -189,6 +191,17 @@ describe('Sessions section', () => {
     expect(asked(wrapper)).toBe(false)
     expect(deletions(fetch)).toHaveLength(0)
     expect(document.activeElement).toBe(signOutButton(wrapper).element)
+  })
+
+  it('names the passkey as a way back in', async () => {
+    stubWebAuthn()
+    const { wrapper } = await opened({}, { has_passkey: true, has_authenticator: true })
+
+    await ask(wrapper)
+
+    expect(question(wrapper).text()).toContain(
+      'you sign in again on each device, with a passkey, or with your password and a code of your authenticator app or a recovery code.',
+    )
   })
 
   it('signs out everywhere, leaves for the sign-in page and says so', async () => {

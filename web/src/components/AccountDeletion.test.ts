@@ -381,8 +381,8 @@ describe('account deletion', () => {
   })
 
   it('shows the password field when the server asks for a password that the page did not', async () => {
-    const { wrapper } = await opened(
-      { has_password: false },
+    const { wrapper, session } = await opened(
+      { has_password: false, can_sign_in_again: false },
       {
         'POST /api/v1/me/delete': () =>
           problemWithFields([{ field: 'password', message: 'Enter your password.' }]),
@@ -394,5 +394,6 @@ describe('account deletion', () => {
 
     expect(errorOf(wrapper, 'password')).toBe('Enter your password.')
     expect(document.activeElement).toBe(input(wrapper, 'password').element)
+    expect(session.user.value?.can_sign_in_again).toBe(true)
   })
 })

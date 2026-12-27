@@ -27,6 +27,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
 	"github.com/Toshik1978/tonesmith/internal/jobs"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/secrets"
 	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/store"
@@ -233,8 +234,9 @@ func (a *App) startMetrics(ctx context.Context, svc *services) error {
 }
 
 // accountOptions sets the services of accounts of opts, on db: the sessions, the users and their administration,
-// signing in with a password and its counter on the metrics of opts, the one-time links, and what users do with their
-// own account: its security, its deletion, its settings, whose secrets keyring encrypts, and the export of its data.
+// signing in with a password and with a passkey and the counter of both on the metrics of opts, the one-time links, and
+// what users do with their own account: its security, its deletion, its settings, whose secrets keyring encrypts, and
+// the export of its data.
 // They share one password hasher, so that PASSWORD_CHECKS bounds the passwords the whole process checks and hashes at
 // once.
 func (a *App) accountOptions(
@@ -280,8 +282,11 @@ func (a *App) accountOptions(
 	})
 	opts.Authenticators = authenticators
 	opts.UserAdmin = accounts.NewUserAdmin(accounts.UserAdminConfig{
-		DB: db, Admins: opts.Admins, Authenticators: authenticators, Clock: a.deps.Clock,
+		DB: db, Admins: opts.Admins, Authenticators: authenticators, Settings: opts.Settings, Clock: a.deps.Clock,
 	})
+	if opts.Passkeys, err = a.passkeys(db, sessions, opts.Settings); err != nil {
+		return err
+	}
 
 	opts.PasswordSignIn, err = auth.NewPasswordSignIn(ctx, auth.PasswordSignInConfig{
 		DB: db, Hasher: hasher, Throttle: throttle, Sessions: sessions, Clock: a.deps.Clock,
@@ -297,6 +302,19 @@ func (a *App) accountOptions(
 	}
 
 	return nil
+}
+
+// passkeys returns the passkey service, whose passkeys belong to the host of the public URL.
+func (a *App) passkeys(db *store.DB, sessions *auth.Sessions, instance *settings.Service) (*passkey.Passkeys, error) {
+	passkeys, err := passkey.New(passkey.Config{
+		DB: db, Sessions: sessions, Settings: instance, PublicURL: a.cfg.PublicURL,
+		Clock: a.deps.Clock, Random: a.deps.Random,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("setting up passkeys: %w", err)
+	}
+
+	return passkeys, nil
 }
 
 // startPublic binds the public listener and serves the HTTP API and the web app on it.

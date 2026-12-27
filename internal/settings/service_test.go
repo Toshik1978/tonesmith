@@ -1230,6 +1230,26 @@ func TestASecretIsBoundToTheScopeOwnerAndKeyOfItsRow(t *testing.T) {
 	}
 }
 
+// A change that depends on a setting reads it in its own transaction.
+func TestBooleanInReadsInTheTransaction(t *testing.T) {
+	t.Parallel()
+
+	f := newServiceFixture(t)
+	ctx := t.Context()
+
+	err := store.NewDB(f.pool).InTx(ctx, func(tx store.Tx) error {
+		_, err := f.service.PutIn(ctx, tx, f.ada, settings.ScopeUser, "ui.verbose", json.RawMessage(`true`))
+		requireNoError(t, "PutIn", err)
+
+		got, err := f.service.BooleanIn(ctx, tx, settings.ScopeUser, f.ada.UserID, "ui.verbose")
+		requireNoError(t, "BooleanIn", err)
+		requireEqual(t, "BooleanIn", got, true)
+
+		return nil
+	})
+	requireNoError(t, "InTx", err)
+}
+
 func TestTheReadersOfTextsAndBooleansReturnTheValueInEffect(t *testing.T) {
 	t.Parallel()
 

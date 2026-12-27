@@ -275,6 +275,12 @@ func TestEveryObjectOfARequestBodyRefusesUnknownMembers(t *testing.T) {
 		}
 	}
 
+	// The answer of a device goes to the passkey library as it is: no member of it is bound to a field, and no schema
+	// could keep up with what a browser may put into it.
+	open = slices.DeleteFunc(open, func(place string) bool {
+		return place == "POST /api/v1/auth/passkey/finish.credential" || place == "POST /api/v1/me/passkeys.credential"
+	})
+
 	slices.Sort(open)
 
 	if len(open) > 0 {

@@ -335,7 +335,8 @@ The operator supplies the key that protects stored secrets and can replace it wi
 - **FR-041**: The last administrator with an active account MUST NOT be deletable or disablable.
 - **FR-042**: Sign-ins (successful, and failed ones within bounds), sign-outs, links, and every change to an account, a
   provider or an instance setting MUST be recorded as a security event with time, actor, person concerned and client
-  address, together with the change itself. The operator's commands are recorded without an actor.
+  address, together with the change itself. The operator's commands are recorded without an actor. The new name of a
+  passkey is only a label for its owner and is not recorded.
 - **FR-043**: What anybody can repeat without an account MUST be recorded in bounded number, not one by one.
 - **FR-044**: Only administrators MUST be able to read the events, page by page. They are kept for 180 days.
 

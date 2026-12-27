@@ -23,7 +23,7 @@ import (
 // before it gets here, so it never counts as an attempt. Every attempt that reaches the service is counted in
 // auth_sign_in_total by outcome. The password and the tokens are never logged.
 //
-// It does not look at a session the request may carry: a signed-in browser gets the new one in its place.
+// A signed-in browser gets the new session in place of the one it has, which ends ([signInAPI.endReplaced]).
 func (s *signInAPI) SignIn(ctx context.Context, request gen.SignInRequestObject) (gen.SignInResponseObject, error) {
 	result, err := s.signIn.SignIn(ctx, auth.SignInInput{
 		Email: string(request.Body.Email), Password: request.Body.Password, Client: clientFrom(ctx),
@@ -39,6 +39,10 @@ func (s *signInAPI) SignIn(ctx context.Context, request gen.SignInRequestObject)
 	}
 
 	s.signIns.Count(observability.SignInMethodPassword, observability.SignInSucceeded)
+
+	if endErr := s.endReplaced(ctx); endErr != nil {
+		return nil, endErr
+	}
 
 	return signedIn{cookie: s.cookie, token: result.Token, expiresAt: result.Session.AbsoluteExpiresAt}, nil
 }
@@ -61,6 +65,10 @@ func (s *signInAPI) FinishSignInWithCode(
 	}
 
 	s.signIns.Count(observability.SignInMethodCode, observability.SignInSucceeded)
+
+	if endErr := s.endReplaced(ctx); endErr != nil {
+		return nil, endErr
+	}
 
 	return codeAccepted{
 		cookie: s.cookie, startedCookie: s.startedCookie, token: result.Token,
@@ -181,13 +189,31 @@ func (s *signInAPI) SignOut(ctx context.Context, _ gen.SignOutRequestObject) (ge
 	return signedOut{cookie: s.cookie}, nil
 }
 
-// GetSignInOptions tells anyone what the sign-in page offers. Signing in with a password is the only way so far, and
-// nothing turns it off.
-func (*signInAPI) GetSignInOptions(
+// GetSignInOptions tells anyone what the sign-in page offers: signing in with a password, which nothing turns off here
+// so far, and with a passkey when the instance can have passkeys.
+func (s *signInAPI) GetSignInOptions(
 	context.Context,
 	gen.GetSignInOptionsRequestObject,
 ) (gen.GetSignInOptionsResponseObject, error) {
-	return gen.GetSignInOptions200JSONResponse{PasswordSignIn: true}, nil
+	return gen.GetSignInOptions200JSONResponse{
+		PasswordSignIn: true, Passkeys: s.passkeySignIns.Available(),
+	}, nil
+}
+
+// endReplaced ends the session that the request of ctx carries, if any. The browser forgets it for the new one, so no
+// sign-out would end it any more, and a copy of its cookie would go on.
+func (s *signInAPI) endReplaced(ctx context.Context) error {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil //nolint:nilerr // Nobody is signed in, so there is nothing to end.
+	}
+
+	err = s.sessions.Delete(ctx, p.User.ID, p.Session.ID)
+	if err != nil && !errors.Is(err, auth.ErrNoSession) {
+		return fmt.Errorf("ending the replaced session: %w", err)
+	}
+
+	return nil
 }
 
 // signedIn is the response of a sign-in or a completed link: no content, and the new session's cookie.
@@ -202,6 +228,10 @@ func (s signedIn) VisitSignInResponse(w http.ResponseWriter) error {
 	w.WriteHeader(http.StatusNoContent)
 
 	return nil
+}
+
+func (s signedIn) VisitFinishPasskeySignInResponse(w http.ResponseWriter) error {
+	return s.VisitSignInResponse(w)
 }
 
 func (s signedIn) VisitCompleteLinkResponse(w http.ResponseWriter) error {
@@ -278,7 +308,7 @@ func (s signedOut) VisitDeleteMyAccountResponse(w http.ResponseWriter) error {
 }
 
 // throttledAnswer is the throttled problem with Retry-After, the whole seconds until the block ends. It answers every
-// operation that checks a password or a code.
+// operation that checks a password or a code, and the start of a sign-in with a passkey.
 type throttledAnswer struct {
 	wait    time.Duration
 	problem gen.Problem
@@ -299,6 +329,10 @@ func newThrottledAnswer(
 }
 
 func (t throttledAnswer) VisitSignInResponse(w http.ResponseWriter) error {
+	return t.send(w)
+}
+
+func (t throttledAnswer) VisitStartPasskeySignInResponse(w http.ResponseWriter) error {
 	return t.send(w)
 }
 

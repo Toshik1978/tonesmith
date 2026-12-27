@@ -35,7 +35,8 @@ func (a *adminAPI) AdminListUsers(
 		Invites: make([]gen.Invite, len(invites)),
 	}
 
-	for i, account := range list {
+	for i := range list {
+		account := &list[i]
 		response.Users[i] = gen.AdminUser{
 			Id:                 account.ID,
 			Email:              account.Email,
@@ -46,6 +47,7 @@ func (a *adminAPI) AdminListUsers(
 			CreatedAt:          account.CreatedAt,
 			LastSignInAt:       account.LastSignInAt,
 			ResetLinkExpiresAt: account.ResetLinkExpiresAt,
+			SignInMethods:      signInMethodsOf(account.SignInMethods),
 		}
 	}
 
@@ -318,4 +320,14 @@ func lastAdministrator(ctx context.Context) gen.ConflictApplicationProblemPlusJS
 	return conflict(ctx, codeLastAdmin,
 		"This would leave the instance without an active administrator. Another administrator needs an active "+
 			"account first.")
+}
+
+// signInMethodsOf returns the ways of signing in as the contract names them.
+func signInMethodsOf(methods []accounts.SignInMethod) []gen.AdminUserSignInMethods {
+	list := make([]gen.AdminUserSignInMethods, len(methods))
+	for i, method := range methods {
+		list[i] = gen.AdminUserSignInMethods(method)
+	}
+
+	return list
 }

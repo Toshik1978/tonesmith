@@ -5,6 +5,9 @@ How people sign in to a ToneSmith instance. It describes what works today; accou
 
 ## Accounts
 
+A user signs in with their email address and password, or with a passkey
+([Passkeys and removing the password](#passkeys-and-removing-the-password)).
+
 There is no open sign-up. The administrators are those whom `ADMIN_EMAILS` names: the operator prints a setup link for
 one of them on the command line, and its holder chooses a display name and a password
 ([The first administrator](DEPLOYMENT.md#the-first-administrator)). A setup link works once, for 24 hours.
@@ -19,7 +22,8 @@ characters.
 A forgotten password is replaced through a reset link, which an administrator issues, or the operator on the command
 line ([A forgotten password](DEPLOYMENT.md#a-forgotten-password)). Its holder chooses a new password, which ends every
 session of the account and signs them in; an account with an authenticator app is asked for a code first
-([Authenticator app](#authenticator-app)).
+([Authenticator app](#authenticator-app)). Passkeys stay, and the page of the link lists them after the reset, so that the
+holder sees what else signs in.
 
 ## Managing accounts
 
@@ -39,6 +43,9 @@ a channel you trust. The same operations are in the [API](API.md) under `/api/v1
   invites and reset links they issued, and refuses their sign-in until **Enable**.
 - **Remove somebody.** **Delete account** removes the account and everything it owns, for good.
 
+**Manage** also says how the account can sign in: with a password, a passkey or both. An administrator cannot see or
+remove the passkeys of somebody else; **Disable** keeps a passkey out as it keeps the password out.
+
 An administrator sees the data of an account only, never what the user owns. They cannot disable or delete their own
 account there, or issue themselves a reset link: they change their password under **Account**. The last administrator with
 an active account stays. They can also remove the authenticator app of a user who has lost it
@@ -56,9 +63,11 @@ download its data.
 - **Change the password**, giving the current one. It ends the other sessions; the one the change comes from stays. An
   account without a password takes a first one only within 5 minutes of signing in. A wrong current password counts as a
   failed sign-in ([Signing in](#signing-in)).
-  When an administrator changes their password, or signs out everywhere, the unused invites and reset links
+  When an administrator changes or removes their password, or signs out everywhere, the unused invites and reset links
   that they issued end too, and have to be issued again.
 - **Protect the password** with an authenticator app under **Security** ([Authenticator app](#authenticator-app)).
+- **Add passkeys, and remove the password**, under **Security** too
+  ([Passkeys and removing the password](#passkeys-and-removing-the-password)).
 - **See the active sessions** under **Sessions**: the device, the address, and when it was signed in and last used,
   with the current one marked. **Sign out everywhere** asks first and ends all of them, the current one included. There
   is no way to end one other session alone.
@@ -68,13 +77,16 @@ download its data.
 
 ### Signing in again
 
-A first password, the deletion of an account without a password and every change of the authenticator app need a
-sign-in within the last 5 minutes. When it is older, nothing is changed, and the page says what to do. A user who could
-sign in again is offered to sign out, sign in and come back to the page. Signing in again takes a password, so a user
-without one is told to stay signed in and to ask an administrator for a password reset link; signing out could lock them
-out. With an authenticator app it takes a code too, which the page says. The same is said before **Sign out
-everywhere**, which stays possible. When the server does not say whether the user could sign in again, the page takes it
-that they could not.
+These changes need a sign-in within the last 5 minutes: a first password, the deletion of an account without a password,
+every change of the authenticator app, adding and removing a passkey, and removing the password. When the sign-in is
+older, nothing is changed, and the page says what to do. A user who could sign in again is offered to sign out, sign in
+with their password or a passkey and come back to the page; with an authenticator app the password takes a code too,
+which the page says.
+
+A user without a password whose browser cannot use passkeys could not sign in again there, so they are told to stay
+signed in and to ask an administrator for a password reset link. The same is said before **Sign out everywhere**, which
+stays possible, and **Sign out** in the account menu asks such a user first. When the server does not say whether the user
+could sign in again, the page takes it that they could not.
 
 ## Authenticator app
 
@@ -89,7 +101,8 @@ are in the [API](API.md) under `/api/v1/me`. Every change needs a sign-in within
   until **I have saved the codes**, and asks before it is left with them.
 - **Sign in.** A right password, or a reset link, then signs nobody in yet: the code of the app, or a recovery code, is
   asked for, for 10 minutes. After that the person starts again with the password. A code works once, the codes of the
-  neighbouring half-minutes are accepted, and a wrong one counts as a failed sign-in ([Signing in](#signing-in)).
+  neighbouring half-minutes are accepted, and a wrong one counts as a failed sign-in ([Signing in](#signing-in)). A
+  passkey asks for no code.
 - **Recovery codes** stand in for the app, each of them once. A sign-in with one says how many are left before it goes
   on, and so does the Security page. **Make new recovery codes** replaces all earlier ones with ten new ones.
 - **Remove it** with **Remove the authenticator app**, which removes its recovery codes too. The password alone then
@@ -100,6 +113,8 @@ an app is set up, and never holds its key or its recovery codes.
 
 ### A lost phone
 
+- **With a passkey**, sign in with it, which asks for no code. Under **Security**, remove the app and set it up on the
+  new phone.
 - **With a recovery code**, sign in with it in place of the code. Under **Security**, remove the app straight away and
   set it up on the new phone. Later than 5 minutes after signing in, that takes another sign-in and another recovery
   code.
@@ -112,6 +127,49 @@ an app is set up, and never holds its key or its recovery codes.
   ([TROUBLESHOOTING](TROUBLESHOOTING.md#an-authenticator-app-is-lost)).
 
 Whoever asks for a removal must be the holder of the account, as the password alone signs in afterwards.
+
+## Passkeys and removing the password
+
+A passkey signs a user in with the fingerprint, face or PIN of a device, or of a password manager that holds passkeys. It
+asks for no email address, no password and no code, and the device has to verify the person. It is added and managed under
+**Settings**, **Security**; the same operations are in the [API](API.md) under `/api/v1/me`.
+
+Passkeys belong to the host name of [`PUBLIC_URL`](CONFIGURATION.md#settings). An instance that is reached by an IP
+address, or by a name without a dot other than `localhost`, cannot have them, and neither can a browser that is too old.
+The sign-in page then offers no button, and the Security page says so.
+
+- **Add one.** Give it a name of up to 80 characters, choose **Add a passkey** and confirm on the device. A user can have
+  up to 20. A device that already holds a passkey of the account makes no other one. Closing the dialog of the device
+  changes nothing.
+- **Sign in** with **Sign in with a passkey** on the sign-in page. Every refused passkey gets the same answer, also that
+  of a disabled account. One client address (for IPv6, one `/64` network) can have 100 such sign-ins under way at once;
+  each is over after 5 minutes.
+- **Rename or remove** one in its entry, which says when it was added and last used. Removing asks first and ends no
+  session. The device may go on offering the passkey until it is deleted there.
+
+Adding and removing need a sign-in within the last 5 minutes ([Signing in again](#signing-in-again)).
+
+### Removing the password
+
+A user who has a passkey can choose **Remove the password**. The authenticator app and the recovery codes go with it, as
+they protect nothing but the password, and the other sessions end. A first password can be set again under **Account**,
+within 5 minutes of signing in.
+
+The last way of an account to sign in cannot be removed: not the password of an account without a passkey, and not the
+only passkey of an account without a password.
+
+Whoever has no password and loses every device with their passkeys asks an administrator for a
+[reset link](#managing-accounts), which gives the account a password again.
+
+### After a change of the host name
+
+Passkeys made for the old host name stop working at the new one, and nothing can move them. Accounts with a password sign
+in as before. Everybody else needs a password reset link, from an administrator or, when no administrator can sign in,
+from the operator on the command line ([A forgotten password](DEPLOYMENT.md#a-forgotten-password)).
+
+The old passkeys stay listed, and the service still counts them as ways to sign in: it lets a user remove their password
+while they have nothing but passkeys that work no more. After such a change, add new passkeys and remove the old ones
+before removing a password.
 
 ## Signing in
 
@@ -129,8 +187,8 @@ that the service is busy and to try again; that attempt does not count as a fail
 ## Sessions and signing out
 
 A session ends after `SESSION_IDLE_TIMEOUT` without use, after `SESSION_ABSOLUTE_TIMEOUT` from the sign-in however busy
-it is ([Settings](CONFIGURATION.md#settings)), and at sign-out. A change of the password, a sign-out everywhere and
-the deletion of the account end sessions too ([Your own account](#your-own-account)), and so do the setup of an
+it is ([Settings](CONFIGURATION.md#settings)), and at sign-out. A change or the removal of the password, a sign-out
+everywhere and the deletion of the account end sessions too ([Your own account](#your-own-account)), and so do the setup of an
 authenticator app and its removal by somebody else ([Authenticator app](#authenticator-app)).
 
 The button with your name, in the top bar of every page, opens the account menu: whose account it is, **Settings**, the
