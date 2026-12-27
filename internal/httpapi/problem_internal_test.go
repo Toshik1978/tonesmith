@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/store"
@@ -146,6 +147,25 @@ func TestTheContractListsEveryProblemCode(t *testing.T) {
 		if _, ok := emitted[code]; !ok {
 			t.Errorf("Problem.code lists %s, which the service never sends", code)
 		}
+	}
+}
+
+// A session that ended while its request ran is answered like the request after it would be.
+func TestASessionThatEndedDuringItsRequestIsUnauthenticated(t *testing.T) {
+	t.Parallel()
+
+	logs := testutil.NewLogCapture(t, observability.WithCorrelation)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/api/v1/me/sessions", http.NoBody)
+	rec := httptest.NewRecorder()
+
+	operationErrorHandler(logs.Logger())(rec, req, fmt.Errorf("ending all sessions: %w", auth.ErrNoSession))
+
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"unauthenticated"`) {
+		t.Errorf("answer = %d %s, want a 401 unauthenticated problem", rec.Code, rec.Body)
+	}
+
+	if len(logs.Entries()) != 0 {
+		t.Errorf("logged %v, want nothing: that is no failure", logs.Entries())
 	}
 }
 

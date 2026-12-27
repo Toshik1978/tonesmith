@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { meResponse, problem, stubApi } from '../testing/apiStub'
-import { createSession } from './useSession'
+import { createSession, type Me } from './useSession'
 
 describe('session', () => {
   it('starts without a user and loads the signed-in user once, however many callers ask', async () => {
@@ -109,5 +109,27 @@ describe('session', () => {
     await expect(session.signOut()).rejects.toThrow()
 
     expect(session.isSignedIn.value).toBe(true)
+  })
+
+  it('takes a change of the user as answered, and none for a user it does not hold', async () => {
+    const { client, fetch } = stubApi({
+      'GET /api/v1/me': () => meResponse(),
+      'POST /api/v1/auth/sign-out': () => new Response(null, { status: 204 }),
+    })
+    const session = createSession(client)
+    await session.ensureLoaded()
+    const me = (await meResponse({ display_name: 'Ada Lovelace' }).json()) as Me
+
+    session.update({ ...me, id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa' })
+    expect(session.user.value?.display_name).toBe('Ada Admin')
+
+    session.update(me)
+    expect(session.user.value?.display_name).toBe('Ada Lovelace')
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    // An answer that arrives after the sign-out does not sign the user in again.
+    await session.signOut()
+    session.update(me)
+    expect(session.user.value).toBeNull()
   })
 })

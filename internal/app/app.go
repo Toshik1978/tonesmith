@@ -23,10 +23,12 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/config"
+	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
 	"github.com/Toshik1978/tonesmith/internal/jobs"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/secrets"
+	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/store"
 )
 
@@ -115,13 +117,14 @@ func (a *App) Run(ctx context.Context) error {
 		return fmt.Errorf("opening the database: %w", err)
 	}
 
-	if err = a.prepare(ctx, pool); err != nil {
+	keyring, err := a.prepare(ctx, pool)
+	if err != nil {
 		pool.Close()
 
 		return err
 	}
 
-	svc, err := a.start(ctx, pool)
+	svc, err := a.start(ctx, pool, keyring)
 	if err != nil {
 		return err
 	}
@@ -131,30 +134,30 @@ func (a *App) Run(ctx context.Context) error {
 	return svc.stop(ctx)
 }
 
-// prepare brings the schema up to date and checks the encryption keys against what it holds.
-func (a *App) prepare(ctx context.Context, pool *pgxpool.Pool) error {
+// prepare brings the schema up to date and returns the encryption keys once they are checked against what it holds.
+func (a *App) prepare(ctx context.Context, pool *pgxpool.Pool) (*secrets.Keyring, error) {
 	if err := store.Migrate(ctx, pool, a.deps.Logger); err != nil {
-		return fmt.Errorf("migrating the database: %w", err)
+		return nil, fmt.Errorf("migrating the database: %w", err)
 	}
 
 	keyring, err := secrets.NewKeyring(a.cfg.EncryptionKeys, a.deps.Random)
 	if err != nil {
-		return fmt.Errorf("loading the encryption keys: %w", err)
+		return nil, fmt.Errorf("loading the encryption keys: %w", err)
 	}
 
 	err = keyring.Verify(ctx, store.NewKeyChecks(pool), a.deps.Clock, store.NewSettingKeys(pool))
 	if err != nil {
-		return fmt.Errorf("verifying the encryption keys: %w", err)
+		return nil, fmt.Errorf("verifying the encryption keys: %w", err)
 	}
 
 	a.deps.Logger.InfoContext(ctx, "encryption keys verified", slog.Any("keyring", keyring))
 
-	return nil
+	return keyring, nil
 }
 
 // start starts the background jobs, the metrics listener and then the public listener. If one fails, what was started
 // is stopped and the pool is closed.
-func (a *App) start(ctx context.Context, pool *pgxpool.Pool) (*services, error) {
+func (a *App) start(ctx context.Context, pool *pgxpool.Pool, keyring *secrets.Keyring) (*services, error) {
 	svc := &services{
 		logger: a.deps.Logger, pool: pool, shutdownTimeout: a.cfg.ShutdownTimeout,
 		registry: observability.NewMetrics(a.deps.Clock),
@@ -166,7 +169,7 @@ func (a *App) start(ctx context.Context, pool *pgxpool.Pool) (*services, error) 
 	}
 
 	if err == nil {
-		err = a.startPublic(ctx, svc)
+		err = a.startPublic(ctx, svc, keyring)
 	}
 
 	if err != nil {
@@ -230,9 +233,16 @@ func (a *App) startMetrics(ctx context.Context, svc *services) error {
 }
 
 // accountOptions sets the services of accounts of opts, on db: the sessions, the users and their administration,
-// signing in with a password and its counter on the metrics of opts, and the one-time links. They share one password
-// hasher, so that PASSWORD_CHECKS bounds the passwords the whole process checks and hashes at once.
-func (a *App) accountOptions(ctx context.Context, opts *httpapi.Options, db *store.DB) error {
+// signing in with a password and its counter on the metrics of opts, the one-time links, and what users do with their
+// own account: its security, its deletion, its settings, whose secrets keyring encrypts, and the export of its data.
+// They share one password hasher, so that PASSWORD_CHECKS bounds the passwords the whole process checks and hashes at
+// once.
+func (a *App) accountOptions(
+	ctx context.Context,
+	opts *httpapi.Options,
+	db *store.DB,
+	keyring *secrets.Keyring,
+) error {
 	policy, err := auth.NewPasswordPolicy()
 	if err != nil {
 		return fmt.Errorf("setting up the accounts: %w", err)
@@ -244,8 +254,10 @@ func (a *App) accountOptions(ctx context.Context, opts *httpapi.Options, db *sto
 		IdleTimeout: a.cfg.SessionIdleTimeout, AbsoluteTimeout: a.cfg.SessionAbsoluteTimeout,
 	})
 
+	throttle := auth.NewThrottle(db, a.deps.Clock)
+
 	opts.Sessions = sessions
-	opts.Users = accounts.NewUsers(db)
+	opts.Users = accounts.NewUsers(db, a.deps.Clock)
 	opts.Admins = accounts.NewAdmins(a.cfg.AdminEmails)
 	opts.UserAdmin = accounts.NewUserAdmin(accounts.UserAdminConfig{DB: db, Admins: opts.Admins, Clock: a.deps.Clock})
 	opts.Links = accounts.NewLinks(accounts.LinksConfig{
@@ -254,8 +266,19 @@ func (a *App) accountOptions(ctx context.Context, opts *httpapi.Options, db *sto
 		Clock: a.deps.Clock, Random: a.deps.Random,
 	})
 
+	opts.Account = auth.NewAccount(auth.AccountConfig{
+		DB: db, Hasher: hasher, Policy: policy, Throttle: throttle, Clock: a.deps.Clock,
+	})
+	opts.AccountDeletion = accounts.NewAccountDeletion(accounts.AccountDeletionConfig{
+		DB: db, Admins: opts.Admins, Account: opts.Account, Clock: a.deps.Clock,
+	})
+	opts.Settings = settings.NewService(settings.Config{
+		DB: db, Registry: settings.Default(), Keyring: keyring, Clock: a.deps.Clock,
+	})
+	opts.Export = export.NewBuilder(export.Config{DB: db, Settings: opts.Settings, Clock: a.deps.Clock})
+
 	opts.PasswordSignIn, err = auth.NewPasswordSignIn(ctx, auth.PasswordSignInConfig{
-		DB: db, Hasher: hasher, Throttle: auth.NewThrottle(db, a.deps.Clock), Sessions: sessions,
+		DB: db, Hasher: hasher, Throttle: throttle, Sessions: sessions,
 		Clock: a.deps.Clock,
 	})
 	if err != nil {
@@ -271,7 +294,7 @@ func (a *App) accountOptions(ctx context.Context, opts *httpapi.Options, db *sto
 }
 
 // startPublic binds the public listener and serves the HTTP API and the web app on it.
-func (a *App) startPublic(ctx context.Context, svc *services) error {
+func (a *App) startPublic(ctx context.Context, svc *services, keyring *secrets.Keyring) error {
 	opts := httpapi.Options{
 		PublicURL:      a.cfg.PublicURL,
 		Dev:            a.cfg.Dev,
@@ -286,7 +309,7 @@ func (a *App) startPublic(ctx context.Context, svc *services) error {
 		Clock:          a.deps.Clock,
 	}
 
-	if err := a.accountOptions(ctx, &opts, store.NewDB(svc.pool)); err != nil {
+	if err := a.accountOptions(ctx, &opts, store.NewDB(svc.pool), keyring); err != nil {
 		return err
 	}
 

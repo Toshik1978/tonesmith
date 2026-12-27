@@ -208,14 +208,9 @@ func (a *UserAdmin) Delete(ctx context.Context, actor, id uuid.UUID, client auth
 			return txErr
 		}
 
-		txErr = securitylog.NewRecorder(tx, a.clock).Record(ctx, securitylog.Event{
-			Kind: securitylog.UserDeleted, ActorUserID: actor, TargetUserID: id, IP: client.IP,
+		return deleteAccount(ctx, tx, a.clock, user, securitylog.Event{
+			Kind: securitylog.UserDeleted, ActorUserID: actor, IP: client.IP,
 		})
-		if txErr != nil {
-			return fmt.Errorf("recording the deletion: %w", txErr)
-		}
-
-		return deleteAccount(ctx, queries, user)
 	})
 	if err != nil {
 		return fmt.Errorf("deleting a user: %w", err)
@@ -271,38 +266,4 @@ func lockForRemoval(ctx context.Context, queries *dbq.Queries, admins Admins, id
 	}
 
 	return lockUser(ctx, queries, id)
-}
-
-// deleteAccount deletes user, whose row the transaction of queries has locked, with everything that belongs to the
-// person: what refers to the account goes with its row, and what names them by their address is removed here. Security
-// events stay, without the account and the address.
-func deleteAccount(ctx context.Context, queries *dbq.Queries, user dbq.User) error {
-	// The sessions first: the deletion of the row would take the links before them.
-	if err := queries.DeleteSessionsForUser(ctx, user.ID); err != nil {
-		return fmt.Errorf("ending the sessions: %w", err)
-	}
-
-	// The links next: an action on one that is under way is waited for, and its event is then there to be emptied.
-	if err := queries.DeleteOneTimeLinksForEmail(ctx, user.Email); err != nil {
-		return fmt.Errorf("removing the links: %w", err)
-	}
-
-	bucket := auth.AccountBucket(user.Email)
-	if err := queries.DeleteAuthThrottle(ctx, bucket); err != nil {
-		return fmt.Errorf("removing the failed sign-ins: %w", err)
-	}
-
-	if err := queries.DeleteRecordedRefusal(ctx, bucket); err != nil {
-		return fmt.Errorf("removing the recorded refusals: %w", err)
-	}
-
-	if err := queries.ForgetTargetEmail(ctx, user.Email); err != nil {
-		return fmt.Errorf("emptying the address in the security events: %w", err)
-	}
-
-	if err := queries.DeleteUser(ctx, user.ID); err != nil {
-		return fmt.Errorf("deleting the user: %w", err)
-	}
-
-	return nil
 }

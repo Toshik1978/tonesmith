@@ -1,0 +1,92 @@
+# Data export
+
+The archive of a user's data holds what ToneSmith stores about that one user, in an open format that other programs can
+read. It is a ZIP file of JSON documents, named `tonesmith-export-<YYYYMMDD>.zip` after the day of the export in UTC.
+The format is `tonesmith-export`, version 1.
+
+| File | Content |
+|---|---|
+| `manifest.json` | What the archive is and which files it holds. |
+| `account.json` | The account. |
+| `sessions.json` | The active sessions. |
+| `settings.json` | The user's settings. |
+| `security-events.json` | The security events by or about the user. |
+
+The files are read from one snapshot of the database, so they agree with each other. Times are in UTC, written as
+RFC 3339.
+
+A signed-in user downloads the archive of their own data in the web app, under **Settings**, **Account**, or with
+`POST /api/v1/me/export` ([API](API.md)).
+
+## Fields
+
+- `manifest.json`: `format`, `version`, `exported_at` and `files`, the names of the other files of the archive.
+- `account.json`: `id`, `email`, `display_name`, `status` (`active` or `disabled`), `created_at`, `last_sign_in_at`
+  (`null` before the first sign-in) and `has_password`.
+- `sessions.json`: a list, most recently used first, of the sessions that have not expired. Each entry has:
+  - `id`, and `current`: whether it is the session the export was asked from.
+  - `created_at`: when the user signed in. `authenticated_at`: when they last proved who they are in this session.
+    `last_used_at`: when it was last used, recorded at most once a minute.
+  - `idle_expires_at`: when it ends unless used before. `absolute_expires_at`: when it ends however much it is used.
+  - `device`: what the browser called itself. `ip`: the address it was last recorded at, `null` when unknown.
+- `settings.json`: a list of the user's settings. Settings that the service keeps for itself are not listed. There is
+  no setting of a user's own to list yet, so the list is empty. Each entry has:
+  - `key`: the name of the setting.
+  - `type`: `string`, `boolean`, `integer`, `choice` or `secret`.
+  - `secret`: whether the value is a secret. `set`: whether a value is stored.
+  - `value`: the value in effect, the stored one or else the default: text for `string` and `choice`, `true` or `false`
+    for `boolean`, a number for `integer`. It is `null` when there is none, and always for a secret.
+  - `updated_at`: when the stored value was last changed, `null` when none is stored.
+- `security-events.json`: a list, oldest first. Events that named the user by email address before they had an
+  account, such as their invite, are among them. Each entry has:
+  - `id` and `occurred_at`.
+  - `kind`: what happened, one of the kinds below.
+  - `actor` and `target`: who did it and whom it was done to. Each is `self` when the user is that party, `other` when
+    someone else is, and `null` when there is none or that account has been deleted since. Nobody else is named.
+  - `ip`: the address the action came from. It is given for what the user did, and for a failed sign-in on their account
+    or with their address. Otherwise it is `null`: when somebody else acted, an administrator for example, the address
+    is theirs. That includes an event whose actor has been deleted since.
+  - `correlation_id`: the ID of the request that caused the event, which the log of the service carries too; empty when
+    there was none.
+  - `detail`: an object with further facts, empty when an event has none. It never holds the ID of an account. Its keys
+    are:
+    - `method`, of a sign-in: `password`, or `setup_link`, `invite_link` or `reset_link` for a sign-in that followed
+      the use of such a link.
+    - `reason`, of a failed sign-in: `unknown_email`, `no_password`, `wrong_password`, `account_disabled`, `throttled`
+      or `wrong_current_password` (a wrong password given by a signed-in user).
+    - `link_id`: the ID of the one-time link the event is about. It is not the link's token and opens nothing.
+    - `key`: the name of the instance setting that was changed.
+
+| `kind` | What happened |
+|---|---|
+| `sign_in_succeeded` | A sign-in. |
+| `sign_in_failed` | A sign-in, or a check of the password, that was refused. |
+| `signed_out` | A sign-out. |
+| `sessions_ended` | Sessions were ended, by the user or by an administrator. |
+| `password_changed` | A password was set or replaced. |
+| `display_name_changed` | The user changed their name. The event holds neither the old nor the new one. |
+| `setup_link_issued` | A link to set up the first administrator account was issued. |
+| `invite_issued` | An invite was issued. |
+| `invite_revoked` | An invite was revoked. |
+| `invite_used` | An account was made from an invite. |
+| `reset_link_issued` | A link to reset a password was issued. |
+| `reset_link_revoked` | Such a link was revoked. |
+| `user_disabled` | An account was disabled. |
+| `user_enabled` | An account was enabled again. |
+| `user_deleted` | An administrator deleted an account. |
+| `instance_setting_changed` | A setting of the instance was changed. |
+| `data_exported` | An export of a user's data. |
+
+A later release may add setting types, kinds of event, keys of `detail` and values of them, so a reader should accept
+ones it does not know.
+
+## What is never in it
+
+The archive holds no password or password hash, no session or link token or the hash of one, and no secret setting in
+any form, neither its value nor its encrypted form.
+
+## Record and versions
+
+Each export is recorded as a `data_exported` security event. The event is not in the archive that it records; a later
+export lists it. New files may be added without a new version, so a reader should ignore files it does not know. The
+version changes only for incompatible changes.

@@ -204,24 +204,24 @@ describe('account menu', () => {
   const settingsLink = (wrapper: VueWrapper) =>
     wrapper.findAll('[data-menu] a').find((link) => link.text() === 'Settings')
 
-  it('leads an administrator to the settings, and gives the focus back to its button', async () => {
-    const { wrapper, router } = await signedIn()
-    const link = settingsLink(wrapper)!
-    expect(link.attributes('href')).toBe('/settings')
-    ;(link.element as HTMLElement).focus()
+  it.each([true, false])(
+    'leads to the settings (administrator: %s), and gives the focus back to its button',
+    async (isAdmin) => {
+      const { wrapper, router } = await signedIn({ isAdmin })
+      const link = settingsLink(wrapper)!
+      expect(link.attributes('href')).toBe('/settings')
+      ;(link.element as HTMLElement).focus()
 
-    await link.trigger('click', { button: 0 })
-    await flushPromises()
+      await link.trigger('click', { button: 0 })
+      await flushPromises()
 
-    expect(router.currentRoute.value.path).toBe('/settings')
-    expect(isOpen(wrapper)).toBe(false)
-    expect(document.activeElement).toBe(menuButton(wrapper).element)
-  })
+      expect(router.currentRoute.value.path).toBe('/settings')
+      expect(isOpen(wrapper)).toBe(false)
+      expect(document.activeElement).toBe(menuButton(wrapper).element)
+    },
+  )
 
-  it('offers no settings to a user who is not an administrator, nor to a visitor', async () => {
-    const user = await signedIn({ isAdmin: false })
-    expect(settingsLink(user.wrapper)).toBeUndefined()
-
+  it('offers no settings to a visitor', async () => {
     const visitor = await opened()
     expect(settingsLink(visitor.wrapper)).toBeUndefined()
   })

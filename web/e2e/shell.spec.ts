@@ -25,7 +25,9 @@ test.use({ storageState: process.env.TONESMITH_E2E_SESSION })
 const pages = [
   { path: '/', heading: 'Nothing here yet' },
   { path: '/no/such/page', heading: 'Page not found' },
-  { path: '/settings', heading: 'Users', controls: fieldsAndButtons },
+  { path: '/settings', heading: 'Account', controls: fieldsAndButtons },
+  { path: '/settings/sessions', heading: 'Sessions', controls: fieldsAndButtons },
+  { path: '/settings/admin/users', heading: 'Users', controls: fieldsAndButtons },
   // A link that is opened where somebody is signed in.
   { path: `/link#${noSuchToken}`, heading: 'Someone is already signed in' },
 ]
@@ -37,7 +39,7 @@ for (const { path, heading, controls = controlsOf } of pages) {
     }) => {
       await page.setViewportSize({ width, height: 800 })
       await page.goto(path)
-      await expect(page.getByRole('heading', { name: heading })).toBeVisible()
+      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
       await expectToFit(page, width, controls(page))
       await expectNoViolations(page)
 
@@ -74,6 +76,90 @@ for (const width of [360, 1280]) {
     await expectToFit(page, width)
     await expectNoViolations(page, { within: 'header' })
   })
+}
+
+// The dialog is left without the word typed, so nothing is deleted.
+for (const width of [360, 1280]) {
+  test(`the deletion of one's account asks in a dialog that fits ${width} px and is accessible`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/settings/account')
+    await page.getByRole('button', { name: 'Delete account' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Delete your account' })
+    await dialog.getByRole('button', { name: 'Delete my account' }).click()
+
+    await expect(dialog.getByLabel('Type DELETE to confirm')).toBeFocused()
+    await expectToFit(page, width, dialog.locator('button:visible, input:visible'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Delete account' })).toBeFocused()
+  })
+}
+
+// The question is answered with Escape, so the session that the other specs start with goes on.
+for (const width of [360, 1280]) {
+  test(`signing out everywhere asks in a dialog that fits ${width} px and is accessible`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/settings/sessions')
+    await expect(page.locator('[data-sessions-list]')).toContainText('This session')
+    const button = page.getByRole('button', { name: 'Sign out everywhere' })
+    await button.click()
+    const question = page.getByRole('alertdialog', { name: 'Sign out everywhere?' })
+
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await expectToFit(page, width, question.locator('button'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await page.keyboard.press('Escape')
+    await expect(question).toBeHidden()
+    await expect(button).toBeFocused()
+  })
+}
+
+// What a change says that needs a sign-in newer than the one there is, with and without the way back. The run has no
+// account without a password, so the answers about one are made up.
+for (const width of [360, 1280]) {
+  for (const canSignInAgain of [true, false]) {
+    test(`the answer to an old sign-in fits ${width} px and is accessible (can sign in again: ${canSignInAgain})`, async ({
+      page,
+    }) => {
+      await page.route('**/api/v1/me', async (route) => {
+        const answer = await route.fetch()
+        await route.fulfill({
+          response: answer,
+          json: {
+            ...(await answer.json()),
+            has_password: false,
+            can_sign_in_again: canSignInAgain,
+          },
+        })
+      })
+      await page.route('**/api/v1/me/password', (route) =>
+        route.fulfill({
+          status: 403,
+          contentType: 'application/problem+json',
+          json: { code: 'reconfirmation_required' },
+        }),
+      )
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/settings/account')
+      await page.getByLabel('New password').fill('a passphrase that is never stored')
+
+      await page.getByRole('button', { name: 'Set password' }).click()
+
+      await expect(page.getByRole('alert')).toContainText(
+        'Setting a first password needs a recent sign-in',
+      )
+      await expect(page.getByRole('button', { name: 'Sign out and sign in again' })).toHaveCount(
+        canSignInAgain ? 1 : 0,
+      )
+      await expectToFit(page, width, fieldsAndButtons(page))
+      await expectNoViolations(page)
+    })
+  }
 }
 
 // The Users page with what takes the most room: long names, an invite, every state of an account. The answers are made

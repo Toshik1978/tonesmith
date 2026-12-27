@@ -28,10 +28,11 @@ func (q *Queries) DeleteSecurityEventsBefore(ctx context.Context, cutoff time.Ti
 }
 
 const forgetTargetEmail = `-- name: ForgetTargetEmail :exec
-UPDATE security_events SET target_email = NULL WHERE target_email = $1::text
+UPDATE security_events SET target_email = NULL WHERE lower(btrim(target_email)) = $1::text
 `
 
-// ForgetTargetEmail empties the address in every event that names a person by it. The events stay.
+// ForgetTargetEmail empties the address in every event that names a person by it, ignoring case and surrounding
+// spaces; the caller gives it trimmed and lower-cased. The events stay.
 func (q *Queries) ForgetTargetEmail(ctx context.Context, email string) error {
 	_, err := q.db.Exec(ctx, forgetTargetEmail, email)
 	return err
@@ -73,4 +74,68 @@ func (q *Queries) InsertSecurityEvent(ctx context.Context, arg InsertSecurityEve
 		arg.Detail,
 	)
 	return err
+}
+
+const listSecurityEventsAboutUser = `-- name: ListSecurityEventsAboutUser :many
+SELECT
+    id, occurred_at, kind, actor_user_id, target_user_id,
+    (target_email IS NOT NULL)::boolean AS has_target_email,
+    coalesce(lower(btrim(target_email)) = $1::text, false)::boolean AS names_email,
+    ip, correlation_id, detail
+FROM security_events
+WHERE actor_user_id = $2::uuid OR target_user_id = $2::uuid
+    OR lower(btrim(target_email)) = $1::text
+ORDER BY occurred_at, id
+`
+
+type ListSecurityEventsAboutUserParams struct {
+	Email  string
+	UserID uuid.UUID
+}
+
+type ListSecurityEventsAboutUserRow struct {
+	ID             uuid.UUID
+	OccurredAt     time.Time
+	Kind           string
+	ActorUserID    *uuid.UUID
+	TargetUserID   *uuid.UUID
+	HasTargetEmail bool
+	NamesEmail     bool
+	Ip             *netip.Addr
+	CorrelationID  string
+	Detail         []byte
+}
+
+// ListSecurityEventsAboutUser returns every stored event that a user is the actor or the target of, oldest first,
+// including those that name them only by their address, from before they had an account; the caller gives the address
+// trimmed and lower-cased. It never returns an address, only whether an event names the user or anybody by one.
+func (q *Queries) ListSecurityEventsAboutUser(ctx context.Context, arg ListSecurityEventsAboutUserParams) ([]ListSecurityEventsAboutUserRow, error) {
+	rows, err := q.db.Query(ctx, listSecurityEventsAboutUser, arg.Email, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSecurityEventsAboutUserRow{}
+	for rows.Next() {
+		var i ListSecurityEventsAboutUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.Kind,
+			&i.ActorUserID,
+			&i.TargetUserID,
+			&i.HasTargetEmail,
+			&i.NamesEmail,
+			&i.Ip,
+			&i.CorrelationID,
+			&i.Detail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

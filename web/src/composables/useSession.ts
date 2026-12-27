@@ -3,13 +3,18 @@ import { computed, inject, readonly, ref, type InjectionKey } from 'vue'
 import { api, type ApiClient } from '../api/client'
 import { expectedUser, otherUserSignedIn } from '../api/expectedUser'
 import type { components } from '../api/schema'
+import { ask } from './pageRequest'
 
 export type Me = components['schemas']['Me']
 
+// CanSignInAgain is whether the user could sign in again after signing out now; "unknown" when the server did not say,
+// and "ended" when it knows no session any more.
+export type CanSignInAgain = 'yes' | 'no' | 'unknown' | 'ended'
+
 // createSession returns the state of the signed-in user, backed by the API. The session itself is an HttpOnly
 // cookie that scripts cannot see, so the only way to know who is signed in is to ask the server (GET /api/v1/me).
-// Every request of client that changes something names the user the page holds, and otherUser runs when the server
-// answers that another one is signed in now (expectedUser.ts).
+// Every request of client that changes something, and the download of the user's data, names the user the page holds,
+// and otherUser runs when the server answers that another one is signed in now (expectedUser.ts).
 export function createSession(client: ApiClient, otherUser = () => otherUserSignedIn()) {
   const user = ref<Me | null>(null)
   // One session per client: each call adds the middleware to client once more.
@@ -56,12 +61,45 @@ export function createSession(client: ApiClient, otherUser = () => otherUserSign
     return true
   }
 
+  // update takes the signed-in user as the server answered a change of them, so that every part of the page shows it at
+  // once. An answer about a user the page no longer holds, as one that arrives after signing out, changes nothing.
+  function update(changed: Me) {
+    if (user.value?.id === changed.id) {
+      user.value = changed
+    }
+  }
+
+  // checkSignInAgain asks the server again whether the user could sign in after signing out now, and brings the user up
+  // to date with its answer. Unlike refresh it keeps the user when the server does not answer or knows no session: the
+  // page has to know whom it was loaded for (useSessionEnded.ts). An answer about another user says nothing about this
+  // one.
+  async function checkSignInAgain(): Promise<CanSignInAgain> {
+    const id = user.value?.id
+    const { data, response } = await ask(() => client.GET('/api/v1/me'))
+    if (response?.status === 401) {
+      return 'ended'
+    }
+    if (!data || id === undefined) {
+      return 'unknown'
+    }
+    if (data.id !== id) {
+      otherUser()
+
+      return 'unknown'
+    }
+    update(data)
+
+    return data.can_sign_in_again ? 'yes' : 'no'
+  }
+
   return {
     user: readonly(user),
     isSignedIn: computed(() => user.value !== null),
     ensureLoaded,
     refresh,
     signOut,
+    update,
+    checkSignInAgain,
     // For a page that finds another user signed in where it expected its own (useSessionEnded.ts).
     otherUser,
   }

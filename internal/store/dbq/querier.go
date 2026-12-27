@@ -48,6 +48,8 @@ type Querier interface {
 	DeleteExpiredStartedSignIns(ctx context.Context, now time.Time) (int64, error)
 	// DeleteOneTimeLinksForEmail removes every setup link and invite for the address, whatever its state.
 	DeleteOneTimeLinksForEmail(ctx context.Context, email string) error
+	// DeleteOtherSessionsForUser ends every session of a user but the one given.
+	DeleteOtherSessionsForUser(ctx context.Context, arg DeleteOtherSessionsForUserParams) error
 	// DeleteQuietAuthThrottles removes the buckets that no longer count: those whose window started, and whose last block
 	// (if any) ended, at or before window_cutoff (now minus the window length). A row inside a block, or within a window
 	// length after one, stays, as the next block is longer because of it.
@@ -65,15 +67,19 @@ type Querier interface {
 	// whether there was one.
 	DeleteSetting(ctx context.Context, arg DeleteSettingParams) (int64, error)
 	// DeleteUser deletes a user and, through the cascading references, everything they own and the links they issued.
-	// Security events stay, with the reference to the user emptied.
+	// Security events stay and name the user by ID.
 	DeleteUser(ctx context.Context, id uuid.UUID) error
-	// ForgetTargetEmail empties the address in every event that names a person by it. The events stay.
+	// ForgetTargetEmail empties the address in every event that names a person by it, ignoring case and surrounding
+	// spaces; the caller gives it trimmed and lower-cased. The events stay.
 	ForgetTargetEmail(ctx context.Context, email string) error
 	// GetAuthThrottles returns the rows of the given buckets that exist, locked against concurrent changes until the
 	// transaction ends.
 	GetAuthThrottles(ctx context.Context, buckets []string) ([]AuthThrottle, error)
 	// GetOneTimeLinkByTokenHash returns the link whatever its state; the caller judges it against its clock.
 	GetOneTimeLinkByTokenHash(ctx context.Context, tokenHash []byte) (OneTimeLink, error)
+	// GetPasswordChangeAccount returns what a check of a signed-in user's password needs: the email, whose sign-in throttle
+	// a wrong password counts against, and the password hash, NULL when the user has no password.
+	GetPasswordChangeAccount(ctx context.Context, id uuid.UUID) (GetPasswordChangeAccountRow, error)
 	// GetPasswordSignInByEmail returns what a password sign-in needs of the user an email names, ignoring case: the ID,
 	// the status and the password hash, NULL when the user has no password. It is one round trip whether or not the
 	// user has a password, so the time it takes reveals no more than the lookup itself.
@@ -96,6 +102,10 @@ type Querier interface {
 	ListKeyChecks(ctx context.Context) ([]KeyCheck, error)
 	// ListOpenInvites returns the invites that are open at the given time, oldest first.
 	ListOpenInvites(ctx context.Context, now time.Time) ([]ListOpenInvitesRow, error)
+	// ListSecurityEventsAboutUser returns every stored event that a user is the actor or the target of, oldest first,
+	// including those that name them only by their address, from before they had an account; the caller gives the address
+	// trimmed and lower-cased. It never returns an address, only whether an event names the user or anybody by one.
+	ListSecurityEventsAboutUser(ctx context.Context, arg ListSecurityEventsAboutUserParams) ([]ListSecurityEventsAboutUserRow, error)
 	// ListSettingKeyIDs returns the IDs of the encryption keys that stored secret settings are encrypted under, in
 	// order: the start-up check refuses to run without one of them.
 	ListSettingKeyIDs(ctx context.Context) ([]string, error)
@@ -108,6 +118,9 @@ type Querier interface {
 	// open at the given time (not used, not revoked, not expired), if any. A unique index keeps at most one unused reset
 	// link per user, so no user is returned twice.
 	ListUsers(ctx context.Context, now time.Time) ([]ListUsersRow, error)
+	// ListValidSessionsForUser returns the sessions of a user that are before both expiry times at the given time, most
+	// recently used first.
+	ListValidSessionsForUser(ctx context.Context, arg ListValidSessionsForUserParams) ([]Session, error)
 	// LockAuthThrottleKey takes the transaction-scoped advisory lock (class, key) that serialises the sign-in attempts on
 	// the buckets whose key it is, so checking a block and counting an attempt happen as one step. The caller takes the
 	// keys of several buckets in ascending order, so transactions never wait on each other in a cycle.
@@ -119,6 +132,10 @@ type Querier interface {
 	// LockPasswordHash returns a user's password hash as it is now and locks it, so that it stays so until the
 	// transaction ends. The caller has locked the user's row already.
 	LockPasswordHash(ctx context.Context, userID uuid.UUID) (string, error)
+	// LockSessionAuthenticatedAt returns when the user of a session last authenticated and locks the session's row until the
+	// transaction ends, so that the session cannot end meanwhile. It returns no row for a session that is not the given
+	// user's. The caller has locked the user's row already.
+	LockSessionAuthenticatedAt(ctx context.Context, arg LockSessionAuthenticatedAtParams) (time.Time, error)
 	// LockUser returns a user and locks their row until the transaction ends. Every change of an account takes this lock
 	// first, before the user's sessions, links and credentials, so changes of one account run one after another. The lock
 	// leaves the key free: rows that merely refer to the user, such as a link they issued, do not wait for it.
@@ -178,6 +195,9 @@ type Querier interface {
 	// RevokeUnusedResetLink revokes the reset link of a user that is still unused, to make room for a new one. An expired
 	// link counts too: it would otherwise still occupy the unique index.
 	RevokeUnusedResetLink(ctx context.Context, arg RevokeUnusedResetLinkParams) error
+	// SetUserDisplayName stores the name a user chose for themselves and returns the user. The caller has locked the
+	// user's row and records the change.
+	SetUserDisplayName(ctx context.Context, arg SetUserDisplayNameParams) (User, error)
 	// SetUserLastSignIn records a sign-in of an active user and returns how many rows changed: 0 when the user is unknown
 	// or not active. The update locks the user's row, so a sign-in and a concurrent disable are ordered: the sign-in
 	// either sees the user disabled, or commits first and its session is ended by the disable.

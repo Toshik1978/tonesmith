@@ -30,7 +30,7 @@ async function settingsAt(path: string, isAdmin: boolean) {
 }
 
 describe('settings layout', () => {
-  it.each(['/settings', '/settings/admin', '/settings/admin/users'])(
+  it.each(['/settings/admin', '/settings/admin/users'])(
     'opens %s as the users, for an administrator',
     async (path) => {
       const { wrapper, router } = await settingsAt(path, true)
@@ -41,17 +41,42 @@ describe('settings layout', () => {
     },
   )
 
-  it('lists the sections there are, and marks the one the user is on', async () => {
+  it.each([true, false])(
+    'opens /settings as the account page (administrator: %s)',
+    async (isAdmin) => {
+      const { wrapper, router } = await settingsAt('/settings', isAdmin)
+
+      expect(router.currentRoute.value.fullPath).toBe('/settings/account')
+      expect(wrapper.get('h3').text()).toBe('Account')
+    },
+  )
+
+  const links = (wrapper: Awaited<ReturnType<typeof settingsAt>>['wrapper']) =>
+    wrapper.findAll('nav[aria-label="Settings sections"] a')
+  const listed = (wrapper: Awaited<ReturnType<typeof settingsAt>>['wrapper']) =>
+    links(wrapper).map((link) => `${link.text()} -> ${link.attributes('href')}`)
+
+  it('lists the sections for an administrator, and marks the one they are on', async () => {
     const { wrapper } = await settingsAt('/settings', true)
 
-    const links = wrapper.findAll('nav[aria-label="Settings sections"] a')
-    expect(links.map((link) => `${link.text()} -> ${link.attributes('href')}`)).toEqual([
+    expect(listed(wrapper)).toEqual([
+      'Account -> /settings/account',
+      'Sessions -> /settings/sessions',
       'Users -> /settings/admin/users',
     ])
-    expect(links[0]!.attributes('aria-current')).toBe('page')
+    expect(links(wrapper)[0]!.attributes('aria-current')).toBe('page')
   })
 
-  it.each(['/settings', '/settings/admin', '/settings/admin/users'])(
+  it('lists no section of an administrator to anybody else', async () => {
+    const { wrapper } = await settingsAt('/settings', false)
+
+    expect(listed(wrapper)).toEqual([
+      'Account -> /settings/account',
+      'Sessions -> /settings/sessions',
+    ])
+  })
+
+  it.each(['/settings/admin', '/settings/admin/users'])(
     'refuses %s to a user who is not an administrator',
     async (path) => {
       const { wrapper, router } = await settingsAt(path, false)

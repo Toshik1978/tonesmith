@@ -1,24 +1,336 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"mime"
+	"net/http"
 
+	"github.com/Toshik1978/tonesmith/internal/accounts"
+	"github.com/Toshik1978/tonesmith/internal/auth"
+	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 )
 
 // GetMe describes the signed-in user. Whether they are an administrator is the session middleware's evaluation for
 // this request, never a stored flag.
-func (*accountAPI) GetMe(ctx context.Context, _ gen.GetMeRequestObject) (gen.GetMeResponseObject, error) {
+func (a *accountAPI) GetMe(ctx context.Context, _ gen.GetMeRequestObject) (gen.GetMeResponseObject, error) {
 	p, err := principalFrom(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return gen.GetMe200JSONResponse{
-		Id:          p.User.ID,
-		Email:       p.User.Email,
-		DisplayName: p.User.DisplayName,
+	me, err := a.describe(ctx, p, p.User)
+	if err != nil {
+		return nil, err
+	}
+
+	return gen.GetMe200JSONResponse(me), nil
+}
+
+// UpdateMe changes the signed-in user's display name and describes the user as now stored; without a display name it
+// changes nothing. A name that is empty once trimmed or holds control characters gets a 422 invalid_display_name
+// problem. Lengths outside the contract's bounds are refused by the request validation before it gets here.
+func (a *accountAPI) UpdateMe(
+	ctx context.Context,
+	request gen.UpdateMeRequestObject,
+) (gen.UpdateMeResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	user := p.User
+
+	if name := request.Body.DisplayName; name != nil {
+		user, err = a.users.SetDisplayName(ctx, p.User.ID, *name, clientFrom(ctx))
+		if errors.Is(err, accounts.ErrInvalidDisplayName) {
+			return gen.UpdateMedefaultApplicationProblemPlusJSONResponse{
+				Body: newProblem(ctx, http.StatusUnprocessableEntity, codeInvalidDisplayName,
+					"Enter a name of 1 to 80 characters without control characters."),
+				StatusCode: http.StatusUnprocessableEntity,
+			}, nil
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("changing the display name: %w", gone(err))
+		}
+	}
+
+	me, err := a.describe(ctx, p, user)
+	if err != nil {
+		return nil, err
+	}
+
+	return gen.UpdateMe200JSONResponse(me), nil
+}
+
+// ChangePassword sets the signed-in user's password and ends every other session of the user, keeping the one the
+// request comes from. A user who has a password gives it as the current one: without it the request gets a 400
+// invalid_request problem on current_password, and with a wrong one a 403 invalid_credentials problem, which counts
+// and is throttled like a failed sign-in. A user who has none sets one only within five minutes of signing in, and
+// later gets a 403 reconfirmation_required problem. A new password that breaks the password policy gets a 422
+// weak_password problem. The passwords are never logged.
+func (a *accountAPI) ChangePassword(
+	ctx context.Context,
+	request gen.ChangePasswordRequestObject,
+) (gen.ChangePasswordResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	input := auth.ChangePasswordInput{
+		UserID: p.User.ID, SessionID: p.Session.ID, NewPassword: request.Body.NewPassword, Client: clientFrom(ctx),
+	}
+	if request.Body.CurrentPassword != nil {
+		input.CurrentPassword = *request.Body.CurrentPassword
+	}
+
+	if err = a.account.ChangePassword(ctx, input); err != nil {
+		return a.changePasswordRefusal(ctx, err)
+	}
+
+	return gen.ChangePassword204Response{}, nil
+}
+
+// changePasswordRefusal turns an error of [auth.Account.ChangePassword] into the problem the contract names for it,
+// and passes any other error on.
+func (a *accountAPI) changePasswordRefusal(
+	ctx context.Context,
+	err error,
+) (gen.ChangePasswordResponseObject, error) {
+	if throttled, ok := errors.AsType[*auth.ThrottledError](err); ok {
+		return newThrottledAnswer(ctx, a.now, throttled, wrongPasswordsDetail), nil
+	}
+
+	switch {
+	case errors.Is(err, auth.ErrWeakPassword):
+		return gen.ChangePassword422ApplicationProblemPlusJSONResponse(
+			newProblem(ctx, http.StatusUnprocessableEntity, codeWeakPassword, weakPasswordDetail(err)),
+		), nil
+	case errors.Is(err, auth.ErrCurrentPasswordRequired):
+		return gen.ChangePassworddefaultApplicationProblemPlusJSONResponse{
+			Body: invalidRequest(ctx, []fieldError{{
+				Field: "current_password", Message: "Enter your current password.",
+			}}),
+			StatusCode: http.StatusBadRequest,
+		}, nil
+	case errors.Is(err, auth.ErrWrongCurrentPassword):
+		return gen.ChangePassword403ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: wrongCurrentPassword(ctx),
+		}, nil
+	case errors.Is(err, auth.ErrReconfirmationRequired):
+		return gen.ChangePassword403ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: signInAgain(ctx,
+				"Sign in again to set a password; the last sign-in was too long ago."),
+		}, nil
+	default:
+		return nil, fmt.Errorf("changing the password: %w", err)
+	}
+}
+
+// ListMySessions lists the signed-in user's valid sessions, most recently used first, marking the one the request
+// comes from. A session is described by its device, the last client address seen using it and when it was created and
+// last used; never by its token.
+func (a *accountAPI) ListMySessions(
+	ctx context.Context,
+	_ gen.ListMySessionsRequestObject,
+) (gen.ListMySessionsResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	sessions, err := a.account.ListSessions(ctx, p.User.ID)
+	if err != nil {
+		return nil, fmt.Errorf("listing the sessions: %w", err)
+	}
+
+	list := make(gen.ListMySessions200JSONResponse, len(sessions))
+
+	for i := range sessions {
+		session := &sessions[i]
+		list[i] = gen.Session{
+			Id:         session.ID,
+			Current:    session.ID == p.Session.ID,
+			CreatedAt:  session.CreatedAt,
+			LastUsedAt: session.LastUsedAt,
+			Device:     session.UserAgent,
+		}
+
+		if session.IP.IsValid() {
+			ip := session.IP.String()
+			list[i].Ip = &ip
+		}
+	}
+
+	return list, nil
+}
+
+// EndAllMySessions signs the signed-in user out everywhere, here included, and removes the session cookie.
+func (a *accountAPI) EndAllMySessions(
+	ctx context.Context,
+	_ gen.EndAllMySessionsRequestObject,
+) (gen.EndAllMySessionsResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if err = a.account.EndAllSessions(ctx, p.User.ID, clientFrom(ctx)); err != nil {
+		return nil, fmt.Errorf("signing out everywhere: %w", err)
+	}
+
+	return signedOut{cookie: a.ownSession}, nil
+}
+
+// ExportMyData sends the signed-in user the archive of their data, in the format of docs/DATA-EXPORT.md, as a download
+// that no cache may keep. The archive's content is never logged.
+func (a *accountAPI) ExportMyData(
+	ctx context.Context,
+	_ gen.ExportMyDataRequestObject,
+) (gen.ExportMyDataResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	archive, err := a.export.Build(ctx, export.Request{
+		UserID: p.User.ID, SessionID: p.Session.ID, Client: clientFrom(ctx),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("exporting the user's data: %w", gone(err))
+	}
+
+	return exportDownload(archive), nil
+}
+
+// exportDownload is the response of a data export: the archive as an attachment, in a response no cache may keep.
+type exportDownload export.Archive
+
+func (d exportDownload) VisitExportMyDataResponse(w http.ResponseWriter) error {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": d.FileName}))
+
+	err := gen.ExportMyData200ApplicationzipResponse{
+		Body: bytes.NewReader(d.Content), ContentLength: int64(len(d.Content)),
+	}.VisitExportMyDataResponse(w)
+	if err != nil {
+		return fmt.Errorf("sending the data export: %w", err)
+	}
+
+	return nil
+}
+
+// DeleteMyAccount deletes the signed-in user's account with everything that belongs to them, which signs them out
+// everywhere, and removes the session cookie. The request confirms with the text DELETE, which the request validation
+// enforces, and the user says again who they are: with their password, checked as [accountAPI.ChangePassword] checks
+// the current one, or, without one, by a sign-in within the last five minutes. The last administrator with an active
+// account gets a 409 last_admin problem. A refused deletion changes nothing. The password is never logged.
+func (a *accountAPI) DeleteMyAccount(
+	ctx context.Context,
+	request gen.DeleteMyAccountRequestObject,
+) (gen.DeleteMyAccountResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	input := accounts.DeleteAccountInput{
+		UserID: p.User.ID, SessionID: p.Session.ID, Confirmation: string(request.Body.Confirm), Client: clientFrom(ctx),
+	}
+	if request.Body.Password != nil {
+		input.Password = *request.Body.Password
+	}
+
+	if err = a.deletion.Delete(ctx, input); err != nil {
+		return a.deleteAccountRefusal(ctx, err)
+	}
+
+	return signedOut{cookie: a.ownSession}, nil
+}
+
+// deleteAccountRefusal turns an error of [accounts.AccountDeletion.Delete] into the problem the contract names for
+// it, and passes any other error on.
+func (a *accountAPI) deleteAccountRefusal(
+	ctx context.Context,
+	err error,
+) (gen.DeleteMyAccountResponseObject, error) {
+	if throttled, ok := errors.AsType[*auth.ThrottledError](err); ok {
+		return newThrottledAnswer(ctx, a.now, throttled, wrongPasswordsDetail), nil
+	}
+
+	switch {
+	case errors.Is(err, auth.ErrCurrentPasswordRequired):
+		return gen.DeleteMyAccountdefaultApplicationProblemPlusJSONResponse{
+			Body:       invalidRequest(ctx, []fieldError{{Field: "password", Message: "Enter your password."}}),
+			StatusCode: http.StatusBadRequest,
+		}, nil
+	case errors.Is(err, auth.ErrWrongCurrentPassword):
+		return gen.DeleteMyAccount403ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: wrongCurrentPassword(ctx),
+		}, nil
+	case errors.Is(err, auth.ErrReconfirmationRequired):
+		return gen.DeleteMyAccount403ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: signInAgain(ctx,
+				"Sign in again to delete your account; the last sign-in was too long ago."),
+		}, nil
+	case errors.Is(err, accounts.ErrLastAdministrator):
+		return gen.DeleteMyAccount409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: lastAdministrator(ctx),
+		}, nil
+	default:
+		return nil, fmt.Errorf("deleting the account: %w", err)
+	}
+}
+
+// describe returns user, the signed-in user of p, as the Me of the contract. Whether they have a password, and with it
+// whether they could sign in again, is read for each answer, as it can change at any time.
+func (a *accountAPI) describe(ctx context.Context, p principal, user accounts.User) (gen.Me, error) {
+	hasPassword, err := a.users.HasPassword(ctx, user.ID)
+	if err != nil {
+		return gen.Me{}, fmt.Errorf("describing the signed-in user: %w", gone(err))
+	}
+
+	return gen.Me{
+		Id:          user.ID,
+		Email:       user.Email,
+		DisplayName: user.DisplayName,
 		IsAdmin:     p.IsAdmin,
-		CreatedAt:   p.User.CreatedAt,
+		HasPassword: hasPassword,
+		// A password is the one way in there is.
+		CanSignInAgain: hasPassword,
+		CreatedAt:      user.CreatedAt,
 	}, nil
+}
+
+// gone returns err, or, when it says that the signed-in user's account no longer exists, an error that is answered as a
+// request without a session is: the account was deleted while the request ran.
+func gone(err error) error {
+	if errors.Is(err, accounts.ErrUserNotFound) {
+		return fmt.Errorf("%w: %w", auth.ErrNoSession, err)
+	}
+
+	return err
+}
+
+// wrongPasswordsDetail tells why a signed-in user's password is not checked for a while.
+const wrongPasswordsDetail = "Too many wrong passwords. Try again later." //nolint:gosec // A message, not a credential.
+
+// wrongCurrentPassword is the problem for a signed-in user who gave a password that is not theirs. It is a 403, as the
+// session is valid.
+func wrongCurrentPassword(ctx context.Context) gen.ProblemApplicationProblemPlusJSONResponse {
+	return gen.ProblemApplicationProblemPlusJSONResponse(
+		newProblem(ctx, http.StatusForbidden, codeInvalidCredentials, "The password is not correct."),
+	)
+}
+
+// signInAgain is the problem for a change that only a recent sign-in allows, with the given detail.
+func signInAgain(ctx context.Context, detail string) gen.ProblemApplicationProblemPlusJSONResponse {
+	return gen.ProblemApplicationProblemPlusJSONResponse(
+		newProblem(ctx, http.StatusForbidden, codeReconfirmation, detail),
+	)
 }

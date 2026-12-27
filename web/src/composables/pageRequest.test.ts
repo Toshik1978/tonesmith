@@ -44,4 +44,13 @@ describe('a request of a page', () => {
 
     expect(reasonOf({ response, error: { code, detail: 'Later.' } as never })).toBe(said)
   })
+
+  it('names what was refused too often when the page says so', () => {
+    const response = new Response(null, { status: 429, headers: { 'retry-after': '30' } })
+    const error = { code: 'throttled' } as never
+
+    expect(reasonOf({ response, error }, 'wrong passwords')).toBe(
+      'Too many wrong passwords. Try again in 30 seconds.',
+    )
+  })
 })

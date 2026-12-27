@@ -46,6 +46,8 @@ const (
 	codeLinkGone             = "link_gone"
 	codeWeakPassword         = "weak_password"
 	codeInvalidDisplayName   = "invalid_display_name"
+	codeInvalidSetting       = "invalid_setting"
+	codeReconfirmation       = "reconfirmation_required"
 	codeEmailTaken           = "email_taken"
 	codeLastAdmin            = "last_admin"
 	codeOwnAccount           = "own_account"
@@ -112,8 +114,9 @@ func unauthenticated(ctx context.Context) gen.Problem {
 // that looks whole. A request that the client abandoned (see [clientAbandoned]) is answered in the same way, but its
 // error is logged at debug level only.
 //
-// A user whose account was deleted while their request ran ([store.ErrUserGone]) has no session any more, so the answer
-// is the 401 that their next request would get. That is no failure and is not logged.
+// A user whose account was deleted while their request ran ([store.ErrUserGone]), or whose session ended then
+// ([auth.ErrNoSession]), has no session any more, so the answer is the 401 that their next request would get. That is
+// no failure and is not logged.
 //
 // A password that got no turn to be checked or hashed ([auth.ErrBusy]) is a 503 that asks to try again. It is not
 // logged, as anybody can cause it, unless the attempt stayed counted ([auth.ErrAttemptStillCounted]): that is a
@@ -127,7 +130,7 @@ func operationErrorHandler(logger *slog.Logger) func(w http.ResponseWriter, r *h
 			panic(http.ErrAbortHandler)
 		}
 
-		if errors.Is(err, store.ErrUserGone) {
+		if errors.Is(err, store.ErrUserGone) || errors.Is(err, auth.ErrNoSession) {
 			sendProblem(w, unauthenticated(r.Context()))
 
 			return

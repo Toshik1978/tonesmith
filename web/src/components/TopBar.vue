@@ -151,8 +151,7 @@ const focusRing =
             <p class="font-medium break-words">{{ user.display_name }}</p>
             <p class="text-sm break-all">{{ user.email }}</p>
           </div>
-          <!-- Every section of the settings is for administrators so far. -->
-          <RouterLink v-if="user?.is_admin" to="/settings" class="btn min-h-11" @click="close"
+          <RouterLink v-if="user" to="/settings" class="btn min-h-11" @click="close"
             >Settings</RouterLink
           >
           <ThemePicker />

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Toshik1978/tonesmith/internal/auth"
+	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 )
@@ -50,11 +51,7 @@ func (s *signInAPI) signInRefusal(ctx context.Context, err error) (gen.SignInRes
 	if throttled, ok := errors.AsType[*auth.ThrottledError](err); ok {
 		s.signIns.Count(observability.SignInMethodPassword, observability.SignInThrottled)
 
-		return throttledSignIn{
-			wait: throttled.RetryAt.Sub(s.clock.Now()),
-			problem: newProblem(ctx, http.StatusTooManyRequests, codeThrottled,
-				"Too many failed sign-ins. Try again later."),
-		}, nil
+		return newThrottledAnswer(ctx, s.clock, throttled, "Too many failed sign-ins. Try again later."), nil
 	}
 
 	outcome := observability.SignInFailed
@@ -110,7 +107,8 @@ func (s signedIn) VisitCompleteLinkResponse(w http.ResponseWriter) error {
 	return s.VisitSignInResponse(w)
 }
 
-// signedOut is the response of a sign-out: no content, and the session cookie removed.
+// signedOut is the response of a sign-out, here or everywhere, and of an account deletion, which signs out everywhere
+// too: no content, and the session cookie removed.
 type signedOut struct {
 	cookie auth.SessionCookie
 }
@@ -122,13 +120,47 @@ func (s signedOut) VisitSignOutResponse(w http.ResponseWriter) error {
 	return nil
 }
 
-// throttledSignIn is the throttled problem with Retry-After, the whole seconds until the block ends.
-type throttledSignIn struct {
+func (s signedOut) VisitEndAllMySessionsResponse(w http.ResponseWriter) error {
+	return s.VisitSignOutResponse(w)
+}
+
+func (s signedOut) VisitDeleteMyAccountResponse(w http.ResponseWriter) error {
+	return s.VisitSignOutResponse(w)
+}
+
+// throttledAnswer is the throttled problem with Retry-After, the whole seconds until the block ends. It answers every
+// operation that checks a password.
+type throttledAnswer struct {
 	wait    time.Duration
 	problem gen.Problem
 }
 
-func (t throttledSignIn) VisitSignInResponse(w http.ResponseWriter) error {
+// newThrottledAnswer returns the answer to a password that throttled refused unchecked, with the given detail.
+func newThrottledAnswer(
+	ctx context.Context,
+	now clock.Clock,
+	throttled *auth.ThrottledError,
+	detail string,
+) throttledAnswer {
+	return throttledAnswer{
+		wait:    throttled.RetryAt.Sub(now.Now()),
+		problem: newProblem(ctx, http.StatusTooManyRequests, codeThrottled, detail),
+	}
+}
+
+func (t throttledAnswer) VisitSignInResponse(w http.ResponseWriter) error {
+	return t.send(w)
+}
+
+func (t throttledAnswer) VisitChangePasswordResponse(w http.ResponseWriter) error {
+	return t.send(w)
+}
+
+func (t throttledAnswer) VisitDeleteMyAccountResponse(w http.ResponseWriter) error {
+	return t.send(w)
+}
+
+func (t throttledAnswer) send(w http.ResponseWriter) error {
 	// Rounded up, so that who waits as told is not refused once more; at least a second.
 	seconds := max(1, int(math.Ceil(t.wait.Seconds())))
 	w.Header().Set("Retry-After", strconv.Itoa(seconds))

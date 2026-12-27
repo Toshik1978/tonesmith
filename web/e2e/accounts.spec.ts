@@ -1,7 +1,9 @@
+import { readFile } from 'node:fs/promises'
+
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 
 import { adminPassword } from './global-setup'
-import { expectNoViolations, expectToFit } from './helpers'
+import { expectNoViolations, expectToFit, readZip } from './helpers'
 import { administrators, environment, setupLink } from './signUp'
 
 // The accounts against the running service. First the way of the first administrator: they set up their account with the
@@ -19,7 +21,7 @@ test.describe.configure({ mode: 'serial' })
 const accountButton = (of: Page, user = name) =>
   of.getByRole('button', { name: `Account: ${user}` })
 
-const heading = (of: Page, text: string) => of.getByRole('heading', { name: text })
+const heading = (of: Page, text: string) => of.getByRole('heading', { name: text, exact: true })
 
 async function signIn(of: Page, email: string, secret: string) {
   await of.getByLabel('Email').fill(email)
@@ -152,7 +154,7 @@ test.describe('the first administrator', () => {
 
     // The page is loaded anew, for the account that is signed in now, and says why.
     await expect(accountButton(page, 'Ada Admin')).toBeVisible()
-    await expect(page.locator('[data-toast]')).toContainText('so nothing was changed')
+    await expect(page.locator('[data-toast]')).toContainText('so what you asked for was not done')
     await other.reload()
     await expect(accountButton(other, 'Ada Admin')).toBeVisible()
     await other.close()
@@ -231,6 +233,8 @@ test.describe('an administrator and another account', () => {
     await adminPage.goto('/')
     await accountButton(adminPage, 'Ada Admin').click()
     await adminPage.getByRole('link', { name: 'Settings' }).click()
+    await expect(heading(adminPage, 'Account')).toBeVisible()
+    await adminPage.getByRole('link', { name: 'Users' }).click()
     await expect(heading(adminPage, 'Users')).toBeVisible()
     await expect(adminPage).toHaveURL(`${publicURL}/settings/admin/users`)
 
@@ -260,9 +264,12 @@ test.describe('an administrator and another account', () => {
   test('the person, who is no administrator, is refused the administration', async () => {
     await accountButton(personPage, userName).click()
     await expect(personPage.locator('[data-menu]')).toContainText(email)
-    await expect(personPage.getByRole('link', { name: 'Settings' })).toHaveCount(0)
+    await personPage.getByRole('link', { name: 'Settings' }).click()
+    await expect(heading(personPage, 'Account')).toBeVisible()
+    await expect(personPage).toHaveURL(`${publicURL}/settings/account`)
+    await expect(personPage.getByRole('link', { name: 'Users' })).toHaveCount(0)
 
-    for (const path of ['/settings', '/settings/admin', '/settings/admin/users']) {
+    for (const path of ['/settings/admin', '/settings/admin/users']) {
       await personPage.goto(path)
       await expect(personPage).toHaveURL(`${publicURL}/`)
       await expect(heading(personPage, 'Nothing here yet')).toBeVisible()
@@ -360,5 +367,154 @@ test.describe('an administrator and another account', () => {
     await personIsSignedOut()
     await signIn(personPage, email, secondPassword)
     await expect(personPage.getByRole('alert')).toHaveText(refusal)
+  })
+})
+
+// A person looks after their own account in two browsers. The account is one of their own, invited through the API, so
+// that nothing here ends the session the other specs start with, and the person is no last administrator, who could not
+// delete their account. The steps build on each other.
+test.describe('a user and their own account', () => {
+  const email = 'vera@example.com'
+  const userName = 'Vera User'
+  const firstPassword = 'first passphrase of the second person'
+  const secondPassword = 'second passphrase of the second person'
+
+  let first: BrowserContext
+  let firstPage: Page
+  let second: BrowserContext
+  let secondPage: Page
+
+  test.beforeAll(async ({ browser }) => {
+    const admin = await browser.newContext({
+      storageState: environment('TONESMITH_E2E_SESSION'),
+    })
+    const invited = await admin.request.post('/api/v1/admin/invites', { data: { email } })
+    expect(invited.status()).toBe(201)
+    const { url } = (await invited.json()) as { url: string }
+    await admin.close()
+
+    first = await browser.newContext()
+    firstPage = await first.newPage()
+    const joined = await first.request.post('/api/v1/links/complete', {
+      data: {
+        token: new URL(url).hash.slice(1),
+        display_name: userName,
+        password: firstPassword,
+      },
+    })
+    expect(joined.ok()).toBe(true)
+    second = await browser.newContext()
+    secondPage = await second.newPage()
+  })
+
+  test.afterAll(async () => {
+    await first.close()
+    await second.close()
+  })
+
+  const section = (of: Page, path: string) => of.goto(`/settings/${path}`)
+  const sessions = (of: Page) => of.locator('[data-sessions-list] > li')
+  const toast = (of: Page, text: string) => of.locator('[data-toast]').getByText(text)
+
+  test('a change of the password signs the other browser out', async () => {
+    await secondPage.goto('/sign-in')
+    await signIn(secondPage, email, firstPassword)
+    await expect(accountButton(secondPage, userName)).toBeVisible()
+    await section(secondPage, 'account')
+    await expect(heading(secondPage, 'Account')).toBeVisible()
+
+    await section(firstPage, 'account')
+    await firstPage.getByLabel('Current password').fill(firstPassword)
+    await firstPage.getByLabel('New password').fill(secondPassword)
+    await firstPage.getByRole('button', { name: 'Change password' }).click()
+    await expect(
+      toast(firstPage, 'Your password is changed. Your other sessions are signed out.'),
+    ).toBeVisible()
+
+    // The other page learns of it with its next request, and leads back after the sign-in.
+    await secondPage.getByRole('link', { name: 'Sessions' }).click()
+    await expect(heading(secondPage, 'Sign in')).toBeVisible()
+    await expect(toast(secondPage, 'Your session has ended. Sign in again.')).toBeVisible()
+    await signIn(secondPage, email, firstPassword)
+    await expect(secondPage.getByRole('alert')).toHaveText('The email or password is not correct.')
+    await signIn(secondPage, email, secondPassword)
+    await expect(secondPage).toHaveURL(`${publicURL}/settings/sessions`)
+    await expect(heading(secondPage, 'Sessions')).toBeVisible()
+  })
+
+  test('both sessions are listed, the current one marked', async () => {
+    await section(firstPage, 'sessions')
+    await expect(sessions(firstPage)).toHaveCount(2)
+    await expect(sessions(firstPage).filter({ hasText: 'This session' })).toHaveCount(1)
+    for (const session of await sessions(firstPage).all()) {
+      await expect(session).toContainText('Mozilla/5.0')
+      await expect(session).toContainText('127.0.0.1')
+      await expect(session.locator('time')).toHaveCount(2)
+    }
+  })
+
+  test('signing out everywhere ends both sessions', async () => {
+    const button = firstPage.getByRole('button', { name: 'Sign out everywhere' })
+    const question = firstPage.getByRole('alertdialog', { name: 'Sign out everywhere?' })
+    await button.click()
+    await expect(question).toContainText('you sign in again on each device')
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await firstPage.keyboard.press('Enter')
+    await expect(question).toBeHidden()
+    await expect(button).toBeFocused()
+
+    await button.click()
+    await question.getByRole('button', { name: 'Sign out everywhere' }).click()
+
+    await expect(heading(firstPage, 'Sign in')).toBeVisible()
+    await expect(toast(firstPage, 'You are signed out everywhere.')).toBeVisible()
+    expect((await first.request.get('/api/v1/me')).status()).toBe(401)
+    expect((await second.request.get('/api/v1/me')).status()).toBe(401)
+  })
+
+  test('the export is a ZIP archive that the browser saves', async () => {
+    await signIn(firstPage, email, secondPassword)
+    await expect(accountButton(firstPage, userName)).toBeVisible()
+    await section(firstPage, 'account')
+
+    const saved = firstPage.waitForEvent('download')
+    await firstPage.getByRole('button', { name: 'Download my data' }).click()
+    const download = await saved
+
+    expect(download.suggestedFilename()).toMatch(/^tonesmith-export-\d{8}\.zip$/)
+    const files = readZip(await readFile(await download.path()))
+    const documented = [
+      'account.json',
+      'manifest.json',
+      'security-events.json',
+      'sessions.json',
+      'settings.json',
+    ]
+    expect([...files.keys()].sort()).toEqual(documented)
+    expect(JSON.parse(files.get('manifest.json')!)).toMatchObject({
+      format: 'tonesmith-export',
+      version: 1,
+    })
+    expect(JSON.parse(files.get('account.json')!)).toMatchObject({ email, display_name: userName })
+  })
+
+  test('after deleting the account the person cannot sign in', async () => {
+    await section(firstPage, 'account')
+    await firstPage.getByRole('button', { name: 'Delete account' }).click()
+    const dialog = firstPage.getByRole('dialog', { name: 'Delete your account' })
+    await dialog.getByLabel('Type DELETE to confirm').fill('DELETE')
+    await dialog.getByLabel('Your password').fill(firstPassword)
+    await dialog.getByRole('button', { name: 'Delete my account' }).click()
+    await expect(dialog.getByText('The password is not correct.')).toBeVisible()
+
+    await dialog.getByLabel('Your password').fill(secondPassword)
+    await dialog.getByRole('button', { name: 'Delete my account' }).click()
+
+    await expect(heading(firstPage, 'Sign in')).toBeVisible()
+    await expect(
+      toast(firstPage, 'Your account and its data are deleted. You are signed out.'),
+    ).toBeVisible()
+    await signIn(firstPage, email, secondPassword)
+    await expect(firstPage.getByRole('alert')).toHaveText('The email or password is not correct.')
   })
 })

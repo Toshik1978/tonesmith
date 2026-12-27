@@ -47,3 +47,16 @@ export async function focusAfterAction(
     }
   }
 }
+
+// focusRefused gives the focus to the field of form that was refused, once the page shows why. A page with more than
+// one form is used while an answer is awaited, so the focus stays where the user has moved it meanwhile.
+export async function focusRefused(
+  form: () => HTMLElement | null,
+  field: () => HTMLElement | null,
+): Promise<void> {
+  await nextTick()
+  const active = document.activeElement
+  if (lost(active) || form()?.contains(active)) {
+    field()?.focus()
+  }
+}

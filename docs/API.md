@@ -9,8 +9,8 @@ and only there. The web app uses the same API.
 An operation needs a session unless the document says that it has no security. A sign-in (`POST /api/v1/auth/sign-in`)
 or a completed link sets the session cookie, which a program sends back with its requests; the token is in no body. A
 request without a valid session is answered with `401` and the code `unauthenticated`. A request that changes something
-may name the user it is meant for in the header `ToneSmith-Expected-User`; when another user is signed in it is refused
-with `409` and the code `other_user_signed_in`.
+may name the user it is meant for in the header `ToneSmith-Expected-User`, and so may the download of the user's data;
+when another user is signed in it is refused with `409` and the code `other_user_signed_in`.
 
 Every request goes to the host of `PUBLIC_URL`; a request for another host, such as the address of the listener behind
 the reverse proxy, is answered with `421` and the code `misdirected_request`. The health probes under `/healthz/` are

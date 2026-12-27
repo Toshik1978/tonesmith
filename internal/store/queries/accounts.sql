@@ -207,7 +207,7 @@ UPDATE users SET status = $2 WHERE id = $1;
 
 -- name: DeleteUser :exec
 -- DeleteUser deletes a user and, through the cascading references, everything they own and the links they issued.
--- Security events stay, with the reference to the user emptied.
+-- Security events stay and name the user by ID.
 DELETE FROM users WHERE id = $1;
 
 -- name: DeleteOneTimeLinksForEmail :exec
@@ -217,3 +217,34 @@ DELETE FROM one_time_links WHERE lower(email) = lower(sqlc.arg(email)::text);
 -- name: DeleteRecordedRefusal :exec
 -- DeleteRecordedRefusal forgets that a refusal of the subject is on record.
 DELETE FROM recorded_refusals WHERE subject = $1;
+
+-- name: SetUserDisplayName :one
+-- SetUserDisplayName stores the name a user chose for themselves and returns the user. The caller has locked the
+-- user's row and records the change.
+UPDATE users SET display_name = $2 WHERE id = $1 RETURNING *;
+
+-- name: GetPasswordChangeAccount :one
+-- GetPasswordChangeAccount returns what a check of a signed-in user's password needs: the email, whose sign-in throttle
+-- a wrong password counts against, and the password hash, NULL when the user has no password.
+SELECT users.email, password_credentials.hash
+FROM users
+LEFT JOIN password_credentials ON password_credentials.user_id = users.id
+WHERE users.id = $1;
+
+-- name: LockSessionAuthenticatedAt :one
+-- LockSessionAuthenticatedAt returns when the user of a session last authenticated and locks the session's row until the
+-- transaction ends, so that the session cannot end meanwhile. It returns no row for a session that is not the given
+-- user's. The caller has locked the user's row already.
+SELECT authenticated_at FROM sessions WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE;
+
+-- name: DeleteOtherSessionsForUser :exec
+-- DeleteOtherSessionsForUser ends every session of a user but the one given.
+DELETE FROM sessions WHERE user_id = sqlc.arg(user_id) AND id <> sqlc.arg(kept_id);
+
+-- name: ListValidSessionsForUser :many
+-- ListValidSessionsForUser returns the sessions of a user that are before both expiry times at the given time, most
+-- recently used first.
+SELECT * FROM sessions
+WHERE user_id = sqlc.arg(user_id) AND idle_expires_at > sqlc.arg(now)::timestamptz
+    AND absolute_expires_at > sqlc.arg(now)::timestamptz
+ORDER BY last_used_at DESC, id DESC;

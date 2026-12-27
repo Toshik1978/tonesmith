@@ -77,8 +77,8 @@ A request to the public listener passes these steps in this order:
 10. The access class of the operation is checked. Every operation has one, and an operation without one is not served.
     Unless the operation is public, the session of the request is checked, its use is recorded, and the status of the
     account and its administrator rights are read, afresh for each request. An operation for users is refused without a
-    session, one for administrators also to anybody else, and a change that names in `ToneSmith-Expected-User` another
-    user than the signed-in one is refused before anything happens.
+    session, one for administrators also to anybody else, and a change, or the download of the user's data, that names
+    in `ToneSmith-Expected-User` another user than the signed-in one is refused before anything happens.
 11. The handler of the area answers.
 
 Steps 1 to 7 apply to the web app as well as to the API. A refusal at a later step still has the correlation ID and the
@@ -125,10 +125,11 @@ after a reload for another account.
 
 Every page but the sign-in page and the page of a one-time link (`/link`) needs a signed-in user; the app asks the
 server who that is (`GET /api/v1/me`), sends a signed-out visitor to sign in and afterwards back to the page asked for,
-if it is a page of the app. A request that changes something names the user the page was loaded for. When the server
-answers that another one is signed in by then, the page is reloaded and says so. When it answers that the session has
-ended, the page says so and leads to the sign-in page. The menu in the top bar shows whose account is signed in and
-signs out. It leads an administrator to the settings, whose pages the app opens to nobody else.
+if it is a page of the app. A request that changes something, and the download of the user's data, names the user the
+page was loaded for. When the server answers that another one is signed in by then, the page is reloaded and says so.
+When it answers that the session has ended, the page says so and leads to the sign-in page. The menu in the top bar
+shows whose account is signed in and signs out. It leads to the settings, where everybody has the page of their account;
+the pages of administration the app opens to administrators only.
 
 The token of a link is in the fragment of its address, which a browser sends to no server. The page takes it out of the
 address bar and the history entry as soon as it has read it, keeps it in memory and sends it only in the body of its
@@ -166,12 +167,13 @@ another name for an icon.
 | Path | What it holds |
 |---|---|
 | `cmd/tonesmith` | The command line: `serve`, `migrate`, `healthcheck`, `version`, `admin setup-link` and `admin reset-link`. |
-| `internal/accounts` | The accounts, who is an administrator, and the one-time links that create or recover them: the setup link of an administrator, invites, and reset links. |
+| `internal/accounts` | The accounts, who is an administrator, and the one-time links that create or recover them: the setup link of an administrator, invites, and reset links; what users change about their account: its name, and its deletion. |
 | `internal/app` | The wiring: starts and stops the parts of the service. |
-| `internal/auth` | The rules for new passwords; the hashing and checking of passwords, only so many at once; server-side sessions, their cookie and signing out; the throttling of failed sign-ins; signing in with a password. |
+| `internal/auth` | The rules for new passwords; the hashing and checking of passwords, only so many at once; server-side sessions, their cookie and signing out; the throttling of failed sign-ins; signing in with a password; what users do to their own account: changing the password, listing and ending their sessions, and confirming who they are before a sensitive action. |
 | `internal/buildinfo` | The version, commit and time of the build. |
 | `internal/clock` | Time and randomness, with fakes for the tests. |
 | `internal/config` | The settings from the environment. |
+| `internal/export` | The archive of what the service stores about one user ([DATA-EXPORT.md](DATA-EXPORT.md)). |
 | `internal/httpapi` | The handlers of the API, the middleware and the delivery of the web app. |
 | `internal/jobs` | The runner of background jobs, on the River queue in PostgreSQL, its jobs and its metrics. |
 | `internal/keyset` | The cursors of the lists that are read page by page. |

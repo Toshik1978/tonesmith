@@ -12,9 +12,10 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 )
 
-// expectedUserHeader names the user that a request which changes something is meant for: the web app sends the id of
-// the user its page was loaded for, so that nothing is written for another user who has signed in in the same browser
-// since. It is ToneSmith-Expected-User; header names are case-insensitive, and this is the canonical form that Go uses.
+// expectedUserHeader names the user that a change is meant for: the web app sends the id of the user its page was
+// loaded for, so that nothing is done for another user who has signed in in the same browser since. It is
+// ToneSmith-Expected-User; header names are case-insensitive, and this is
+// the canonical form that Go uses.
 const expectedUserHeader = "Tonesmith-Expected-User"
 
 // errNoPrincipal is returned to an operation that asks for the signed-in user of a request that has none, which for an
@@ -86,8 +87,8 @@ func clientFrom(ctx context.Context) auth.ClientInfo {
 // for [principalFrom]. Without a valid session an operation for users gets a 401 problem, and one for anyone runs
 // without a principal. An administrator's operation gets a 403 problem for another user. A request that changes
 // something and names in [expectedUserHeader] another user than the signed-in one gets a 409 problem. Only a request
-// that passes all of this records the use of its session and runs. A failure to find out is an error, a 500 problem,
-// never a request that is nobody's.
+// that passes all of this records the use of its session and runs. A failure to find out
+// is an error, a 500 problem, never a request that is nobody's.
 //
 // The session token is never logged.
 type sessionMiddleware struct {
@@ -183,7 +184,8 @@ func (m sessionMiddleware) identify(ctx context.Context, r *http.Request) (princ
 }
 
 // refusalOf returns the problem with which a request of p to an operation that requires access is refused, or nil: an
-// administrator's operation is for administrators only, and a request that changes something must be meant for p.
+// administrator's operation is for administrators only, and a request that changes something must be meant for
+// p.
 func refusalOf(ctx context.Context, r *http.Request, required access, p principal) *gen.Problem {
 	if required == accessAdmin && !p.IsAdmin {
 		return new(newProblem(ctx, http.StatusForbidden, codeForbidden, "Only administrators can do this."))
@@ -191,13 +193,13 @@ func refusalOf(ctx context.Context, r *http.Request, required access, p principa
 
 	if !safeMethod(r.Method) && !meantFor(r, p.User.ID) {
 		return new(newProblem(ctx, http.StatusConflict, codeOtherUserSignedIn,
-			"Another account is signed in in this browser now. Nothing was changed."))
+			"Another account is signed in in this browser now. Nothing was done."))
 	}
 
 	return nil
 }
 
-// meantFor reports whether r may change something for the signed-in user id: it names that user in
+// meantFor reports whether r may act for the signed-in user id: it names that user in
 // [expectedUserHeader], or names no user at all, as a script does. A value that is no user id names nobody who could
 // be signed in.
 func meantFor(r *http.Request, id uuid.UUID) bool {

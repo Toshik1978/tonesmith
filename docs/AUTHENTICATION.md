@@ -42,6 +42,35 @@ An administrator sees the data of an account only, never what the user owns. The
 account, or issue themselves a reset link: they change their password under **Account**. The last administrator with
 an active account stays.
 
+## Your own account
+
+A signed-in user looks after their own account under **Settings**, in the account menu: under **Account** and
+**Sessions**. The same operations are in the [API](API.md) under `/api/v1/me`. An administrator has other means for
+somebody else's account: they can end its sessions, delete it and issue a reset link for a new password
+([Managing accounts](#managing-accounts)). They cannot change its name, see its sessions or download its data.
+
+- **Change the name** that others see.
+- **Change the password**, giving the current one. It ends the other sessions; the one the change comes from stays. An
+  account without a password takes a first one only within 5 minutes of signing in. A wrong current password counts as a
+  failed sign-in ([Signing in](#signing-in)).
+  When an administrator changes their password, or signs out everywhere, the unused invites and reset links that they
+  issued end too, and have to be issued again.
+- **See the active sessions** under **Sessions**: the device, the address, and when it was signed in and last used,
+  with the current one marked. **Sign out everywhere** asks first and ends all of them, the current one included. There
+  is no way to end one other session alone.
+- **Download their data** as one archive ([DATA-EXPORT](DATA-EXPORT.md)).
+- **Delete the account** with everything it owns, for good: by typing `DELETE` and giving the password, or, without a
+  password, within 5 minutes of signing in. The last administrator with an active account cannot.
+
+### Signing in again
+
+A first password and the deletion of an account without a password need a sign-in within the last 5 minutes. When it is
+older, nothing is changed, and the page says what to do. A user who could sign in again is offered to sign out, sign in
+and come back to the page. Signing in again takes a password, so a user without one is told to stay signed in and to ask
+an administrator for a password reset link; signing out could lock them out. The same is said before **Sign out
+everywhere**, which stays possible. When the server does not say whether the user could sign in again, the page takes it
+that they could not.
+
 ## Signing in
 
 A visitor who is not signed in is led to `/sign-in`, and after signing in back to the page they asked for. A wrong
@@ -58,18 +87,20 @@ that the service is busy and to try again; that attempt does not count as a fail
 ## Sessions and signing out
 
 A session ends after `SESSION_IDLE_TIMEOUT` without use, after `SESSION_ABSOLUTE_TIMEOUT` from the sign-in however busy
-it is ([Settings](CONFIGURATION.md#settings)), and at sign-out.
+it is ([Settings](CONFIGURATION.md#settings)), and at sign-out. A change of the password, a sign-out everywhere and
+the deletion of the account end sessions too ([Your own account](#your-own-account)).
 
-The button with your name, in the top bar of every page, opens the account menu: whose account it is, the theme and
-**Sign out**, and for an administrator **Settings**. Signing out ends the session of this browser; sessions of other devices go on. When it fails, the menu
-says so and you stay signed in.
+The button with your name, in the top bar of every page, opens the account menu: whose account it is, **Settings**, the
+theme and **Sign out**. Under Settings an administrator also finds **Users**. Signing out ends the session of this
+browser; sessions of other devices go on. When it fails, the menu says so and you stay signed in.
 
 A page that was left open learns of a change with its next request, such as **Sign out**:
 
 - When its session has ended meanwhile, for instance by a sign-out in another tab, it says so and leads to the sign-in
   page, and back afterwards.
-- When another account has signed in in the same browser, nothing is changed for that account: the page is loaded anew
-  for it and says why.
+- When another account has signed in in the same browser, nothing is changed for that account, and its data is not
+  downloaded from a page of yours: the page is loaded anew for it and says why. This holds for every change and for
+  **Download my data**.
 
 A browser that is signed in cannot use a one-time link: the page of the link names the account and asks you to sign out
 first, then to open the link again.

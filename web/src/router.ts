@@ -11,6 +11,8 @@ import { appSession, type Session } from './composables/useSession'
 import Users from './pages/admin/Users.vue'
 import LinkComplete from './pages/LinkComplete.vue'
 import NotFound from './pages/NotFound.vue'
+import Account from './pages/settings/Account.vue'
+import Sessions from './pages/settings/Sessions.vue'
 import SettingsLayout from './pages/settings/SettingsLayout.vue'
 import SignIn from './pages/SignIn.vue'
 import StartPage from './pages/StartPage.vue'
@@ -49,12 +51,25 @@ export function createAppRouter(
       { path: '/sign-in', name: 'sign-in', component: SignIn, meta: { public: true } },
       // Where a one-time link leads; its token is in the fragment, which no server sees.
       { path: '/link', name: 'link-complete', component: LinkComplete, meta: { public: true } },
-      // Settings is a layout with a navigation of its sections; it and its administration open on the users.
+      // Settings is a layout with a navigation of its sections. It opens on the account of whoever is signed in, and its
+      // administration on the users.
       {
         path: '/settings',
         component: SettingsLayout,
         children: [
-          { path: '', redirect: { name: 'admin-users' } },
+          { path: '', redirect: { name: 'account' } },
+          {
+            path: 'account',
+            name: 'account',
+            component: Account,
+            meta: { settingsSection: 'Account' },
+          },
+          {
+            path: 'sessions',
+            name: 'sessions',
+            component: Sessions,
+            meta: { settingsSection: 'Sessions' },
+          },
           { path: 'admin', redirect: { name: 'admin-users' } },
           {
             path: 'admin/users',

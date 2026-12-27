@@ -23,9 +23,11 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
 	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/httpapimock"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
@@ -76,13 +78,18 @@ func newHarness(t *testing.T, adjust func(opts *httpapi.Options)) harness {
 		Readiness: alwaysReady(),
 		Build:     buildinfo.Info{Version: "1.2.3", Commit: "abc123", BuildTime: "2026-12-01T08:30:00Z"},
 		Sessions:  auth.NewSessions(auth.SessionsConfig{}),
-		Users:     accounts.NewUsers(nil),
+		Users:     accounts.NewUsers(nil, nil),
 
 		Clock:          fakeClock,
 		PasswordSignIn: &auth.PasswordSignIn{},
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
 		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
 		SignInMetrics:  signInMetrics,
+
+		Account:         &auth.Account{},
+		AccountDeletion: &accounts.AccountDeletion{},
+		Export:          &export.Builder{},
+		Settings:        &settings.Service{},
 	}
 
 	if adjust != nil {
@@ -203,13 +210,18 @@ func TestNewHandlerRejectsIncompleteOptions(t *testing.T) {
 		Metrics:   observability.NewMetrics(clock.RealClock{}),
 		Readiness: alwaysReady(),
 		Sessions:  auth.NewSessions(auth.SessionsConfig{}),
-		Users:     accounts.NewUsers(nil),
+		Users:     accounts.NewUsers(nil, nil),
 
 		Clock:          clock.RealClock{},
 		PasswordSignIn: &auth.PasswordSignIn{},
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
 		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
 		SignInMetrics:  &observability.SignInMetrics{},
+
+		Account:         &auth.Account{},
+		AccountDeletion: &accounts.AccountDeletion{},
+		Export:          &export.Builder{},
+		Settings:        &settings.Service{},
 	}
 
 	tests := map[string]func(opts *httpapi.Options){
@@ -224,6 +236,10 @@ func TestNewHandlerRejectsIncompleteOptions(t *testing.T) {
 		"no link service":                func(opts *httpapi.Options) { opts.Links = nil },
 		"no user administration service": func(opts *httpapi.Options) { opts.UserAdmin = nil },
 		"no sign-in metrics":             func(opts *httpapi.Options) { opts.SignInMetrics = nil },
+		"no account service":             func(opts *httpapi.Options) { opts.Account = nil },
+		"no account deletion service":    func(opts *httpapi.Options) { opts.AccountDeletion = nil },
+		"no export builder":              func(opts *httpapi.Options) { opts.Export = nil },
+		"no settings service":            func(opts *httpapi.Options) { opts.Settings = nil },
 		"empty public URL":               func(opts *httpapi.Options) { opts.PublicURL = "" },
 		"relative public URL":            func(opts *httpapi.Options) { opts.PublicURL = "/tonesmith" },
 		"non-HTTP public URL":            func(opts *httpapi.Options) { opts.PublicURL = "ftp://tonesmith.example.com" },

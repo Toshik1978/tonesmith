@@ -18,7 +18,9 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
 	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
@@ -51,7 +53,7 @@ func newSessionWorld(t *testing.T) *sessionWorld {
 	w := &sessionWorld{
 		pool:  pool,
 		clock: clock.NewFakeClock(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)),
-		users: accounts.NewUsers(store.NewDB(pool)),
+		users: accounts.NewUsers(store.NewDB(pool), nil),
 	}
 	w.sessions = w.sessionsAt(w.clock)
 	w.admin = w.createUser(t, testAdminEmail)
@@ -437,6 +439,11 @@ func (w *sessionWorld) handler(t *testing.T, dev bool) http.Handler {
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
 		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
 		SignInMetrics:  &observability.SignInMetrics{},
+
+		Account:         &auth.Account{},
+		AccountDeletion: &accounts.AccountDeletion{},
+		Export:          &export.Builder{},
+		Settings:        &settings.Service{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

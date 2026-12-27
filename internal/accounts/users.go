@@ -12,6 +12,8 @@ import (
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/auth"
+	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 )
@@ -54,14 +56,15 @@ type User struct {
 	CreatedAt time.Time
 }
 
-// Users reads the accounts. It is safe for concurrent use.
+// Users reads the accounts and changes what users may change about their own. It is safe for concurrent use.
 type Users struct {
-	db *store.DB
+	db    *store.DB
+	clock clock.Clock
 }
 
-// NewUsers returns a Users service on db.
-func NewUsers(db *store.DB) *Users {
-	return &Users{db: db}
+// NewUsers returns a Users service on db; now times the security events of its changes.
+func NewUsers(db *store.DB, now clock.Clock) *Users {
+	return &Users{db: db, clock: now}
 }
 
 // Get returns the account that id names, or [ErrUserNotFound].
@@ -87,6 +90,64 @@ func (u *Users) ByEmail(ctx context.Context, email string) (User, error) {
 
 	if err != nil {
 		return User{}, fmt.Errorf("looking up the user: %w", err)
+	}
+
+	return userOf(row), nil
+}
+
+// HasPassword reports whether user id has a password, or returns [ErrUserNotFound].
+func (u *Users) HasPassword(ctx context.Context, id uuid.UUID) (bool, error) {
+	row, err := dbq.New(u.db).GetPasswordChangeAccount(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrUserNotFound
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("looking up the password: %w", err)
+	}
+
+	return row.Hash != nil, nil
+}
+
+// SetDisplayName changes the name of user id at their own request from client, records display_name_changed in the
+// same transaction and returns the account as now stored. The name is trimmed of surrounding white space, Unicode
+// included, and must then have 1 to 80 characters of valid UTF-8 and no control characters ([ErrInvalidDisplayName]
+// otherwise). The name the account has already changes and records nothing. It returns [ErrUserNotFound] for an unknown
+// id.
+func (u *Users) SetDisplayName(ctx context.Context, id uuid.UUID, name string, client auth.ClientInfo) (User, error) {
+	displayName, err := normalizeDisplayName(name)
+	if err != nil {
+		return User{}, err
+	}
+
+	var row dbq.User
+
+	err = u.db.InTx(ctx, func(tx store.Tx) error {
+		queries := dbq.New(tx)
+
+		// Locked first, so that of two changes at once each is compared with what the other left.
+		current, txErr := lockUser(ctx, queries, id)
+		if txErr != nil {
+			return txErr
+		}
+
+		if current.DisplayName == displayName {
+			row = current
+
+			return nil
+		}
+
+		row, txErr = queries.SetUserDisplayName(ctx, dbq.SetUserDisplayNameParams{ID: id, DisplayName: displayName})
+		if txErr != nil {
+			return fmt.Errorf("storing the name: %w", txErr)
+		}
+
+		return securitylog.NewRecorder(tx, u.clock).Record(ctx, securitylog.Event{
+			Kind: securitylog.DisplayNameChanged, ActorUserID: id, TargetUserID: id, IP: client.IP,
+		})
+	})
+	if err != nil {
+		return User{}, fmt.Errorf("changing the display name: %w", err)
 	}
 
 	return userOf(row), nil

@@ -17,6 +17,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/accounts"
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/store"
@@ -84,27 +85,43 @@ func (f *accountsFixture) links(admins ...string) *accounts.Links {
 	})
 }
 
-// harness returns the public handler on the fixture's services, with admins as the administrators.
+// harness returns the public handler on the fixture's services, with admins as the administrators. Its settings are the
+// made-up ones of [userSettings].
 func (f *accountsFixture) harness(t *testing.T, admins ...string) harness {
 	t.Helper()
 
+	throttle := auth.NewThrottle(store.NewDB(f.pool), f.clock)
+
 	signIn, err := auth.NewPasswordSignIn(t.Context(), auth.PasswordSignInConfig{
-		DB: store.NewDB(f.pool), Hasher: f.hasher, Throttle: auth.NewThrottle(store.NewDB(f.pool), f.clock),
+		DB: store.NewDB(f.pool), Hasher: f.hasher, Throttle: throttle,
 		Sessions: f.sessions, Clock: f.clock,
 	})
 	if err != nil {
 		t.Fatalf("NewPasswordSignIn: %v", err)
 	}
 
+	settingsService := f.settingsService(t)
+	account := auth.NewAccount(auth.AccountConfig{
+		DB: store.NewDB(f.pool), Hasher: f.hasher, Policy: f.policy, Throttle: throttle, Clock: f.clock,
+	})
+
 	return newHarness(t, func(opts *httpapi.Options) {
 		opts.Clock = f.clock
 		opts.Sessions = f.sessions
-		opts.Users = accounts.NewUsers(store.NewDB(f.pool))
+		opts.Users = accounts.NewUsers(store.NewDB(f.pool), f.clock)
 		opts.Admins = accounts.NewAdmins(admins)
 		opts.PasswordSignIn = signIn
 		opts.Links = f.links(admins...)
 		opts.UserAdmin = accounts.NewUserAdmin(accounts.UserAdminConfig{
 			DB: store.NewDB(f.pool), Admins: opts.Admins, Clock: f.clock,
+		})
+		opts.Account = account
+		opts.AccountDeletion = accounts.NewAccountDeletion(accounts.AccountDeletionConfig{
+			DB: store.NewDB(f.pool), Admins: opts.Admins, Account: account, Clock: f.clock,
+		})
+		opts.Settings = settingsService
+		opts.Export = export.NewBuilder(export.Config{
+			DB: store.NewDB(f.pool), Settings: settingsService, Clock: f.clock,
 		})
 	})
 }
@@ -348,11 +365,13 @@ type linkInfo struct {
 }
 
 type me struct {
-	ID          string    `json:"id"`
-	Email       string    `json:"email"`
-	DisplayName string    `json:"display_name"`
-	IsAdmin     bool      `json:"is_admin"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID             string    `json:"id"`
+	Email          string    `json:"email"`
+	DisplayName    string    `json:"display_name"`
+	IsAdmin        bool      `json:"is_admin"`
+	HasPassword    bool      `json:"has_password"`
+	CanSignInAgain bool      `json:"can_sign_in_again"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 func TestTheFirstAdministratorSetsUpSignsOutAndSignsIn(t *testing.T) {

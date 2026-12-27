@@ -1,5 +1,6 @@
 // Package auth holds the account security rules of ToneSmith: for now the rules and the hashing of passwords, the
-// server-side sessions of signed-in users with their cookie, and signing in with a password, throttled.
+// server-side sessions of signed-in users with their cookie, signing in with a password, throttled, and what users do
+// to the security of their own account.
 //
 // Passwords are stored only as argon2id hashes in the PHC string format
 // ($argon2id$v=19$m=…,t=…,p=…$salt$key, unpadded standard base64), so the parameters travel with each hash and

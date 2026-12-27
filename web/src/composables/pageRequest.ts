@@ -29,15 +29,16 @@ function whenToRetry(response: Response): string {
   return `in ${count} ${unit}${count === 1 ? '' : 's'}`
 }
 
-// reasonOf says in words why a request did not work, and what helps.
-export function reasonOf({ response, error }: PageAnswer<unknown>) {
+// reasonOf says in words why a request did not work, and what helps. tooMany names what a throttled request was refused
+// for doing too often: a user who is signed in and mistypes their password has not failed to sign in.
+export function reasonOf({ response, error }: PageAnswer<unknown>, tooMany = 'failed sign-ins') {
   if (!response) {
     return 'The server did not answer. Try again.'
   }
 
   // The detail of these two cannot say when to try again; the header does.
   if (error?.code === 'throttled') {
-    return `Too many failed sign-ins. Try again ${whenToRetry(response)}.`
+    return `Too many ${tooMany}. Try again ${whenToRetry(response)}.`
   }
   if (error?.code === 'busy') {
     return `The service is busy right now. Try again ${whenToRetry(response)}.`

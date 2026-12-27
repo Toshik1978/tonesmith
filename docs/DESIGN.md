@@ -63,7 +63,7 @@ Both themes share the shapes: `--radius-box: 0.5rem` (cards, menus, dialogs: `ro
 |---|---|---|
 | Error | `alert alert-error` with `role="alert"` | A failure of a form or an action, the failure of a load (`LoadFailure`). |
 | Error | `text-error` on a `<p>` | The message of a refused field, a counter over its limit. |
-| Error | `btn btn-error` | The button that confirms a loss, in `ConfirmDialog`. |
+| Error | `btn btn-error` | The button that confirms a loss. |
 | Warning | `rounded-box border border-warning px-4 py-2` | A notice that something keeps a feature from working, or that something is missing. |
 | Warning | `text-warning` | A counter near its limit (from 90 % of it). |
 | Info | `alert alert-info` | A note about the page that is no failure. |
@@ -123,7 +123,7 @@ lists use `list-disc ps-6` or `list-decimal ps-6`.
 - **Top bar** (`TopBar.vue`): a `<header>` with `border-b border-base-300 bg-base-100`, its row `mx-auto max-w-[96rem]
   px-4 py-2`. It holds the product name with `/icon.svg` (24 px, `alt=""`), linking to `/`, and one menu button. Signed
   in, the button shows the display name (cut when long) and is named "Account: …"; its panel has the name, the email
-  address, for an administrator the link to [Settings](#settings), the theme, Sign out and the version. Signed out, the
+  address, the link to [Settings](#settings), the theme, Sign out and the version. Signed out, the
   button is Menu, with the theme and the version. The
   first feature adds the navigation of the sections here (`menu md:menu-horizontal`, the current one `menu-active` and
   `aria-current="page"`).
@@ -137,8 +137,9 @@ lists use `list-disc ps-6` or `list-decimal ps-6`.
 them, above a `<nav aria-label="Settings sections">`: a menu that runs across on a phone and down a column of `w-56` from
 `lg`, the current section `menu-active` and `aria-current="page"`. The section stands beside or below it. Its title is an
 `<h3 class="text-lg font-semibold">` that can take the focus, and its parts are `<h4 class="font-semibold">`. A new
-section is a child route of `/settings` in `router.ts` with a `settingsSection` label, which the navigation lists; a route
-for administrators has `admin: true`, and whoever else opens its address is led to the start page.
+section is a child route of `/settings` in `router.ts` with a `settingsSection` label, which the navigation lists, and
+`/settings` opens the first, the account of whoever is signed in. A route for administrators has `admin: true`: it is
+listed to them only, and whoever else opens its address is led to the start page.
 
 ### Page structure
 
@@ -188,6 +189,8 @@ rather than writing the markup again.
 |---|---|---|
 | `AppShell` | The frame of every page. Mounted by `App.vue` only. | Default slot: the page. |
 | `TopBar` | Product name, and the account menu: whose account it is, Settings, the theme, Sign out and the version. | None. |
+| `AccountExport`, `AccountDeletion` | The parts of the Account page that download the user's data and delete the account. | None. |
+| `SignInAgain` | The answer to a change that was refused because the sign-in is too old: what to do, and for a user who could sign in again the button that signs out and returns. | `action`, `next`; event `signedOut`. |
 | `ThemePicker` | The System, Light and Dark radios. In the menu only. | None. |
 | `ToastHost` | Shows the toasts of `useToasts()`. Mounted once in `App.vue`. | None. |
 | `ConfirmDialog` | Asks before something is lost, or for consent. | `title`, `confirm` (button label), `cancel` (default "Cancel"), `consent`; `v-model:open`; event `confirm`; default slot: what is lost. |
@@ -220,7 +223,7 @@ The first comment of each component says more; read it before using one.
 | Primary | `btn btn-primary min-h-11` | The one main action of a form or a place. At most one per form. |
 | Default | `btn min-h-11` | Every other action, including one that starts a loss (Delete opens the question). |
 | Ghost | `btn btn-ghost min-h-11` | Cancel next to a primary action, and the buttons of the top bar. |
-| Danger | `btn btn-error min-h-11` | Only the button that confirms a loss, in `ConfirmDialog`. |
+| Danger | `btn btn-error min-h-11` | Only the button that confirms a loss, in `ConfirmDialog` or in the form of `AccountDeletion`. |
 | Square close | `btn btn-ghost btn-square` with `aria-label` and `<span aria-hidden="true">&times;</span>`; `min-h-11 min-w-11` in a dialog, `btn-sm` in a toast | The close button of a dialog and of a toast. |
 
 - Every button and button-like link has `min-h-11` (2.75 rem, 44 px): the DaisyUI `btn` alone is 40 px. The small close
@@ -314,6 +317,10 @@ confirm button is `btn-error`, or `btn-primary` with `consent`. A dialog that sh
 on a phone and is a large window from `sm`, with a header that holds the title and Close, and a body that scrolls: that
 is `DetailDialog`.
 
+A loss that the user confirms by typing, such as the deletion of their account (`AccountDeletion.vue`), is not asked with
+`ConfirmDialog`, which closes with its answer: it is a form in a `DetailDialog`, so that a refusal shows at its field.
+The focus starts on Close, so Enter loses nothing, and closing the dialog forgets what was typed.
+
 A `DetailDialog` of one thing, such as `admin/UserDialog.vue`, shows its facts in a description list and then its actions
 under a heading "Actions". An action that locks somebody out or cannot be undone asks first with a `ConfirmDialog` that
 stands beside the dialog in the template, not inside it, so that Escape and the backdrop answer the question only. A
@@ -387,7 +394,11 @@ a button needs an `aria-label`.
 | A request runs | The button that started it gets `v-unavailable="busy"` and keeps the focus; text fields get `readonly`. A status says what runs where it takes time ("Saving…"). |
 | The server is throttling or busy | The codes `throttled` and `busy` get a sentence that says when to try again, from the `Retry-After` header (`composables/pageRequest.ts`). |
 | A page has just signed the user in | `composables/useEnterApp.ts` goes on to the application. When who is signed in cannot be read, the page says so and offers Try again. |
+| A change is refused with `reconfirmation_required` | `SignInAgain` stands where the change was asked for. |
+| The user is about to be signed out | The server is asked right before whether they could sign in again (`composables/useSignInAgain.ts`), and "not known" counts as "could not". Whoever could not is told so: they are not offered a sign-out to sign in again, and are warned before one they ask for. |
 | A request of the signed-in user is answered `401` | The page calls `useSessionEnded()` (`composables/useSessionEnded.ts`), which says that the session ended and leads to the sign-in page, to return afterwards. It does nothing when the same user is signed in again by then. |
+| The answer to a form comes after the user left the page, or closed its dialog | A refusal is a toast that says what did not work, then why (`composables/useGoneRefusal.ts`); a success is a toast already. |
+| A field is refused on a page with more than one form | The focus goes to the field only from that form or when it is lost (`focusRefused`); a user who moved on is left there. |
 | The server refuses | The `detail` of the problem (`application/problem+json`) is shown as it is for a 4xx answer; the messages of `errors[]` go to their fields. A 5xx answer says "Something went wrong on the server. Try again.", no answer "The server did not answer. Try again." (`composables/pageRequest.ts`). |
 | After an action, whatever the answer | `focusAfterAction(() => button, () => heading)`: the focus stays on the control that started it, or goes to the heading of its section when that control is gone or disabled, unless the user moved it meanwhile. |
 | Unavailable controls | `v-unavailable` (`directives/unavailable.ts`) in place of `:disabled`: `aria-disabled="true"`, looks disabled (`style.css`), keeps the focus, ignores presses and Enter. Native `disabled` only for a control that stays unavailable for a reason the page explains. |

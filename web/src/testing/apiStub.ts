@@ -62,14 +62,18 @@ export type Me = components['schemas']['Me']
 
 // meResponse answers GET /api/v1/me with the signed-in user, admin unless overridden.
 export function meResponse(overrides: Partial<Me> = {}): Response {
-  return Response.json({
+  const me: Me = {
     id: '0b0e5f0e-3d5c-4a55-9d0e-6f1d4c1b2a10',
     email: 'admin@example.com',
     display_name: 'Ada Admin',
     is_admin: true,
+    has_password: true,
+    can_sign_in_again: true,
     created_at: '2026-01-02T03:04:05Z',
     ...overrides,
-  })
+  }
+
+  return Response.json(me)
 }
 
 // versionResponse answers GET /api/v1/version with the build information of the service.

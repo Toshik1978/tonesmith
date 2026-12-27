@@ -66,6 +66,8 @@ const (
 	reasonWrongPassword   failureReason = "wrong_password"
 	reasonAccountDisabled failureReason = "account_disabled"
 	reasonThrottled       failureReason = "throttled"
+	// reasonWrongCurrentPassword is a signed-in user's wrong password, which [Account] checks.
+	reasonWrongCurrentPassword failureReason = "wrong_current_password"
 )
 
 // PasswordSignInConfig holds what a [PasswordSignIn] service needs.
@@ -154,9 +156,9 @@ func NewPasswordSignIn(ctx context.Context, cfg PasswordSignInConfig) (*Password
 	}, nil
 }
 
-// ErrAttemptStillCounted accompanies the error of a sign-in attempt that was not decided and yet stays counted as a
-// failure, because taking it back failed. That is a failure of the service, whatever kept the attempt from being
-// decided.
+// ErrAttemptStillCounted accompanies the error of an attempt on a password that was not a wrong one and yet stays
+// counted as a failure, because settling it failed. That is a failure of the service, whatever kept the attempt from
+// being decided.
 var ErrAttemptStillCounted = errors.New("auth: the sign-in attempt stays counted")
 
 // SignIn signs in the active user whose email and password input carries. On success it records the sign-in time,
@@ -206,7 +208,7 @@ func (s *PasswordSignIn) conclude(
 	for range maxHashChecks {
 		reason, err := s.check(ctx, attempt.account, input.Password)
 		if err != nil {
-			return SignInResult{}, s.takeBack(ctx, reservation, err)
+			return SignInResult{}, takeBack(ctx, s.throttle, reservation, err)
 		}
 
 		if reason != "" {
@@ -230,11 +232,11 @@ func (s *PasswordSignIn) conclude(
 		case errors.Is(err, errCommit):
 			return SignInResult{}, err
 		default:
-			return SignInResult{}, s.takeBack(ctx, reservation, err)
+			return SignInResult{}, takeBack(ctx, s.throttle, reservation, err)
 		}
 	}
 
-	return SignInResult{}, s.takeBack(ctx, reservation, fmt.Errorf("signing in: %w", errHashUnsteady))
+	return SignInResult{}, takeBack(ctx, s.throttle, reservation, fmt.Errorf("signing in: %w", errHashUnsteady))
 }
 
 // acceptable reports whether input could name an account and its password. The database stores neither a NUL nor
@@ -257,12 +259,7 @@ func (s *PasswordSignIn) admit(ctx context.Context, attempt signInAttempt) (Rese
 	ctx, cancel := settling(ctx)
 	defer cancel()
 
-	buckets := []string{AccountBucket(attempt.email)}
-	if source, ok := SourceBucket(attempt.ip); ok {
-		buckets = append(buckets, source)
-	}
-
-	reservation, err := s.throttle.Reserve(ctx, buckets...)
+	reservation, err := s.throttle.Reserve(ctx, signInBuckets(attempt.email, attempt.ip)...)
 	if throttled, ok := errors.AsType[*ThrottledError](err); ok {
 		// Once per block, so that a client that keeps trying cannot fill the security events.
 		err = recordOnce(ctx, s.db, throttled.blocks, func(tx store.Tx) error {
@@ -282,13 +279,23 @@ func (s *PasswordSignIn) admit(ctx context.Context, attempt signInAttempt) (Rese
 	return reservation, nil
 }
 
+// signInBuckets returns the buckets that an attempt on the password of email from ip counts against.
+func signInBuckets(email string, ip netip.Addr) []string {
+	buckets := []string{AccountBucket(email)}
+	if source, ok := SourceBucket(ip); ok {
+		buckets = append(buckets, source)
+	}
+
+	return buckets
+}
+
 // takeBack settles an attempt that cause kept from being decided, and returns cause, joined with
 // [ErrAttemptStillCounted] and the error that kept the attempt counted, if any.
-func (s *PasswordSignIn) takeBack(ctx context.Context, reservation Reservation, cause error) error {
+func takeBack(ctx context.Context, throttle *Throttle, reservation Reservation, cause error) error {
 	ctx, cancel := settling(ctx)
 	defer cancel()
 
-	if err := s.throttle.TakeBack(ctx, reservation); err != nil {
+	if err := throttle.TakeBack(ctx, reservation); err != nil {
 		return errors.Join(cause, fmt.Errorf("%w: %w", ErrAttemptStillCounted, err))
 	}
 
@@ -368,17 +375,27 @@ func (s *PasswordSignIn) recordFailure(
 	attempt signInAttempt,
 	reason failureReason,
 ) error {
-	event := securitylog.Event{
-		Kind:         securitylog.SignInFailed,
-		TargetUserID: attempt.account.userID,
-		IP:           attempt.ip,
-		Detail:       map[string]string{"method": passwordMethod, "reason": string(reason)},
-	}
+	event := securitylog.Event{TargetUserID: attempt.account.userID, IP: attempt.ip}
 	if attempt.account.userID == uuid.Nil() {
 		event.TargetEmail = attempt.email
 	}
 
-	if err := securitylog.NewRecorder(db, s.clock).Record(ctx, event); err != nil {
+	return recordFailure(ctx, db, s.clock, event, reason)
+}
+
+// recordFailure records on db the sign_in_failed event of a password, which says whom it concerns and where it came
+// from.
+func recordFailure(
+	ctx context.Context,
+	db dbq.DBTX,
+	clk clock.Clock,
+	event securitylog.Event,
+	reason failureReason,
+) error {
+	event.Kind = securitylog.SignInFailed
+	event.Detail = map[string]string{"method": passwordMethod, "reason": string(reason)}
+
+	if err := securitylog.NewRecorder(db, clk).Record(ctx, event); err != nil {
 		return fmt.Errorf("recording the failure: %w", err)
 	}
 
@@ -462,7 +479,7 @@ func (s *PasswordSignIn) storeSignIn(
 		return Session{}, "", errAccountNotActive
 	}
 
-	err = s.requireUnchanged(ctx, tx, attempt.account)
+	err = requireHash(ctx, tx, userID, attempt.account.hash)
 	if err != nil {
 		return Session{}, "", err
 	}
@@ -488,15 +505,16 @@ func (s *PasswordSignIn) storeSignIn(
 	return session, token, nil
 }
 
-// requireUnchanged locks the password of account in tx and returns a [*passwordChangedError] unless it is the one that
-// was verified. The hash was read long before, and a password that was reset meanwhile must not sign anybody in.
-func (s *PasswordSignIn) requireUnchanged(ctx context.Context, tx store.Tx, account signInAccount) error {
-	hash, err := dbq.New(tx).LockPasswordHash(ctx, account.userID)
+// requireHash locks the password of userID in tx and returns a [*passwordChangedError] unless its hash is verified, the
+// one a password was checked against (empty: they had none). That was read long before, and a password that was reset
+// meanwhile must neither sign anybody in nor confirm a change.
+func requireHash(ctx context.Context, tx store.Tx, userID uuid.UUID, verified string) error {
+	hash, err := dbq.New(tx).LockPasswordHash(ctx, userID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("reading the password again: %w", err)
 	}
 
-	if hash != account.hash {
+	if hash != verified {
 		return &passwordChangedError{hash: hash}
 	}
 

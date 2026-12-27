@@ -103,7 +103,7 @@ CREATE TABLE security_events (
     CONSTRAINT security_events_kind_check CHECK (kind IN (
         'sign_in_succeeded', 'sign_in_failed', 'signed_out', 'sessions_ended', 'invite_issued', 'invite_revoked',
         'invite_used', 'setup_link_issued', 'reset_link_issued', 'reset_link_revoked', 'password_changed',
-        'user_disabled', 'user_enabled', 'user_deleted', 'identity_linked', 'identity_unlinked',
+        'display_name_changed', 'user_disabled', 'user_enabled', 'user_deleted', 'identity_linked', 'identity_unlinked',
         'instance_setting_changed', 'provider_changed', 'account_deleted', 'data_exported',
         'authenticator_added', 'authenticator_removed', 'recovery_codes_created', 'recovery_code_used',
         'passkey_added', 'passkey_removed', 'password_removed'

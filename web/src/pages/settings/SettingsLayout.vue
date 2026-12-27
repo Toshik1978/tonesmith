@@ -2,16 +2,20 @@
 import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 
+import { useSession } from '../../composables/useSession'
+
 // SettingsLayout is the Settings page: a navigation of its sections and, beside it on large screens and above it on
 // phones, the section that is open. The sections are the child routes of this layout that carry a settingsSection label
-// in their meta (router.ts), in the order the router lists them, so adding a section is adding such a route.
+// in their meta (router.ts), in the order the router lists them, so adding a section is adding such a route. A section
+// for administrators is listed to them only.
 const route = useRoute()
+const session = useSession()
 
 const sections = computed(() => {
   const layout = route.matched.find((record) => record.children.length > 0)
 
   return (layout?.children ?? [])
-    .filter(({ meta }) => meta?.settingsSection)
+    .filter(({ meta }) => meta?.settingsSection && (!meta.admin || session.user.value?.is_admin))
     .map(({ name, meta }) => ({ name: name!, label: meta!.settingsSection! }))
 })
 </script>

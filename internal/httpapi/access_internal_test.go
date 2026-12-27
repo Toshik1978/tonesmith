@@ -18,8 +18,10 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
 	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
@@ -216,13 +218,18 @@ func getVersionWith(t *testing.T, logger *slog.Logger) *httptest.ResponseRecorde
 		Readiness: readyAlways{},
 		Build:     buildinfo.Info{Version: "1.2.3"},
 		Sessions:  auth.NewSessions(auth.SessionsConfig{}),
-		Users:     accounts.NewUsers(nil),
+		Users:     accounts.NewUsers(nil, nil),
 
 		Clock:          clock.NewFakeClock(time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)),
 		PasswordSignIn: &auth.PasswordSignIn{},
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
 		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
 		SignInMetrics:  &observability.SignInMetrics{},
+
+		Account:         &auth.Account{},
+		AccountDeletion: &accounts.AccountDeletion{},
+		Export:          &export.Builder{},
+		Settings:        &settings.Service{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

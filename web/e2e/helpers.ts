@@ -1,8 +1,11 @@
+import { inflateRawSync } from 'node:zlib'
+
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
 
-// What the specs share to look at a page: both themes, the width of the screen and the accessibility check. A spec takes them from here and has no copy of its own, so that every page is held to the
-// same rules.
+// What the specs share to look at a page: both themes, the width of the screen and the accessibility check. A spec takes
+// them from here and has no copy of its own, so that every page is held to the same rules. And the reading of a
+// downloaded archive.
 
 export const themes = ['light', 'dark'] as const
 export type Theme = (typeof themes)[number]
@@ -135,4 +138,29 @@ export async function expectNoViolations(page: Page, options: { within?: string 
     await useTheme(page, theme)
     expect(await violationsOf(page, options), theme).toEqual([])
   }
+}
+
+// readZip returns the files of a ZIP archive, by name, as text. It follows the directory at the end of the archive, as
+// any program that opens one does, and knows the two methods of compression that are in use: none and deflate.
+export function readZip(archive: Buffer): Map<string, string> {
+  const end = archive.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'))
+  expect(end, 'the archive has no end of its directory').toBeGreaterThanOrEqual(0)
+  const files = new Map<string, string>()
+  let entry = archive.readUInt32LE(end + 16)
+  for (let left = archive.readUInt16LE(end + 10); left > 0; left--) {
+    const method = archive.readUInt16LE(entry + 10)
+    expect([0, 8]).toContain(method)
+    const size = archive.readUInt32LE(entry + 20)
+    const nameLength = archive.readUInt16LE(entry + 28)
+    const name = archive.toString('utf8', entry + 46, entry + 46 + nameLength)
+    // The content follows the header of the file, whose name and extra field may differ in length from the directory's.
+    const header = archive.readUInt32LE(entry + 42)
+    const start =
+      header + 30 + archive.readUInt16LE(header + 26) + archive.readUInt16LE(header + 28)
+    const content = archive.subarray(start, start + size)
+    files.set(name, (method === 8 ? inflateRawSync(content) : content).toString('utf8'))
+    entry += 46 + nameLength + archive.readUInt16LE(entry + 30) + archive.readUInt16LE(entry + 32)
+  }
+
+  return files
 }

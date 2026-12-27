@@ -36,6 +36,7 @@ const (
 	ResetLinkIssued        Kind = "reset_link_issued"
 	ResetLinkRevoked       Kind = "reset_link_revoked"
 	PasswordChanged        Kind = "password_changed"
+	DisplayNameChanged     Kind = "display_name_changed"
 	UserDisabled           Kind = "user_disabled"
 	UserEnabled            Kind = "user_enabled"
 	UserDeleted            Kind = "user_deleted"
@@ -83,10 +84,33 @@ var (
 // Kinds returns every kind, in the order of the table.
 func Kinds() []Kind {
 	return []Kind{
-		SignInSucceeded, SignInFailed, SignedOut, SessionsEnded, InviteIssued, InviteRevoked, InviteUsed,
-		SetupLinkIssued, ResetLinkIssued, ResetLinkRevoked, PasswordChanged, UserDisabled, UserEnabled, UserDeleted,
-		IdentityLinked, IdentityUnlinked, InstanceSettingChanged, ProviderChanged, AccountDeleted, DataExported,
-		AuthenticatorAdded, AuthenticatorRemoved, RecoveryCodesCreated, RecoveryCodeUsed, PasskeyAdded, PasskeyRemoved,
+		SignInSucceeded,
+		SignInFailed,
+		SignedOut,
+		SessionsEnded,
+		InviteIssued,
+		InviteRevoked,
+		InviteUsed,
+		SetupLinkIssued,
+		ResetLinkIssued,
+		ResetLinkRevoked,
+		PasswordChanged,
+		DisplayNameChanged,
+		UserDisabled,
+		UserEnabled,
+		UserDeleted,
+		IdentityLinked,
+		IdentityUnlinked,
+		InstanceSettingChanged,
+		ProviderChanged,
+		AccountDeleted,
+		DataExported,
+		AuthenticatorAdded,
+		AuthenticatorRemoved,
+		RecoveryCodesCreated,
+		RecoveryCodeUsed,
+		PasskeyAdded,
+		PasskeyRemoved,
 		PasswordRemoved,
 	}
 }

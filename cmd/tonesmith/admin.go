@@ -81,7 +81,7 @@ func newResetLinkCommand(cfg *config.Config) *cobra.Command {
 			links *accounts.Links,
 			email string,
 		) (accounts.Link, string, error) {
-			user, err := accounts.NewUsers(db).ByEmail(ctx, email)
+			user, err := accounts.NewUsers(db, clock.RealClock{}).ByEmail(ctx, email)
 			if err != nil {
 				return accounts.Link{}, "", fmt.Errorf("finding the account: %w", err)
 			}

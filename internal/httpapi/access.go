@@ -41,7 +41,16 @@ var operationAccess = map[string]access{
 	"SignOut":      accessUser,
 
 	// The signed-in user's own account.
-	"GetMe": accessUser,
+	"GetMe":            accessUser,
+	"UpdateMe":         accessUser,
+	"ChangePassword":   accessUser,
+	"ListMySessions":   accessUser,
+	"EndAllMySessions": accessUser,
+	"ListMySettings":   accessUser,
+	"PutMySetting":     accessUser,
+	"DeleteMySetting":  accessUser,
+	"ExportMyData":     accessUser,
+	"DeleteMyAccount":  accessUser,
 
 	// Users, invites and reset links.
 	"AdminListUsers":       accessAdmin,

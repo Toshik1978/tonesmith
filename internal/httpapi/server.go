@@ -16,8 +16,10 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/buildinfo"
 	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/settings"
 )
 
 // apiPrefix is the path prefix of the JSON API. Paths under it that match no operation get a 404 problem.
@@ -61,6 +63,14 @@ type Options struct {
 	Links *accounts.Links
 	// UserAdmin carries out what administrators do to accounts.
 	UserAdmin *accounts.UserAdmin
+	// Account changes the password of the signed-in user, and lists and ends their sessions.
+	Account *auth.Account
+	// AccountDeletion deletes the account of the signed-in user.
+	AccountDeletion *accounts.AccountDeletion
+	// Export builds the archive of the signed-in user's data.
+	Export *export.Builder
+	// Settings reads and changes the settings of the signed-in user.
+	Settings *settings.Service
 	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
 	SignInMetrics *observability.SignInMetrics
 	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
@@ -102,9 +112,16 @@ type signInAPI struct {
 	cookie   auth.SessionCookie
 }
 
-// accountAPI is what the signed-in user does with their own account. All it needs so far the session middleware puts
-// into the context of the request.
-type accountAPI struct{}
+// accountAPI is what the signed-in user does with their own account and settings.
+type accountAPI struct {
+	now        clock.Clock
+	users      *accounts.Users
+	account    *auth.Account
+	deletion   *accounts.AccountDeletion
+	export     *export.Builder
+	settings   *settings.Service
+	ownSession auth.SessionCookie
+}
 
 // adminAPI is what administrators do to users, invites and reset links. The session middleware lets only an
 // administrator reach it.
@@ -189,6 +206,9 @@ func newServer(opts Options, cookie auth.SessionCookie) *server {
 		clock: opts.Clock, sessions: opts.Sessions, signIn: opts.PasswordSignIn, links: opts.Links,
 		signIns: opts.SignInMetrics, cookie: cookie,
 
+		now: opts.Clock, users: opts.Users, account: opts.Account, deletion: opts.AccountDeletion,
+		export: opts.Export, settings: opts.Settings, ownSession: cookie,
+
 		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links,
 	}
 }
@@ -229,6 +249,10 @@ func missingDependency(opts Options) string {
 		{"link service", opts.Links == nil},
 		{"user administration service", opts.UserAdmin == nil},
 		{"sign-in metrics", opts.SignInMetrics == nil},
+		{"account service", opts.Account == nil},
+		{"account deletion service", opts.AccountDeletion == nil},
+		{"export builder", opts.Export == nil},
+		{"settings service", opts.Settings == nil},
 	}
 
 	for _, dependency := range dependencies {

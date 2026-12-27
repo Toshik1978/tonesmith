@@ -19,6 +19,7 @@ function clientFor(expected: string | undefined) {
     'GET /api/v1/me': () => meResponse(),
     'POST /api/v1/links/complete': () => new Response(null, { status: 204 }),
     'POST /api/v1/auth/sign-out': () => new Response(null, { status: 204 }),
+    'POST /api/v1/me/export': () => new Response('zip'),
   }
   const { client, fetch } = stubApi(
     Object.fromEntries(Object.keys(answers).map((key) => [key, () => answers[key]!()])),
@@ -50,6 +51,14 @@ describe('the expected user', () => {
     await client.GET('/api/v1/me')
 
     expect(sent().headers.has(expectedUserHeader)).toBe(false)
+  })
+
+  it("is named in the download of the user's data, which is kept as that user's own", async () => {
+    const { client, sent } = clientFor(ada)
+
+    await client.POST('/api/v1/me/export', { parseAs: 'blob' })
+
+    expect(sent().headers.get(expectedUserHeader)).toBe(ada)
   })
 
   it('is not named while nobody is signed in on the page', async () => {

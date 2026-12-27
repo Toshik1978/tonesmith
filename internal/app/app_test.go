@@ -999,6 +999,9 @@ func TestRunServesTheAccountOperations(t *testing.T) {
 		t.Errorf("GET /me = %d %s, want the administrator", resp.StatusCode, body)
 	}
 
+	// The settings and the export of one's own account are wired too.
+	checkOwnData(t, r, resp.Request.Cookies())
+
 	// The configured administrators reach the check of who may call an operation for administrators.
 	checkUserList(t, r, resp.Request.Cookies())
 
@@ -1015,6 +1018,21 @@ func TestRunServesTheAccountOperations(t *testing.T) {
 
 	if _, err := r.stop(t); err != nil {
 		t.Errorf("Run after cancellation = %v, want nil", err)
+	}
+}
+
+// checkOwnData checks that the user of cookies gets their settings, of which none is declared yet, and their archive.
+func checkOwnData(t *testing.T, r *running, cookies []*http.Cookie) {
+	t.Helper()
+
+	resp, body := sendJSON(t, r, http.MethodGet, "/api/v1/me/settings", nil, cookies)
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(body) != "[]" {
+		t.Errorf("GET /me/settings = %d %s, want 200 with no setting", resp.StatusCode, body)
+	}
+
+	resp, body = sendJSON(t, r, http.MethodPost, "/api/v1/me/export", nil, cookies)
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "PK") {
+		t.Errorf("POST /me/export = %d, want 200 with a ZIP archive", resp.StatusCode)
 	}
 }
 

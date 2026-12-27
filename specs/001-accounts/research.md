@@ -30,7 +30,8 @@ Each decision says what was chosen, why, and what was not. Versions are those th
 ## Requests from other sites and stale pages
 
 - **Decision**: The existing cross-origin check and host check stay. In addition the web app names the user its page was
-  loaded for in the header `ToneSmith-Expected-User` of every change; another signed-in user gives `409`.
+  loaded for in the header `ToneSmith-Expected-User` of every change, and of the data export, so that a page left open
+  does not save another user's archive as one's own; another signed-in user gives `409`.
 - **Rationale**: Tokens in forms solve what the browser's own headers solve already; they do not solve the account
   switch.
 
@@ -124,6 +125,9 @@ Each decision says what was chosen, why, and what was not. Versions are those th
 
 ## Export
 
-- **Decision**: One ZIP archive of JSON files with a manifest and a version, built from one snapshot of the database and
-  streamed.
+- **Decision**: One ZIP archive of JSON files with a manifest and a version, built in memory from one snapshot of the
+  database.
+- **Rationale**: A failure can still be answered as an error, not a cut-off file, only a finished archive is recorded as
+  an export, and no transaction waits for a slow client. The data of one account is small; a feature that adds large
+  files decides this again.
 - **Alternatives**: CSV (nested data does not fit); a job that prepares a file (needless for this amount of data).

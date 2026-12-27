@@ -16,6 +16,7 @@ import (
 
 	"github.com/Toshik1978/tonesmith/internal/accounts"
 	"github.com/Toshik1978/tonesmith/internal/auth"
+	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
@@ -403,34 +404,52 @@ func TestTheLastActiveAdministratorCanBeNeitherDisabledNorDeleted(t *testing.T) 
 	requireLastAdministrator(t, "Delete(ops)", service.Delete(t.Context(), user, ops, issuerClient()))
 }
 
-// Two administrators act on each other at the same moment: exactly one is refused, and one stays active.
+// Two changes that would each remove an administrator run at the same moment: exactly one is refused, and one stays
+// active.
 func TestAdministratorsRacingEachOtherLeaveOneActive(t *testing.T) {
 	t.Parallel()
 
-	type action func(s *accounts.UserAdmin, actor, id uuid.UUID) error
+	// An action is done by the administrator actor, who asks from session, to other or to themselves.
+	type action func(f *fixture, actor, session, other uuid.UUID) error
 
-	disable := func(s *accounts.UserAdmin, actor, id uuid.UUID) error {
-		return s.Disable(context.Background(), actor, id, issuerClient())
+	disable := func(f *fixture, actor, _, other uuid.UUID) error {
+		return f.userAdmin().Disable(context.Background(), actor, other, issuerClient())
 	}
-	remove := func(s *accounts.UserAdmin, actor, id uuid.UUID) error {
-		return s.Delete(context.Background(), actor, id, issuerClient())
+	remove := func(f *fixture, actor, _, other uuid.UUID) error {
+		return f.userAdmin().Delete(context.Background(), actor, other, issuerClient())
+	}
+	leave := func(f *fixture, actor, session, _ uuid.UUID) error {
+		return f.deleteOwn(actor, session, goodPassword)
 	}
 
-	for name, pair := range map[string][2]action{
-		"both disable":              {disable, disable},
-		"both delete":               {remove, remove},
-		"one deletes, one disables": {remove, disable},
+	// Each pair removes two different administrators: the first of the pair is run by one, the second by the other,
+	// or, where byOne is set, both by the same one.
+	for name, pair := range map[string]struct {
+		first, second action
+		byOne         bool
+	}{
+		"both disable":                  {first: disable, second: disable},
+		"both delete":                   {first: remove, second: remove},
+		"one deletes, one disables":     {first: remove, second: disable},
+		"both delete their own":         {first: leave, second: leave},
+		"deleting one's own, disabling": {first: leave, second: disable, byOne: true},
+		"deleting one's own, deleting":  {first: leave, second: remove, byOne: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
-			service := f.userAdmin()
 
 			for round := range 10 {
 				f.exec(t, "DELETE FROM users")
-				admin := f.createUser(t, adminEmail)
-				ops := f.createUser(t, opsEmail)
+				// Without a password, a session that just signed in is enough to delete one's account.
+				admins := [2]uuid.UUID{f.createUser(t, adminEmail), f.createUser(t, opsEmail)}
+
+				var sessions [2]uuid.UUID
+				for i, id := range admins {
+					session, _ := f.session(t, id)
+					sessions[i] = session.ID
+				}
 
 				var (
 					results [2]error
@@ -438,13 +457,21 @@ func TestAdministratorsRacingEachOtherLeaveOneActive(t *testing.T) {
 					done    sync.WaitGroup
 				)
 
-				for i, ids := range [2][2]uuid.UUID{{admin, ops}, {ops, admin}} {
-					done.Go(func() {
-						<-start
-
-						results[i] = pair[i](service, ids[0], ids[1])
-					})
+				actor := 1
+				if pair.byOne {
+					actor = 0
 				}
+
+				done.Go(func() {
+					<-start
+
+					results[0] = pair.first(f, admins[0], sessions[0], admins[1])
+				})
+				done.Go(func() {
+					<-start
+
+					results[1] = pair.second(f, admins[actor], sessions[actor], admins[1-actor])
+				})
 
 				close(start)
 				done.Wait()
@@ -532,45 +559,136 @@ func (f *fixture) history(t *testing.T, admin uuid.UUID, email string) uuid.UUID
 	return completion.UserID
 }
 
+// removal is one of the two ways an account is deleted.
+type removal struct {
+	// prepare makes what deleting user needs and returns the deletion; admin is who deletes for the person.
+	prepare func(t *testing.T, f *fixture, admin, user uuid.UUID) func() error
+	// gone is what the deletion returns when the account is deleted already.
+	gone error
+	// kind is the event that records it, and byAdmin whether its actor is the administrator.
+	kind    string
+	byAdmin bool
+}
+
+func byAdministrator() removal {
+	return removal{
+		prepare: func(_ *testing.T, f *fixture, admin, user uuid.UUID) func() error {
+			return func() error {
+				return f.userAdmin().Delete(context.Background(), admin, user, issuerClient())
+			}
+		},
+		gone: accounts.ErrUserNotFound, kind: "user_deleted", byAdmin: true,
+	}
+}
+
+func byTheirUser() removal {
+	return removal{
+		prepare: func(t *testing.T, f *fixture, _, user uuid.UUID) func() error {
+			t.Helper()
+
+			// They ask from the session they had first.
+			var session uuid.UUID
+
+			err := f.pool.QueryRow(t.Context(), "SELECT id FROM sessions WHERE user_id = $1 ORDER BY id LIMIT 1", user).
+				Scan(&session)
+			if err != nil {
+				t.Fatalf("finding the session: %v", err)
+			}
+
+			return func() error { return f.deleteOwn(user, session, goodPassword) }
+		},
+		gone: auth.ErrNoSession, kind: "account_deleted",
+	}
+}
+
+func removals() map[string]removal {
+	return map[string]removal{"by an administrator": byAdministrator(), "by its user": byTheirUser()}
+}
+
 func TestDeleteRemovesEverythingOfThePersonAndEmptiesTheirAddressInTheEvents(t *testing.T) {
 	t.Parallel()
 
 	const keptEmail = "keeper@example.com"
 
-	f := newFixture(t)
-	admin := f.issuer(t)
-	keeper := f.history(t, admin, keptEmail)
-	user := f.history(t, admin, userEmail)
-	// An invite the user issued goes with them.
-	_, issued := f.invite(t, user, inviteeEmail)
-	kept, keptNaming := f.ownRows(t, keeper, keptEmail), f.eventsNaming(t, keptEmail)
+	for name, way := range removals() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	if f.eventsNaming(t, userEmail) == 0 || f.ownRows(t, user, userEmail) < 6 {
-		t.Fatal("the history left too little to prove anything")
+			f := newFixture(t)
+			admin := f.issuer(t)
+			keeper := f.history(t, admin, keptEmail)
+			user := f.history(t, admin, userEmail)
+			// An invite the user issued goes with them.
+			_, issued := f.invite(t, user, inviteeEmail)
+			remove := way.prepare(t, f, admin, user)
+			kept, keptNaming := f.ownRows(t, keeper, keptEmail), f.eventsNaming(t, keptEmail)
+
+			if f.eventsNaming(t, userEmail) == 0 || f.ownRows(t, user, userEmail) < 6 {
+				t.Fatal("the history left too little to prove anything")
+			}
+
+			events := len(f.events(t))
+			f.clock.Advance(time.Hour)
+
+			if err := remove(); err != nil {
+				t.Fatalf("deleting: %v", err)
+			}
+
+			f.requireNothingLeft(t, user, userEmail)
+
+			if n := len(f.events(t)); n != events+1 {
+				t.Errorf("%d events, want the %d earlier ones and the deletion", n, events)
+			}
+
+			rows, naming := f.ownRows(t, keeper, keptEmail), f.eventsNaming(t, keptEmail)
+			if rows != kept || naming != keptNaming {
+				t.Errorf("another person has %d rows and %d events, want %d and %d", rows, naming, kept, keptNaming)
+			}
+
+			_, err := f.links.InspectLink(t.Context(), issued)
+			requireLinkGone(t, err)
+
+			f.requireDeletionRecorded(t, way, admin, user)
+		})
 	}
+}
 
-	events := len(f.events(t))
-	f.clock.Advance(time.Hour)
+// An address is the same person's however it is capitalised or padded, in the account as in the records of it.
+func TestADeletionFindsTheAddressInAnySpelling(t *testing.T) {
+	t.Parallel()
 
-	if err := f.userAdmin().Delete(t.Context(), admin, user, issuerClient()); err != nil {
-		t.Fatalf("Delete: %v", err)
+	for name, way := range removals() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			admin := f.issuer(t)
+			user := f.history(t, admin, userEmail)
+			remove := way.prepare(t, f, admin, user)
+
+			recorder := securitylog.NewRecorder(f.pool, f.clock)
+
+			for kind, spelling := range map[securitylog.Kind]string{
+				securitylog.SetupLinkIssued: "User@Example.COM",
+				securitylog.SignInFailed:    "  " + userEmail + " ",
+			} {
+				err := recorder.Record(t.Context(), securitylog.Event{Kind: kind, TargetEmail: spelling})
+				if err != nil {
+					t.Fatalf("Record: %v", err)
+				}
+			}
+
+			f.exec(t, "UPDATE users SET email = ' User@Example.com ' WHERE id = $1", user)
+			// The history left the address blocked for a minute after its failed sign-ins.
+			f.clock.Advance(time.Minute)
+
+			if err := remove(); err != nil {
+				t.Fatalf("deleting: %v", err)
+			}
+
+			f.requireNothingLeft(t, user, userEmail)
+		})
 	}
-
-	f.requireNothingLeft(t, user, userEmail)
-
-	if n := len(f.events(t)); n != events+1 {
-		t.Errorf("%d events, want the %d earlier ones and the deletion", n, events)
-	}
-
-	rows, naming := f.ownRows(t, keeper, keptEmail), f.eventsNaming(t, keptEmail)
-	if rows != kept || naming != keptNaming {
-		t.Errorf("another person has %d rows and %d events, want %d and %d", rows, naming, kept, keptNaming)
-	}
-
-	_, err := f.links.InspectLink(t.Context(), issued)
-	requireLinkGone(t, err)
-
-	f.requireDeletionRecorded(t, admin, user)
 }
 
 // requireNothingLeft fails when a row of the deleted account userID, or one that names it by email, remains.
@@ -586,23 +704,27 @@ func (f *fixture) requireNothingLeft(t *testing.T, userID uuid.UUID, email strin
 	}
 }
 
-// requireDeletionRecorded fails unless there is one user_deleted event by admin that names user, who is
-// gone.
-func (f *fixture) requireDeletionRecorded(t *testing.T, admin, user uuid.UUID) {
+// requireDeletionRecorded fails unless there is one event of the deletion that names user, and who deleted them, by ID.
+func (f *fixture) requireDeletionRecorded(t *testing.T, way removal, admin, user uuid.UUID) {
 	t.Helper()
 
 	want := storedEvent{
-		Kind: "user_deleted", HasActor: true, HasTarget: true, Detail: "{}",
-		OccurredAt: issuedAt().Add(time.Hour),
+		Kind: way.kind, HasActor: true, HasTarget: true, Detail: "{}", OccurredAt: issuedAt().Add(time.Hour),
 	}
-	if got := f.eventsOfKind(t, "user_deleted"); len(got) != 1 || got[0] != want {
-		t.Errorf("user_deleted events = %+v, want only %+v", got, want)
+	if got := f.eventsOfKind(t, way.kind); len(got) != 1 || got[0] != want {
+		t.Errorf("%s events = %+v, want only %+v", way.kind, got, want)
 	}
 
-	n := f.count(t, "SELECT count(*) FROM security_events WHERE kind = 'user_deleted' AND actor_user_id = $1 "+
-		"AND target_user_id = $2 AND ip = $3", admin, user, issuerClient().IP)
+	actor := user
+	if way.byAdmin {
+		actor = admin
+	}
+
+	n := f.count(t, `SELECT count(*) FROM security_events
+		WHERE kind = $1 AND actor_user_id = $2 AND target_user_id = $3 AND ip = $4`,
+		way.kind, actor, user, issuerClient().IP)
 	if n != 1 {
-		t.Error("the deletion event does not name the administrator and their client")
+		t.Error("the deletion event does not name who deleted whom, and their client")
 	}
 }
 
@@ -698,7 +820,8 @@ func registerIfAny(t *testing.T, secret string) {
 type raceAccount struct {
 	f           *fixture
 	admin, user uuid.UUID
-	token       string
+	session     uuid.UUID // the session the user asks from
+	token       string    // the reset link
 }
 
 func (f *fixture) raceAccount(t *testing.T) raceAccount {
@@ -706,7 +829,8 @@ func (f *fixture) raceAccount(t *testing.T) raceAccount {
 
 	a := raceAccount{f: f.unrepeated(t), admin: f.issuer(t), user: f.member(t, userEmail)}
 
-	f.sessionFor(t, a.user)
+	session, _ := f.session(t, a.user)
+	a.session = session.ID
 	_, a.token = f.resetLink(t, a.admin, a.user)
 
 	return a
@@ -718,12 +842,76 @@ type accountChange struct {
 	prepare func(t *testing.T, a raceAccount) func() error
 	// refused is what the change returns when the deletion came first.
 	refused error
+	// endsSession says that the change ends the session of the user, who then cannot delete the account from it.
+	endsSession bool
+	// deletes says that the change deletes the account itself.
+	deletes bool
 }
 
 // accountChanges returns every change of an account that exists, deleting it a second time included.
 func accountChanges() map[string]accountChange {
+	changes := administrationChanges()
+	maps.Copy(changes, ownChanges())
+
+	return changes
+}
+
+// plainly is a change that needs no preparation.
+func plainly(change func(a raceAccount) error) func(t *testing.T, a raceAccount) func() error {
+	return func(_ *testing.T, a raceAccount) func() error {
+		return func() error { return change(a) }
+	}
+}
+
+// administrationChanges are the changes that others make to the account.
+func administrationChanges() map[string]accountChange {
+	ctx := context.Background()
+
 	return map[string]accountChange{
-		"signing in": {func(t *testing.T, a raceAccount) func() error {
+		"issuing a reset link": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			return func() error {
+				_, url, err := a.f.links.IssueResetLink(ctx, a.admin, a.user, issuerClient())
+				_, token, _ := strings.Cut(url, "#")
+				registerIfAny(t, token)
+
+				return err //nolint:wrapcheck // compared by the test as it is
+			}
+		}, refused: accounts.ErrUserNotFound},
+		"revoking its reset link": {prepare: plainly(func(a raceAccount) error {
+			return a.f.links.RevokeResetLink(ctx, a.admin, a.user, issuerClient())
+		}), refused: accounts.ErrUserNotFound},
+		"disabling it": {prepare: plainly(func(a raceAccount) error {
+			return a.f.userAdmin().Disable(ctx, a.admin, a.user, issuerClient())
+		}), refused: accounts.ErrUserNotFound, endsSession: true},
+		"enabling it": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			a.f.exec(t, "UPDATE users SET status = 'disabled' WHERE id = $1", a.user)
+
+			return func() error { return a.f.userAdmin().Enable(ctx, a.admin, a.user, issuerClient()) }
+		}, refused: accounts.ErrUserNotFound},
+		"an administrator ending its sessions": {prepare: plainly(func(a raceAccount) error {
+			return a.f.userAdmin().EndSessions(ctx, a.admin, a.user, issuerClient())
+		}), refused: accounts.ErrUserNotFound, endsSession: true},
+		"an administrator deleting it": {prepare: plainly(func(a raceAccount) error {
+			return a.f.userAdmin().Delete(ctx, a.admin, a.user, issuerClient())
+		}), refused: accounts.ErrUserNotFound, endsSession: true, deletes: true},
+	}
+}
+
+// ownChanges are the changes that the user makes, or whoever holds a password or link of theirs.
+func ownChanges() map[string]accountChange {
+	ctx := context.Background()
+	changePassword := func(a raceAccount, session uuid.UUID) error {
+		return a.f.userAccount().ChangePassword(ctx, auth.ChangePasswordInput{
+			UserID: a.user, SessionID: session, CurrentPassword: goodPassword, NewPassword: newPassword,
+		})
+	}
+
+	return map[string]accountChange{
+		"signing in": {prepare: func(t *testing.T, a raceAccount) func() error {
 			t.Helper()
 
 			signIn := a.f.signIn(t)
@@ -733,104 +921,118 @@ func accountChanges() map[string]accountChange {
 
 				return err
 			}
-		}, auth.ErrInvalidCredentials},
-		"completing its reset link": {func(t *testing.T, a raceAccount) func() error {
+		}, refused: auth.ErrInvalidCredentials},
+		"completing its reset link": {prepare: func(t *testing.T, a raceAccount) func() error {
 			t.Helper()
 
 			return func() error {
-				completion, err := a.f.links.CompleteLink(context.Background(), resetInput(a.token))
+				completion, err := a.f.links.CompleteLink(ctx, resetInput(a.token))
 				registerIfAny(t, completion.Token)
 
 				return err //nolint:wrapcheck // compared by the test as it is
 			}
-		}, accounts.ErrLinkGone},
-		"issuing a reset link": {func(t *testing.T, a raceAccount) func() error {
+		}, refused: accounts.ErrLinkGone, endsSession: true},
+		"changing the password": {prepare: plainly(func(a raceAccount) error {
+			return changePassword(a, a.session)
+		}), refused: auth.ErrNoSession},
+		"changing the password elsewhere": {prepare: func(t *testing.T, a raceAccount) func() error {
 			t.Helper()
 
-			return func() error {
-				_, url, err := a.f.links.IssueResetLink(context.Background(), a.admin, a.user, issuerClient())
-				_, token, _ := strings.Cut(url, "#")
-				registerIfAny(t, token)
+			other, _ := a.f.session(t, a.user)
 
-				return err //nolint:wrapcheck // compared by the test as it is
-			}
-		}, accounts.ErrUserNotFound},
-		"revoking its reset link": {func(_ *testing.T, a raceAccount) func() error {
-			return func() error {
-				return a.f.links.RevokeResetLink(context.Background(), a.admin, a.user, issuerClient())
-			}
-		}, accounts.ErrUserNotFound},
-		"disabling it": {func(_ *testing.T, a raceAccount) func() error {
-			return func() error {
-				return a.f.userAdmin().Disable(context.Background(), a.admin, a.user, issuerClient())
-			}
-		}, accounts.ErrUserNotFound},
-		"enabling it": {func(t *testing.T, a raceAccount) func() error {
-			t.Helper()
-
-			a.f.exec(t, "UPDATE users SET status = 'disabled' WHERE id = $1", a.user)
-
-			return func() error {
-				return a.f.userAdmin().Enable(context.Background(), a.admin, a.user, issuerClient())
-			}
-		}, accounts.ErrUserNotFound},
-		"ending its sessions": {func(_ *testing.T, a raceAccount) func() error {
-			return func() error {
-				return a.f.userAdmin().EndSessions(context.Background(), a.admin, a.user, issuerClient())
-			}
-		}, accounts.ErrUserNotFound},
-		"deleting it too": {func(_ *testing.T, a raceAccount) func() error {
-			return func() error {
-				return a.f.userAdmin().Delete(context.Background(), a.admin, a.user, issuerClient())
-			}
-		}, accounts.ErrUserNotFound},
+			return func() error { return changePassword(a, other.ID) }
+		}, refused: auth.ErrNoSession, endsSession: true},
+		"signing out everywhere": {prepare: plainly(func(a raceAccount) error {
+			return a.f.userAccount().EndAllSessions(ctx, a.user, issuerClient())
+		}), refused: auth.ErrNoSession, endsSession: true},
+		"its user deleting it": {prepare: plainly(func(a raceAccount) error {
+			return a.f.deleteOwn(a.user, a.session, goodPassword)
+		}), refused: auth.ErrNoSession, endsSession: true, deletes: true},
 	}
 }
 
-// Every change of an account takes the account's row first, as deleting it does, so whichever comes first, both finish
-// and nothing of the deleted account remains.
+// Every change of an account but signing out takes the account's row first, as deleting it does, so whichever comes
+// first, both finish
+// and nothing of the deleted account remains. A change that ends the user's session and comes first leaves the user
+// unable to delete the account from it.
 func TestADeletionRacingAChangeOfTheAccountLeavesNothing(t *testing.T) {
 	t.Parallel()
 
-	for name, tc := range accountChanges() {
-		for _, deletionFirst := range []bool{false, true} {
-			order := map[bool]string{false: "the change first", true: "the deletion first"}[deletionFirst]
+	for way, remover := range removals() {
+		for name, change := range accountChanges() {
+			for _, deletionFirst := range []bool{false, true} {
+				order := map[bool]string{false: "the change first", true: "the deletion first"}[deletionFirst]
 
-			t.Run(name+", "+order, func(t *testing.T) {
-				t.Parallel()
+				t.Run(way+", "+name+", "+order, func(t *testing.T) {
+					t.Parallel()
 
-				f := newFixture(t)
-				a := f.raceAccount(t)
-				change := tc.prepare(t, a)
-				remove := func() error {
-					return a.f.userAdmin().Delete(context.Background(), a.admin, a.user, issuerClient())
-				}
-
-				var changed, removed, want error
-
-				if deletionFirst {
-					removed, changed = f.inTurn(t, a.user, remove, change)
-					want = tc.refused
-				} else {
-					changed, removed = f.inTurn(t, a.user, change, remove)
-				}
-
-				// Of two deletions, the one that comes second finds nothing.
-				if name == "deleting it too" && !deletionFirst {
-					if !errors.Is(removed, accounts.ErrUserNotFound) {
-						t.Errorf("the second deletion: %v, want ErrUserNotFound", removed)
-					}
-				} else if removed != nil {
-					t.Errorf("deleting the account: %v", removed)
-				}
-
-				if !errors.Is(changed, want) {
-					t.Errorf("%s = %v, want %v", name, changed, want)
-				}
-
-				f.requireNothingLeft(t, a.user, userEmail)
-			})
+					raceDeletion(t, remover, change, deletionFirst)
+				})
+			}
 		}
+	}
+}
+
+// raceDeletion runs the deletion by remover and change at once, and requires what their order calls for.
+func raceDeletion(t *testing.T, remover removal, change accountChange, deletionFirst bool) {
+	t.Helper()
+
+	f := newFixture(t)
+	a := f.raceAccount(t)
+	remove := remover.prepare(t, a.f, a.admin, a.user)
+	act := change.prepare(t, a)
+
+	var changed, removed error
+
+	if deletionFirst {
+		removed, changed = f.inTurn(t, a.user, remove, act)
+	} else {
+		changed, removed = f.inTurn(t, a.user, act, remove)
+	}
+
+	wantChanged, wantRemoved := raceOutcome(remover, change, deletionFirst)
+	if !errors.Is(changed, wantChanged) {
+		t.Errorf("the change: %v, want %v", changed, wantChanged)
+	}
+
+	if !errors.Is(removed, wantRemoved) {
+		t.Errorf("deleting the account: %v, want %v", removed, wantRemoved)
+	}
+
+	if wantRemoved == nil || change.deletes {
+		f.requireNothingLeft(t, a.user, userEmail)
+	} else {
+		f.requireRefusedDeletion(t, remover, a.user)
+	}
+}
+
+// raceOutcome returns what the change and the deletion by remover are to return when run in that order.
+func raceOutcome(remover removal, change accountChange, deletionFirst bool) (changed, removed error) {
+	// The user can delete only from a session that is still there.
+	lostSession := !remover.byAdmin && change.endsSession
+
+	switch {
+	case deletionFirst:
+		return change.refused, nil
+	case lostSession:
+		return nil, auth.ErrNoSession
+	case change.deletes:
+		return nil, remover.gone
+	default:
+		return nil, nil
+	}
+}
+
+// requireRefusedDeletion fails unless the account user is still there and no deletion by remover is on record.
+func (f *fixture) requireRefusedDeletion(t *testing.T, remover removal, user uuid.UUID) {
+	t.Helper()
+
+	if n := f.count(t, "SELECT count(*) FROM users WHERE id = $1", user); n != 1 {
+		t.Error("the account is gone although its deletion was refused")
+	}
+
+	if events := f.eventsOfKind(t, remover.kind); len(events) != 0 {
+		t.Errorf("a refused deletion recorded %+v", events)
 	}
 }
 
@@ -1031,6 +1233,9 @@ func TestAChangeOfAnAccountLocksItsSessionsBeforeItsLinks(t *testing.T) {
 		},
 		"deleting": func(a raceAccount) error {
 			return a.f.userAdmin().Delete(context.Background(), a.admin, a.user, issuerClient())
+		},
+		"deleting one's own": func(a raceAccount) error {
+			return a.f.deleteOwn(a.user, a.session, goodPassword)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

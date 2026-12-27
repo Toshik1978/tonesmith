@@ -187,6 +187,21 @@ func (q *Queries) DeleteOneTimeLinksForEmail(ctx context.Context, email string) 
 	return err
 }
 
+const deleteOtherSessionsForUser = `-- name: DeleteOtherSessionsForUser :exec
+DELETE FROM sessions WHERE user_id = $1 AND id <> $2
+`
+
+type DeleteOtherSessionsForUserParams struct {
+	UserID uuid.UUID
+	KeptID uuid.UUID
+}
+
+// DeleteOtherSessionsForUser ends every session of a user but the one given.
+func (q *Queries) DeleteOtherSessionsForUser(ctx context.Context, arg DeleteOtherSessionsForUserParams) error {
+	_, err := q.db.Exec(ctx, deleteOtherSessionsForUser, arg.UserID, arg.KeptID)
+	return err
+}
+
 const deleteRecordedRefusal = `-- name: DeleteRecordedRefusal :exec
 DELETE FROM recorded_refusals WHERE subject = $1
 `
@@ -230,7 +245,7 @@ DELETE FROM users WHERE id = $1
 `
 
 // DeleteUser deletes a user and, through the cascading references, everything they own and the links they issued.
-// Security events stay, with the reference to the user emptied.
+// Security events stay and name the user by ID.
 func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteUser, id)
 	return err
@@ -256,6 +271,27 @@ func (q *Queries) GetOneTimeLinkByTokenHash(ctx context.Context, tokenHash []byt
 		&i.UsedAt,
 		&i.RevokedAt,
 	)
+	return i, err
+}
+
+const getPasswordChangeAccount = `-- name: GetPasswordChangeAccount :one
+SELECT users.email, password_credentials.hash
+FROM users
+LEFT JOIN password_credentials ON password_credentials.user_id = users.id
+WHERE users.id = $1
+`
+
+type GetPasswordChangeAccountRow struct {
+	Email string
+	Hash  *string
+}
+
+// GetPasswordChangeAccount returns what a check of a signed-in user's password needs: the email, whose sign-in throttle
+// a wrong password counts against, and the password hash, NULL when the user has no password.
+func (q *Queries) GetPasswordChangeAccount(ctx context.Context, id uuid.UUID) (GetPasswordChangeAccountRow, error) {
+	row := q.db.QueryRow(ctx, getPasswordChangeAccount, id)
+	var i GetPasswordChangeAccountRow
+	err := row.Scan(&i.Email, &i.Hash)
 	return i, err
 }
 
@@ -438,6 +474,51 @@ func (q *Queries) ListUsers(ctx context.Context, now time.Time) ([]ListUsersRow,
 	return items, nil
 }
 
+const listValidSessionsForUser = `-- name: ListValidSessionsForUser :many
+SELECT id, token_hash, user_id, created_at, authenticated_at, last_used_at, idle_expires_at, absolute_expires_at, user_agent, ip FROM sessions
+WHERE user_id = $1 AND idle_expires_at > $2::timestamptz
+    AND absolute_expires_at > $2::timestamptz
+ORDER BY last_used_at DESC, id DESC
+`
+
+type ListValidSessionsForUserParams struct {
+	UserID uuid.UUID
+	Now    time.Time
+}
+
+// ListValidSessionsForUser returns the sessions of a user that are before both expiry times at the given time, most
+// recently used first.
+func (q *Queries) ListValidSessionsForUser(ctx context.Context, arg ListValidSessionsForUserParams) ([]Session, error) {
+	rows, err := q.db.Query(ctx, listValidSessionsForUser, arg.UserID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Session{}
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.ID,
+			&i.TokenHash,
+			&i.UserID,
+			&i.CreatedAt,
+			&i.AuthenticatedAt,
+			&i.LastUsedAt,
+			&i.IdleExpiresAt,
+			&i.AbsoluteExpiresAt,
+			&i.UserAgent,
+			&i.Ip,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOneTimeLinkTarget = `-- name: LockOneTimeLinkTarget :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 `
@@ -461,6 +542,25 @@ func (q *Queries) LockPasswordHash(ctx context.Context, userID uuid.UUID) (strin
 	var hash string
 	err := row.Scan(&hash)
 	return hash, err
+}
+
+const lockSessionAuthenticatedAt = `-- name: LockSessionAuthenticatedAt :one
+SELECT authenticated_at FROM sessions WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE
+`
+
+type LockSessionAuthenticatedAtParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// LockSessionAuthenticatedAt returns when the user of a session last authenticated and locks the session's row until the
+// transaction ends, so that the session cannot end meanwhile. It returns no row for a session that is not the given
+// user's. The caller has locked the user's row already.
+func (q *Queries) LockSessionAuthenticatedAt(ctx context.Context, arg LockSessionAuthenticatedAtParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, lockSessionAuthenticatedAt, arg.ID, arg.UserID)
+	var authenticated_at time.Time
+	err := row.Scan(&authenticated_at)
+	return authenticated_at, err
 }
 
 const lockUser = `-- name: LockUser :one
@@ -685,6 +785,31 @@ type RevokeUnusedResetLinkParams struct {
 func (q *Queries) RevokeUnusedResetLink(ctx context.Context, arg RevokeUnusedResetLinkParams) error {
 	_, err := q.db.Exec(ctx, revokeUnusedResetLink, arg.RevokedAt, arg.UserID)
 	return err
+}
+
+const setUserDisplayName = `-- name: SetUserDisplayName :one
+UPDATE users SET display_name = $2 WHERE id = $1 RETURNING id, email, display_name, status, created_at, last_sign_in_at
+`
+
+type SetUserDisplayNameParams struct {
+	ID          uuid.UUID
+	DisplayName string
+}
+
+// SetUserDisplayName stores the name a user chose for themselves and returns the user. The caller has locked the
+// user's row and records the change.
+func (q *Queries) SetUserDisplayName(ctx context.Context, arg SetUserDisplayNameParams) (User, error) {
+	row := q.db.QueryRow(ctx, setUserDisplayName, arg.ID, arg.DisplayName)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.Status,
+		&i.CreatedAt,
+		&i.LastSignInAt,
+	)
+	return i, err
 }
 
 const setUserLastSignIn = `-- name: SetUserLastSignIn :execrows

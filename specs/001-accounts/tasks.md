@@ -138,18 +138,18 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: With two browsers signed in as one user, change the password, look at the sessions, export, delete
 
-- [ ] T034 [US3] Changing the password, listing and ending sessions, and reconfirmation in `internal/auth/account.go`
+- [x] T034 [US3] Changing the password, listing and ending sessions, and reconfirmation in `internal/auth/account.go`
   - A wrong current password counts as a failed sign-in; a recent sign-in is one within 5 minutes by `sessions.authenticated_at` of data-model.md (FR-012 to FR-014).
-- [ ] T035 [US3] Deletion of one's own account in `internal/accounts/delete.go`
+- [x] T035 [US3] Deletion of one's own account in `internal/accounts/delete.go`
   - FR-052, FR-041; a test runs it against each other change of the account.
-- [ ] T036 [US3] Archive of a user's data in `internal/export/export.go` and `docs/DATA-EXPORT.md`
+- [x] T036 [US3] Archive of a user's data in `internal/export/export.go` and `docs/DATA-EXPORT.md`
   - Manifest, account, sessions, settings and security events from one snapshot (FR-051); identities and passkeys follow with their stories.
-- [ ] T037 [US3] Operations of one's own account and settings in `internal/httpapi/me.go` and `settings.go`
+- [x] T037 [US3] Operations of one's own account and settings in `internal/httpapi/me.go` and `settings.go`
   - `updateMe`, `changePassword`, `listMySessions`, `endAllMySessions`, `listMySettings`, `putMySetting`, `deleteMySetting`, `exportMyData`, `deleteMyAccount`.
-- [ ] T038 [US3] Account page `web/src/pages/settings/Account.vue` with `web/src/components/AccountExport.vue`, `AccountDeletion.vue` and `web/src/api/downloads.ts`
-- [ ] T039 [US3] Sessions page `web/src/pages/settings/Sessions.vue` and signing in again for a sensitive change in `web/src/components/SignInAgain.vue`, `RecentSignInHint.vue` and `web/src/composables/useSignInAgain.ts`
+- [x] T038 [US3] Account page `web/src/pages/settings/Account.vue` with `web/src/components/AccountExport.vue`, `AccountDeletion.vue` and `web/src/api/downloads.ts`
+- [x] T039 [US3] Sessions page `web/src/pages/settings/Sessions.vue` and signing in again for a sensitive change in `web/src/components/SignInAgain.vue`, `RecentSignInHint.vue` and `web/src/composables/useSignInAgain.ts`
   - A user who could not sign in again is told so and not led into a sign-out.
-- [ ] T040 [US3] End-to-end tests of the account, sessions, export and deletion in `web/e2e/accounts.spec.ts` and `shell.spec.ts`
+- [x] T040 [US3] End-to-end tests of the account, sessions, export and deletion in `web/e2e/accounts.spec.ts` and `shell.spec.ts`
 
 **Checkpoint**: The P1 stories are complete: the usable minimum.
 

@@ -4,9 +4,9 @@ import type { Problem } from './problems'
 import type { components, operations } from './schema'
 
 // A tab of one user can stay open while the session ends and another user signs in in the same browser. What that tab
-// saves would then be written into the account of the other user. Every request that changes something therefore names
-// the user the page was loaded for, and the server refuses it when another one is signed in (docs/API.md, "Signing
-// in").
+// saves would then be written into the account of the other user, and what it downloads of the user's data would be
+// kept as its own. Every request but a read therefore names the user the page was loaded
+// for, and the server refuses it when another one is signed in (docs/API.md, "Requests").
 
 // expectedUserHeader is the header that names the user a request is meant for, as the contract declares it
 // (components/parameters/ExpectedUser): the type check fails when the contract names it otherwise.
@@ -22,13 +22,13 @@ export const otherUserCode = 'other_user_signed_in' satisfies Problem['code']
 
 // otherUserNote is what the page says after the reload.
 export const otherUserNote =
-  'Another account is signed in in this browser now, so nothing was changed, and the page was reloaded for that account. To go on with your own account, sign in with it again.'
+  'Another account is signed in in this browser now, so what you asked for was not done, and the page was reloaded for that account. To go on with your own account, sign in with it again.'
 
 const otherUserNoteKey = 'tonesmith.other-user-signed-in'
 
 // expectedUser is the middleware of the API client that names the user of expected in every request that changes
-// something, while a user is signed in on the page, and calls otherUser when the server answers that another one is
-// signed in now. The answer still goes to the page that asked, which says that nothing was changed.
+// something, while a user is signed in on the page, and calls otherUser when the server answers that
+// another one is signed in now. The answer still goes to the page that asked, which says that nothing was done.
 export function expectedUser(
   expected: () => ExpectedUser | undefined,
   otherUser: () => void,
