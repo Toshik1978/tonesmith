@@ -38,11 +38,8 @@ updates:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
 
-  # Actions are referenced by major tag (actions/checkout@v7), which moves by itself within a major;
-  # Dependabot only proposes a new major. That holds for the owners listed in the ignore below. An action
-  # without a major tag is referenced by its exact version (schneegans/dynamic-badges-action has no v1) and
-  # keeps its minor and patch updates, so its owner stays out of the list. A workflow that uses an action of
-  # a new owner with a major tag needs an entry here.
+  # Actions are referenced by the full commit hash, with the version in a comment, so that a tag that is moved upstream
+  # changes nothing here. Dependabot moves the hash and the comment together.
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
@@ -52,13 +49,6 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-    ignore:
-      - dependency-name: "actions/*"
-        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
-      - dependency-name: "docker/*"
-        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
-      - dependency-name: "jdx/*"
-        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
 
   - package-ecosystem: docker
     directory: /
