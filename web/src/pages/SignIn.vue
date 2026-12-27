@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { useApi } from '../api/client'
 import { fieldErrors } from '../api/problems'
+import CodeStep from '../components/CodeStep.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { ask, reasonOf } from '../composables/pageRequest'
@@ -21,6 +22,8 @@ const submitting = ref(false)
 const emailError = ref('')
 const passwordError = ref('')
 const formError = ref('')
+// Set once the password of an account with an authenticator app was accepted: the code step takes the form's place.
+const asksCode = ref(false)
 
 const heading = ref<HTMLElement | null>(null)
 const emailInput = ref<HTMLInputElement | null>(null)
@@ -55,7 +58,11 @@ async function submit() {
   )
   if (answer.response?.ok) {
     password.value = ''
-    await enter()
+    if (answer.data?.next === 'code') {
+      asksCode.value = true
+    } else {
+      await enter()
+    }
   } else {
     await showRefusal(answer)
   }
@@ -64,6 +71,14 @@ async function submit() {
     () => button.value,
     () => heading.value,
   )
+}
+
+// The started sign-in is over: only the password starts a new one.
+async function codeExpired(reason: string) {
+  asksCode.value = false
+  formError.value = reason
+  await nextTick()
+  passwordInput.value?.focus()
 }
 
 // showRefusal shows why the server refused the sign-in: next to a field that it finds malformed, and otherwise above
@@ -100,7 +115,9 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
       @retry="retry"
     />
 
-    <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
+    <!-- Hidden and not removed while the account cannot be loaded: the code was accepted and is not asked again. -->
+    <CodeStep v-if="asksCode" v-show="!accountNotLoaded" @done="enter" @expired="codeExpired" />
+    <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="submit">
       <div class="flex flex-col gap-1">
         <label :for="ids.email" class="font-medium"
           >Email<span aria-hidden="true" class="font-normal"> (required)</span></label

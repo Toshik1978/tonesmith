@@ -12,10 +12,16 @@ function fileNameOf(response: Response): string | undefined {
 // fallbackName. A page fetches a file, instead of linking to it, so that a refusal is told there in words: a browser
 // would save the problem document as the file, or show it in place of the page.
 export function saveDownload(content: Blob, response: Response, fallbackName: string) {
+  saveFile(content, fileNameOf(response) ?? fallbackName)
+}
+
+// saveFile hands content to the browser as a download named name, such as what the page holds and the server does not
+// give as a file.
+export function saveFile(content: Blob, name: string) {
   const url = URL.createObjectURL(content)
   const link = document.createElement('a')
   link.href = url
-  link.download = fileNameOf(response) ?? fallbackName
+  link.download = name
   document.body.append(link)
   link.click()
   link.remove()

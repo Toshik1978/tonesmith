@@ -51,6 +51,11 @@ const (
 	codeEmailTaken           = "email_taken"
 	codeLastAdmin            = "last_admin"
 	codeOwnAccount           = "own_account"
+	codeInvalidCode          = "invalid_code"
+	codeSignInExpired        = "sign_in_expired"
+	codeAuthenticatorExists  = "authenticator_exists"
+	codePasswordRequired     = "password_required"
+	codeNoSetup              = "no_setup"
 )
 
 // retryAfterBusy is the Retry-After, in seconds, of the answer to a password that got no turn. Passwords take turns of

@@ -150,7 +150,9 @@ The service has three made-up administrators (`web/e2e/signUp.ts` says what each
 makes the account of one once, with a setup link, and a spec of pages that need a signed-in user starts its browser with
 that session. `web/e2e/accounts.spec.ts` sets up another in the browser, then signs out and in, and with the session of
 the run invites a person and does to their account what an administrator can. It invites one more, who changes their
-password, signs out everywhere, downloads their data and deletes their account.
+password, signs out everywhere, downloads their data and deletes their account. `web/e2e/security.spec.ts` invites a
+person of its own, who sets up an authenticator app, signs in with its codes, which the spec computes from the key, and
+has it removed.
 
 `web/e2e/shell.spec.ts` opens each screen once and checks it there in both themes at the widths of a phone and a
 desktop; a failure names the screen, the theme and the width. Two specs run at the same time at most. Those that use the

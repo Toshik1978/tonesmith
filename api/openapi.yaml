@@ -98,9 +98,38 @@ paths:
             schema: { $ref: "#/components/schemas/SignInRequest" }
       responses:
         "204": { description: Signed in; session cookie set }
+        "200":
+          description: The account has an authenticator; the cookie of the started sign-in is set, and no session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignInNext" }
         "401": { $ref: "#/components/responses/Problem" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/auth/sign-in/code:
+    post:
+      tags: [auth]
+      operationId: finishSignInWithCode
+      summary: Finish a sign-in with a code
+      security: []
+      description: >
+        The sign-in started with a password, named by its cookie. Takes a code of the authenticator app or a recovery
+        code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodeRequest" }
+      responses:
+        "200":
+          description: Signed in; session cookie set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CodeAccepted" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
   /api/v1/auth/sign-out:
     post:
@@ -155,6 +184,13 @@ paths:
             schema: { $ref: "#/components/schemas/CompleteLinkRequest" }
       responses:
         "204": { description: Account created or password reset; signed in }
+        "200":
+          description: >
+            The password is set; the account has an authenticator; the cookie of the started sign-in is set, and no
+            session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignInNext" }
         "409": { $ref: "#/components/responses/Conflict" }
         "410": { $ref: "#/components/responses/Problem" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
@@ -219,6 +255,104 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/me/security:
+    get:
+      tags: [me]
+      operationId: getMySecurity
+      summary: Get how the account is protected
+      responses:
+        "200":
+          description: The authenticator app
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountSecurity" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/me/authenticator:
+    post:
+      tags: [me]
+      operationId: startAuthenticator
+      summary: Start setting up an authenticator app
+      description: >
+        Needs a sign-in within the last 5 minutes (403 reconfirmation_required). 409 authenticator_exists while one is
+        set up, 409 password_required for a user without a password.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "201":
+          description: The key, shown for this setup only
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthenticatorSetup" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [me]
+      operationId: removeAuthenticator
+      summary: Remove the authenticator app and its recovery codes
+      description: >
+        Needs a sign-in within the last 5 minutes (403 reconfirmation_required).
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: Removed (or none set up) }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/me/authenticator/confirm:
+    post:
+      tags: [me]
+      operationId: confirmAuthenticator
+      summary: Confirm the authenticator app with a code
+      description: >
+        Needs a sign-in within the last 5 minutes (403 reconfirmation_required). Ends the other sessions of the user.
+        A wrong code is 422 invalid_code; without a started setup it is 409 no_setup.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodeRequest" }
+      responses:
+        "200":
+          description: Set up; recovery codes shown once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecoveryCodes" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/me/authenticator/recovery-codes:
+    post:
+      tags: [me]
+      operationId: renewRecoveryCodes
+      summary: Make new recovery codes in place of the earlier ones
+      description: >
+        Needs a sign-in within the last 5 minutes (403 reconfirmation_required). 404 without an authenticator.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "200":
+          description: Shown once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecoveryCodes" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
   /api/v1/me/sessions:
     get:
@@ -458,6 +592,27 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/users/{id}/authenticator:
+    delete:
+      tags: [admin]
+      operationId: adminRemoveAuthenticator
+      summary: Remove the authenticator app of a user
+      description: >
+        Removes the authenticator app of the user with its recovery codes, and ends the sessions of the user and any
+        sign-in that waits for a code, when the user had one, and records an authenticator_removed security event.
+        Without one, sessions stay and nothing is recorded; a setup that waits for its first code is deleted. For the
+        administrator's own account it is 409 own_account: they remove it in their settings.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: Removed (or none set up) }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/admin/invites:
     post:
       tags: [admin]
@@ -560,7 +715,8 @@ components:
     Forbidden:
       description: >
         403 forbidden: the operation is for administrators, and the signed-in user is none. Under this status an
-        operation also answers cross_site_request for a request from another site, which info describes.
+        operation also answers the refusals of its own, such as cross_site_request for a request from another site,
+        which info describes, or those its description names.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -586,11 +742,13 @@ components:
             The stable, machine-readable code of the problem, by which a client decides. A released code keeps its
             meaning; codes may be added, so a client treats one that it does not know by the status.
           enum:
+            - authenticator_exists
             - busy
             - cross_site_request
             - email_taken
             - forbidden
             - internal_error
+            - invalid_code
             - invalid_credentials
             - invalid_display_name
             - invalid_request
@@ -599,12 +757,15 @@ components:
             - link_gone
             - method_not_allowed
             - misdirected_request
+            - no_setup
             - not_found
             - not_ready
             - other_user_signed_in
             - own_account
+            - password_required
             - reconfirmation_required
             - request_too_large
+            - sign_in_expired
             - signed_in
             - throttled
             - unauthenticated
@@ -638,6 +799,46 @@ components:
       properties:
         email: { type: string, format: email, maxLength: 254 }
         password: { type: string, maxLength: 256 }
+    SignInNext:
+      type: object
+      required: [next]
+      properties:
+        next: { type: string, enum: [code] }
+    CodeRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 40 }
+    CodeAccepted:
+      type: object
+      required: [recovery_code_used, recovery_codes_left]
+      properties:
+        recovery_code_used: { type: boolean }
+        recovery_codes_left: { type: integer }
+    AccountSecurity:
+      type: object
+      required: [authenticator]
+      properties:
+        authenticator:
+          type: object
+          nullable: true
+          description: The authenticator app; null without one, also while a setup waits for its first code
+          required: [added_at, recovery_codes_left]
+          properties:
+            added_at: { type: string, format: date-time }
+            recovery_codes_left: { type: integer }
+    AuthenticatorSetup:
+      type: object
+      required: [key, qr_code]
+      properties:
+        key: { type: string, description: The key in base32 for typing }
+        qr_code: { type: string, description: "PNG as a data: address" }
+    RecoveryCodes:
+      type: object
+      required: [codes]
+      properties:
+        codes: { type: array, items: { type: string }, minItems: 10, maxItems: 10 }
     LinkToken:
       type: object
       additionalProperties: false
@@ -669,13 +870,17 @@ components:
         password: { type: string, minLength: 12, maxLength: 256 }
     Me:
       type: object
-      required: [id, email, display_name, is_admin, has_password, can_sign_in_again, created_at]
+      required:
+        [id, email, display_name, is_admin, has_password, has_authenticator, can_sign_in_again, created_at]
       properties:
         id: { type: string, format: uuid }
         email: { type: string }
         display_name: { type: string }
         is_admin: { type: boolean }
         has_password: { type: boolean }
+        has_authenticator:
+          type: boolean
+          description: Whether an authenticator app is set up, so that the password asks for a code
         can_sign_in_again:
           type: boolean
           description: >
@@ -745,7 +950,7 @@ components:
         value: { description: Typed per the setting's declaration; a string for secrets }
     AdminUser:
       type: object
-      required: [id, email, display_name, status, is_admin, created_at, reset_link_expires_at]
+      required: [id, email, display_name, status, is_admin, has_authenticator, created_at, reset_link_expires_at]
       description: Account metadata only.
       properties:
         id: { type: string, format: uuid }
@@ -753,6 +958,7 @@ components:
         display_name: { type: string }
         status: { type: string, enum: [active, disabled] }
         is_admin: { type: boolean }
+        has_authenticator: { type: boolean }
         created_at: { type: string, format: date-time }
         last_sign_in_at: { type: string, format: date-time, nullable: true }
         reset_link_expires_at:

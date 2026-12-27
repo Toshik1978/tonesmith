@@ -383,3 +383,15 @@ describe('Sessions section', () => {
     expect(deletions(fetch)).toHaveLength(1)
   })
 })
+
+describe('signing out everywhere with an authenticator app', () => {
+  it('says that signing in again takes a code too', async () => {
+    const { wrapper } = await opened({}, { has_authenticator: true })
+
+    await ask(wrapper)
+
+    expect(question(wrapper).text()).toContain(
+      'sign in again on each device, with a code of your authenticator app or a recovery code.',
+    )
+  })
+})

@@ -157,4 +157,26 @@ describe('a session that has ended', () => {
     expect(router.currentRoute.value.name).toBe('sign-in')
     expect(messages()).toEqual(['Your session has ended. Sign in again.'])
   })
+
+  // The code step leaves a signed-in user on the sign-in page, whose address says where they were going.
+  it('is told on the sign-in page to a user who is signed in there, who stays', async () => {
+    const { state, session, router, messages, ended } = await opened('/sign-in?redirect=/elsewhere')
+    state.signedIn = false
+
+    await ended()
+
+    expect(session.isSignedIn.value).toBe(false)
+    expect(session.ends.value).toBe(1)
+    expect(router.currentRoute.value.fullPath).toBe('/sign-in?redirect=/elsewhere')
+    expect(messages()).toEqual(['Your session has ended. Sign in again.'])
+  })
+
+  it('is not counted when the account only could not be read', async () => {
+    const { state, session } = await opened()
+    state.signedIn = false
+
+    await session.refresh()
+
+    expect(session.ends.value).toBe(0)
+  })
 })

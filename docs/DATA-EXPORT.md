@@ -22,7 +22,8 @@ A signed-in user downloads the archive of their own data in the web app, under *
 
 - `manifest.json`: `format`, `version`, `exported_at` and `files`, the names of the other files of the archive.
 - `account.json`: `id`, `email`, `display_name`, `status` (`active` or `disabled`), `created_at`, `last_sign_in_at`
-  (`null` before the first sign-in) and `has_password`.
+  (`null` before the first sign-in), `has_password` and `has_authenticator`: whether an authenticator app is set up,
+  `false` while a setup waits for its first code.
 - `sessions.json`: a list, most recently used first, of the sessions that have not expired. Each entry has:
   - `id`, and `current`: whether it is the session the export was asked from.
   - `created_at`: when the user signed in. `authenticated_at`: when they last proved who they are in this session.
@@ -51,9 +52,11 @@ A signed-in user downloads the archive of their own data in the web app, under *
   - `detail`: an object with further facts, empty when an event has none. It never holds the ID of an account. Its keys
     are:
     - `method`, of a sign-in: `password`, or `setup_link`, `invite_link` or `reset_link` for a sign-in that followed
-      the use of such a link.
-    - `reason`, of a failed sign-in: `unknown_email`, `no_password`, `wrong_password`, `account_disabled`, `throttled`
-      or `wrong_current_password` (a wrong password given by a signed-in user).
+      the use of such a link. A sign-in that was finished with a code has `password`, also after a reset link.
+    - `second`, of a sign-in that needed a second step: `code`, a code of an authenticator app, or `recovery_code`.
+    - `reason`, of a failed sign-in: `unknown_email`, `no_password`, `wrong_password`, `account_disabled`, `throttled`,
+      `wrong_current_password` (a wrong password given by a signed-in user) or `wrong_code` (a wrong code of an
+      authenticator app, or a wrong recovery code, after the right password).
     - `link_id`: the ID of the one-time link the event is about. It is not the link's token and opens nothing.
     - `key`: the name of the instance setting that was changed.
 
@@ -64,6 +67,10 @@ A signed-in user downloads the archive of their own data in the web app, under *
 | `signed_out` | A sign-out. |
 | `sessions_ended` | Sessions were ended, by the user or by an administrator. |
 | `password_changed` | A password was set or replaced. |
+| `authenticator_added` | An authenticator app was set up. |
+| `authenticator_removed` | An authenticator app was removed, by the user, by an administrator or by the operator. |
+| `recovery_codes_created` | New recovery codes were made in place of the earlier ones. |
+| `recovery_code_used` | A recovery code was used to sign in. |
 | `display_name_changed` | The user changed their name. The event holds neither the old nor the new one. |
 | `setup_link_issued` | A link to set up the first administrator account was issued. |
 | `invite_issued` | An invite was issued. |
@@ -82,8 +89,9 @@ ones it does not know.
 
 ## What is never in it
 
-The archive holds no password or password hash, no session or link token or the hash of one, and no secret setting in
-any form, neither its value nor its encrypted form.
+The archive holds no password or password hash, no session or link token or the hash of one, no key of an
+authenticator app, no recovery code or the hash of one, and no secret setting in any form, neither its value nor its
+encrypted form.
 
 ## Record and versions
 

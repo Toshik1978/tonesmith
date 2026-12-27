@@ -6,6 +6,7 @@ import { useApi } from '../api/client'
 import { passwordHint } from '../api/passwordRules'
 import { fieldErrors } from '../api/problems'
 import type { components } from '../api/schema'
+import CodeStep from '../components/CodeStep.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
 import { focusAfterAction } from '../composables/focusAfterAction'
@@ -19,7 +20,9 @@ type LinkInfo = components['schemas']['LinkInfo']
 
 // The page is in one of these states: checking the token, the token's link is open, the link is gone (expired, used,
 // unknown or missing), the server could not check it (unchecked), or a user is signed in in this browser (occupied).
-type State = 'checking' | 'open' | 'gone' | 'unchecked' | 'occupied'
+// After a reset, an account with an authenticator app is asked for a code (code); when that sign-in is over (lapsed), the
+// link is used up, so the user signs in from the sign-in page.
+type State = 'checking' | 'open' | 'gone' | 'unchecked' | 'occupied' | 'code' | 'lapsed'
 
 const api = useApi()
 const route = useRoute()
@@ -140,6 +143,8 @@ const heading = computed(() => {
     gone: 'This link cannot be used',
     unchecked: 'This link could not be checked',
     occupied: 'Someone is already signed in',
+    code: 'Enter your code',
+    lapsed: 'Your password is set',
   }[state.value]
 })
 
@@ -162,7 +167,11 @@ async function submit() {
   )
   if (answer.response?.ok) {
     token = password.value = ''
-    await enter()
+    if (answer.data?.next === 'code') {
+      state.value = 'code'
+    } else {
+      await enter()
+    }
   } else {
     await showRefusal(answer)
   }
@@ -172,6 +181,11 @@ async function submit() {
     () => button.value,
     () => headingElement.value,
   )
+}
+
+async function codeExpired() {
+  state.value = 'lapsed'
+  await focusAfterAction(() => headingElement.value)
 }
 
 // showRefusal shows what the server refused, next to the field it is about when there is one.
@@ -216,6 +230,15 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
     <h2 id="link-heading" ref="headingElement" tabindex="-1" class="text-lg font-semibold">
       {{ heading }}
     </h2>
+
+    <!-- Hidden and not removed while the account cannot be loaded: the code was accepted and is not asked again. -->
+    <CodeStep
+      v-if="state === 'code'"
+      v-show="!accountNotLoaded"
+      note="Your new password is set."
+      @done="enter"
+      @expired="codeExpired"
+    />
 
     <LoadFailure
       v-if="accountNotLoaded"
@@ -318,7 +341,16 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
       @retry="checkAgain"
     />
 
-    <template v-else>
+    <template v-else-if="state === 'lapsed'">
+      <p role="alert" class="alert alert-warning">
+        The sign-in took too long or was ended. Sign in with the new password.
+      </p>
+      <RouterLink :to="{ name: 'sign-in' }" class="link inline-flex min-h-11 items-center"
+        >Go to sign in</RouterLink
+      >
+    </template>
+
+    <template v-else-if="state === 'occupied'">
       <p role="alert" class="alert alert-warning">
         This browser is signed in{{ session.user.value ? ` as ${session.user.value.email}` : '' }}.
         Sign out first, then open the link again.

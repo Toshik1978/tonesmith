@@ -12,10 +12,15 @@ import (
 )
 
 type Querier interface {
+	// ConfirmAuthenticator confirms the waiting setup of a user and returns how many rows changed: 0 without one. The
+	// caller checks the first code in the same transaction.
+	ConfirmAuthenticator(ctx context.Context, arg ConfirmAuthenticatorParams) (int64, error)
 	// CountJobs counts the unfinished and given-up jobs of the queue by kind and by the state the metrics report: a job
 	// that waits for a worker or for its time is queued, and one whose last attempt failed is failed, whether it will be
 	// tried again or not. Completed and cancelled jobs are finished and not counted.
 	CountJobs(ctx context.Context) ([]CountJobsRow, error)
+	// CountRecoveryCodesLeft returns how many recovery codes of a user are not used.
+	CountRecoveryCodesLeft(ctx context.Context, userID uuid.UUID) (int64, error)
 	// CountUsersByEmail tells whether an email has an account, ignoring case (the same rule as the unique index).
 	CountUsersByEmail(ctx context.Context, lower string) (int64, error)
 	// CreateOneTimeLink stores a link by the hash of its token, for an email address (setup, invite) or for a user (reset),
@@ -24,11 +29,18 @@ type Querier interface {
 	CreateOneTimeLink(ctx context.Context, arg CreateOneTimeLinkParams) error
 	// CreatePasswordCredential sets the password of a user who has none yet.
 	CreatePasswordCredential(ctx context.Context, arg CreatePasswordCredentialParams) error
+	// CreateRecoveryCodes stores the hashes of new recovery codes of a user.
+	CreateRecoveryCodes(ctx context.Context, arg CreateRecoveryCodesParams) error
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
+	// CreateStartedSignIn stores a sign-in that passed the password and waits for a code.
+	CreateStartedSignIn(ctx context.Context, arg CreateStartedSignInParams) error
 	// CreateUser adds an active user. The caller gives the email in the spelling that sign-in looks up.
 	CreateUser(ctx context.Context, arg CreateUserParams) error
 	// DeleteAuthThrottle forgets the failures and blocks of a bucket, as a successful sign-in does for the account.
 	DeleteAuthThrottle(ctx context.Context, bucket string) error
+	// DeleteAuthenticator removes the authenticator of a user, a waiting setup included, and returns whether it was
+	// confirmed; no row when there was none.
+	DeleteAuthenticator(ctx context.Context, userID uuid.UUID) (bool, error)
 	// DeleteEndedRecordedRefusals removes the marks of the refusals whose period has ended at the given time. It skips
 	// those that somebody else holds, instead of waiting for them or deadlocking over them.
 	DeleteEndedRecordedRefusals(ctx context.Context, now time.Time) (int64, error)
@@ -48,7 +60,7 @@ type Querier interface {
 	DeleteExpiredStartedSignIns(ctx context.Context, now time.Time) (int64, error)
 	// DeleteOneTimeLinksForEmail removes every setup link and invite for the address, whatever its state.
 	DeleteOneTimeLinksForEmail(ctx context.Context, email string) error
-	// DeleteOtherSessionsForUser ends every session of a user but the one given.
+	// DeleteOtherSessionsForUser ends every session of a user but the one given, and the sign-ins that wait for a code.
 	DeleteOtherSessionsForUser(ctx context.Context, arg DeleteOtherSessionsForUserParams) error
 	// DeleteQuietAuthThrottles removes the buckets that no longer count: those whose window started, and whose last block
 	// (if any) ended, at or before window_cutoff (now minus the window length). A row inside a block, or within a window
@@ -56,16 +68,23 @@ type Querier interface {
 	DeleteQuietAuthThrottles(ctx context.Context, windowCutoff time.Time) (int64, error)
 	// DeleteRecordedRefusal forgets that a refusal of the subject is on record.
 	DeleteRecordedRefusal(ctx context.Context, subject string) error
+	// DeleteRecoveryCodes removes all recovery codes of a user, used or not.
+	DeleteRecoveryCodes(ctx context.Context, userID uuid.UUID) error
 	// DeleteSecurityEventsBefore removes the events that occurred before the cutoff (now minus the retention), which the
 	// occurred_at index serves. An event exactly at the cutoff stays.
 	DeleteSecurityEventsBefore(ctx context.Context, cutoff time.Time) (int64, error)
 	// DeleteSession ends one session of the given user, and only theirs; it returns how many rows were deleted.
 	DeleteSession(ctx context.Context, arg DeleteSessionParams) (int64, error)
-	// DeleteSessionsForUser ends every session of a user.
+	// DeleteSessionsForUser ends every session of a user and the sign-ins that wait for a code.
 	DeleteSessionsForUser(ctx context.Context, userID uuid.UUID) error
 	// DeleteSetting removes the stored setting of a scope, owner and key, so its default applies again; it reports
 	// whether there was one.
 	DeleteSetting(ctx context.Context, arg DeleteSettingParams) (int64, error)
+	// DeleteStartedSignIn ends a sign-in in progress that is not past its expiry at the given time and returns how many
+	// rows it deleted, so of two requests that finish it one wins.
+	DeleteStartedSignIn(ctx context.Context, arg DeleteStartedSignInParams) (int64, error)
+	// DeleteStartedSignInsForUser ends the sign-ins of a user that wait for a code, and leaves their sessions.
+	DeleteStartedSignInsForUser(ctx context.Context, userID uuid.UUID) error
 	// DeleteUser deletes a user and, through the cascading references, everything they own and the links they issued.
 	// Security events stay and name the user by ID.
 	DeleteUser(ctx context.Context, id uuid.UUID) error
@@ -75,6 +94,8 @@ type Querier interface {
 	// GetAuthThrottles returns the rows of the given buckets that exist, locked against concurrent changes until the
 	// transaction ends.
 	GetAuthThrottles(ctx context.Context, buckets []string) ([]AuthThrottle, error)
+	// GetAuthenticatorConfirmedAt returns when a user confirmed their authenticator; no row without a confirmed one.
+	GetAuthenticatorConfirmedAt(ctx context.Context, userID uuid.UUID) (time.Time, error)
 	// GetOneTimeLinkByTokenHash returns the link whatever its state; the caller judges it against its clock.
 	GetOneTimeLinkByTokenHash(ctx context.Context, tokenHash []byte) (OneTimeLink, error)
 	// GetPasswordChangeAccount returns what a check of a signed-in user's password needs: the email, whose sign-in throttle
@@ -90,6 +111,10 @@ type Querier interface {
 	GetSessionAndUserStatusByTokenHash(ctx context.Context, tokenHash []byte) (GetSessionAndUserStatusByTokenHashRow, error)
 	// GetSetting returns the stored setting of a scope, owner and key.
 	GetSetting(ctx context.Context, arg GetSettingParams) (Setting, error)
+	// GetStartedSignIn returns the sign-in in progress with the given token, with the email of its user, whose sign-in
+	// throttle a wrong code counts against. It returns no row for one that has expired at the given time or whose user is
+	// not active.
+	GetStartedSignIn(ctx context.Context, arg GetStartedSignInParams) (GetStartedSignInRow, error)
 	// GetUserByEmail returns the account of an email, disabled or not, ignoring case.
 	GetUserByEmail(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
@@ -98,6 +123,8 @@ type Querier interface {
 	InsertKeyCheck(ctx context.Context, arg InsertKeyCheckParams) error
 	// InsertSecurityEvent appends one security event. Rows are never updated, but for their address.
 	InsertSecurityEvent(ctx context.Context, arg InsertSecurityEventParams) error
+	// IsAuthenticatorConfirmed returns whether a user has a confirmed authenticator.
+	IsAuthenticatorConfirmed(ctx context.Context, userID uuid.UUID) (bool, error)
 	// ListKeyChecks returns every stored key check, in key ID order.
 	ListKeyChecks(ctx context.Context) ([]KeyCheck, error)
 	// ListOpenInvites returns the invites that are open at the given time, oldest first.
@@ -114,9 +141,10 @@ type Querier interface {
 	// instance setting: the expression the identity index settings_identity_key is built on (00003_accounts.sql), so
 	// every lookup by identity uses that index.
 	ListSettings(ctx context.Context, arg ListSettingsParams) ([]Setting, error)
-	// ListUsers returns every user, disabled ones included, oldest first, each with the end of their reset link that is
-	// open at the given time (not used, not revoked, not expired), if any. A unique index keeps at most one unused reset
-	// link per user, so no user is returned twice.
+	// ListUsers returns every user, disabled ones included, oldest first, each with whether they have a confirmed
+	// authenticator and the end of their reset link that is open at the given time (not used, not revoked, not expired), if
+	// any. A unique index keeps at most one unused reset link per user, and a user has one authenticator at most, so no
+	// user is returned twice.
 	ListUsers(ctx context.Context, now time.Time) ([]ListUsersRow, error)
 	// ListValidSessionsForUser returns the sessions of a user that are before both expiry times at the given time, most
 	// recently used first.
@@ -205,6 +233,9 @@ type Querier interface {
 	// SetUserStatus enables or disables a user. The caller has locked the user's row and ends what a disabled user may not
 	// keep.
 	SetUserStatus(ctx context.Context, arg SetUserStatusParams) error
+	// StartAuthenticator starts the setup of a user's authenticator, or starts a waiting one again, and returns how many
+	// rows it stored: 0 while the user has a confirmed one, which stays as it is.
+	StartAuthenticator(ctx context.Context, arg StartAuthenticatorParams) (int64, error)
 	// TouchSession records a use of the session: last use, the idle expiry that follows it, and the client address.
 	// The absolute expiry never moves. It changes only a session of the given user that has not passed its idle expiry, which
 	// never lies beyond the absolute one, and returns how many rows changed: 0 when the session is gone.
@@ -223,6 +254,12 @@ type Querier interface {
 	// UpsertSetting stores a setting, replacing the stored one of the same identity. Exactly one of value and ciphertext
 	// is given; the conflict target repeats the expression of the identity index verbatim, as PostgreSQL requires.
 	UpsertSetting(ctx context.Context, arg UpsertSettingParams) (Setting, error)
+	// UseAuthenticatorStep records the time step of a correct code of a user's confirmed authenticator and returns how many
+	// rows changed: 0 when a code of this or a later step was accepted before, so of two requests with one code one wins.
+	UseAuthenticatorStep(ctx context.Context, arg UseAuthenticatorStepParams) (int64, error)
+	// UseRecoveryCode marks a recovery code of a user as used and returns how many rows changed: 0 for an unknown or used
+	// code, so of two requests with one code one wins.
+	UseRecoveryCode(ctx context.Context, arg UseRecoveryCodeParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

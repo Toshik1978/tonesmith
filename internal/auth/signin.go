@@ -66,6 +66,8 @@ const (
 	reasonWrongPassword   failureReason = "wrong_password"
 	reasonAccountDisabled failureReason = "account_disabled"
 	reasonThrottled       failureReason = "throttled"
+	// reasonWrongCode is a wrong code or recovery code after the right password.
+	reasonWrongCode failureReason = "wrong_code"
 	// reasonWrongCurrentPassword is a signed-in user's wrong password, which [Account] checks.
 	reasonWrongCurrentPassword failureReason = "wrong_current_password"
 )
@@ -80,6 +82,8 @@ type PasswordSignInConfig struct {
 	Throttle *Throttle
 	// Sessions creates the session of a successful sign-in.
 	Sessions *Sessions
+	// Authenticators checks the codes of the accounts that have an authenticator app.
+	Authenticators *Authenticators
 	// Clock times the sign-in.
 	Clock clock.Clock
 }
@@ -89,12 +93,15 @@ type PasswordSignInConfig struct {
 // reveals whether an email has an account. Attempts are refused unchecked while the account or the source is
 // throttled; every other attempt counts against both before its password is checked, so concurrent attempts cannot
 // outrun the count. A success clears the account's count and takes its attempt back from the source's, whose earlier
-// failures stay, so one valid account does not let a source go on guessing others. It is safe for concurrent use.
+// failures stay, so one valid account does not let a source go on guessing others. For an account with an authenticator
+// app the right password only starts the sign-in, and [PasswordSignIn.FinishWithCode] finishes it; only that is a
+// success. It is safe for concurrent use.
 type PasswordSignIn struct {
 	db        *store.DB
 	hasher    *Hasher
 	throttle  *Throttle
 	sessions  *Sessions
+	codes     *Authenticators
 	clock     clock.Clock
 	dummyHash string
 }
@@ -109,10 +116,13 @@ type SignInInput struct {
 	Client ClientInfo
 }
 
-// SignInResult is the session that a successful sign-in made.
+// SignInResult is what a right password led to: a session, or a sign-in that waits for a code.
 type SignInResult struct {
-	// UserID is the user signed in.
+	// UserID is the user signed in, or signing in.
 	UserID uuid.UUID
+	// Started is the sign-in that waits for a code; nil when the user is signed in. While it is set there is no
+	// session: Session and Token are empty.
+	Started *StartedSignIn
 	// Session is the new session.
 	Session Session
 	// Token names Session; it goes into the session cookie and must never be logged or stored.
@@ -151,6 +161,7 @@ func NewPasswordSignIn(ctx context.Context, cfg PasswordSignInConfig) (*Password
 		hasher:    cfg.Hasher,
 		throttle:  cfg.Throttle,
 		sessions:  cfg.Sessions,
+		codes:     cfg.Authenticators,
 		clock:     cfg.Clock,
 		dummyHash: dummyHash,
 	}, nil
@@ -166,6 +177,10 @@ var ErrAttemptStillCounted = errors.New("auth: the sign-in attempt stays counted
 // the source's, creates the session and records sign_in_succeeded, all in one transaction. A password that was replaced
 // or removed while it was checked is a wrong one. Once the password is found right, that transaction no longer ends
 // with ctx.
+//
+// An account with an authenticator app gets no session but [SignInResult.Started]. Nobody is signed in yet, so no time
+// of a sign-in and no event is stored, and the attempt is taken back: it is no failure, and the failures counted before
+// it stay.
 //
 // It returns a [*ThrottledError] while the account or the source is blocked, and exactly [ErrInvalidCredentials] for
 // every other failure; both record sign_in_failed, a block only once. Input that no account can have (an email over
@@ -402,11 +417,11 @@ func recordFailure(
 	return nil
 }
 
-// succeed signs in the account of attempt, whose password input carries and was verified. The password is rehashed
-// first when its stored hash was made with other parameters; then one transaction does the rest. It changes nothing
-// and returns errAccountNotActive when the account was disabled or deleted after the check, or a
-// [*passwordChangedError] when its password was. An error that matches errCommit leaves open whether the transaction
-// took effect.
+// succeed signs in the account of attempt, whose password input carries and was verified, or starts the step of the
+// code when the account has an authenticator app. The password is rehashed first when its stored hash was made with
+// other parameters; then one transaction does the rest. It changes nothing and returns errAccountNotActive when the
+// account was disabled or deleted after the check, or a [*passwordChangedError] when its password was. An error that
+// matches errCommit leaves open whether the transaction took effect.
 func (s *PasswordSignIn) succeed(
 	ctx context.Context,
 	attempt signInAttempt,
@@ -432,15 +447,28 @@ func (s *PasswordSignIn) succeed(
 		committing = false
 		result = SignInResult{UserID: attempt.account.userID}
 
-		var txErr error
-
-		result.Session, result.Token, txErr = s.storeSignIn(ctx, tx, attempt, input.Client, rehashed)
+		txErr := s.confirmPasswordIn(ctx, tx, attempt.account, rehashed)
 		if txErr != nil {
 			return txErr
 		}
 
-		// Last, so that the locks of the buckets, which every attempt on them waits for, are held briefly.
-		txErr = s.throttle.RecordSuccessIn(ctx, tx, reservation)
+		// The buckets are settled last, so that their locks, which every attempt on them waits for, are held briefly.
+		started, needed, txErr := s.sessions.StartCodeStepIn(ctx, tx, attempt.account.userID)
+		switch {
+		case txErr != nil:
+			return txErr
+		case needed:
+			result.Started = &started
+			txErr = s.throttle.TakeBackIn(ctx, tx, reservation)
+		default:
+			result.Session, result.Token, txErr = s.createSession(ctx, tx, attempt.account.userID, input.Client, "")
+			if txErr != nil {
+				return txErr
+			}
+
+			txErr = s.throttle.RecordSuccessIn(ctx, tx, reservation)
+		}
+
 		committing = txErr == nil
 
 		return txErr
@@ -456,18 +484,41 @@ func (s *PasswordSignIn) succeed(
 	}
 }
 
-// storeSignIn writes in tx what a sign-in stores, apart from settling its attempt, and returns the new session with its
-// token.
-func (s *PasswordSignIn) storeSignIn(
+// confirmPasswordIn locks account in tx and returns errAccountNotActive unless it is still active, or a
+// [*passwordChangedError] unless its password is still the one that was verified. It stores rehashed, unless empty, in
+// place of that hash.
+func (s *PasswordSignIn) confirmPasswordIn(
 	ctx context.Context,
 	tx store.Tx,
-	attempt signInAttempt,
-	client ClientInfo,
+	account signInAccount,
 	rehashed string,
-) (Session, string, error) {
-	userID := attempt.account.userID
-
+) error {
 	// The user's row is locked first, before their credentials and sessions.
+	status, err := lockUser(ctx, tx, account.userID)
+	if errors.Is(err, ErrNoSession) || (err == nil && status != userStatusActive) {
+		return errAccountNotActive
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if changed := requireHash(ctx, tx, account.userID, account.hash); changed != nil {
+		return changed
+	}
+
+	return s.storeRehashed(ctx, tx, account, rehashed)
+}
+
+// createSession signs userID in, in tx, which has locked their row: it records the time of the sign-in, creates the
+// session and records sign_in_succeeded, with second as the step that followed the password, or "" for none.
+func (s *PasswordSignIn) createSession(
+	ctx context.Context,
+	tx store.Tx,
+	userID uuid.UUID,
+	client ClientInfo,
+	second string,
+) (Session, string, error) {
 	rows, err := dbq.New(tx).SetUserLastSignIn(ctx, dbq.SetUserLastSignInParams{
 		ID: userID, LastSignInAt: s.clock.Now(),
 	})
@@ -479,24 +530,18 @@ func (s *PasswordSignIn) storeSignIn(
 		return Session{}, "", errAccountNotActive
 	}
 
-	err = requireHash(ctx, tx, userID, attempt.account.hash)
-	if err != nil {
-		return Session{}, "", err
-	}
-
-	err = s.storeRehashed(ctx, tx, attempt.account, rehashed)
-	if err != nil {
-		return Session{}, "", err
-	}
-
 	session, token, err := s.sessions.CreateIn(ctx, tx, userID, client)
 	if err != nil {
 		return Session{}, "", err
 	}
 
+	detail := map[string]string{"method": passwordMethod}
+	if second != "" {
+		detail["second"] = second
+	}
+
 	err = securitylog.NewRecorder(tx, s.clock).Record(ctx, securitylog.Event{
-		Kind: securitylog.SignInSucceeded, ActorUserID: userID, TargetUserID: userID,
-		IP: attempt.ip, Detail: map[string]string{"method": passwordMethod},
+		Kind: securitylog.SignInSucceeded, ActorUserID: userID, TargetUserID: userID, IP: client.IP, Detail: detail,
 	})
 	if err != nil {
 		return Session{}, "", fmt.Errorf("recording the sign-in: %w", err)

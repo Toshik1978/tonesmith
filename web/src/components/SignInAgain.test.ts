@@ -227,3 +227,13 @@ describe('signing in again', () => {
     expect(session.user.value?.id).toBe('0b0e5f0e-3d5c-4a55-9d0e-6f1d4c1b2a10')
   })
 })
+
+describe('the answer to an old sign-in of an account with an authenticator app', () => {
+  it('says beforehand that signing in again takes a code too', async () => {
+    const { wrapper } = await opened({ has_authenticator: true })
+
+    expect(message(wrapper)).toContain(
+      'Sign in again with your password and a code of your authenticator app or a recovery code',
+    )
+  })
+})

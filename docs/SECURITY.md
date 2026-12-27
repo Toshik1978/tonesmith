@@ -24,6 +24,10 @@ copy of the database. This document describes each protection when it exists.
 - A failed sign-in does not tell whether the address has an account. After 5 failures for one address, or 50 from one
   client address, within 15 minutes, further attempts are refused unchecked for a while
   ([Trusted proxies](CONFIGURATION.md#trusted-proxies) says what the second limit needs).
+- A user can protect the password with an authenticator app ([Authentication](AUTHENTICATION.md#authenticator-app)).
+  The password then gives no session by itself, only a sign-in that waits 10 minutes for a code, and a wrong code counts
+  like a wrong password. The key of the app is stored encrypted with `ENCRYPTION_KEYS`; of the ten recovery codes, each
+  usable once, the database keeps only the SHA-256.
 - A session is a random token in a cookie that scripts cannot read. The database keeps only its SHA-256. It ends after
   the idle or the absolute timeout, at sign-out and when the account is disabled.
 - A setup link works once, for 24 hours, an invite once, for `INVITE_TTL`, a password-reset link once, for

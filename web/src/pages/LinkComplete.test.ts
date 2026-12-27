@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createWebHistory } from 'vue-router'
 
 import { apiKey } from '../api/client'
+import CodeStep from '../components/CodeStep.vue'
 import { createSession, sessionKey } from '../composables/useSession'
 import { createAppRouter } from '../router'
 import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiStub'
@@ -20,6 +21,8 @@ interface Options {
   signedIn?: boolean
   // me answers who is signed in once the link is completed.
   me?: () => Response
+  // code answers the code that an account with an authenticator app is asked for.
+  code?: () => Response
 }
 
 const openLink = () =>
@@ -54,6 +57,12 @@ async function opened(options: Options = {}) {
 
         return new Response(null, { status: 204 })
       }),
+    'POST /api/v1/auth/sign-in/code': () => {
+      const response = options.code!()
+      signedIn = response.ok
+
+      return response
+    },
   })
   const session = createSession(client)
   window.history.replaceState(null, '', `/link#${options.fragment ?? token}`)
@@ -400,5 +409,113 @@ describe('the page of a one-time link', () => {
     const field = wrapper.get('input[name="password"]')
     expect(describedBy(wrapper, 'password')[0]).toBe(detail)
     expect(document.activeElement).toBe(field.element)
+  })
+})
+
+describe('a reset link for an account with an authenticator app', () => {
+  const reset = () =>
+    Response.json({
+      id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
+      purpose: 'reset',
+      email: 'admin@example.com',
+      expires_at: '2026-12-10T00:00:00Z',
+    })
+
+  // toCode opens the link and sets the new password, after which the code is asked for.
+  async function toCode(code: () => Response) {
+    const page = await opened({
+      inspect: reset,
+      complete: () => Response.json({ next: 'code' }),
+      code,
+    })
+    await page.wrapper.get('input[name="password"]').setValue(password)
+    await page.wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    return page
+  }
+
+  async function giveCode(page: Opened) {
+    await page.wrapper.get('input[name="code"]').setValue('123456')
+    await page.wrapper.get('form').trigger('submit')
+    await flushPromises()
+  }
+
+  it('asks for the code, with the password gone, and signs in with it', async () => {
+    const page = await toCode(() =>
+      Response.json({ recovery_code_used: false, recovery_codes_left: 8 }),
+    )
+
+    expect(page.wrapper.get('h2').text()).toBe('Enter your code')
+    expect(page.wrapper.text()).toContain('Your new password is set.')
+    expect(page.wrapper.find('input[type="password"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(page.wrapper.get('input[name="code"]').element)
+
+    await giveCode(page)
+
+    expect(page.session.isSignedIn.value).toBe(true)
+    expect(page.router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  it('leads to the sign-in page when the step has expired, as the link is used up', async () => {
+    const page = await toCode(() => problem(401, 'sign_in_expired', 'The sign-in is over.'))
+
+    await giveCode(page)
+
+    expect(page.wrapper.get('h2').text()).toBe('Your password is set')
+    expect(page.wrapper.get('[role="alert"]').text()).toContain('Sign in with the new password')
+    expect(page.wrapper.find('input').exists()).toBe(false)
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+    expect(page.wrapper.get('a').attributes('href')).toBe('/sign-in')
+  })
+
+  it('is signed in before Continue after a recovery code, so leaving opens the app', async () => {
+    const page = await toCode(() =>
+      Response.json({ recovery_code_used: true, recovery_codes_left: 7 }),
+    )
+
+    await giveCode(page)
+
+    expect(page.wrapper.text()).toContain('7 recovery codes left')
+    expect(page.session.isSignedIn.value).toBe(true)
+    await page.router.push('/')
+    expect(page.router.currentRoute.value.name).toBe('home')
+  })
+
+  it.each([
+    ['on Continue', false],
+    ['as the code is accepted and on Continue', true],
+  ])('does not take a failed read of the account %s for a sign-out', async (_, atOnce) => {
+    let broken = atOnce
+    const page = await opened({
+      inspect: reset,
+      complete: () => Response.json({ next: 'code' }),
+      code: () => Response.json({ recovery_code_used: true, recovery_codes_left: 7 }),
+      me: () => (broken ? problem(500, 'internal_error') : meResponse()),
+    })
+    await page.wrapper.get('input[name="password"]').setValue(password)
+    await page.wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await giveCode(page)
+    expect(page.wrapper.text()).toContain('7 recovery codes left')
+
+    broken = true
+    const press = async (name: string) => {
+      await page.wrapper
+        .findAll('button')
+        .find((button) => button.text() === name)!
+        .trigger('click')
+      await flushPromises()
+    }
+    await press('Continue')
+
+    expect(page.wrapper.text()).toContain('your account could not be loaded')
+    expect(page.wrapper.text()).not.toContain('took too long or was ended')
+    // The step is hidden and kept: nothing took it for the end of the sign-in.
+    expect(page.wrapper.findComponent(CodeStep).exists()).toBe(true)
+    expect(page.wrapper.get('h2').text()).toBe('Your password is set')
+    broken = false
+    await press('Try again')
+    expect(page.router.currentRoute.value.name).toBe('home')
   })
 })

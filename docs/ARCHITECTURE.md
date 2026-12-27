@@ -128,7 +128,7 @@ server who that is (`GET /api/v1/me`), sends a signed-out visitor to sign in and
 if it is a page of the app. A request that changes something, and the download of the user's data, names the user the
 page was loaded for. When the server answers that another one is signed in by then, the page is reloaded and says so.
 When it answers that the session has ended, the page says so and leads to the sign-in page. The menu in the top bar
-shows whose account is signed in and signs out. It leads to the settings, where everybody has the page of their account;
+shows whose account is signed in and signs out. It leads to the settings, where everybody has the pages of their account;
 the pages of administration the app opens to administrators only.
 
 The token of a link is in the fragment of its address, which a browser sends to no server. The page takes it out of the
@@ -166,10 +166,10 @@ another name for an icon.
 
 | Path | What it holds |
 |---|---|
-| `cmd/tonesmith` | The command line: `serve`, `migrate`, `healthcheck`, `version`, `admin setup-link` and `admin reset-link`. |
-| `internal/accounts` | The accounts, who is an administrator, and the one-time links that create or recover them: the setup link of an administrator, invites, and reset links; what users change about their account: its name, and its deletion. |
+| `cmd/tonesmith` | The command line: `serve`, `migrate`, `healthcheck`, `version`, `admin setup-link`, `admin reset-link` and `admin remove-authenticator`. |
+| `internal/accounts` | The accounts, who is an administrator, and the one-time links that create or recover them: the setup link of an administrator, invites, and reset links; what administrators do to accounts, the removal of a lost authenticator app among them; what users change about their account: its name, and its deletion. |
 | `internal/app` | The wiring: starts and stops the parts of the service. |
-| `internal/auth` | The rules for new passwords; the hashing and checking of passwords, only so many at once; server-side sessions, their cookie and signing out; the throttling of failed sign-ins; signing in with a password; what users do to their own account: changing the password, listing and ending their sessions, and confirming who they are before a sensitive action. |
+| `internal/auth` | The rules for new passwords; the hashing and checking of passwords, only so many at once; server-side sessions, their cookie and signing out; the throttling of failed sign-ins; signing in with a password; what users do to their own account: changing the password, listing and ending their sessions, and confirming who they are before a sensitive action; authenticator apps, their codes and recovery codes; the step of the code that follows a right password or a reset link of an account with such an app. |
 | `internal/buildinfo` | The version, commit and time of the build. |
 | `internal/clock` | Time and randomness, with fakes for the tests. |
 | `internal/config` | The settings from the environment. |

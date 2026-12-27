@@ -13,6 +13,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/config"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/store"
 )
 
@@ -39,7 +40,7 @@ func newAdminCommand(cfg *config.Config) *cobra.Command {
 		},
 	}
 
-	admin.AddCommand(newSetupLinkCommand(cfg), newResetLinkCommand(cfg))
+	admin.AddCommand(newSetupLinkCommand(cfg), newResetLinkCommand(cfg), newRemoveAuthenticatorCommand(cfg))
 
 	return admin
 }
@@ -105,15 +106,23 @@ type linkOperation struct {
 // newLinkCommand returns the operation that issues a link for the address named by --email and prints its URL, and
 // nothing else, to stdout. The URL carries the one-time token, so it is never logged: the logger writes to stderr and
 // no log record mentions the URL.
+func newLinkCommand(cfg *config.Config, operation linkOperation) *cobra.Command {
+	return newEmailCommand(operation.use, operation.short, operation.emailHelp,
+		func(cmd *cobra.Command, email string) error {
+			return printNewLink(cmd, cfg, operation, email)
+		})
+}
+
+// newEmailCommand returns the operation name, which acts on the address named by the required flag --email.
 //
 // The database schema must already be current (the service applies migrations on start, or `tonesmith migrate`
-// does); the command does not migrate implicitly.
-func newLinkCommand(cfg *config.Config, operation linkOperation) *cobra.Command {
+// does); no operation migrates implicitly.
+func newEmailCommand(name, short, emailHelp string, run func(cmd *cobra.Command, email string) error) *cobra.Command {
 	var email string
 
 	cmd := &cobra.Command{
-		Use:   operation.use + " --email <email>",
-		Short: operation.short,
+		Use:   name + " --email <email>",
+		Short: short,
 		// The email is checked with the arguments, before the root loads the settings, so that a command line
 		// without it is a usage error whatever the settings are.
 		Args: cobra.MatchAll(cobra.NoArgs, func(*cobra.Command, []string) error {
@@ -125,11 +134,11 @@ func newLinkCommand(cfg *config.Config, operation linkOperation) *cobra.Command 
 		}),
 		Annotations: map[string]string{needsSettings: ""},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return printNewLink(cmd, cfg, operation, email)
+			return run(cmd, email)
 		},
 	}
 
-	cmd.Flags().StringVar(&email, "email", "", operation.emailHelp)
+	cmd.Flags().StringVar(&email, "email", "", emailHelp)
 
 	return cmd
 }
@@ -156,7 +165,7 @@ func printNewLink(cmd *cobra.Command, cfg *config.Config, operation linkOperatio
 
 	link, url, err := operation.issue(ctx, db, links, email)
 	if err != nil {
-		return linkFailure(err)
+		return accountFailure(err)
 	}
 
 	// The record names the link by its ID and expiry, never by its URL or token.
@@ -167,8 +176,8 @@ func printNewLink(cmd *cobra.Command, cfg *config.Config, operation linkOperatio
 	return nil
 }
 
-// linkFailure turns the error of issuing a link into the failure that the command exits with.
-func linkFailure(err error) error {
+// accountFailure turns the error of an operation on an account into the failure that the command exits with.
+func accountFailure(err error) error {
 	switch {
 	case errors.Is(err, accounts.ErrNotAdministrator):
 		return usageFailure(errors.New("email is not a configured administrator"))
@@ -181,4 +190,63 @@ func linkFailure(err error) error {
 	default:
 		return runtimeFailure(err)
 	}
+}
+
+// newRemoveAuthenticatorCommand returns the remove-authenticator operation, the way back in for a user who lost their
+// authenticator app and recovery codes when no administrator can remove it for them. It removes the app of the account
+// named by --email, ends its sessions and records authenticator_removed with no actor, and prints one line that says
+// what it did. Exit codes: 0 when the account has no app afterwards, whether or not it had one, 2 for a usage or
+// configuration error, 1 for any other failure, including an email without an account.
+func newRemoveAuthenticatorCommand(cfg *config.Config) *cobra.Command {
+	return newEmailCommand("remove-authenticator", "Remove the authenticator app of an account",
+		"email address of the account (required)",
+		func(cmd *cobra.Command, email string) error { return removeAuthenticator(cmd, cfg, email) })
+}
+
+// removeAuthenticator connects to the database, removes the authenticator app and says what it did.
+func removeAuthenticator(cmd *cobra.Command, cfg *config.Config, email string) error {
+	ctx := cmd.Context()
+
+	pool, err := store.Open(ctx, cfg.DatabaseURL.Reveal(), cfg.DBMaxConns)
+	if err != nil {
+		return runtimeFailure(err)
+	}
+	defer pool.Close()
+
+	db := store.NewDB(pool)
+
+	user, err := accounts.NewUsers(db, clock.RealClock{}).ByEmail(ctx, email)
+	if err != nil {
+		return accountFailure(err)
+	}
+
+	// A removal reads no key, so the settings get none to decrypt with.
+	authenticators := auth.NewAuthenticators(auth.AuthenticatorsConfig{
+		DB: db,
+		Settings: settings.NewService(settings.Config{
+			DB: db, Registry: settings.Default(), Clock: clock.RealClock{},
+		}),
+		Clock: clock.RealClock{},
+	})
+	admin := accounts.NewUserAdmin(accounts.UserAdminConfig{
+		DB: db, Authenticators: authenticators, Clock: clock.RealClock{},
+	})
+
+	// The operator is no user: no actor, and no client that the command acts from.
+	removed, err := admin.RemoveAuthenticator(ctx, uuid.Nil(), user.ID, auth.ClientInfo{})
+	if err != nil {
+		return accountFailure(err)
+	}
+
+	if !removed {
+		fmt.Fprintln(cmd.OutOrStdout(), "the account has no authenticator app")
+
+		return nil
+	}
+
+	logger := observability.NewLogger(cmd.ErrOrStderr(), cfg.LogLevel, observability.WithCorrelation)
+	logger.InfoContext(ctx, "authenticator app removed", "user_id", user.ID.String())
+	fmt.Fprintln(cmd.OutOrStdout(), "authenticator app removed")
+
+	return nil
 }

@@ -40,6 +40,24 @@ func TestSessionCookieName(t *testing.T) {
 	}
 }
 
+// The sign-in that waits for a code has a cookie of its own, which is never read as a session.
+func TestStartedSignInCookie(t *testing.T) {
+	t.Parallel()
+
+	if got := auth.NewStartedSignInCookie(false).Name(); got != "__Host-tonesmith_sign_in" {
+		t.Errorf("production cookie name = %q, want __Host-tonesmith_sign_in", got)
+	}
+
+	got := setCookieHeader(t, func(w http.ResponseWriter) {
+		auth.NewStartedSignInCookie(true).Set(w, cookieToken, cookieExpiry())
+	})
+	want := "tonesmith_sign_in=" + cookieToken + "; Path=/; Expires=Fri, 08 Jan 2027 10:00:00 GMT; HttpOnly; SameSite=Lax"
+
+	if got != want {
+		t.Errorf("Set-Cookie = %q, want %q", got, want)
+	}
+}
+
 func TestSessionCookieSet(t *testing.T) {
 	t.Parallel()
 

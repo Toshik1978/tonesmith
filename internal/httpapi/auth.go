@@ -15,12 +15,13 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/observability"
 )
 
-// SignIn signs a user in with their email and password and sets the new session's cookie. An unknown email, a wrong
-// password and a disabled account all get the same invalid_credentials problem, and an account or source that failed
-// too often gets the throttled problem until its block ends. A request that breaks the contract, such as one without an
-// email or with a password over 256 characters, is refused by the request validation before it gets here, so it never
-// counts as an attempt. Every attempt that reaches the service is counted in auth_sign_in_total by outcome. The
-// password and the session token are never logged.
+// SignIn signs a user in with their email and password and sets the new session's cookie. An account with an
+// authenticator app gets no session: the answer says that a code is needed, and its cookie names the sign-in that waits
+// for one. An unknown email, a wrong password and a disabled account all get the same invalid_credentials problem, and
+// an account or source that failed too often gets the throttled problem until its block ends. A request that breaks the
+// contract, such as one without an email or with a password over 256 characters, is refused by the request validation
+// before it gets here, so it never counts as an attempt. Every attempt that reaches the service is counted in
+// auth_sign_in_total by outcome. The password and the tokens are never logged.
 //
 // It does not look at a session the request may carry: a signed-in browser gets the new one in its place.
 func (s *signInAPI) SignIn(ctx context.Context, request gen.SignInRequestObject) (gen.SignInResponseObject, error) {
@@ -31,9 +32,109 @@ func (s *signInAPI) SignIn(ctx context.Context, request gen.SignInRequestObject)
 		return s.signInRefusal(ctx, err)
 	}
 
+	if result.Started != nil {
+		s.signIns.Count(observability.SignInMethodPassword, observability.SignInCodeRequired)
+
+		return codeNeeded{cookie: s.startedCookie, started: *result.Started}, nil
+	}
+
 	s.signIns.Count(observability.SignInMethodPassword, observability.SignInSucceeded)
 
 	return signedIn{cookie: s.cookie, token: result.Token, expiresAt: result.Session.AbsoluteExpiresAt}, nil
+}
+
+// FinishSignInWithCode finishes the sign-in that the cookie of the started sign-in names, with a code of the
+// authenticator app or a recovery code: it sets the session cookie and removes the other one. A wrong code is a 401
+// invalid_code problem, after which the sign-in goes on waiting, as it does while the account or the source is
+// throttled. Without a sign-in that waits, whatever the reason, the answer is a 401 sign_in_expired problem, which
+// removes the cookie. Every attempt is counted in auth_sign_in_total with the method code, one without a waiting
+// sign-in as refused. The code and the tokens are never logged.
+func (s *signInAPI) FinishSignInWithCode(
+	ctx context.Context,
+	request gen.FinishSignInWithCodeRequestObject,
+) (gen.FinishSignInWithCodeResponseObject, error) {
+	result, err := s.signIn.FinishWithCode(ctx, auth.CodeSignInInput{
+		Token: startedTokenFrom(ctx), Code: request.Body.Code, Client: clientFrom(ctx),
+	})
+	if err != nil {
+		return s.codeRefusal(ctx, err)
+	}
+
+	s.signIns.Count(observability.SignInMethodCode, observability.SignInSucceeded)
+
+	return codeAccepted{
+		cookie: s.cookie, startedCookie: s.startedCookie, token: result.Token,
+		expiresAt: result.Session.AbsoluteExpiresAt,
+		answer: gen.FinishSignInWithCode200JSONResponse{
+			RecoveryCodeUsed: result.RecoveryCodeUsed, RecoveryCodesLeft: result.RecoveryCodesLeft,
+		},
+	}, nil
+}
+
+// codeRefusal counts a sign-in with a code that failed and turns its error into the problem the contract names for it,
+// passing any other error on.
+func (s *signInAPI) codeRefusal(ctx context.Context, err error) (gen.FinishSignInWithCodeResponseObject, error) {
+	if errors.Is(err, auth.ErrWrongCode) {
+		s.signIns.Count(observability.SignInMethodCode, observability.SignInInvalidCredentials)
+
+		return gen.FinishSignInWithCode401ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: gen.ProblemApplicationProblemPlusJSONResponse(
+				newProblem(ctx, http.StatusUnauthorized, codeInvalidCode, wrongCodeDetail),
+			),
+		}, nil
+	}
+
+	if errors.Is(err, auth.ErrSignInExpired) {
+		s.signIns.Count(observability.SignInMethodCode, observability.SignInRefused)
+
+		return expiredStep{
+			cookie: s.startedCookie,
+			problem: newProblem(ctx, http.StatusUnauthorized, codeSignInExpired,
+				"The sign-in is over. Enter the password again."),
+		}, nil
+	}
+
+	if throttled, ok := errors.AsType[*auth.ThrottledError](err); ok {
+		s.signIns.Count(observability.SignInMethodCode, observability.SignInThrottled)
+
+		return newThrottledAnswer(ctx, s.clock, throttled, "Too many failed sign-ins. Try again later."), nil
+	}
+
+	s.signIns.Count(observability.SignInMethodCode, observability.SignInFailed)
+
+	return nil, fmt.Errorf("signing in with a code: %w", err)
+}
+
+// startedTokenKey is the context key of the token in the cookie of a started sign-in.
+type startedTokenKey struct{}
+
+// startedTokenFrom returns the token that the request of ctx carries in the cookie of a started sign-in, or "" when it
+// carries none.
+func startedTokenFrom(ctx context.Context) string {
+	token, ok := ctx.Value(startedTokenKey{}).(string)
+	if !ok {
+		return ""
+	}
+
+	return token
+}
+
+// startedSignInToken is the [gen.StrictMiddlewareFunc] that hands the token in cookie, that of a started sign-in, to
+// the second step, whose operation does not see the request.
+func startedSignInToken(cookie auth.SessionCookie) gen.StrictMiddlewareFunc {
+	return func(next gen.StrictHandlerFunc, operationID string) gen.StrictHandlerFunc {
+		if operationID != "FinishSignInWithCode" {
+			return next
+		}
+
+		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+			if token, ok := cookie.Token(r); ok {
+				ctx = context.WithValue(ctx, startedTokenKey{}, token)
+			}
+
+			return next(ctx, w, r, request)
+		}
+	}
 }
 
 // signInRefusal counts a password sign-in that failed and turns its error into the problem the contract names for it,
@@ -107,6 +208,54 @@ func (s signedIn) VisitCompleteLinkResponse(w http.ResponseWriter) error {
 	return s.VisitSignInResponse(w)
 }
 
+// codeNeeded is the response of a password that needs a code too: the cookie of the started sign-in, and no session.
+type codeNeeded struct {
+	cookie  auth.SessionCookie
+	started auth.StartedSignIn
+}
+
+func (c codeNeeded) VisitSignInResponse(w http.ResponseWriter) error {
+	c.cookie.Set(w, c.started.Token, c.started.ExpiresAt)
+
+	return gen.SignIn200JSONResponse{Next: gen.Code}.VisitSignInResponse(w) //nolint:wrapcheck // the writer's
+}
+
+func (c codeNeeded) VisitCompleteLinkResponse(w http.ResponseWriter) error {
+	c.cookie.Set(w, c.started.Token, c.started.ExpiresAt)
+
+	answer := gen.CompleteLink200JSONResponse{Next: gen.Code}
+
+	return answer.VisitCompleteLinkResponse(w) //nolint:wrapcheck // the writer's
+}
+
+// codeAccepted is the response of a finished second step: the session cookie, and the cookie of the step removed.
+type codeAccepted struct {
+	cookie, startedCookie auth.SessionCookie
+	token                 string
+	expiresAt             time.Time
+	answer                gen.FinishSignInWithCode200JSONResponse
+}
+
+func (c codeAccepted) VisitFinishSignInWithCodeResponse(w http.ResponseWriter) error {
+	c.cookie.Set(w, c.token, c.expiresAt)
+	c.startedCookie.Clear(w)
+
+	return c.answer.VisitFinishSignInWithCodeResponse(w) //nolint:wrapcheck // the writer's
+}
+
+// expiredStep is the answer to a code without a sign-in that waits for it: the problem, and the cookie removed.
+type expiredStep struct {
+	cookie  auth.SessionCookie
+	problem gen.Problem
+}
+
+func (e expiredStep) VisitFinishSignInWithCodeResponse(w http.ResponseWriter) error {
+	e.cookie.Clear(w)
+	sendProblem(w, e.problem)
+
+	return nil
+}
+
 // signedOut is the response of a sign-out, here or everywhere, and of an account deletion, which signs out everywhere
 // too: no content, and the session cookie removed.
 type signedOut struct {
@@ -129,13 +278,14 @@ func (s signedOut) VisitDeleteMyAccountResponse(w http.ResponseWriter) error {
 }
 
 // throttledAnswer is the throttled problem with Retry-After, the whole seconds until the block ends. It answers every
-// operation that checks a password.
+// operation that checks a password or a code.
 type throttledAnswer struct {
 	wait    time.Duration
 	problem gen.Problem
 }
 
-// newThrottledAnswer returns the answer to a password that throttled refused unchecked, with the given detail.
+// newThrottledAnswer returns the answer to a password or a code that throttled refused unchecked, with the given
+// detail.
 func newThrottledAnswer(
 	ctx context.Context,
 	now clock.Clock,
@@ -149,6 +299,10 @@ func newThrottledAnswer(
 }
 
 func (t throttledAnswer) VisitSignInResponse(w http.ResponseWriter) error {
+	return t.send(w)
+}
+
+func (t throttledAnswer) VisitFinishSignInWithCodeResponse(w http.ResponseWriter) error {
 	return t.send(w)
 }
 

@@ -208,7 +208,8 @@ type manifest struct {
 	Files      []string  `json:"files"`
 }
 
-// account is account.json. Whether the user has a password is part of it; the password hash never is.
+// account is account.json. Whether the user has a password and an authenticator app is part of it; the password hash,
+// the key of the app and the recovery codes never are.
 type account struct {
 	ID           uuid.UUID  `json:"id"`
 	Email        string     `json:"email"`
@@ -217,6 +218,8 @@ type account struct {
 	CreatedAt    time.Time  `json:"created_at"`
 	LastSignInAt *time.Time `json:"last_sign_in_at"`
 	HasPassword  bool       `json:"has_password"`
+	// HasAuthenticator is false while a setup waits for its first code.
+	HasAuthenticator bool `json:"has_authenticator"`
 }
 
 func readAccount(ctx context.Context, queries *dbq.Queries, userID uuid.UUID) (account, error) {
@@ -234,6 +237,11 @@ func readAccount(ctx context.Context, queries *dbq.Queries, userID uuid.UUID) (a
 		return account{}, fmt.Errorf("reading whether the account has a password: %w", err)
 	}
 
+	hasAuthenticator, err := queries.IsAuthenticatorConfirmed(ctx, userID)
+	if err != nil {
+		return account{}, fmt.Errorf("reading whether the account has an authenticator: %w", err)
+	}
+
 	return account{
 		ID:           user.ID,
 		Email:        user.Email,
@@ -242,6 +250,8 @@ func readAccount(ctx context.Context, queries *dbq.Queries, userID uuid.UUID) (a
 		CreatedAt:    user.CreatedAt.UTC(),
 		LastSignInAt: utc(user.LastSignInAt),
 		HasPassword:  credential.Hash != nil,
+
+		HasAuthenticator: hasAuthenticator,
 	}, nil
 }
 

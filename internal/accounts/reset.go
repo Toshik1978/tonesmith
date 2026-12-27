@@ -106,7 +106,8 @@ func takeUserTarget(ctx context.Context, queries *dbq.Queries, link *Link, now t
 }
 
 // resetPassword claims the reset link in tx and stores what completing it stores: the password, the end of every
-// session of the account, the new session and the events. The account is locked first, so a sign-in with the old
+// session of the account, the events and the new session, or, for an account with an authenticator app, which the reset
+// keeps, the step of the code in place of the session. The account is locked first, so a sign-in with the old
 // password that is under way either is stored before, and its session ends here, or finds the password changed. It
 // returns [ErrLinkGone] when the account is gone or disabled or the link is no longer open.
 func (l *Links) resetPassword(
@@ -156,6 +157,15 @@ func (l *Links) resetPassword(
 	})
 	if err != nil {
 		return Completion{}, fmt.Errorf("recording the password change: %w", err)
+	}
+
+	started, needed, err := l.sessions.StartCodeStepIn(ctx, tx, user.ID)
+	if err != nil {
+		return Completion{}, fmt.Errorf("starting the step of the code: %w", err)
+	}
+
+	if needed {
+		return Completion{UserID: user.ID, Started: &started}, nil
 	}
 
 	return l.signIn(ctx, tx, link, user.ID, client)

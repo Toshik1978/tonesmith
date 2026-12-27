@@ -259,7 +259,6 @@ func (a *App) accountOptions(
 	opts.Sessions = sessions
 	opts.Users = accounts.NewUsers(db, a.deps.Clock)
 	opts.Admins = accounts.NewAdmins(a.cfg.AdminEmails)
-	opts.UserAdmin = accounts.NewUserAdmin(accounts.UserAdminConfig{DB: db, Admins: opts.Admins, Clock: a.deps.Clock})
 	opts.Links = accounts.NewLinks(accounts.LinksConfig{
 		DB: db, Admins: opts.Admins, Hasher: hasher, Policy: policy, Sessions: sessions,
 		PublicURL: a.cfg.PublicURL, InviteTTL: a.cfg.InviteTTL, ResetTTL: a.cfg.ResetLinkTTL,
@@ -276,10 +275,17 @@ func (a *App) accountOptions(
 		DB: db, Registry: settings.Default(), Keyring: keyring, Clock: a.deps.Clock,
 	})
 	opts.Export = export.NewBuilder(export.Config{DB: db, Settings: opts.Settings, Clock: a.deps.Clock})
+	authenticators := auth.NewAuthenticators(auth.AuthenticatorsConfig{
+		DB: db, Settings: opts.Settings, Clock: a.deps.Clock, Random: a.deps.Random,
+	})
+	opts.Authenticators = authenticators
+	opts.UserAdmin = accounts.NewUserAdmin(accounts.UserAdminConfig{
+		DB: db, Admins: opts.Admins, Authenticators: authenticators, Clock: a.deps.Clock,
+	})
 
 	opts.PasswordSignIn, err = auth.NewPasswordSignIn(ctx, auth.PasswordSignInConfig{
-		DB: db, Hasher: hasher, Throttle: throttle, Sessions: sessions,
-		Clock: a.deps.Clock,
+		DB: db, Hasher: hasher, Throttle: throttle, Sessions: sessions, Clock: a.deps.Clock,
+		Authenticators: authenticators,
 	})
 	if err != nil {
 		return fmt.Errorf("setting up password sign-in: %w", err)

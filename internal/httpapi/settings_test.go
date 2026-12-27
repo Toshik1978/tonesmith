@@ -30,7 +30,7 @@ const (
 )
 
 // userSettings are made-up declarations: of each type for a user, one that belongs to the service, and one of the
-// instance.
+// instance. The key of an authenticator app is declared as the service does.
 func userSettings() []settings.Declaration {
 	return []settings.Declaration{
 		{Key: "ui.name", Scope: settings.ScopeUser, Type: settings.TypeString, MaxLength: 20},
@@ -43,6 +43,7 @@ func userSettings() []settings.Declaration {
 		{Key: "ui.token", Scope: settings.ScopeUser, Type: settings.TypeSecret},
 		{Key: "ui.vault", Scope: settings.ScopeUser, Type: settings.TypeSecret, Internal: true},
 		{Key: "site.title", Scope: settings.ScopeInstance, Type: settings.TypeString},
+		{Key: settings.AuthenticatorKeyKey, Scope: settings.ScopeUser, Type: settings.TypeSecret, Internal: true},
 	}
 }
 

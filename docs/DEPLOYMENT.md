@@ -200,7 +200,8 @@ docker compose exec tonesmith /tonesmith admin reset-link --email admin@example.
 
 It works for any account, and like `setup-link` it runs while the service runs, applies no migrations and writes the
 link, and only the link, to stdout. Hand the link to the person whose account it is: whoever opens it chooses the
-password of that account. Completing it ends every session of the account and signs that browser in.
+password of that account. Completing it ends every session of the account and signs that browser in; an account with an
+authenticator app is asked for a code first ([Authenticator app](AUTHENTICATION.md#authenticator-app)).
 
 The link is a credential like the setup link. It works once, for `RESET_LINK_TTL`
 ([Settings](CONFIGURATION.md#settings), 24 hours by default), and printing another one for the account revokes it. A

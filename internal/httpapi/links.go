@@ -37,7 +37,8 @@ func (s *signInAPI) InspectLink(
 }
 
 // CompleteLink completes an open link: it creates the account with the display name and password the holder chose and
-// signs them in, setting the cookie of the session that the link service made in the same transaction. A browser that
+// signs them in, setting the cookie of the session that the link service made in the same transaction. A reset link of
+// an account with an authenticator app is answered like a password of one: a code is needed. A browser that
 // is signed in gets a 409 signed_in problem, and the link stays open: completing it would replace the session of
 // whoever is signed in there.
 func (s *signInAPI) CompleteLink(
@@ -59,6 +60,10 @@ func (s *signInAPI) CompleteLink(
 	completion, err := s.links.CompleteLink(ctx, input)
 	if err != nil {
 		return completeLinkRefusal(ctx, err)
+	}
+
+	if completion.Started != nil {
+		return codeNeeded{cookie: s.startedCookie, started: *completion.Started}, nil
 	}
 
 	return signedIn{cookie: s.cookie, token: completion.Token, expiresAt: completion.Session.AbsoluteExpiresAt}, nil

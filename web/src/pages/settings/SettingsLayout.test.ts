@@ -61,6 +61,7 @@ describe('settings layout', () => {
 
     expect(listed(wrapper)).toEqual([
       'Account -> /settings/account',
+      'Security -> /settings/security',
       'Sessions -> /settings/sessions',
       'Users -> /settings/admin/users',
     ])
@@ -72,6 +73,7 @@ describe('settings layout', () => {
 
     expect(listed(wrapper)).toEqual([
       'Account -> /settings/account',
+      'Security -> /settings/security',
       'Sessions -> /settings/sessions',
     ])
   })

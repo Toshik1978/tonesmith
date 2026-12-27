@@ -444,6 +444,7 @@ func (w *sessionWorld) handler(t *testing.T, dev bool) http.Handler {
 		AccountDeletion: &accounts.AccountDeletion{},
 		Export:          &export.Builder{},
 		Settings:        &settings.Service{},
+		Authenticators:  &auth.Authenticators{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

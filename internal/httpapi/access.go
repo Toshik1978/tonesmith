@@ -35,7 +35,9 @@ var operationAccess = map[string]access{
 	// Signing in, and the one-time link that creates an account.
 	"GetSignInOptions": accessPublic,
 	"SignIn":           accessPublic,
-	"InspectLink":      accessPublic,
+	// The second step names its sign-in by a cookie of its own; a session plays no part in it.
+	"FinishSignInWithCode": accessPublic,
+	"InspectLink":          accessPublic,
 	// A signed-in browser gets a 409, so this one needs to see the session.
 	"CompleteLink": accessAnyone,
 	"SignOut":      accessUser,
@@ -52,6 +54,13 @@ var operationAccess = map[string]access{
 	"ExportMyData":     accessUser,
 	"DeleteMyAccount":  accessUser,
 
+	// The signed-in user's authenticator app and recovery codes.
+	"GetMySecurity":        accessUser,
+	"StartAuthenticator":   accessUser,
+	"ConfirmAuthenticator": accessUser,
+	"RemoveAuthenticator":  accessUser,
+	"RenewRecoveryCodes":   accessUser,
+
 	// Users, invites and reset links.
 	"AdminListUsers":       accessAdmin,
 	"AdminDeleteUser":      accessAdmin,
@@ -59,6 +68,8 @@ var operationAccess = map[string]access{
 	"AdminIssueResetLink":  accessAdmin,
 	"AdminRevokeResetLink": accessAdmin,
 	"AdminEndUserSessions": accessAdmin,
-	"AdminCreateInvite":    accessAdmin,
-	"AdminRevokeInvite":    accessAdmin,
+	// An authenticator app that its owner has lost.
+	"AdminRemoveAuthenticator": accessAdmin,
+	"AdminCreateInvite":        accessAdmin,
+	"AdminRevokeInvite":        accessAdmin,
 }

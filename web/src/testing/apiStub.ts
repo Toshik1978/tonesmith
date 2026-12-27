@@ -68,6 +68,7 @@ export function meResponse(overrides: Partial<Me> = {}): Response {
     display_name: 'Ada Admin',
     is_admin: true,
     has_password: true,
+    has_authenticator: false,
     can_sign_in_again: true,
     created_at: '2026-01-02T03:04:05Z',
     ...overrides,

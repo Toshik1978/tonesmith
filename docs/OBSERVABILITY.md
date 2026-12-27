@@ -34,7 +34,7 @@ authentication, so do not publish its port: expose it only to your monitoring sy
 | `http_request_duration_seconds` | How long they took, by route pattern and method. |
 | `jobs` | Background jobs in the queue now, by `kind` and `state`: `queued`, `running` or `failed` (to be retried, or given up; one given up is counted for 7 days). |
 | `jobs_collection_errors_total` | Scrapes that could not read the jobs from the database. Such a scrape has no `jobs` series. |
-| `auth_sign_in_total` | Sign-in attempts with a password, by `method` (`password`) and `outcome`: `success`, `invalid_credentials`, `throttled`, `busy` (no turn to be checked, see `PASSWORD_CHECKS`) or `error` (not completed: a failure of the service, or the client hung up first; also an attempt that got no turn and could not be taken off the count of failures, which is logged as an error). A request that breaks the contract is no attempt. |
+| `auth_sign_in_total` | Sign-in attempts, by `method` (`password`, or `code` for the second step, with a code of an authenticator app or a recovery code) and `outcome`: `success`, `code_required` (the password is right and a code is needed, so nobody is signed in yet), `invalid_credentials`, `throttled`, `busy` (no turn to be checked, see `PASSWORD_CHECKS`), `refused` (a code for which no sign-in was waiting, so it was not looked at) or `error` (not completed: a failure of the service, or the client hung up first; also an attempt that got no turn and could not be taken off the count of failures, which is logged as an error). A request that breaks the contract is no attempt. |
 
 The collectors of the Go runtime and the process are there too. No label may name a user or anything a user wrote.
 

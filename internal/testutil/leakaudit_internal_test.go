@@ -388,7 +388,7 @@ func TestContractKnowsTheSecretsThatResponsesShowOnce(t *testing.T) {
 		linkToken = "link-token-shown-once-0004"
 		key       = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
 		qrCode    = "data:image/png;base64,made-up-picture-of-the-key"
-		code      = "recovery-code-0005"
+		code      = "WXYZ-2345-ABCD-6723"
 		otherCode = "recovery-code-0006"
 	)
 
@@ -407,7 +407,10 @@ func TestContractKnowsTheSecretsThatResponsesShowOnce(t *testing.T) {
 
 	requireLeaks(t, audit, 0)
 
-	for _, secret := range []string{linkToken, key, qrCode, code, otherCode} {
+	// A recovery code is also searched without its separators, the form it is hashed in.
+	for _, secret := range []string{
+		linkToken, key, qrCode, code, otherCode, "WXYZ2345ABCD6723", "recoverycode0006",
+	} {
 		echo = secret
 		before := len(audit.leaks())
 		c.Get("/api/v1/version")

@@ -345,6 +345,8 @@ func (f *fixture) signIn(t *testing.T) *auth.PasswordSignIn {
 		Throttle: auth.NewThrottle(store.NewDB(f.pool), f.clock),
 		Sessions: f.sessions,
 		Clock:    f.clock,
+
+		Authenticators: f.authenticators(t),
 	})
 	if err != nil {
 		t.Fatalf("NewPasswordSignIn: %v", err)

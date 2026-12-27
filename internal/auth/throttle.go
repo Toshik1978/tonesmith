@@ -65,8 +65,8 @@ func (e *ThrottledError) Error() string {
 //
 // An attempt is reserved ([Throttle.Reserve]) before the password is checked: a blocked bucket refuses it, otherwise
 // it counts as a failure at once, so attempts made at the same moment cannot all pass a check made before any of them
-// failed. An attempt that did not fail is settled afterwards, by [Throttle.RecordSuccessIn] or [Throttle.TakeBack],
-// which undo what its [Reservation] did. It is safe for concurrent use.
+// failed. An attempt that did not fail is settled afterwards, by [Throttle.RecordSuccessIn], [Throttle.TakeBack] or
+// [Throttle.TakeBackIn], which undo what its [Reservation] did. It is safe for concurrent use.
 type Throttle struct {
 	db    *store.DB
 	clock clock.Clock
@@ -205,28 +205,35 @@ func (*Throttle) RecordSuccessIn(ctx context.Context, tx store.Tx, reservation R
 	return nil
 }
 
-// TakeBack settles an attempt whose password was never checked: that is no failure, and whoever came at a busy time
-// must not be blocked for it. It takes the attempt off each bucket, with the block that it set. An attempt that is
-// never settled stays a failure, so ctx must not be one that is cancelled with the request, as a cancelled wait for
-// a turn is itself a reason to take the attempt back.
+// TakeBack settles an attempt that was not decided, such as one whose password was never checked: that is no failure,
+// and whoever came at a busy time must not be blocked for it. It takes the attempt off each bucket, with the block that
+// it set. An attempt that is never settled stays a failure, so ctx must not be one that is cancelled with the request,
+// as a cancelled wait for a turn is itself a reason to take the attempt back.
 func (t *Throttle) TakeBack(ctx context.Context, reservation Reservation) error {
 	err := t.db.InTx(ctx, func(tx store.Tx) error {
-		queries := dbq.New(tx)
-
-		if err := lockBuckets(ctx, queries, reservation.buckets()); err != nil {
-			return err
-		}
-
-		for _, counted := range reservation.counted {
-			if err := uncount(ctx, queries, counted); err != nil {
-				return err
-			}
-		}
-
-		return nil
+		return t.TakeBackIn(ctx, tx, reservation)
 	})
 	if err != nil {
 		return fmt.Errorf("taking back a sign-in attempt: %w", err)
+	}
+
+	return nil
+}
+
+// TakeBackIn takes the attempt off each bucket like [Throttle.TakeBack], in tx. It also settles a right password that
+// still needs a code, in the transaction that starts the step of the code: it is no failure, and no success either, so
+// the failures counted before it, wrong codes included, stay.
+func (*Throttle) TakeBackIn(ctx context.Context, tx store.Tx, reservation Reservation) error {
+	queries := dbq.New(tx)
+
+	if err := lockBuckets(ctx, queries, reservation.buckets()); err != nil {
+		return err
+	}
+
+	for _, counted := range reservation.counted {
+		if err := uncount(ctx, queries, counted); err != nil {
+			return err
+		}
 	}
 
 	return nil

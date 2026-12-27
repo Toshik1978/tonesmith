@@ -8,7 +8,92 @@ package dbq
 import (
 	"context"
 	"time"
+
+	"uuid"
 )
+
+const confirmAuthenticator = `-- name: ConfirmAuthenticator :execrows
+UPDATE authenticators SET confirmed_at = $2::timestamptz
+WHERE user_id = $1 AND confirmed_at IS NULL
+`
+
+type ConfirmAuthenticatorParams struct {
+	UserID      uuid.UUID
+	ConfirmedAt time.Time
+}
+
+// ConfirmAuthenticator confirms the waiting setup of a user and returns how many rows changed: 0 without one. The
+// caller checks the first code in the same transaction.
+func (q *Queries) ConfirmAuthenticator(ctx context.Context, arg ConfirmAuthenticatorParams) (int64, error) {
+	result, err := q.db.Exec(ctx, confirmAuthenticator, arg.UserID, arg.ConfirmedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const countRecoveryCodesLeft = `-- name: CountRecoveryCodesLeft :one
+SELECT count(*) FROM recovery_codes WHERE user_id = $1 AND used_at IS NULL
+`
+
+// CountRecoveryCodesLeft returns how many recovery codes of a user are not used.
+func (q *Queries) CountRecoveryCodesLeft(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countRecoveryCodesLeft, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createRecoveryCodes = `-- name: CreateRecoveryCodes :exec
+INSERT INTO recovery_codes (user_id, code_hash)
+SELECT $1, unnest($2::bytea[])
+`
+
+type CreateRecoveryCodesParams struct {
+	UserID     uuid.UUID
+	CodeHashes [][]byte
+}
+
+// CreateRecoveryCodes stores the hashes of new recovery codes of a user.
+func (q *Queries) CreateRecoveryCodes(ctx context.Context, arg CreateRecoveryCodesParams) error {
+	_, err := q.db.Exec(ctx, createRecoveryCodes, arg.UserID, arg.CodeHashes)
+	return err
+}
+
+const createStartedSignIn = `-- name: CreateStartedSignIn :exec
+INSERT INTO started_sign_ins (id, token_hash, user_id, expires_at) VALUES ($1, $2, $3, $4)
+`
+
+type CreateStartedSignInParams struct {
+	ID        uuid.UUID
+	TokenHash []byte
+	UserID    uuid.UUID
+	ExpiresAt time.Time
+}
+
+// CreateStartedSignIn stores a sign-in that passed the password and waits for a code.
+func (q *Queries) CreateStartedSignIn(ctx context.Context, arg CreateStartedSignInParams) error {
+	_, err := q.db.Exec(ctx, createStartedSignIn,
+		arg.ID,
+		arg.TokenHash,
+		arg.UserID,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
+const deleteAuthenticator = `-- name: DeleteAuthenticator :one
+DELETE FROM authenticators WHERE user_id = $1 RETURNING (confirmed_at IS NOT NULL)::boolean AS confirmed
+`
+
+// DeleteAuthenticator removes the authenticator of a user, a waiting setup included, and returns whether it was
+// confirmed; no row when there was none.
+func (q *Queries) DeleteAuthenticator(ctx context.Context, userID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, deleteAuthenticator, userID)
+	var confirmed bool
+	err := row.Scan(&confirmed)
+	return confirmed, err
+}
 
 const deleteExpiredStartedSignIns = `-- name: DeleteExpiredStartedSignIns :execrows
 DELETE FROM started_sign_ins WHERE expires_at <= $1::timestamptz
@@ -17,6 +102,160 @@ DELETE FROM started_sign_ins WHERE expires_at <= $1::timestamptz
 // DeleteExpiredStartedSignIns removes the sign-ins in progress that are past their expiry at the given time.
 func (q *Queries) DeleteExpiredStartedSignIns(ctx context.Context, now time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredStartedSignIns, now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteRecoveryCodes = `-- name: DeleteRecoveryCodes :exec
+DELETE FROM recovery_codes WHERE user_id = $1
+`
+
+// DeleteRecoveryCodes removes all recovery codes of a user, used or not.
+func (q *Queries) DeleteRecoveryCodes(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRecoveryCodes, userID)
+	return err
+}
+
+const deleteStartedSignIn = `-- name: DeleteStartedSignIn :execrows
+DELETE FROM started_sign_ins WHERE id = $1 AND expires_at > $2::timestamptz
+`
+
+type DeleteStartedSignInParams struct {
+	ID  uuid.UUID
+	Now time.Time
+}
+
+// DeleteStartedSignIn ends a sign-in in progress that is not past its expiry at the given time and returns how many
+// rows it deleted, so of two requests that finish it one wins.
+func (q *Queries) DeleteStartedSignIn(ctx context.Context, arg DeleteStartedSignInParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStartedSignIn, arg.ID, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteStartedSignInsForUser = `-- name: DeleteStartedSignInsForUser :exec
+DELETE FROM started_sign_ins WHERE user_id = $1
+`
+
+// DeleteStartedSignInsForUser ends the sign-ins of a user that wait for a code, and leaves their sessions.
+func (q *Queries) DeleteStartedSignInsForUser(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteStartedSignInsForUser, userID)
+	return err
+}
+
+const getAuthenticatorConfirmedAt = `-- name: GetAuthenticatorConfirmedAt :one
+SELECT confirmed_at::timestamptz AS confirmed_at FROM authenticators WHERE user_id = $1 AND confirmed_at IS NOT NULL
+`
+
+// GetAuthenticatorConfirmedAt returns when a user confirmed their authenticator; no row without a confirmed one.
+func (q *Queries) GetAuthenticatorConfirmedAt(ctx context.Context, userID uuid.UUID) (time.Time, error) {
+	row := q.db.QueryRow(ctx, getAuthenticatorConfirmedAt, userID)
+	var confirmed_at time.Time
+	err := row.Scan(&confirmed_at)
+	return confirmed_at, err
+}
+
+const getStartedSignIn = `-- name: GetStartedSignIn :one
+SELECT started_sign_ins.id, started_sign_ins.user_id, users.email
+FROM started_sign_ins
+JOIN users ON users.id = started_sign_ins.user_id
+WHERE started_sign_ins.token_hash = $1 AND started_sign_ins.expires_at > $2::timestamptz
+    AND users.status = 'active'
+`
+
+type GetStartedSignInParams struct {
+	TokenHash []byte
+	Now       time.Time
+}
+
+type GetStartedSignInRow struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+	Email  string
+}
+
+// GetStartedSignIn returns the sign-in in progress with the given token, with the email of its user, whose sign-in
+// throttle a wrong code counts against. It returns no row for one that has expired at the given time or whose user is
+// not active.
+func (q *Queries) GetStartedSignIn(ctx context.Context, arg GetStartedSignInParams) (GetStartedSignInRow, error) {
+	row := q.db.QueryRow(ctx, getStartedSignIn, arg.TokenHash, arg.Now)
+	var i GetStartedSignInRow
+	err := row.Scan(&i.ID, &i.UserID, &i.Email)
+	return i, err
+}
+
+const isAuthenticatorConfirmed = `-- name: IsAuthenticatorConfirmed :one
+SELECT EXISTS (SELECT 1 FROM authenticators WHERE user_id = $1 AND confirmed_at IS NOT NULL)
+`
+
+// IsAuthenticatorConfirmed returns whether a user has a confirmed authenticator.
+func (q *Queries) IsAuthenticatorConfirmed(ctx context.Context, userID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isAuthenticatorConfirmed, userID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const startAuthenticator = `-- name: StartAuthenticator :execrows
+INSERT INTO authenticators (user_id, created_at)
+VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET created_at = EXCLUDED.created_at WHERE authenticators.confirmed_at IS NULL
+`
+
+type StartAuthenticatorParams struct {
+	UserID    uuid.UUID
+	CreatedAt time.Time
+}
+
+// StartAuthenticator starts the setup of a user's authenticator, or starts a waiting one again, and returns how many
+// rows it stored: 0 while the user has a confirmed one, which stays as it is.
+func (q *Queries) StartAuthenticator(ctx context.Context, arg StartAuthenticatorParams) (int64, error) {
+	result, err := q.db.Exec(ctx, startAuthenticator, arg.UserID, arg.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const useAuthenticatorStep = `-- name: UseAuthenticatorStep :execrows
+UPDATE authenticators SET last_step = $2::bigint
+WHERE user_id = $1 AND confirmed_at IS NOT NULL AND (last_step IS NULL OR last_step < $2::bigint)
+`
+
+type UseAuthenticatorStepParams struct {
+	UserID uuid.UUID
+	Step   int64
+}
+
+// UseAuthenticatorStep records the time step of a correct code of a user's confirmed authenticator and returns how many
+// rows changed: 0 when a code of this or a later step was accepted before, so of two requests with one code one wins.
+func (q *Queries) UseAuthenticatorStep(ctx context.Context, arg UseAuthenticatorStepParams) (int64, error) {
+	result, err := q.db.Exec(ctx, useAuthenticatorStep, arg.UserID, arg.Step)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const useRecoveryCode = `-- name: UseRecoveryCode :execrows
+UPDATE recovery_codes SET used_at = $3::timestamptz
+WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL
+`
+
+type UseRecoveryCodeParams struct {
+	UserID   uuid.UUID
+	CodeHash []byte
+	UsedAt   time.Time
+}
+
+// UseRecoveryCode marks a recovery code of a user as used and returns how many rows changed: 0 for an unknown or used
+// code, so of two requests with one code one wins.
+func (q *Queries) UseRecoveryCode(ctx context.Context, arg UseRecoveryCodeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, useRecoveryCode, arg.UserID, arg.CodeHash, arg.UsedAt)
 	if err != nil {
 		return 0, err
 	}

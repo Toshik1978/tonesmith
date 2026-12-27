@@ -795,3 +795,126 @@ func TestACompletionThatOverlapsTheDeletionOfTheUserFindsNoLink(t *testing.T) {
 		t.Error("something of the deleted user remains")
 	}
 }
+
+// startSignIn gives password, which is that of the account of userEmail, and returns the token of the sign-in that
+// waits for a code.
+func (f *fixture) startSignIn(t *testing.T, signIn *auth.PasswordSignIn, password string) string {
+	t.Helper()
+
+	result, err := signIn.SignIn(context.Background(), auth.SignInInput{Email: userEmail, Password: password})
+	if err != nil || result.Started == nil {
+		t.Fatalf("SignIn = %+v, %v; want a started sign-in", result, err)
+	}
+
+	testutil.RegisterSecret(t, result.Started.Token)
+
+	return result.Started.Token
+}
+
+// A reset keeps the app, so whoever holds the link still needs a code (001/FR-021).
+func TestCompleteResetLinkOfAnAccountWithAnAuthenticatorStartsTheCodeStep(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	user := f.member(t, userEmail)
+	session, earlier := f.session(t, user)
+	_, codes := raceAccount{f: f, user: user, session: session.ID}.setUpAuthenticator(t)
+	signIn := f.signIn(t)
+	before := f.startSignIn(t, signIn, goodPassword)
+	link, token := f.resetLink(t, f.issuer(t), user)
+
+	completion, err := f.links.CompleteLink(ctx, resetInput(token))
+	if err != nil {
+		t.Fatalf("CompleteLink: %v", err)
+	}
+
+	if completion.Started == nil || completion.Token != "" || completion.UserID != user {
+		t.Fatalf("completion = %+v, want a started sign-in of the user and no session", completion)
+	}
+
+	testutil.RegisterSecret(t, completion.Started.Token)
+	f.requireResetWithoutSession(t, user, link.ID, earlier)
+
+	_, err = signIn.FinishWithCode(ctx, auth.CodeSignInInput{Token: before, Code: codes[0]})
+	if !errors.Is(err, auth.ErrSignInExpired) {
+		t.Errorf("the sign-in started with the old password = %v, want auth.ErrSignInExpired", err)
+	}
+
+	result, err := signIn.FinishWithCode(ctx, auth.CodeSignInInput{Token: completion.Started.Token, Code: codes[0]})
+	if err != nil {
+		t.Fatalf("FinishWithCode: %v", err)
+	}
+
+	testutil.RegisterSecret(t, result.Token)
+
+	if session, err := f.sessions.Validate(ctx, result.Token); err != nil || session.UserID != user {
+		t.Errorf("Validate = %+v, %v; want a session of the user", session, err)
+	}
+}
+
+// requireResetWithoutSession checks what completing the reset link linkID stored for user, who has an authenticator,
+// besides the step of the code.
+func (f *fixture) requireResetWithoutSession(t *testing.T, userID, linkID uuid.UUID, earlier string) {
+	t.Helper()
+
+	f.requirePassword(t, userID, newPassword)
+
+	if _, err := f.sessions.Validate(context.Background(), earlier); !errors.Is(err, auth.ErrNoSession) {
+		t.Errorf("the earlier session: Validate = %v, want auth.ErrNoSession", err)
+	}
+
+	if f.count(t, "SELECT count(*) FROM sessions WHERE user_id = $1", userID) != 0 ||
+		f.count(t, "SELECT count(*) FROM users WHERE id = $1 AND last_sign_in_at IS NULL", userID) != 1 ||
+		len(f.eventsOfKind(t, "sign_in_succeeded")) != 0 {
+		t.Error("the reset signed the user in")
+	}
+
+	if f.count(t, "SELECT count(*) FROM one_time_links WHERE id = $1 AND used_at IS NOT NULL", linkID) != 1 {
+		t.Error("the link is not marked used")
+	}
+
+	if f.count(t, "SELECT count(*) FROM authenticators WHERE user_id = $1", userID) != 1 ||
+		f.count(t, "SELECT count(*) FROM recovery_codes WHERE user_id = $1 AND used_at IS NULL", userID) != 10 {
+		t.Error("the reset must keep the authenticator and its recovery codes")
+	}
+}
+
+// Enabling an account again, or a new sign-in, brings back nothing of what an administrator ended.
+func TestAStartedSignInEndsWithWhatAnAdministratorDoes(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+
+	for name, end := range map[string]func(f *fixture, admin, user uuid.UUID) error{
+		"disabling and enabling the account": func(f *fixture, admin, user uuid.UUID) error {
+			return errors.Join(
+				f.userAdmin().Disable(ctx, admin, user, issuerClient()),
+				f.userAdmin().Enable(ctx, admin, user, issuerClient()),
+			)
+		},
+		"ending the sessions": func(f *fixture, admin, user uuid.UUID) error {
+			return f.userAdmin().EndSessions(ctx, admin, user, issuerClient())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			admin, user := f.issuer(t), f.member(t, userEmail)
+			session, _ := f.session(t, user)
+			_, codes := raceAccount{f: f, user: user, session: session.ID}.setUpAuthenticator(t)
+			signIn := f.signIn(t)
+			token := f.startSignIn(t, signIn, goodPassword)
+
+			if err := end(f, admin, user); err != nil {
+				t.Fatalf("the change: %v", err)
+			}
+
+			_, err := signIn.FinishWithCode(ctx, auth.CodeSignInInput{Token: token, Code: codes[0]})
+			if !errors.Is(err, auth.ErrSignInExpired) {
+				t.Errorf("FinishWithCode = %v, want auth.ErrSignInExpired", err)
+			}
+		})
+	}
+}

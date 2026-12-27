@@ -89,6 +89,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/sign-in/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish a sign-in with a code
+         * @description The sign-in started with a password, named by its cookie. Takes a code of the authenticator app or a recovery code.
+         */
+        post: operations["finishSignInWithCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/sign-out": {
         parameters: {
             query?: never;
@@ -178,6 +198,87 @@ export interface paths {
          */
         put: operations["changePassword"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get how the account is protected */
+        get: operations["getMySecurity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/authenticator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start setting up an authenticator app
+         * @description Needs a sign-in within the last 5 minutes (403 reconfirmation_required). 409 authenticator_exists while one is set up, 409 password_required for a user without a password.
+         */
+        post: operations["startAuthenticator"];
+        /**
+         * Remove the authenticator app and its recovery codes
+         * @description Needs a sign-in within the last 5 minutes (403 reconfirmation_required).
+         */
+        delete: operations["removeAuthenticator"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/authenticator/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the authenticator app with a code
+         * @description Needs a sign-in within the last 5 minutes (403 reconfirmation_required). Ends the other sessions of the user. A wrong code is 422 invalid_code; without a started setup it is 409 no_setup.
+         */
+        post: operations["confirmAuthenticator"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/authenticator/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make new recovery codes in place of the earlier ones
+         * @description Needs a sign-in within the last 5 minutes (403 reconfirmation_required). 404 without an authenticator.
+         */
+        post: operations["renewRecoveryCodes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -378,6 +479,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{id}/authenticator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove the authenticator app of a user
+         * @description Removes the authenticator app of the user with its recovery codes, and ends the sessions of the user and any sign-in that waits for a code, when the user had one, and records an authenticator_removed security event. Without one, sessions stay and nothing is recorded; a setup that waits for its first code is deleted. For the administrator's own account it is 409 own_account: they remove it in their settings.
+         */
+        delete: operations["adminRemoveAuthenticator"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/invites": {
         parameters: {
             query?: never;
@@ -425,7 +546,7 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "busy" | "cross_site_request" | "email_taken" | "forbidden" | "internal_error" | "invalid_credentials" | "invalid_display_name" | "invalid_request" | "invalid_setting" | "last_admin" | "link_gone" | "method_not_allowed" | "misdirected_request" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "reconfirmation_required" | "request_too_large" | "signed_in" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "authenticator_exists" | "busy" | "cross_site_request" | "email_taken" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_request" | "invalid_setting" | "last_admin" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "password_required" | "reconfirmation_required" | "request_too_large" | "sign_in_expired" | "signed_in" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
             correlation_id: string;
             errors?: {
                 field: string;
@@ -446,6 +567,34 @@ export interface components {
             /** Format: email */
             email: string;
             password: string;
+        };
+        SignInNext: {
+            /** @enum {string} */
+            next: "code";
+        };
+        CodeRequest: {
+            code: string;
+        };
+        CodeAccepted: {
+            recovery_code_used: boolean;
+            recovery_codes_left: number;
+        };
+        AccountSecurity: {
+            /** @description The authenticator app; null without one, also while a setup waits for its first code */
+            authenticator: {
+                /** Format: date-time */
+                added_at: string;
+                recovery_codes_left: number;
+            } | null;
+        };
+        AuthenticatorSetup: {
+            /** @description The key in base32 for typing */
+            key: string;
+            /** @description PNG as a data: address */
+            qr_code: string;
+        };
+        RecoveryCodes: {
+            codes: string[];
         };
         LinkToken: {
             token: string;
@@ -480,6 +629,8 @@ export interface components {
             display_name: string;
             is_admin: boolean;
             has_password: boolean;
+            /** @description Whether an authenticator app is set up, so that the password asks for a code */
+            has_authenticator: boolean;
             /** @description Whether the user could sign in again after signing out now, which holds when they have a password. A page asks before it leads them to sign out. */
             can_sign_in_again: boolean;
             /** Format: date-time */
@@ -552,6 +703,7 @@ export interface components {
             /** @enum {string} */
             status: "active" | "disabled";
             is_admin: boolean;
+            has_authenticator: boolean;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -621,7 +773,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description 403 forbidden: the operation is for administrators, and the signed-in user is none. Under this status an operation also answers cross_site_request for a request from another site, which info describes. */
+        /** @description 403 forbidden: the operation is for administrators, and the signed-in user is none. Under this status an operation also answers the refusals of its own, such as cross_site_request for a request from another site, which info describes, or those its description names. */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -750,12 +902,49 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The account has an authenticator; the cookie of the started sign-in is set, and no session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInNext"];
+                };
+            };
             /** @description Signed in; session cookie set */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Problem"];
+            421: components["responses"]["MisdirectedRequest"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    finishSignInWithCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in; session cookie set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeAccepted"];
+                };
             };
             401: components["responses"]["Problem"];
             421: components["responses"]["MisdirectedRequest"];
@@ -831,6 +1020,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The password is set; the account has an authenticator; the cookie of the started sign-in is set, and no session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInNext"];
+                };
+            };
             /** @description Account created or password reset; signed in */
             204: {
                 headers: {
@@ -927,6 +1125,145 @@ export interface operations {
             409: components["responses"]["Conflict"];
             421: components["responses"]["MisdirectedRequest"];
             422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMySecurity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The authenticator app */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSecurity"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startAuthenticator: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key, shown for this setup only */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthenticatorSetup"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeAuthenticator: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed (or none set up) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    confirmAuthenticator: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Set up; recovery codes shown once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renewRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Shown once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
             default: components["responses"]["Problem"];
         };
     };
@@ -1288,6 +1625,36 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description All sessions ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminRemoveAuthenticator: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user or invite that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed (or none set up) */
             204: {
                 headers: {
                     [name: string]: unknown;

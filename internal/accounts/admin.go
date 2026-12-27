@@ -21,8 +21,8 @@ import (
 var ErrLastAdministrator = errors.New("accounts: the instance must keep an active administrator")
 
 // ErrOwnAccount is returned when an administrator asks to disable, enable or delete their own account among the others,
-// or for a reset link of their own: that would skip the confirmation that these ask for in one's own account, or undo
-// that another administrator is disabling theirs.
+// to remove their own authenticator app there, or for a reset link of their own: that would skip the confirmation that
+// these ask for in one's own account, or undo that another administrator is disabling theirs.
 var ErrOwnAccount = errors.New("accounts: administrators cannot do this to their own account")
 
 // Account is a user with what an administrator is shown about them: data of the account, nothing the user owns.
@@ -35,6 +35,8 @@ type Account struct {
 	LastSignInAt *time.Time
 	// ResetLinkExpiresAt is when the open reset link of the account ends, in UTC; nil when there is none.
 	ResetLinkExpiresAt *time.Time
+	// HasAuthenticator reports whether an authenticator app is set up; a setup that waits is none.
+	HasAuthenticator bool
 }
 
 // UserAdminConfig holds what a [UserAdmin] service needs.
@@ -43,23 +45,27 @@ type UserAdminConfig struct {
 	DB *store.DB
 	// Admins decides which accounts are administrators, of whom one must stay active.
 	Admins Admins
+	// Authenticators removes the authenticator apps.
+	Authenticators *auth.Authenticators
 	// Clock times the security events.
 	Clock clock.Clock
 }
 
-// UserAdmin carries out what an administrator does to accounts: list them, disable, enable and delete one, and end its
-// sessions. Each change and its security event are stored in one transaction, which locks the account before anything
-// that belongs to it. It does not ask who calls: that actor is a signed-in administrator is established by the caller.
-// It is safe for concurrent use.
+// UserAdmin carries out what an administrator does to accounts: list them, disable, enable and delete one, end its
+// sessions and remove its authenticator app, which the operator can do too. Each change and its security event are
+// stored in one transaction, which locks the account before anything that belongs to it. It does not ask who calls:
+// that actor is a signed-in administrator, or the operator, is established by the caller. It is safe for concurrent
+// use.
 type UserAdmin struct {
-	db     *store.DB
-	admins Admins
-	clock  clock.Clock
+	db             *store.DB
+	admins         Admins
+	authenticators *auth.Authenticators
+	clock          clock.Clock
 }
 
 // NewUserAdmin returns a UserAdmin service built from cfg.
 func NewUserAdmin(cfg UserAdminConfig) *UserAdmin {
-	return &UserAdmin{db: cfg.DB, admins: cfg.Admins, clock: cfg.Clock}
+	return &UserAdmin{db: cfg.DB, admins: cfg.Admins, authenticators: cfg.Authenticators, clock: cfg.Clock}
 }
 
 // List returns every account, disabled ones included, oldest first.
@@ -74,6 +80,7 @@ func (a *UserAdmin) List(ctx context.Context) ([]Account, error) {
 		list[i] = Account{
 			User: userOf(row.User), Status: row.User.Status,
 			LastSignInAt: utc(row.User.LastSignInAt), ResetLinkExpiresAt: utc(row.ResetLinkExpiresAt),
+			HasAuthenticator: row.HasAuthenticator,
 		}
 	}
 
@@ -190,6 +197,62 @@ func (a *UserAdmin) EndSessions(ctx context.Context, actor, id uuid.UUID, client
 	}
 
 	return nil
+}
+
+// RemoveAuthenticator removes the authenticator app of the account id, with its recovery codes, on behalf of the
+// administrator actor, who acts from client, for a user who lost it: their password then signs in by itself. The zero
+// actor is the operator, and the event names nobody. It ends every session of the user and every sign-in that waits for
+// a code, records authenticator_removed and returns true.
+//
+// For an account without an app in effect it returns false, ends no session and records nothing; a setup that waits for
+// its first code is removed all the same. It returns [ErrOwnAccount] when actor is id and [ErrUserNotFound] for an
+// unknown user.
+func (a *UserAdmin) RemoveAuthenticator(
+	ctx context.Context,
+	actor, id uuid.UUID,
+	client auth.ClientInfo,
+) (bool, error) {
+	if actor == id {
+		return false, ErrOwnAccount
+	}
+
+	var removed bool
+
+	err := a.db.InTx(ctx, func(tx store.Tx) error {
+		queries := dbq.New(tx)
+
+		if _, txErr := lockUser(ctx, queries, id); txErr != nil {
+			return txErr
+		}
+
+		// Looked up ahead of the removal, because the sessions are locked before the credentials.
+		confirmed, txErr := queries.IsAuthenticatorConfirmed(ctx, id)
+		if txErr != nil {
+			return fmt.Errorf("looking up the authenticator: %w", txErr)
+		}
+
+		if confirmed {
+			if txErr = queries.DeleteSessionsForUser(ctx, id); txErr != nil {
+				return fmt.Errorf("ending the sessions: %w", txErr)
+			}
+		}
+
+		removed, txErr = a.authenticators.RemoveIn(ctx, tx, id)
+		if txErr != nil {
+			return fmt.Errorf("removing the authenticator: %w", txErr)
+		}
+
+		if !removed {
+			return nil
+		}
+
+		return a.record(ctx, tx, securitylog.AuthenticatorRemoved, actor, id, client)
+	})
+	if err != nil {
+		return false, fmt.Errorf("removing a user's authenticator: %w", err)
+	}
+
+	return removed, nil
 }
 
 // Delete deletes the account id, with everything that belongs to the person, on behalf of the administrator actor, who

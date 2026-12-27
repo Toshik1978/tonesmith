@@ -121,6 +121,9 @@ type CompleteLinkInput struct {
 type Completion struct {
 	// UserID is the account the link created, or whose password it set.
 	UserID uuid.UUID
+	// Started is the sign-in that waits for a code, after a reset link of an account with an authenticator app; nil
+	// when the user is signed in. While it is set there is no session: Session and Token are empty.
+	Started *auth.StartedSignIn
 	// Session is the session that signs the user in.
 	Session auth.Session
 	// Token names Session; it goes into the session cookie and must never be logged or stored.
@@ -171,7 +174,8 @@ func (l *Links) InspectLink(ctx context.Context, token string) (Link, error) {
 // CompleteLink uses the open link that token names. A setup or invite link creates the active account for the link's
 // email with the given name and password, recording invite_used for an invite. A reset link sets the password of its
 // account, ends every session of the account and records password_changed; the name is ignored. Either way it then
-// signs the user in, setting the time of the last sign-in and recording sign_in_succeeded. All of it happens in the
+// signs the user in, setting the time of the last sign-in and recording sign_in_succeeded, except for an account with
+// an authenticator app: its reset link signs nobody in but returns [Completion.Started]. All of it happens in the
 // transaction that marks the link used, so concurrent completions of one link succeed once and a completion does
 // everything or nothing.
 //

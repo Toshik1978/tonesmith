@@ -61,7 +61,8 @@ var loadedSpec struct {
 // Every exchange feeds the package's leak audit (see [RunWithLeakAudit]): the cookies and the token of the external
 // login that a request sends, and the strings its JSON body holds under secret-looking keys, are registered as secrets,
 // and every response is recorded. The secrets that the document says a response shows once (see documentedReturns) are
-// allowed in its body alone; any other that a response legitimately returns is allowed with [AllowReturned].
+// allowed in its body alone; any other that a response legitimately returns is allowed with [AllowReturned]. Recovery
+// codes are searched for without their separators too, a form no response may hold.
 type Contract struct {
 	tb     testing.TB
 	server *httptest.Server
@@ -347,10 +348,25 @@ func (c *Contract) recordReceived(operation *openapi3.Operation, resp *http.Resp
 		err = c.audit.registerReturned(c.tb.Name(), resp, part, values)
 	}
 
+	if err == nil && returnedSchema(operation, resp.StatusCode) == "RecoveryCodes" {
+		// No response shows a code in this form, so it is allowed nowhere.
+		c.audit.registerAuditable(c.tb.Name(), withoutSeparators(values))
+	}
+
 	if err != nil {
 		c.tb.Errorf("contract: the response of operation %s (status %d) does not show its secret as documented: %v",
 			operation.OperationID, resp.StatusCode, err)
 	}
+}
+
+// withoutSeparators returns the recovery codes as the service hashes them, without the hyphens they are shown with.
+func withoutSeparators(codes []string) []string {
+	plain := make([]string, len(codes))
+	for i, code := range codes {
+		plain[i] = strings.ReplaceAll(code, "-", "")
+	}
+
+	return plain
 }
 
 // resolve points a request that has only a path at the served handler and adds the headers of [WithOrigin].

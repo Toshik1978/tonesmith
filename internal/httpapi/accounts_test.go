@@ -92,15 +92,19 @@ func (f *accountsFixture) harness(t *testing.T, admins ...string) harness {
 
 	throttle := auth.NewThrottle(store.NewDB(f.pool), f.clock)
 
+	settingsService := f.settingsService(t)
+	authenticators := auth.NewAuthenticators(auth.AuthenticatorsConfig{
+		DB: store.NewDB(f.pool), Settings: settingsService, Clock: f.clock, Random: clock.RealRandom{},
+	})
+
 	signIn, err := auth.NewPasswordSignIn(t.Context(), auth.PasswordSignInConfig{
 		DB: store.NewDB(f.pool), Hasher: f.hasher, Throttle: throttle,
-		Sessions: f.sessions, Clock: f.clock,
+		Sessions: f.sessions, Clock: f.clock, Authenticators: authenticators,
 	})
 	if err != nil {
 		t.Fatalf("NewPasswordSignIn: %v", err)
 	}
 
-	settingsService := f.settingsService(t)
 	account := auth.NewAccount(auth.AccountConfig{
 		DB: store.NewDB(f.pool), Hasher: f.hasher, Policy: f.policy, Throttle: throttle, Clock: f.clock,
 	})
@@ -113,8 +117,9 @@ func (f *accountsFixture) harness(t *testing.T, admins ...string) harness {
 		opts.PasswordSignIn = signIn
 		opts.Links = f.links(admins...)
 		opts.UserAdmin = accounts.NewUserAdmin(accounts.UserAdminConfig{
-			DB: store.NewDB(f.pool), Admins: opts.Admins, Clock: f.clock,
+			DB: store.NewDB(f.pool), Admins: opts.Admins, Authenticators: authenticators, Clock: f.clock,
 		})
+		opts.Authenticators = authenticators
 		opts.Account = account
 		opts.AccountDeletion = accounts.NewAccountDeletion(accounts.AccountDeletionConfig{
 			DB: store.NewDB(f.pool), Admins: opts.Admins, Account: account, Clock: f.clock,
@@ -312,6 +317,13 @@ func wantSessionCookie(t *testing.T, resp *http.Response, expires time.Time) {
 func signIns(t *testing.T, g prometheus.Gatherer) map[string]float64 {
 	t.Helper()
 
+	return signInsBy(t, g, "password")
+}
+
+// signInsBy returns the sign-ins by method counted, by outcome, leaving out those that never happened.
+func signInsBy(t *testing.T, g prometheus.Gatherer, method string) map[string]float64 {
+	t.Helper()
+
 	families, err := g.Gather()
 	if err != nil {
 		t.Fatalf("Gather: %v", err)
@@ -330,7 +342,7 @@ func signIns(t *testing.T, g prometheus.Gatherer) map[string]float64 {
 				labels[label.GetName()] = label.GetValue()
 			}
 
-			if value := metric.GetCounter().GetValue(); value > 0 && labels["method"] == "password" {
+			if value := metric.GetCounter().GetValue(); value > 0 && labels["method"] == method {
 				counted[labels["outcome"]] = value
 			}
 		}
@@ -365,13 +377,14 @@ type linkInfo struct {
 }
 
 type me struct {
-	ID             string    `json:"id"`
-	Email          string    `json:"email"`
-	DisplayName    string    `json:"display_name"`
-	IsAdmin        bool      `json:"is_admin"`
-	HasPassword    bool      `json:"has_password"`
-	CanSignInAgain bool      `json:"can_sign_in_again"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID               string    `json:"id"`
+	Email            string    `json:"email"`
+	DisplayName      string    `json:"display_name"`
+	IsAdmin          bool      `json:"is_admin"`
+	HasPassword      bool      `json:"has_password"`
+	HasAuthenticator bool      `json:"has_authenticator"`
+	CanSignInAgain   bool      `json:"can_sign_in_again"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 func TestTheFirstAdministratorSetsUpSignsOutAndSignsIn(t *testing.T) {

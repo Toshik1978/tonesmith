@@ -67,6 +67,8 @@ type Options struct {
 	Account *auth.Account
 	// AccountDeletion deletes the account of the signed-in user.
 	AccountDeletion *accounts.AccountDeletion
+	// Authenticators sets up and removes the signed-in user's authenticator app and makes their recovery codes.
+	Authenticators *auth.Authenticators
 	// Export builds the archive of the signed-in user's data.
 	Export *export.Builder
 	// Settings reads and changes the settings of the signed-in user.
@@ -110,17 +112,20 @@ type signInAPI struct {
 	links    *accounts.Links
 	signIns  *observability.SignInMetrics
 	cookie   auth.SessionCookie
+	// startedCookie binds a sign-in that waits for a code to the browser.
+	startedCookie auth.SessionCookie
 }
 
 // accountAPI is what the signed-in user does with their own account and settings.
 type accountAPI struct {
-	now        clock.Clock
-	users      *accounts.Users
-	account    *auth.Account
-	deletion   *accounts.AccountDeletion
-	export     *export.Builder
-	settings   *settings.Service
-	ownSession auth.SessionCookie
+	now            clock.Clock
+	users          *accounts.Users
+	account        *auth.Account
+	authenticators *auth.Authenticators
+	deletion       *accounts.AccountDeletion
+	export         *export.Builder
+	settings       *settings.Service
+	ownSession     auth.SessionCookie
 }
 
 // adminAPI is what administrators do to users, invites and reset links. The session middleware lets only an
@@ -171,8 +176,10 @@ func NewHandler(opts Options) (http.Handler, error) {
 		admins:   opts.Admins,
 		cookie:   cookie,
 	}
-	middlewares := []gen.StrictMiddlewareFunc{sessions.middleware}
-	operations := gen.NewStrictHandlerWithOptions(newServer(opts, cookie), middlewares, gen.StrictHTTPServerOptions{
+	startedCookie := auth.NewStartedSignInCookie(opts.Dev)
+	middlewares := []gen.StrictMiddlewareFunc{sessions.middleware, startedSignInToken(startedCookie)}
+	implementation := newServer(opts, cookie, startedCookie)
+	operations := gen.NewStrictHandlerWithOptions(implementation, middlewares, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestErrorHandler,
 		ResponseErrorHandlerFunc: operationErrorHandler(opts.Logger),
 	})
@@ -198,16 +205,16 @@ func NewHandler(opts Options) (http.Handler, error) {
 }
 
 // newServer returns the operations' implementation, handing each area its services of opts. It sets cookie as the
-// session cookie.
-func newServer(opts Options, cookie auth.SessionCookie) *server {
+// session cookie, and startedCookie as that of a sign-in that waits for a code.
+func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 	return &server{
 		logger: opts.Logger, readiness: opts.Readiness, version: versionOf(opts.Build),
 
 		clock: opts.Clock, sessions: opts.Sessions, signIn: opts.PasswordSignIn, links: opts.Links,
-		signIns: opts.SignInMetrics, cookie: cookie,
+		signIns: opts.SignInMetrics, cookie: cookie, startedCookie: startedCookie,
 
 		now: opts.Clock, users: opts.Users, account: opts.Account, deletion: opts.AccountDeletion,
-		export: opts.Export, settings: opts.Settings, ownSession: cookie,
+		export: opts.Export, settings: opts.Settings, ownSession: cookie, authenticators: opts.Authenticators,
 
 		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links,
 	}
@@ -253,6 +260,7 @@ func missingDependency(opts Options) string {
 		{"account deletion service", opts.AccountDeletion == nil},
 		{"export builder", opts.Export == nil},
 		{"settings service", opts.Settings == nil},
+		{"authenticator service", opts.Authenticators == nil},
 	}
 
 	for _, dependency := range dependencies {

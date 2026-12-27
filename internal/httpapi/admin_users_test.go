@@ -127,6 +127,10 @@ func endSessions(c *testutil.Contract, id uuid.UUID) *http.Response {
 	return c.JSON(http.MethodDelete, userPath(id, "/sessions"), nil)
 }
 
+func removeUserAuthenticator(c *testutil.Contract, id uuid.UUID) *http.Response {
+	return c.JSON(http.MethodDelete, userPath(id, "/authenticator"), nil)
+}
+
 func deleteUser(c *testutil.Contract, id uuid.UUID) *http.Response {
 	return c.JSON(http.MethodDelete, userPath(id, ""), nil)
 }
@@ -284,13 +288,25 @@ func TestTheUserListShowsAccountDataOnly(t *testing.T) {
 
 	want := []map[string]any{
 		{
-			"id": a.adminID.String(), "email": adminEmail, "display_name": adminName, "status": "active",
-			"is_admin": true, "created_at": "2026-12-09T10:00:00Z", "last_sign_in_at": "2026-12-09T10:00:00Z",
+			"id":                    a.adminID.String(),
+			"email":                 adminEmail,
+			"display_name":          adminName,
+			"status":                "active",
+			"is_admin":              true,
+			"has_authenticator":     false,
+			"created_at":            "2026-12-09T10:00:00Z",
+			"last_sign_in_at":       "2026-12-09T10:00:00Z",
 			"reset_link_expires_at": nil,
 		},
 		{
-			"id": memberID.String(), "email": memberEmail, "display_name": memberName, "status": "active",
-			"is_admin": false, "created_at": "2026-12-09T11:00:00Z", "last_sign_in_at": "2026-12-09T11:00:00Z",
+			"id":                    memberID.String(),
+			"email":                 memberEmail,
+			"display_name":          memberName,
+			"status":                "active",
+			"is_admin":              false,
+			"has_authenticator":     false,
+			"created_at":            "2026-12-09T11:00:00Z",
+			"last_sign_in_at":       "2026-12-09T11:00:00Z",
 			"reset_link_expires_at": "2026-12-10T11:00:00Z",
 		},
 	}
@@ -417,6 +433,7 @@ func adminOperations() map[string]adminOperation {
 		"adminCreateInvite": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
 			return request(http.MethodPost, invitesPath, `{"email":"eve@example.com"}`)(c)
 		}},
+		"adminRemoveAuthenticator": onUser(http.MethodDelete, "/authenticator", ""),
 		"adminRevokeInvite": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, id string) *http.Request {
 			return request(http.MethodDelete, invitesPath+"/"+id, "")(c)
 		}},
@@ -433,6 +450,7 @@ func (a *administration) state(t *testing.T) string {
 		(SELECT string_agg(concat_ws('/', email, status), ',' ORDER BY email) FROM users),
 		(SELECT string_agg(concat_ws('/', id, used_at, revoked_at), ',' ORDER BY id) FROM one_time_links),
 		(SELECT string_agg(id::text, ',' ORDER BY id) FROM sessions),
+		(SELECT string_agg(user_id::text, ',' ORDER BY user_id) FROM authenticators),
 		(SELECT count(*) FROM security_events))`).Scan(&state)
 	if err != nil {
 		t.Fatalf("reading the state: %v", err)
@@ -449,6 +467,7 @@ func TestAdminOperationsAreForAdministratorsOnly(t *testing.T) {
 	a := newAdministration(t)
 	member, memberID := a.join(t, memberEmail)
 	invite := shownLink(t, createInvite(a.admin, "pending@example.com"))
+	a.f.withAuthenticator(t, memberID)
 	shownLink(t, issueResetLink(a.admin, memberID))
 	visitor := browser(t, a.h)
 	before := a.state(t)
@@ -489,11 +508,12 @@ func TestAdminOperationsReportAnIDThatNamesNothing(t *testing.T) {
 	// An ID of another kind names nothing either.
 	for _, id := range []uuid.UUID{uuid.NewV7(), uuid.MustParse(invite.ID)} {
 		for name, resp := range map[string]*http.Response{
-			"adminDeleteUser":      deleteUser(a.admin, id),
-			"adminSetUserStatus":   setStatus(a.admin, id, "disabled"),
-			"adminIssueResetLink":  issueResetLink(a.admin, id),
-			"adminRevokeResetLink": revokeResetLink(a.admin, id),
-			"adminEndUserSessions": endSessions(a.admin, id),
+			"adminDeleteUser":          deleteUser(a.admin, id),
+			"adminSetUserStatus":       setStatus(a.admin, id, "disabled"),
+			"adminIssueResetLink":      issueResetLink(a.admin, id),
+			"adminRevokeResetLink":     revokeResetLink(a.admin, id),
+			"adminEndUserSessions":     endSessions(a.admin, id),
+			"adminRemoveAuthenticator": removeUserAuthenticator(a.admin, id),
 		} {
 			if p := wantProblem(t, resp, http.StatusNotFound, "not_found"); p.Detail == "" {
 				t.Errorf("%s: the problem has no detail", name)

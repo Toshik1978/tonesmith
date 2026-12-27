@@ -16,9 +16,9 @@ import ShownOnceLink from './ShownOnceLink.vue'
 type AdminUser = components['schemas']['AdminUser']
 
 // UserDialog is where an administrator looks at one account and acts on it: disable or enable it, issue or revoke its
-// reset link, end its sessions, delete it. It shows account metadata only. The page owns the list and which account is
-// open; the dialog has it load the list again after each action, whatever the answer, because a refusal often means
-// that the list was stale.
+// reset link, end its sessions, remove its authenticator app, delete it. It shows account metadata only. The page owns
+// the list and which account is open; the dialog has it load the list again after each action, whatever the answer,
+// because a refusal often means that the list was stale.
 const { user, reload } = defineProps<{
   // user is the account to show; the dialog has nothing to show without one.
   user: AdminUser | undefined
@@ -28,7 +28,7 @@ const { user, reload } = defineProps<{
 const open = defineModel<boolean>('open', { required: true })
 
 // Action is a change that asks for a confirmation first, because it cannot be taken back or it cuts the user off.
-type Action = 'disable' | 'end-sessions' | 'revoke-link' | 'delete'
+type Action = 'disable' | 'end-sessions' | 'revoke-link' | 'remove-authenticator' | 'delete'
 
 interface IssuedReset {
   userId: string
@@ -86,6 +86,11 @@ const questions: Record<Action, { title: (name: string) => string; says: string;
     title: (name) => `Revoke the reset link of ${name}?`,
     says: 'The link stops working. You can issue a new one.',
     does: 'Revoke link',
+  },
+  'remove-authenticator': {
+    title: (name) => `Remove the authenticator app of ${name}?`,
+    says: 'Their password then signs in by itself again, their recovery codes stop working, and they are signed out everywhere.',
+    does: 'Remove authenticator app',
   },
   delete: {
     title: (name) => `Delete ${name}?`,
@@ -279,6 +284,13 @@ async function confirmed(account: AdminUser) {
 
       return
     }
+    case 'remove-authenticator':
+      return perform(
+        account,
+        () => api.DELETE('/api/v1/admin/users/{id}/authenticator', path(account)),
+        `The authenticator app of ${account.display_name} is removed.`,
+        asking,
+      )
     case 'delete':
       return perform(
         account,
@@ -300,6 +312,8 @@ async function confirmed(account: AdminUser) {
         <dd>{{ user.is_admin ? 'Administrator' : 'User' }}</dd>
         <dt class="font-medium">Status</dt>
         <dd>{{ user.status === 'active' ? 'Active' : 'Disabled' }}</dd>
+        <dt class="font-medium">Authenticator app</dt>
+        <dd>{{ user.has_authenticator ? 'Set up' : 'Not set up' }}</dd>
         <template v-if="user.reset_link_expires_at">
           <dt class="font-medium">Open reset link</dt>
           <dd>
@@ -316,6 +330,9 @@ async function confirmed(account: AdminUser) {
         <p v-if="actionError" role="alert" class="alert alert-error">{{ actionError }}</p>
         <p v-if="isOwn">This is your own account. You cannot disable or delete your own account.</p>
         <p v-if="isOwn">Change your own password under Account.</p>
+        <p v-if="isOwn && user.has_authenticator">
+          Remove your own authenticator app under Security.
+        </p>
         <div class="flex flex-wrap gap-2">
           <button
             v-if="!isOwn"
@@ -351,6 +368,15 @@ async function confirmed(account: AdminUser) {
             @click="confirmFirst('end-sessions', $event)"
           >
             End sessions
+          </button>
+          <button
+            v-if="!isOwn && user.has_authenticator"
+            v-unavailable="busy"
+            type="button"
+            class="btn min-h-11"
+            @click="confirmFirst('remove-authenticator', $event)"
+          >
+            Remove authenticator app
           </button>
           <button
             v-if="!isOwn"

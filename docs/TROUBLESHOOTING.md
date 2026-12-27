@@ -113,6 +113,21 @@ The operator issues a link that sets a new one:
 ([A forgotten password](DEPLOYMENT.md#a-forgotten-password)). The link works even while sign-in is refused with
 `throttled` after wrong passwords, for it asks for no old password.
 
+## An authenticator app is lost
+
+Somebody with neither their authenticator app nor a recovery code cannot finish signing in with their password. The
+operator removes the app:
+`docker compose exec tonesmith /tonesmith admin remove-authenticator --email admin@example.com`
+
+It removes the app and its recovery codes, ends every session of the account and every sign-in that waits for a code,
+and prints `authenticator app removed`. The password alone then signs in, so make sure that the person who asks is the
+holder of the account. For an account without an app it prints `the account has no authenticator app` and ends no
+session; a setup that still waits for its first code is deleted. Either way it exits 0. It exits 2 when `--email` is
+missing or a setting is wrong, and 1 when no account has that address or the database or its schema is not usable. Like
+`reset-link` it runs while the service runs and applies no migrations. The security event `authenticator_removed` it
+records names nobody who acted. An administrator can remove the app of somebody else on the Users page
+([Authenticator app](AUTHENTICATION.md#authenticator-app)).
+
 ## Asking for help
 
 ToneSmith is a personal project without guaranteed [support](../README.md#support), so an answer may take long or not

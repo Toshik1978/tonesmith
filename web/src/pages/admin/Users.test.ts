@@ -28,6 +28,7 @@ const admin: AdminUser = {
   display_name: 'Ada Admin',
   status: 'active',
   is_admin: true,
+  has_authenticator: false,
   created_at: '2026-01-02T03:04:05Z',
   last_sign_in_at: '2026-01-03T03:04:05Z',
   reset_link_expires_at: null,
@@ -39,6 +40,7 @@ const olive: AdminUser = {
   display_name: 'Olive Other',
   status: 'active',
   is_admin: false,
+  has_authenticator: false,
   created_at: '2026-02-03T04:05:06Z',
   last_sign_in_at: null,
   reset_link_expires_at: null,
@@ -758,5 +760,81 @@ describe('users page, one account', () => {
     await press(question(wrapper), 'End sessions')
 
     expect(router.currentRoute.value.name).toBe('sign-in')
+  })
+})
+
+describe('users page, the authenticator app of an account', () => {
+  const protectedUser: AdminUser = { ...olive, has_authenticator: true }
+  const route = `DELETE /api/v1/admin/users/${olive.id}/authenticator`
+
+  // removal holds the account as protected until it is removed.
+  function removal(answer: () => Response = noContent) {
+    let protects = true
+
+    return {
+      others: [protectedUser],
+      routes: {
+        'GET /api/v1/admin/users': () =>
+          Response.json({
+            users: [admin, { ...olive, has_authenticator: protects }],
+            invites: [],
+          }),
+        [route]: () => {
+          const response = answer()
+          protects = !response.ok
+
+          return response
+        },
+      },
+    }
+  }
+
+  it('offers to remove it only where there is one', async () => {
+    const { wrapper } = await opened({ others: [olive] })
+
+    const dialog = await manage(wrapper, olive.display_name)
+
+    expect(actions(dialog)).not.toContain('Remove authenticator app')
+    expect(dialog.text()).toContain('Not set up')
+  })
+
+  it('removes it after a question that says the sessions end', async () => {
+    const { wrapper, fetch, messages } = await opened(removal())
+    const dialog = await manage(wrapper, olive.display_name)
+
+    await press(dialog, 'Remove authenticator app')
+
+    expect(question(wrapper).text()).toContain('signed out everywhere')
+    expect(changes(fetch)).toEqual([])
+    await press(question(wrapper), 'Remove authenticator app')
+
+    expect(changes(fetch)).toEqual([route])
+    expect(messages()).toEqual(['success: The authenticator app of Olive Other is removed.'])
+    expect(actions(details(wrapper))).not.toContain('Remove authenticator app')
+    expect(document.activeElement?.textContent?.trim()).toBe('Actions')
+  })
+
+  it('says why it could not be removed', async () => {
+    const { wrapper } = await opened(removal(() => problem(404, 'not_found', 'No such account.')))
+    const dialog = await manage(wrapper, olive.display_name)
+
+    await press(dialog, 'Remove authenticator app')
+    await press(question(wrapper), 'Remove authenticator app')
+
+    expect(details(wrapper).get('[role="alert"]').text()).toBe('No such account.')
+  })
+
+  it('leaves one’s own to the Security section', async () => {
+    const { wrapper } = await opened({
+      routes: {
+        'GET /api/v1/admin/users': () =>
+          Response.json({ users: [{ ...admin, has_authenticator: true }], invites: [] }),
+      },
+    })
+
+    const dialog = await manage(wrapper, admin.display_name)
+
+    expect(actions(dialog)).not.toContain('Remove authenticator app')
+    expect(dialog.text()).toContain('Remove your own authenticator app under Security')
   })
 })

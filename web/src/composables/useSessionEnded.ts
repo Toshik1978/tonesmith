@@ -27,7 +27,9 @@ export function useSessionEnded() {
     if (running) {
       return running
     }
-    if (route.name === 'sign-in') {
+    // On the sign-in page there is nothing to say to a visitor. A user can be signed in there all the same, as while
+    // the code step says how many recovery codes are left.
+    if (route.name === 'sign-in' && !session.isSignedIn.value) {
       return
     }
 
@@ -43,7 +45,11 @@ export function useSessionEnded() {
 
         return
       }
-      await router.replace({ name: 'sign-in', query })
+      session.markEnded()
+      // Who is on the sign-in page stays, with the address they would return to.
+      if (route.name !== 'sign-in') {
+        await router.replace({ name: 'sign-in', query })
+      }
       toasts.info('Your session has ended. Sign in again.')
     })().finally(() => underway.delete(session))
     underway.set(session, telling)

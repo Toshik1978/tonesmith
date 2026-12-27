@@ -85,6 +85,7 @@ func newHarness(t *testing.T, adjust func(opts *httpapi.Options)) harness {
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
 		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
 		SignInMetrics:  signInMetrics,
+		Authenticators: &auth.Authenticators{},
 
 		Account:         &auth.Account{},
 		AccountDeletion: &accounts.AccountDeletion{},
@@ -217,6 +218,7 @@ func TestNewHandlerRejectsIncompleteOptions(t *testing.T) {
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
 		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
 		SignInMetrics:  &observability.SignInMetrics{},
+		Authenticators: &auth.Authenticators{},
 
 		Account:         &auth.Account{},
 		AccountDeletion: &accounts.AccountDeletion{},
@@ -240,6 +242,7 @@ func TestNewHandlerRejectsIncompleteOptions(t *testing.T) {
 		"no account deletion service":    func(opts *httpapi.Options) { opts.AccountDeletion = nil },
 		"no export builder":              func(opts *httpapi.Options) { opts.Export = nil },
 		"no settings service":            func(opts *httpapi.Options) { opts.Settings = nil },
+		"no authenticator service":       func(opts *httpapi.Options) { opts.Authenticators = nil },
 		"empty public URL":               func(opts *httpapi.Options) { opts.PublicURL = "" },
 		"relative public URL":            func(opts *httpapi.Options) { opts.PublicURL = "/tonesmith" },
 		"non-HTTP public URL":            func(opts *httpapi.Options) { opts.PublicURL = "ftp://tonesmith.example.com" },

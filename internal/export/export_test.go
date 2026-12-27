@@ -137,6 +137,14 @@ func (f *fixture) user(t *testing.T, email, name string, createdAt time.Time) uu
 	return id
 }
 
+func (f *fixture) exec(t *testing.T, query string, args ...any) {
+	t.Helper()
+
+	if _, err := f.pool.Exec(context.Background(), query, args...); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+}
+
 // session signs userID in at the fixture's time and returns the session's ID and token.
 func (f *fixture) session(t *testing.T, userID uuid.UUID, userAgent, ip string) (uuid.UUID, string) {
 	t.Helper()
@@ -409,6 +417,7 @@ func TestTheArchiveHoldsTheUsersDataInTheDocumentedFormat(t *testing.T) {
 	requireEqualJSON(t, "account.json", files["account.json"], map[string]any{
 		"id": p.ada, "email": adaEmail, "display_name": "Ada Lovelace", "status": "active",
 		"created_at": ts(exportedAt().Add(-72 * time.Hour)), "last_sign_in_at": ts(p.signInAt), "has_password": true,
+		"has_authenticator": false,
 	})
 
 	otherAt := exportedAt().Add(-time.Hour)
@@ -549,6 +558,55 @@ func TestAnExportIsRecordedAsASecurityEvent(t *testing.T) {
 	}
 }
 
+// The archive says whether an authenticator app is set up, and nothing of its key or its recovery codes. A setup that
+// waits for its first code is none.
+func TestTheArchiveSaysWhetherAnAuthenticatorIsSetUp(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	p := f.populate(t)
+	codeHash := sha256.Sum256([]byte("made-up recovery code"))
+
+	f.exec(t, "INSERT INTO authenticators (user_id, created_at) VALUES ($1, $2)", p.ada, exportedAt())
+
+	has := func() (bool, map[string][]byte) {
+		t.Helper()
+
+		files, _ := unzip(t, f.build(t, p).Content)
+
+		var account struct {
+			HasAuthenticator bool `json:"has_authenticator"`
+		}
+		if err := json.Unmarshal(files["account.json"], &account); err != nil {
+			t.Fatalf("account.json: %v", err)
+		}
+
+		return account.HasAuthenticator, files
+	}
+
+	if got, _ := has(); got {
+		t.Error("has_authenticator of a waiting setup = true, want false")
+	}
+
+	f.exec(t, "UPDATE authenticators SET confirmed_at = $2 WHERE user_id = $1", p.ada, exportedAt())
+	f.exec(t, "INSERT INTO recovery_codes (user_id, code_hash) VALUES ($1, $2)", p.ada, codeHash[:])
+
+	got, files := has()
+	if !got {
+		t.Error("has_authenticator of a confirmed one = false, want true")
+	}
+
+	for name, content := range files {
+		for _, hidden := range []string{
+			hex.EncodeToString(codeHash[:]), base64.StdEncoding.EncodeToString(codeHash[:]), "recovery_code",
+		} {
+			if strings.Contains(string(content), hidden) {
+				t.Errorf("%s contains %q", name, hidden)
+			}
+		}
+	}
+}
+
 // The files of one archive agree with each other: what is committed while it is built is not in it.
 func TestTheArchiveIsReadFromOneSnapshot(t *testing.T) {
 	t.Parallel()
@@ -616,7 +674,7 @@ func TestAUserWithLittleDataGetsEmptyListsAndNoPassword(t *testing.T) {
 
 	requireEqualJSON(t, "account.json", files["account.json"], map[string]any{
 		"id": dora, "email": "dora@example.com", "display_name": "Dora", "status": "active",
-		"created_at": ts(exportedAt()), "last_sign_in_at": nil, "has_password": false,
+		"created_at": ts(exportedAt()), "last_sign_in_at": nil, "has_password": false, "has_authenticator": false,
 	})
 
 	// The data_exported event is recorded after the events are read, so the first export lists none.
@@ -651,9 +709,7 @@ func TestAnUnknownUserHasNoExportAndNothingIsRecorded(t *testing.T) {
 func kindsNotExported() []securitylog.Kind {
 	return []securitylog.Kind{
 		securitylog.AccountDeleted, securitylog.IdentityLinked, securitylog.IdentityUnlinked,
-		securitylog.ProviderChanged, securitylog.AuthenticatorAdded, securitylog.AuthenticatorRemoved,
-		securitylog.RecoveryCodesCreated, securitylog.RecoveryCodeUsed, securitylog.PasskeyAdded,
-		securitylog.PasskeyRemoved, securitylog.PasswordRemoved,
+		securitylog.ProviderChanged, securitylog.PasskeyAdded, securitylog.PasskeyRemoved, securitylog.PasswordRemoved,
 	}
 }
 

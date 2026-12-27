@@ -161,15 +161,15 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: Set up an app, sign in with a code, sign in with a recovery code, remove the app
 
-- [ ] T041 [US4] Authenticator app and recovery codes in `internal/auth/authenticator.go` and `recovery.go` with `internal/store/queries/account_security.sql`
+- [x] T041 [US4] Authenticator app and recovery codes in `internal/auth/authenticator.go` and `recovery.go` with `internal/store/queries/account_security.sql`
   - FR-017, FR-019; `authenticators.confirmed_at`, `authenticators.last_step`, `recovery_codes.code_hash` and `recovery_codes.used_at` of data-model.md; the key is the internal setting `auth.authenticator_key`.
-- [ ] T042 [US4] Code step of a password sign-in in `internal/auth/codestep.go`, also after a reset link in `internal/accounts/reset.go`
+- [x] T042 [US4] Code step of a password sign-in in `internal/auth/codestep.go`, also after a reset link in `internal/accounts/reset.go`
   - FR-018, FR-021; `started_sign_ins.token_hash` and `started_sign_ins.expires_at` of data-model.md; bound to the browser by a cookie.
-- [ ] T043 [US4] Removal for somebody else in `internal/accounts/admin.go` and command `tonesmith admin remove-authenticator` in `cmd/tonesmith/admin.go`
+- [x] T043 [US4] Removal for somebody else in `internal/accounts/admin.go` and command `tonesmith admin remove-authenticator` in `cmd/tonesmith/admin.go`
   - Ends the sessions; not for the administrator's own account (FR-020).
-- [ ] T044 [US4] Operations `finishSignInWithCode`, `getMySecurity`, `startAuthenticator`, `confirmAuthenticator`, `removeAuthenticator`, `renewRecoveryCodes` and `adminRemoveAuthenticator` in `internal/httpapi/auth.go`, `me.go` and `admin_users.go`; the archive says whether an app is set up
-- [ ] T045 [US4] Code step `web/src/components/CodeStep.vue` on the sign-in and link pages, Security page `web/src/pages/settings/Security.vue` with `web/src/components/security/AuthenticatorSection.vue` and `RecoveryCodes.vue`, removal in `web/src/components/admin/UserDialog.vue`
-- [ ] T046 [US4] End-to-end tests of the authenticator app in `web/e2e/security.spec.ts`; "Authenticator app" and "A lost phone" in `docs/AUTHENTICATION.md`
+- [x] T044 [US4] Operations `finishSignInWithCode`, `getMySecurity`, `startAuthenticator`, `confirmAuthenticator`, `removeAuthenticator`, `renewRecoveryCodes` and `adminRemoveAuthenticator` in `internal/httpapi/auth.go`, `me.go` and `admin_users.go`; the archive says whether an app is set up
+- [x] T045 [US4] Code step `web/src/components/CodeStep.vue` on the sign-in and link pages, Security page `web/src/pages/settings/Security.vue` with `web/src/components/security/AuthenticatorSection.vue` and `RecoveryCodes.vue`, removal in `web/src/components/admin/UserDialog.vue`
+- [x] T046 [US4] End-to-end tests of the authenticator app in `web/e2e/security.spec.ts`; "Authenticator app" and "A lost phone" in `docs/AUTHENTICATION.md`
 
 **Checkpoint**: A known password alone no longer opens a protected account.
 

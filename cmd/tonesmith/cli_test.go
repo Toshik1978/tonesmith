@@ -36,6 +36,7 @@ func TestOnlyTheCommandsThatNeedSettingsLoadThem(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
+		"tonesmith admin remove-authenticator",
 		"tonesmith admin reset-link",
 		"tonesmith admin setup-link",
 		"tonesmith healthcheck",

@@ -30,7 +30,8 @@ Headers and cookies:
 ## Command line
 
 All commands need the configuration and a current schema. Exit codes: 0 done, 1 refused or failed, 2 wrong usage or
-configuration. A link is the only thing written to standard output.
+configuration. A command that issues a link writes the link, and nothing else, to standard output; a command that issues
+none writes one line there that says what it did.
 
 | Command | Effect |
 |---|---|

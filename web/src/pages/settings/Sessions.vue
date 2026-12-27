@@ -64,13 +64,20 @@ onBeforeUnmount(() => {
   left = true
 })
 
+// An account with an authenticator app is asked for a code after the password, which whoever signs out has to have.
+const secondStep = computed(() =>
+  session.user.value?.has_authenticator
+    ? ', with a code of your authenticator app or a recovery code'
+    : '',
+)
+
 // The question says when the user could not sign in again. They may sign out all the same: a session on a shared
 // computer must be endable.
 const consequence = computed(
   () =>
     `Every session of yours ends, including this one, ${
       canSignInAgain.value
-        ? 'and you sign in again on each device.'
+        ? `and you sign in again on each device${secondStep.value}.`
         : `but ${reason.value}. Before you sign out, ${help.value}.`
     }`,
 )

@@ -176,15 +176,19 @@ VALUES ($1, $2, $3)
 ON CONFLICT (user_id) DO UPDATE SET hash = EXCLUDED.hash, updated_at = EXCLUDED.updated_at;
 
 -- name: DeleteSessionsForUser :exec
--- DeleteSessionsForUser ends every session of a user.
-DELETE FROM sessions WHERE user_id = $1;
+-- DeleteSessionsForUser ends every session of a user and the sign-ins that wait for a code.
+WITH started AS (DELETE FROM started_sign_ins WHERE started_sign_ins.user_id = $1)
+DELETE FROM sessions WHERE sessions.user_id = $1;
 
 -- name: ListUsers :many
--- ListUsers returns every user, disabled ones included, oldest first, each with the end of their reset link that is
--- open at the given time (not used, not revoked, not expired), if any. A unique index keeps at most one unused reset
--- link per user, so no user is returned twice.
-SELECT sqlc.embed(users), one_time_links.expires_at AS reset_link_expires_at
+-- ListUsers returns every user, disabled ones included, oldest first, each with whether they have a confirmed
+-- authenticator and the end of their reset link that is open at the given time (not used, not revoked, not expired), if
+-- any. A unique index keeps at most one unused reset link per user, and a user has one authenticator at most, so no
+-- user is returned twice.
+SELECT sqlc.embed(users), one_time_links.expires_at AS reset_link_expires_at,
+    (authenticators.user_id IS NOT NULL)::boolean AS has_authenticator
 FROM users
+LEFT JOIN authenticators ON authenticators.user_id = users.id AND authenticators.confirmed_at IS NOT NULL
 LEFT JOIN one_time_links ON one_time_links.user_id = users.id AND one_time_links.purpose = 'reset'
     AND one_time_links.used_at IS NULL AND one_time_links.revoked_at IS NULL
     AND one_time_links.expires_at > sqlc.arg(now)::timestamptz
@@ -238,8 +242,9 @@ WHERE users.id = $1;
 SELECT authenticated_at FROM sessions WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE;
 
 -- name: DeleteOtherSessionsForUser :exec
--- DeleteOtherSessionsForUser ends every session of a user but the one given.
-DELETE FROM sessions WHERE user_id = sqlc.arg(user_id) AND id <> sqlc.arg(kept_id);
+-- DeleteOtherSessionsForUser ends every session of a user but the one given, and the sign-ins that wait for a code.
+WITH started AS (DELETE FROM started_sign_ins WHERE started_sign_ins.user_id = sqlc.arg(user_id))
+DELETE FROM sessions WHERE sessions.user_id = sqlc.arg(user_id) AND sessions.id <> sqlc.arg(kept_id);
 
 -- name: ListValidSessionsForUser :many
 -- ListValidSessionsForUser returns the sessions of a user that are before both expiry times at the given time, most

@@ -896,9 +896,9 @@ paths:
       summary: Remove the authenticator app of a user
       description: >
         Removes the authenticator app of the user with its recovery codes, and ends the sessions of the user and any
-        sign-in that waits for a code, when the user had one; with none set up nothing changes. Records an
-        authenticator_removed security event. For the administrator's own account it is 409 own_account: they remove
-        it in their settings.
+        sign-in that waits for a code, when the user had one, and records an authenticator_removed security event.
+        Without one, sessions stay and nothing is recorded; a setup that waits for its first code is deleted. For the
+        administrator's own account it is 409 own_account: they remove it in their settings.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }

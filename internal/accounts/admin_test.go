@@ -1,6 +1,7 @@
 package accounts_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"maps"
@@ -11,20 +12,25 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/authelia/otp/totp"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Toshik1978/tonesmith/internal/accounts"
 	"github.com/Toshik1978/tonesmith/internal/auth"
+	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/config"
+	"github.com/Toshik1978/tonesmith/internal/secrets"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
+	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
 // The tests in this file prove what an administrator does to accounts: list, disable, enable, end sessions and delete,
-// with the last active administrator kept and a deleted person's address gone from the records (001/FR-011,
-// 001/FR-039, 001/FR-040, 001/FR-041, 001/FR-042, 001/FR-052).
+// with the last active administrator kept and a deleted person's address gone from the records, and remove a lost
+// authenticator app (001/FR-011, 001/FR-020, 001/FR-039, 001/FR-040, 001/FR-041, 001/FR-042, 001/FR-052).
 
 const opsEmail = "ops@example.com"
 
@@ -34,6 +40,14 @@ func (f *fixture) userAdmin() *accounts.UserAdmin {
 		DB:     store.NewDB(f.pool),
 		Admins: accounts.NewAdmins([]string{adminEmail, opsEmail}),
 		Clock:  f.clock,
+		// Removing an authenticator app reads no key, so these settings need none to encrypt with.
+		Authenticators: auth.NewAuthenticators(auth.AuthenticatorsConfig{
+			DB: store.NewDB(f.pool),
+			Settings: settings.NewService(settings.Config{
+				DB: store.NewDB(f.pool), Registry: settings.Default(), Clock: f.clock,
+			}),
+			Clock: f.clock,
+		}),
 	})
 }
 
@@ -235,12 +249,14 @@ func TestAdministrationRefusesAnUnknownUser(t *testing.T) {
 	admin := f.issuer(t)
 	unknown := uuid.NewV7()
 	service := f.userAdmin()
+	_, errRemoval := service.RemoveAuthenticator(t.Context(), admin, unknown, issuerClient())
 
 	for name, err := range map[string]error{
-		"Disable":     service.Disable(t.Context(), admin, unknown, issuerClient()),
-		"Enable":      service.Enable(t.Context(), admin, unknown, issuerClient()),
-		"EndSessions": service.EndSessions(t.Context(), admin, unknown, issuerClient()),
-		"Delete":      service.Delete(t.Context(), admin, unknown, issuerClient()),
+		"RemoveAuthenticator": errRemoval,
+		"Disable":             service.Disable(t.Context(), admin, unknown, issuerClient()),
+		"Enable":              service.Enable(t.Context(), admin, unknown, issuerClient()),
+		"EndSessions":         service.EndSessions(t.Context(), admin, unknown, issuerClient()),
+		"Delete":              service.Delete(t.Context(), admin, unknown, issuerClient()),
 	} {
 		if !errors.Is(err, accounts.ErrUserNotFound) {
 			t.Errorf("%s = %v, want ErrUserNotFound", name, err)
@@ -493,6 +509,134 @@ func TestAdministratorsRacingEachOtherLeaveOneActive(t *testing.T) {
 	}
 }
 
+// authenticatorRows counts what userID has of an authenticator app: the app itself, its key, its recovery codes and
+// the sign-ins that wait for one of its codes.
+func (f *fixture) authenticatorRows(t *testing.T, userID uuid.UUID) int {
+	t.Helper()
+
+	return f.count(t, `SELECT
+		(SELECT count(*) FROM authenticators WHERE user_id = $1)
+		+ (SELECT count(*) FROM settings WHERE user_id = $1)
+		+ (SELECT count(*) FROM recovery_codes WHERE user_id = $1)
+		+ (SELECT count(*) FROM started_sign_ins WHERE user_id = $1)`, userID)
+}
+
+func TestRemovingAnAuthenticatorAppEndsTheSessionsAndStartedSignIns(t *testing.T) {
+	t.Parallel()
+
+	for name, byOperator := range map[string]bool{"by an administrator": false, "by the operator": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			a := f.raceAccount(t)
+			a.setUpAuthenticator(t)
+			a.f.startSignIn(t, a.f.signIn(t), goodPassword)
+			adminSession := a.f.sessionFor(t, a.admin)
+			f.clock.Advance(time.Hour)
+
+			actor, client := a.admin, issuerClient()
+			if byOperator {
+				actor, client = uuid.Nil(), auth.ClientInfo{}
+			}
+
+			removed, err := f.userAdmin().RemoveAuthenticator(t.Context(), actor, a.user, client)
+			if err != nil || !removed {
+				t.Fatalf("RemoveAuthenticator = %v, %v; want an app removed", removed, err)
+			}
+
+			if n := f.authenticatorRows(t, a.user); n != 0 {
+				t.Errorf("%d rows of the app remain", n)
+			}
+
+			if n := f.sessionsOf(t, a.user); n != 0 {
+				t.Errorf("%d sessions of the user remain", n)
+			}
+
+			if _, err = f.sessions.Validate(t.Context(), adminSession); err != nil {
+				t.Errorf("the administrator's session: %v", err)
+			}
+
+			f.requireRemovalRecorded(t, actor, a.user, issuedAt().Add(time.Hour))
+		})
+	}
+}
+
+// requireRemovalRecorded fails unless there is exactly one event of the removal of the authenticator app of user by
+// actor at at; the zero actor is the operator, whom the event does not name.
+func (f *fixture) requireRemovalRecorded(t *testing.T, actor, user uuid.UUID, at time.Time) {
+	t.Helper()
+
+	const kind = "authenticator_removed"
+
+	if actor != uuid.Nil() {
+		f.requireActionEvent(t, kind, actor, user, at)
+
+		return
+	}
+
+	want := storedEvent{Kind: kind, HasTarget: true, Detail: "{}", OccurredAt: at}
+	if events := f.eventsOfKind(t, kind); len(events) != 1 || events[0] != want {
+		t.Errorf("%s events = %+v, want only %+v", kind, events, want)
+	}
+}
+
+// Without an app in effect the password signs in already, so there is nothing to end; a setup that was started goes all
+// the same, so that it cannot be confirmed later.
+func TestRemovingAnAuthenticatorAppThatIsNotInEffectEndsNoSession(t *testing.T) {
+	t.Parallel()
+
+	for name, started := range map[string]bool{"without one": false, "with a setup that waits": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			a := f.raceAccount(t)
+
+			if started {
+				a.startAuthenticator(t, a.f.authenticators(t))
+			}
+
+			removed, err := f.userAdmin().RemoveAuthenticator(t.Context(), a.admin, a.user, issuerClient())
+			if err != nil || removed {
+				t.Fatalf("RemoveAuthenticator = %v, %v; want nothing removed", removed, err)
+			}
+
+			if n := f.authenticatorRows(t, a.user); n != 0 {
+				t.Errorf("%d rows of the setup remain", n)
+			}
+
+			if n := f.sessionsOf(t, a.user); n != 1 {
+				t.Errorf("%d sessions of the user, want the one", n)
+			}
+
+			if events := f.eventsOfKind(t, "authenticator_removed"); len(events) != 0 {
+				t.Errorf("events = %+v, want none", events)
+			}
+		})
+	}
+}
+
+// Their own app they remove in their account, which asks for a recent sign-in.
+func TestAdministratorsCannotRemoveTheirOwnAuthenticatorAppThisWay(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	a := f.raceAccount(t)
+	a.setUpAuthenticator(t)
+
+	before := f.authenticatorRows(t, a.user)
+
+	_, err := f.userAdmin().RemoveAuthenticator(t.Context(), a.user, a.user, issuerClient())
+	if !errors.Is(err, accounts.ErrOwnAccount) {
+		t.Errorf("RemoveAuthenticator = %v, want ErrOwnAccount", err)
+	}
+
+	if rows, sessions := f.authenticatorRows(t, a.user), f.sessionsOf(t, a.user); rows != before || sessions != 1 {
+		t.Errorf("%d rows of the app and %d sessions, want %d and 1", rows, sessions, before)
+	}
+}
+
 // ownRows counts the rows that belong to userID or to the address email.
 func (f *fixture) ownRows(t *testing.T, userID uuid.UUID, email string) int {
 	t.Helper()
@@ -501,6 +645,9 @@ func (f *fixture) ownRows(t *testing.T, userID uuid.UUID, email string) int {
 		(SELECT count(*) FROM users WHERE id = $1)
 		+ (SELECT count(*) FROM password_credentials WHERE user_id = $1)
 		+ (SELECT count(*) FROM sessions WHERE user_id = $1)
+		+ (SELECT count(*) FROM authenticators WHERE user_id = $1)
+		+ (SELECT count(*) FROM recovery_codes WHERE user_id = $1)
+		+ (SELECT count(*) FROM settings WHERE user_id = $1)
 		+ (SELECT count(*) FROM one_time_links WHERE user_id = $1 OR lower(email) = $2)
 		+ (SELECT count(*) FROM auth_throttle WHERE bucket = 'email:' || $2)
 		+ (SELECT count(*) FROM recorded_refusals WHERE subject = 'email:' || $2)`, userID, email)
@@ -776,10 +923,10 @@ func TestADeletedAdministratorCanBeSetUpAgain(t *testing.T) {
 func (f *fixture) onPoolWith(t *testing.T, parameters map[string]string) *fixture {
 	t.Helper()
 
-	config := f.pool.Config()
-	maps.Copy(config.ConnConfig.RuntimeParams, parameters)
+	poolConfig := f.pool.Config()
+	maps.Copy(poolConfig.ConnConfig.RuntimeParams, parameters)
 
-	pool, err := pgxpool.NewWithConfig(context.Background(), config)
+	pool, err := pgxpool.NewWithConfig(context.Background(), poolConfig)
 	if err != nil {
 		t.Fatalf("opening a pool: %v", err)
 	}
@@ -895,6 +1042,20 @@ func administrationChanges() map[string]accountChange {
 		"an administrator ending its sessions": {prepare: plainly(func(a raceAccount) error {
 			return a.f.userAdmin().EndSessions(ctx, a.admin, a.user, issuerClient())
 		}), refused: accounts.ErrUserNotFound, endsSession: true},
+		"an administrator removing its authenticator app": {
+			prepare: func(t *testing.T, a raceAccount) func() error {
+				t.Helper()
+
+				a.setUpAuthenticator(t)
+
+				return func() error {
+					_, err := a.f.userAdmin().RemoveAuthenticator(ctx, a.admin, a.user, issuerClient())
+
+					return err //nolint:wrapcheck // compared by the test as it is
+				}
+			},
+			refused: accounts.ErrUserNotFound, endsSession: true,
+		},
 		"an administrator deleting it": {prepare: plainly(func(a raceAccount) error {
 			return a.f.userAdmin().Delete(ctx, a.admin, a.user, issuerClient())
 		}), refused: accounts.ErrUserNotFound, endsSession: true, deletes: true},
@@ -922,6 +1083,20 @@ func ownChanges() map[string]accountChange {
 				return err
 			}
 		}, refused: auth.ErrInvalidCredentials},
+		"finishing a sign-in with a code": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			_, codes := a.setUpAuthenticator(t)
+			signIn := a.f.signIn(t)
+			token := a.f.startSignIn(t, signIn, goodPassword)
+
+			return func() error {
+				result, err := signIn.FinishWithCode(ctx, auth.CodeSignInInput{Token: token, Code: codes[0]})
+				registerIfAny(t, result.Token)
+
+				return err //nolint:wrapcheck // compared by the test as it is
+			}
+		}, refused: auth.ErrSignInExpired},
 		"completing its reset link": {prepare: func(t *testing.T, a raceAccount) func() error {
 			t.Helper()
 
@@ -948,6 +1123,118 @@ func ownChanges() map[string]accountChange {
 		"its user deleting it": {prepare: plainly(func(a raceAccount) error {
 			return a.f.deleteOwn(a.user, a.session, goodPassword)
 		}), refused: auth.ErrNoSession, endsSession: true, deletes: true},
+		"starting to set up an authenticator app": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			authenticators := a.f.authenticators(t)
+
+			return func() error {
+				setup, err := authenticators.Start(ctx, a.user, a.session)
+				registerIfAny(t, setup.Key)
+
+				return err //nolint:wrapcheck // compared by the test as it is
+			}
+		}, refused: auth.ErrNoSession},
+		"setting up an authenticator app": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			authenticators := a.f.authenticators(t)
+			code := a.startAuthenticator(t, authenticators)
+
+			return func() error {
+				codes, err := authenticators.Confirm(ctx, a.user, a.session, code, issuerClient())
+				registerRecoveryCodes(t, codes)
+
+				return err //nolint:wrapcheck // compared by the test as it is
+			}
+		}, refused: auth.ErrNoSession},
+		"removing its authenticator app": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			authenticators, _ := a.setUpAuthenticator(t)
+
+			return func() error { return authenticators.Remove(ctx, a.user, a.session, issuerClient()) }
+		}, refused: auth.ErrNoSession},
+		"renewing its recovery codes": {prepare: func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			authenticators, _ := a.setUpAuthenticator(t)
+
+			return func() error {
+				codes, err := authenticators.RenewRecoveryCodes(ctx, a.user, a.session, issuerClient())
+				registerRecoveryCodes(t, codes)
+
+				return err //nolint:wrapcheck // compared by the test as it is
+			}
+		}, refused: auth.ErrNoSession},
+	}
+}
+
+// authenticators returns the service of the authenticator apps on the database and clock of f.
+func (f *fixture) authenticators(t *testing.T) *auth.Authenticators {
+	t.Helper()
+
+	encryptionKey := config.EncryptionKey{ID: "k1", Key: bytes.Repeat([]byte{7}, 32)}
+	testutil.RegisterEncryptionKeys(t, encryptionKey)
+
+	keyring, err := secrets.NewKeyring([]config.EncryptionKey{encryptionKey}, clock.RealRandom{})
+	if err != nil {
+		t.Fatalf("NewKeyring: %v", err)
+	}
+
+	return auth.NewAuthenticators(auth.AuthenticatorsConfig{
+		DB: store.NewDB(f.pool),
+		Settings: settings.NewService(settings.Config{
+			DB: store.NewDB(f.pool), Registry: settings.Default(), Keyring: keyring, Clock: f.clock,
+		}),
+		Clock:  f.clock,
+		Random: f.random,
+	})
+}
+
+// startAuthenticator starts the setup of an authenticator app for the account and returns the code that confirms it.
+func (a raceAccount) startAuthenticator(t *testing.T, authenticators *auth.Authenticators) string {
+	t.Helper()
+
+	setup, err := authenticators.Start(t.Context(), a.user, a.session)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	testutil.RegisterSecret(t, setup.Key)
+
+	code, err := totp.GenerateCode(setup.Key, a.f.clock.Now())
+	if err != nil {
+		t.Fatalf("GenerateCode: %v", err)
+	}
+
+	return code
+}
+
+// setUpAuthenticator gives the account a confirmed authenticator app and returns the service of it and the recovery
+// codes.
+func (a raceAccount) setUpAuthenticator(t *testing.T) (*auth.Authenticators, []string) {
+	t.Helper()
+
+	authenticators := a.f.authenticators(t)
+	code := a.startAuthenticator(t, authenticators)
+
+	codes, err := authenticators.Confirm(t.Context(), a.user, a.session, code, issuerClient())
+	if err != nil {
+		t.Fatalf("Confirm: %v", err)
+	}
+
+	registerRecoveryCodes(t, codes)
+
+	return authenticators, codes
+}
+
+// registerRecoveryCodes registers recovery codes with the leak audit, as shown and as they are hashed.
+func registerRecoveryCodes(t *testing.T, codes []string) {
+	t.Helper()
+
+	for _, code := range codes {
+		testutil.RegisterSecret(t, code, strings.ReplaceAll(code, "-", ""))
 	}
 }
 
@@ -1216,26 +1503,37 @@ func TestWhatAUserDoesWhileTheirAccountIsDeletedFinishes(t *testing.T) {
 	}
 }
 
-// After the account come its sessions, then its links and credentials: whoever waits for the sessions holds no link
-// yet.
+// After the account come its sessions, then its links and credentials: whoever waits for the sessions holds none of
+// those yet.
 func TestAChangeOfAnAccountLocksItsSessionsBeforeItsLinks(t *testing.T) {
 	t.Parallel()
 
-	for name, change := range map[string]func(a raceAccount) error{
-		"disabling": func(a raceAccount) error {
+	for name, change := range map[string]func(t *testing.T, a raceAccount) func() error{
+		"disabling": plainly(func(a raceAccount) error {
 			return a.f.userAdmin().Disable(context.Background(), a.admin, a.user, issuerClient())
-		},
-		"completing a reset link": func(a raceAccount) error {
+		}),
+		"completing a reset link": plainly(func(a raceAccount) error {
 			completion, err := a.f.links.CompleteLink(context.Background(), resetInput(a.token))
 			registerIfAny(t, completion.Token)
 
 			return err //nolint:wrapcheck // reported by the test as it is
-		},
-		"deleting": func(a raceAccount) error {
+		}),
+		"deleting": plainly(func(a raceAccount) error {
 			return a.f.userAdmin().Delete(context.Background(), a.admin, a.user, issuerClient())
-		},
-		"deleting one's own": func(a raceAccount) error {
+		}),
+		"deleting one's own": plainly(func(a raceAccount) error {
 			return a.f.deleteOwn(a.user, a.session, goodPassword)
+		}),
+		"removing the authenticator app": func(t *testing.T, a raceAccount) func() error {
+			t.Helper()
+
+			a.setUpAuthenticator(t)
+
+			return func() error {
+				_, err := a.f.userAdmin().RemoveAuthenticator(context.Background(), a.admin, a.user, issuerClient())
+
+				return err //nolint:wrapcheck // reported by the test as it is
+			}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1243,6 +1541,7 @@ func TestAChangeOfAnAccountLocksItsSessionsBeforeItsLinks(t *testing.T) {
 
 			f := newFixture(t)
 			a := f.raceAccount(t)
+			act := change(t, a)
 
 			holder, err := f.pool.Begin(t.Context())
 			if err != nil {
@@ -1257,7 +1556,7 @@ func TestAChangeOfAnAccountLocksItsSessionsBeforeItsLinks(t *testing.T) {
 
 			result := make(chan error, 1)
 
-			go func() { result <- change(a) }()
+			go func() { result <- act() }()
 
 			f.waitForLockWaits(t, 1)
 
@@ -1270,6 +1569,15 @@ func TestAChangeOfAnAccountLocksItsSessionsBeforeItsLinks(t *testing.T) {
 				t.Errorf("the link is locked while the sessions are waited for: %v", err)
 			}
 
+			_, err = f.pool.Exec(
+				t.Context(),
+				"SELECT 1 FROM authenticators WHERE user_id = $1 FOR UPDATE NOWAIT",
+				a.user,
+			)
+			if err != nil {
+				t.Errorf("the authenticator app is locked while the sessions are waited for: %v", err)
+			}
+
 			if err = holder.Rollback(t.Context()); err != nil {
 				t.Fatalf("Rollback: %v", err)
 			}
@@ -1278,5 +1586,35 @@ func TestAChangeOfAnAccountLocksItsSessionsBeforeItsLinks(t *testing.T) {
 				t.Errorf("%s: %v", name, err)
 			}
 		})
+	}
+}
+
+func TestListSaysWhichAccountsHaveAnAuthenticator(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	confirmed := f.createUser(t, "confirmed@example.com")
+	waiting := f.createUser(t, "waiting@example.com")
+	f.createUser(t, "none@example.com")
+
+	f.exec(t, "INSERT INTO authenticators (user_id, created_at, confirmed_at) VALUES ($1, $2, $2)",
+		confirmed, f.clock.Now())
+	f.exec(t, "INSERT INTO authenticators (user_id, created_at) VALUES ($1, $2)", waiting, f.clock.Now())
+
+	list, err := f.userAdmin().List(t.Context())
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+
+	got := map[string]bool{}
+	for _, account := range list {
+		got[account.Email] = account.HasAuthenticator
+	}
+
+	want := map[string]bool{
+		"confirmed@example.com": true, "waiting@example.com": false, "none@example.com": false,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("accounts with an authenticator = %v, want %v", got, want)
 	}
 }

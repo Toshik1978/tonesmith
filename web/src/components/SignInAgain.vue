@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { focusAfterAction } from '../composables/focusAfterAction'
@@ -29,6 +29,13 @@ const router = useRouter()
 const session = useSession()
 const sessionEnded = useSessionEnded()
 const { canSignInAgain, check, reason, help } = useSignInAgain()
+
+// An account with an authenticator app is asked for a code after the password, which whoever signs out has to have.
+const secondStep = computed(() =>
+  session.user.value?.has_authenticator
+    ? ' and a code of your authenticator app or a recovery code'
+    : '',
+)
 
 const checked = ref(false)
 const leaving = ref(false)
@@ -101,8 +108,8 @@ async function signOutToReturn() {
     <!-- The alert holds the message only, so that it is announced without the button. -->
     <div ref="message" role="alert" tabindex="-1">
       <p v-if="canSignInAgain">
-        {{ action }} needs a recent sign-in. Sign in again with your password, and then {{ next }}
-        within 5 minutes.
+        {{ action }} needs a recent sign-in. Sign in again with your password{{ secondStep }}, and
+        then {{ next }} within 5 minutes.
       </p>
       <p v-else>
         {{ action }} needs a recent sign-in, but {{ reason }}. Stay signed in and {{ help }}.

@@ -52,9 +52,10 @@ type AccountConfig struct {
 // sign-in buckets of the user's email and the client's address before the password is checked, so guessing it here is
 // no faster than on the sign-in page, and while either bucket is blocked it is refused unchecked with a
 // [*ThrottledError]. A wrong one stays counted, is recorded as sign_in_failed and returns [ErrWrongCurrentPassword]; a
-// right one is settled at once, as a successful sign-in is, whatever becomes of the request afterwards. An attempt
-// that could not be decided counts as no failure, as in [PasswordSignIn.SignIn]. A password over 256 characters
-// cannot be right and is refused at once, uncounted.
+// right one is settled at once, as at sign-in, whatever becomes of the request afterwards: without an authenticator app
+// it is a success, which clears the account's count; with one it is only no failure, so the wrong codes counted before
+// it stay. An attempt that could not be decided counts as no failure, as in [PasswordSignIn.SignIn]. A password over
+// 256 characters cannot be right and is refused at once, uncounted.
 type Account struct {
 	db       *store.DB
 	hasher   *Hasher
@@ -305,13 +306,42 @@ func (a *Account) verify(
 	}
 
 	err = a.db.InTx(ctx, func(tx store.Tx) error {
-		return a.throttle.RecordSuccessIn(ctx, tx, reservation)
+		return a.settleRightPasswordIn(ctx, tx, userID, reservation)
 	})
 	if err != nil {
 		return fmt.Errorf("verifying the current password: %w: %w", ErrAttemptStillCounted, err)
 	}
 
 	return nil
+}
+
+// settleRightPasswordIn settles in tx an attempt on the current password of userID that was right. With an
+// authenticator app the password is half of the proof, so it must not clear the wrong codes counted against the
+// account: the attempt is only taken back. Without one it is a success.
+func (a *Account) settleRightPasswordIn(
+	ctx context.Context,
+	tx store.Tx,
+	userID uuid.UUID,
+	reservation Reservation,
+) error {
+	queries := dbq.New(tx)
+
+	// The buckets first: a wrong code counted before this lock was counted with the app confirmed, which the next
+	// statement then sees, and one counted afterwards waits for this transaction.
+	if err := lockBuckets(ctx, queries, reservation.buckets()); err != nil {
+		return err
+	}
+
+	protected, err := queries.IsAuthenticatorConfirmed(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("looking up the authenticator: %w", err)
+	}
+
+	if protected {
+		return a.throttle.TakeBackIn(ctx, tx, reservation)
+	}
+
+	return a.throttle.RecordSuccessIn(ctx, tx, reservation)
 }
 
 // admit counts an attempt on the current password of userID and returns the reservation that settles it, or records
@@ -486,6 +516,27 @@ func lockSession(ctx context.Context, tx store.Tx, userID, id uuid.UUID) (time.T
 	}
 
 	return authenticatedAt, nil
+}
+
+// lockRecentSession locks userID and then their session id in tx for a change of what signs them in: the user must be
+// active and the session theirs ([ErrNoSession] otherwise), and they must have signed in within
+// [ReconfirmationWindow] before now ([ErrReconfirmationRequired] otherwise).
+func lockRecentSession(ctx context.Context, tx store.Tx, userID, id uuid.UUID, now time.Time) error {
+	status, err := lockUser(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+
+	if status != userStatusActive {
+		return ErrNoSession
+	}
+
+	authenticatedAt, err := lockSession(ctx, tx, userID, id)
+	if err != nil {
+		return err
+	}
+
+	return requireRecent(authenticatedAt, now)
 }
 
 // requireRecent returns [ErrReconfirmationRequired] when authenticatedAt is more than [ReconfirmationWindow] before

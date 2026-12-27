@@ -3,10 +3,12 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"mime"
 	"net/http"
+	"time"
 
 	"github.com/Toshik1978/tonesmith/internal/accounts"
 	"github.com/Toshik1978/tonesmith/internal/auth"
@@ -287,6 +289,175 @@ func (a *accountAPI) deleteAccountRefusal(
 	}
 }
 
+// GetMySecurity tells how the signed-in user's account is protected: whether it has an authenticator app, and when it
+// has, since when and how many recovery codes are left.
+func (a *accountAPI) GetMySecurity(
+	ctx context.Context,
+	_ gen.GetMySecurityRequestObject,
+) (gen.GetMySecurityResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	addedAt, err := a.authenticators.AddedAt(ctx, p.User.ID)
+	if err != nil {
+		return nil, fmt.Errorf("describing the security of the account: %w", err)
+	}
+
+	var security gen.AccountSecurity
+
+	if addedAt != nil {
+		left, err := a.authenticators.RecoveryCodesLeft(ctx, p.User.ID)
+		if err != nil {
+			return nil, fmt.Errorf("describing the security of the account: %w", err)
+		}
+
+		security.Authenticator = &struct {
+			AddedAt           time.Time `json:"added_at"`
+			RecoveryCodesLeft int       `json:"recovery_codes_left"`
+		}{AddedAt: *addedAt, RecoveryCodesLeft: left}
+	}
+
+	return gen.GetMySecurity200JSONResponse(security), nil
+}
+
+// StartAuthenticator starts the setup of an authenticator app and shows its key, this once, as text and as a QR code.
+// It needs a sign-in within the last five minutes (403 reconfirmation_required). A user who has an app gets a 409
+// authenticator_exists problem, and one without a password a 409 password_required one. The key is never logged.
+func (a *accountAPI) StartAuthenticator(
+	ctx context.Context,
+	_ gen.StartAuthenticatorRequestObject,
+) (gen.StartAuthenticatorResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	setup, err := a.authenticators.Start(ctx, p.User.ID, p.Session.ID)
+
+	switch {
+	case errors.Is(err, auth.ErrReconfirmationRequired):
+		return gen.StartAuthenticator403ApplicationProblemPlusJSONResponse{
+			ForbiddenApplicationProblemPlusJSONResponse: changeAuthenticatorAgain(ctx),
+		}, nil
+	case errors.Is(err, auth.ErrAuthenticatorExists):
+		return gen.StartAuthenticator409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, codeAuthenticatorExists,
+				"An authenticator app is set up already."),
+		}, nil
+	case errors.Is(err, auth.ErrPasswordRequired):
+		return gen.StartAuthenticator409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, codePasswordRequired,
+				"Set a password first; the authenticator app protects it."),
+		}, nil
+	case err != nil:
+		return nil, fmt.Errorf("setting up an authenticator: %w", err)
+	}
+
+	return gen.StartAuthenticator201JSONResponse{
+		Key: setup.Key, QrCode: "data:image/png;base64," + base64.StdEncoding.EncodeToString(setup.QRCode),
+	}, nil
+}
+
+// ConfirmAuthenticator confirms the setup with a code of the app, ends the user's other sessions and shows the recovery
+// codes, this once. It needs a sign-in within the last five minutes (403 reconfirmation_required). A wrong code gets a
+// 422 invalid_code problem, and a user who started no setup a 409 no_setup one. The codes are never logged.
+func (a *accountAPI) ConfirmAuthenticator(
+	ctx context.Context,
+	request gen.ConfirmAuthenticatorRequestObject,
+) (gen.ConfirmAuthenticatorResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	codes, err := a.authenticators.Confirm(ctx, p.User.ID, p.Session.ID, request.Body.Code, clientFrom(ctx))
+
+	switch {
+	case errors.Is(err, auth.ErrReconfirmationRequired):
+		return gen.ConfirmAuthenticator403ApplicationProblemPlusJSONResponse{
+			ForbiddenApplicationProblemPlusJSONResponse: changeAuthenticatorAgain(ctx),
+		}, nil
+	case errors.Is(err, auth.ErrNoAuthenticatorSetup):
+		return gen.ConfirmAuthenticator409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, codeNoSetup,
+				"No setup of an authenticator app is waiting."),
+		}, nil
+	case errors.Is(err, auth.ErrWrongCode):
+		return gen.ConfirmAuthenticator422ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: gen.ProblemApplicationProblemPlusJSONResponse(
+				newProblem(ctx, http.StatusUnprocessableEntity, codeInvalidCode, wrongCodeDetail),
+			),
+		}, nil
+	case err != nil:
+		return nil, fmt.Errorf("confirming an authenticator: %w", err)
+	}
+
+	return gen.ConfirmAuthenticator200JSONResponse{Codes: codes}, nil
+}
+
+// RemoveAuthenticator removes the user's authenticator app with its recovery codes, or does nothing without one. It
+// needs a sign-in within the last five minutes (403 reconfirmation_required).
+func (a *accountAPI) RemoveAuthenticator(
+	ctx context.Context,
+	_ gen.RemoveAuthenticatorRequestObject,
+) (gen.RemoveAuthenticatorResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	err = a.authenticators.Remove(ctx, p.User.ID, p.Session.ID, clientFrom(ctx))
+	if errors.Is(err, auth.ErrReconfirmationRequired) {
+		return gen.RemoveAuthenticator403ApplicationProblemPlusJSONResponse{
+			ForbiddenApplicationProblemPlusJSONResponse: changeAuthenticatorAgain(ctx),
+		}, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("removing the authenticator: %w", err)
+	}
+
+	return gen.RemoveAuthenticator204Response{}, nil
+}
+
+// RenewRecoveryCodes makes new recovery codes in place of all earlier ones and shows them, this once. It needs a
+// sign-in within the last five minutes (403 reconfirmation_required). A user without an authenticator app gets a 404
+// not_found problem. The codes are never logged.
+func (a *accountAPI) RenewRecoveryCodes(
+	ctx context.Context,
+	_ gen.RenewRecoveryCodesRequestObject,
+) (gen.RenewRecoveryCodesResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	codes, err := a.authenticators.RenewRecoveryCodes(ctx, p.User.ID, p.Session.ID, clientFrom(ctx))
+
+	switch {
+	case errors.Is(err, auth.ErrReconfirmationRequired):
+		return gen.RenewRecoveryCodes403ApplicationProblemPlusJSONResponse{
+			ForbiddenApplicationProblemPlusJSONResponse: changeAuthenticatorAgain(ctx),
+		}, nil
+	case errors.Is(err, auth.ErrNoAuthenticator):
+		return gen.RenewRecoveryCodes404ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: notFoundProblem(ctx, "No authenticator app is set up."),
+		}, nil
+	case err != nil:
+		return nil, fmt.Errorf("making new recovery codes: %w", err)
+	}
+
+	return gen.RenewRecoveryCodes200JSONResponse{Codes: codes}, nil
+}
+
+// changeAuthenticatorAgain is the problem for a change of the authenticator app that needs a recent sign-in.
+func changeAuthenticatorAgain(ctx context.Context) gen.ForbiddenApplicationProblemPlusJSONResponse {
+	return gen.ForbiddenApplicationProblemPlusJSONResponse(newProblem(ctx, http.StatusForbidden, codeReconfirmation,
+		"Sign in again to change this; the last sign-in was too long ago."))
+}
+
 // describe returns user, the signed-in user of p, as the Me of the contract. Whether they have a password, and with it
 // whether they could sign in again, is read for each answer, as it can change at any time.
 func (a *accountAPI) describe(ctx context.Context, p principal, user accounts.User) (gen.Me, error) {
@@ -295,12 +466,19 @@ func (a *accountAPI) describe(ctx context.Context, p principal, user accounts.Us
 		return gen.Me{}, fmt.Errorf("describing the signed-in user: %w", gone(err))
 	}
 
+	addedAt, err := a.authenticators.AddedAt(ctx, user.ID)
+	if err != nil {
+		return gen.Me{}, fmt.Errorf("describing the signed-in user: %w", err)
+	}
+
 	return gen.Me{
 		Id:          user.ID,
 		Email:       user.Email,
 		DisplayName: user.DisplayName,
 		IsAdmin:     p.IsAdmin,
 		HasPassword: hasPassword,
+
+		HasAuthenticator: addedAt != nil,
 		// A password is the one way in there is.
 		CanSignInAgain: hasPassword,
 		CreatedAt:      user.CreatedAt,
@@ -316,6 +494,9 @@ func gone(err error) error {
 
 	return err
 }
+
+// wrongCodeDetail refuses a code of an authenticator app, or a recovery code, that is not accepted.
+const wrongCodeDetail = "The code is not correct."
 
 // wrongPasswordsDetail tells why a signed-in user's password is not checked for a while.
 const wrongPasswordsDetail = "Too many wrong passwords. Try again later." //nolint:gosec // A message, not a credential.

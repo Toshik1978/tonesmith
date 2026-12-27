@@ -12,6 +12,7 @@ import Users from './pages/admin/Users.vue'
 import LinkComplete from './pages/LinkComplete.vue'
 import NotFound from './pages/NotFound.vue'
 import Account from './pages/settings/Account.vue'
+import Security from './pages/settings/Security.vue'
 import Sessions from './pages/settings/Sessions.vue'
 import SettingsLayout from './pages/settings/SettingsLayout.vue'
 import SignIn from './pages/SignIn.vue'
@@ -63,6 +64,12 @@ export function createAppRouter(
             name: 'account',
             component: Account,
             meta: { settingsSection: 'Account' },
+          },
+          {
+            path: 'security',
+            name: 'security',
+            component: Security,
+            meta: { settingsSection: 'Security' },
           },
           {
             path: 'sessions',

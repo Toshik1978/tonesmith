@@ -188,7 +188,8 @@ func (q *Queries) DeleteOneTimeLinksForEmail(ctx context.Context, email string) 
 }
 
 const deleteOtherSessionsForUser = `-- name: DeleteOtherSessionsForUser :exec
-DELETE FROM sessions WHERE user_id = $1 AND id <> $2
+WITH started AS (DELETE FROM started_sign_ins WHERE started_sign_ins.user_id = $1)
+DELETE FROM sessions WHERE sessions.user_id = $1 AND sessions.id <> $2
 `
 
 type DeleteOtherSessionsForUserParams struct {
@@ -196,7 +197,7 @@ type DeleteOtherSessionsForUserParams struct {
 	KeptID uuid.UUID
 }
 
-// DeleteOtherSessionsForUser ends every session of a user but the one given.
+// DeleteOtherSessionsForUser ends every session of a user but the one given, and the sign-ins that wait for a code.
 func (q *Queries) DeleteOtherSessionsForUser(ctx context.Context, arg DeleteOtherSessionsForUserParams) error {
 	_, err := q.db.Exec(ctx, deleteOtherSessionsForUser, arg.UserID, arg.KeptID)
 	return err
@@ -231,10 +232,11 @@ func (q *Queries) DeleteSession(ctx context.Context, arg DeleteSessionParams) (i
 }
 
 const deleteSessionsForUser = `-- name: DeleteSessionsForUser :exec
-DELETE FROM sessions WHERE user_id = $1
+WITH started AS (DELETE FROM started_sign_ins WHERE started_sign_ins.user_id = $1)
+DELETE FROM sessions WHERE sessions.user_id = $1
 `
 
-// DeleteSessionsForUser ends every session of a user.
+// DeleteSessionsForUser ends every session of a user and the sign-ins that wait for a code.
 func (q *Queries) DeleteSessionsForUser(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteSessionsForUser, userID)
 	return err
@@ -430,8 +432,10 @@ func (q *Queries) ListOpenInvites(ctx context.Context, now time.Time) ([]ListOpe
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT users.id, users.email, users.display_name, users.status, users.created_at, users.last_sign_in_at, one_time_links.expires_at AS reset_link_expires_at
+SELECT users.id, users.email, users.display_name, users.status, users.created_at, users.last_sign_in_at, one_time_links.expires_at AS reset_link_expires_at,
+    (authenticators.user_id IS NOT NULL)::boolean AS has_authenticator
 FROM users
+LEFT JOIN authenticators ON authenticators.user_id = users.id AND authenticators.confirmed_at IS NOT NULL
 LEFT JOIN one_time_links ON one_time_links.user_id = users.id AND one_time_links.purpose = 'reset'
     AND one_time_links.used_at IS NULL AND one_time_links.revoked_at IS NULL
     AND one_time_links.expires_at > $1::timestamptz
@@ -441,11 +445,13 @@ ORDER BY users.created_at, users.id
 type ListUsersRow struct {
 	User               User
 	ResetLinkExpiresAt *time.Time
+	HasAuthenticator   bool
 }
 
-// ListUsers returns every user, disabled ones included, oldest first, each with the end of their reset link that is
-// open at the given time (not used, not revoked, not expired), if any. A unique index keeps at most one unused reset
-// link per user, so no user is returned twice.
+// ListUsers returns every user, disabled ones included, oldest first, each with whether they have a confirmed
+// authenticator and the end of their reset link that is open at the given time (not used, not revoked, not expired), if
+// any. A unique index keeps at most one unused reset link per user, and a user has one authenticator at most, so no
+// user is returned twice.
 func (q *Queries) ListUsers(ctx context.Context, now time.Time) ([]ListUsersRow, error) {
 	rows, err := q.db.Query(ctx, listUsers, now)
 	if err != nil {
@@ -463,6 +469,7 @@ func (q *Queries) ListUsers(ctx context.Context, now time.Time) ([]ListUsersRow,
 			&i.User.CreatedAt,
 			&i.User.LastSignInAt,
 			&i.ResetLinkExpiresAt,
+			&i.HasAuthenticator,
 		); err != nil {
 			return nil, err
 		}

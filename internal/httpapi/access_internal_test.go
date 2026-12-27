@@ -230,6 +230,7 @@ func getVersionWith(t *testing.T, logger *slog.Logger) *httptest.ResponseRecorde
 		AccountDeletion: &accounts.AccountDeletion{},
 		Export:          &export.Builder{},
 		Settings:        &settings.Service{},
+		Authenticators:  &auth.Authenticators{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

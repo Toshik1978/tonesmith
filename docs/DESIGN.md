@@ -73,8 +73,9 @@ Both themes share the shapes: `--radius-box: 0.5rem` (cards, menus, dialogs: `ro
 ### Rules
 
 - Use the theme tokens through DaisyUI and Tailwind classes (`bg-base-100`, `border-base-300`, `text-error`,
-  `btn-primary`). Never a palette colour of Tailwind (`text-red-700`, `bg-gray-100`) or a hex value in a component: no
-  component has one, and the dark theme would not change it.
+  `btn-primary`). Never a palette colour of Tailwind (`text-red-700`, `bg-gray-100`) or a hex value in a component: the
+  dark theme would not change it. The one exception is the white around a QR code
+  ([Secrets shown once](#secrets-shown-once)).
 - Do not dim text with opacity (`text-base-content/70`): no text is dimmed, and dimmed text breaks the contrast rule.
   Secondary text is smaller (`text-sm`), not paler.
 - The pairs of text and background that the app renders are listed in `textPairs` of `web/src/themes.test.ts`: text on
@@ -104,7 +105,7 @@ The app loads no font. The text uses Tailwind's default stacks: sans for everyth
 | Product name in the top bar (`<h1>`) | `text-lg font-semibold` | The only `<h1>` of a page. |
 | Page title (`<h2>`) | `text-lg font-semibold` | With an `id`, `ref="heading"` and `tabindex="-1"`, so that it can take the focus. |
 | Dialog title (`<h2>`) | `text-lg font-semibold break-words` | In `ConfirmDialog`. |
-| Section heading (`<h3>`), sub-section heading (`<h4>`) | `font-semibold` | Body size. |
+| Section heading (`<h3>`), sub-section heading (`<h4>`, and `<h5>` below it) | `font-semibold` | Body size. |
 | Body text | none | 1rem, `base-content`. |
 | Label, `<dt>`, a fact that stands out | `font-medium` | |
 | Help text, hints, secondary facts | `text-sm` | |
@@ -190,6 +191,10 @@ rather than writing the markup again.
 | `AppShell` | The frame of every page. Mounted by `App.vue` only. | Default slot: the page. |
 | `TopBar` | Product name, and the account menu: whose account it is, Settings, the theme, Sign out and the version. | None. |
 | `AccountExport`, `AccountDeletion` | The parts of the Account page that download the user's data and delete the account. | None. |
+| `CodeStep` | The second step of a sign-in to an account with an authenticator app, on the sign-in and link pages. | `note` (what happened before); events `done`, `expired(reason)`. |
+| `RecentSignInHint` | Says before a change that it needs a recent sign-in, and to a user who could not sign in again not to sign out for it. | `action`. |
+| `security/AuthenticatorSection` | The part of the Security page for the authenticator app. | `authenticator`, `reload`. |
+| `security/RecoveryCodes` | Recovery codes that the server has just made: see [Secrets shown once](#secrets-shown-once). | `codes`; event `saved`. |
 | `SignInAgain` | The answer to a change that was refused because the sign-in is too old: what to do, and for a user who could sign in again the button that signs out and returns. | `action`, `next`; event `signedOut`. |
 | `ThemePicker` | The System, Light and Dark radios. In the menu only. | None. |
 | `ToastHost` | Shows the toasts of `useToasts()`. Mounted once in `App.vue`. | None. |
@@ -336,6 +341,18 @@ link, with the outcome of copying in a `role="status"`. The focus stays on the b
 that the link has appeared and where. The link lives in the memory of the component that asked for it,
 never in the address or storage: it is gone when the dialog closes, when the page is left, or with Done. One that arrives
 after its dialog was closed is not shown, and a toast says so.
+
+### Secrets shown once
+
+What the server shows only once and cannot be issued anew without a loss, such as recovery codes, takes the place of the
+part that asked for it (`security/RecoveryCodes.vue`): its heading takes the focus, it can be copied and downloaded, and
+it stays until the user says that it is saved. Leaving the page before that asks first with a `ConfirmDialog`, and
+closing or reloading the tab asks as the browser does. Who has signed out is not held back. Such a secret lives in the
+memory of the component, never in the address or storage, and one that arrives after the page was left is not shown: a
+toast says so.
+
+A QR code stands on white with white padding in both themes, as scanners need a quiet zone: the one place with a fixed
+colour (`bg-white`). What it encodes is also shown as text to type.
 
 ### Toasts
 

@@ -26,6 +26,7 @@ const pages = [
   { path: '/', heading: 'Nothing here yet' },
   { path: '/no/such/page', heading: 'Page not found' },
   { path: '/settings', heading: 'Account', controls: fieldsAndButtons },
+  { path: '/settings/security', heading: 'Security', controls: fieldsAndButtons },
   { path: '/settings/sessions', heading: 'Sessions', controls: fieldsAndButtons },
   { path: '/settings/admin/users', heading: 'Users', controls: fieldsAndButtons },
   // A link that is opened where somebody is signed in.
@@ -178,6 +179,7 @@ for (const width of [360, 1280]) {
       display_name: name,
       status: 'disabled',
       is_admin: false,
+      has_authenticator: true,
       created_at: '2026-01-02T03:04:05Z',
       last_sign_in_at: '2026-01-03T03:04:05Z',
       reset_link_expires_at: expires,

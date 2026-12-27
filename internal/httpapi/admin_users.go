@@ -42,6 +42,7 @@ func (a *adminAPI) AdminListUsers(
 			DisplayName:        account.DisplayName,
 			Status:             gen.AdminUserStatus(account.Status),
 			IsAdmin:            a.admins.IsAdmin(account.Email),
+			HasAuthenticator:   account.HasAuthenticator,
 			CreatedAt:          account.CreatedAt,
 			LastSignInAt:       account.LastSignInAt,
 			ResetLinkExpiresAt: account.ResetLinkExpiresAt,
@@ -153,6 +154,38 @@ func (a *adminAPI) AdminEndUserSessions(
 	}
 
 	return gen.AdminEndUserSessions204Response{}, nil
+}
+
+// AdminRemoveAuthenticator removes the authenticator app of an account, for a user who lost it, with its recovery
+// codes and any sign-in that waits for a code, and ends the user's sessions when they had an app; without one the
+// sessions stay, and a setup that waits for its first code is deleted. The caller's own account gets a 409 own_account
+// problem, as they remove their app in their settings, and an unknown ID a 404.
+func (a *adminAPI) AdminRemoveAuthenticator(
+	ctx context.Context,
+	request gen.AdminRemoveAuthenticatorRequestObject,
+) (gen.AdminRemoveAuthenticatorResponseObject, error) {
+	admin, err := administratorFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = a.userAdmin.RemoveAuthenticator(ctx, admin.User.ID, request.Id, clientFrom(ctx))
+
+	switch {
+	case errors.Is(err, accounts.ErrUserNotFound):
+		return gen.AdminRemoveAuthenticator404ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: userNotFound(ctx),
+		}, nil
+	case errors.Is(err, accounts.ErrOwnAccount):
+		return gen.AdminRemoveAuthenticator409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, codeOwnAccount,
+				"Remove your own authenticator app in your settings."),
+		}, nil
+	case err != nil:
+		return nil, fmt.Errorf("removing an authenticator: %w", err)
+	}
+
+	return gen.AdminRemoveAuthenticator204Response{}, nil
 }
 
 // AdminIssueResetLink issues a reset link for an account, revoking its open one. This answer is the only place the

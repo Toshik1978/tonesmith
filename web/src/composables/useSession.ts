@@ -20,6 +20,13 @@ export function createSession(client: ApiClient, otherUser = () => otherUserSign
   // One session per client: each call adds the middleware to client once more.
   client.use(expectedUser(() => user.value?.id, otherUser))
   let loading: Promise<void> | undefined
+  // How many sessions this page has seen end, by signing out or as the server said. A user who is gone from memory is
+  // not one of them: refresh drops them also when it cannot read the account, while the session goes on.
+  const ends = ref(0)
+
+  function markEnded() {
+    ends.value++
+  }
 
   // refresh asks the server who is signed in. Any answer but a user, an unauthenticated problem or an
   // unreachable server alike, leaves the visitor signed out: the sign-in page is where they can retry.
@@ -57,6 +64,7 @@ export function createSession(client: ApiClient, otherUser = () => otherUserSign
 
     user.value = null
     loading = Promise.resolve()
+    markEnded()
 
     return true
   }
@@ -100,6 +108,9 @@ export function createSession(client: ApiClient, otherUser = () => otherUserSign
     signOut,
     update,
     checkSignInAgain,
+    ends: readonly(ends),
+    // For a page that was told that the session is over (useSessionEnded.ts).
+    markEnded,
     // For a page that finds another user signed in where it expected its own (useSessionEnded.ts).
     otherUser,
   }
