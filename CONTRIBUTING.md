@@ -165,6 +165,10 @@ The hooks `task setup` installs run in stages:
   it, prints the message and exits 0. Then run `br sync --flush-only` (the changes go into the file of
   the branch checked out now) and `br sync --import-only --rebuild`.
 
+The hooks run what the checked-out tree holds: after `gh pr checkout` of a pull request from somebody else, their version
+of `scripts/beads-sync.sh` and of `.pre-commit-config.yaml` runs before you have read it. Read such a branch with
+`gh pr diff` first, or check it out in a clone without the hooks.
+
 `task hooks` also sets the merge driver of `.beads/issues.jsonl` (`merge.beads.driver`), which merges
 the file issue by issue. `.gitattributes` only names the driver; git takes its command from the
 configuration of the clone, and a clone without it merges the file line by line.
