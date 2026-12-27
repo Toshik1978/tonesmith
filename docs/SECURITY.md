@@ -111,12 +111,17 @@ never shown. The tests fail when one of the secrets they use turns up in the log
 
 - There is no limit on how often somebody asks, other than the one on failed sign-ins and the one on how many sign-ins
   with a passkey or through an identity provider one client address has in progress.
+- Somebody on the same network as others, behind one client address, can use up what that address may fail or start, and
+  so keep the others there from signing in with a password for a time. No account or data is reached.
+- Signed-in users are trusted not to load the service on purpose.
 - Changes that need a recent sign-in trust the identity provider for it. The service asks every provider to have the
   user sign in again when their sign-in there is older than a minute, and goes by the time that the provider reports
   (`auth_time`). A provider that ignores the request and reports no time makes every sign-in through it count as recent,
   also one that it answered from its own session without asking the user anything.
 - The database is not encrypted, and neither are your backups.
 - The service does not terminate TLS. Between your proxy and the service, traffic is not encrypted.
+
+Who is expected to attack, and which rules hold against them, is in the [threat model](THREAT-MODEL.md).
 
 ## What the operator must do
 

@@ -66,6 +66,7 @@ The documents of [docs/](docs/README.md), one per topic:
 | [Data export](docs/DATA-EXPORT.md) | What the archive of a user's data holds, file by file. |
 | [Observability](docs/OBSERVABILITY.md) | Health endpoints, metrics, logs and correlation IDs. |
 | [Security](docs/SECURITY.md) | What the service protects, what it does not cover, and what the operator must do. |
+| [Threat model](docs/THREAT-MODEL.md) | Who can attack the service, which rules must hold and which findings are wanted. |
 | [API](docs/API.md) | Using the API from a program, its errors, and changing it. |
 | [Architecture](docs/ARCHITECTURE.md) | How the service is built, its packages and the decisions behind it. |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | What to do when an instance does not start, is not ready or refuses requests. |

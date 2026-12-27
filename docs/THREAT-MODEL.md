@@ -1,0 +1,176 @@
+# Threat model: ToneSmith
+<!-- threat-model-format: 1 -->
+
+Who can attack ToneSmith, which rules must hold and where the code enforces them, and which findings are wanted. It is for
+whoever reviews a change or audits the code; what the service protects and what it does not cover is in
+[SECURITY](SECURITY.md). A change that moves or alters a rule updates it here. Approved by the owner on 2026-12-27.
+
+## System
+ToneSmith is a self-hosted, multi-user web application: one Go binary that serves a JSON API and an embedded Vue
+single-page app, with PostgreSQL as its only store. Today it holds accounts only: password, authenticator app (TOTP),
+passkeys, OpenID Connect sign-in, invites, reset links, sessions, administration, settings, export, security events.
+It runs behind a TLS-terminating reverse proxy, or behind Cloudflare Access as the only login. One operator runs it.
+It may be reachable from the internet. It may later be a hosted multi-tenant service.
+Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
+
+## Principals
+- P1 Anonymous client: anyone who can reach the listener. Controls: requests, headers, cookies, bodies. Trusted for: nothing.
+- P2 Other website: a page that a signed-in user visits. Controls: cross-site requests and navigations, DNS of its own
+  name. Trusted for: nothing.
+- P3 Holder of a one-time link: controls the token of a setup, invite or reset link. Trusted for: the one account it names.
+- P4 Signed-in user. Controls: own account data, names, passkey answers. Trusted for: their own data only.
+- P5 Holder of a stolen or unattended session of a user. Trusted for: nothing that needs a recent sign-in.
+- P6 Identity provider, and a person with an identity there. Controls: discovery, keys, token answers, claims. Trusted
+  for: the identities of its own issuer.
+- P7 Administrator, named by `ADMIN_EMAILS`. Trusted for: managing accounts and instance settings. Not trusted to act as
+  another user, see their data or read a stored secret.
+- P8 Holder of a leaked copy of the database. Trusted for: nothing; has no `ENCRYPTION_KEYS`.
+- P9 Operator: controls the environment, the database and the command line. Fully trusted.
+- P10 Contributor who opens a pull request. Controls: the code CI runs. Trusted for: nothing.
+
+## Assets
+- A1 User accounts and sessions: takeover gives the account's data and, for an administrator, the instance.
+- A2 Stored credentials: password hashes, TOTP keys, recovery codes, link tokens, client secrets of providers.
+- A3 Data of a user, private from other users and from administrators.
+- A4 Availability of sign-in for all users.
+- A5 Release image and CI credentials.
+
+## Wanted
+- W1 A person gets a session of an account that is not theirs, by any sign-in path. Where: S1, S2, S3, S4. Why: A1.
+- W2 A user or an administrator reads or changes data of another user outside the documented admin operations. Where: S5, S6. Why: A3.
+- W3 A user who is not in `ADMIN_EMAILS` performs an admin operation. Where: S1, S6. Why: A1.
+- W4 A session, link, code, flow, passkey or identity is accepted after it was ended, used, expired or rebound, races
+  included. Where: S2, S3, S4, S5. Why: A1.
+- W5 A sensitive change passes without the recent sign-in, code or password that it needs. Where: S5. Why: P5.
+- W6 A secret is readable in an answer, a log, an error, an export or a leaked database. Where: S2, S5, S6, S7. Why: A2.
+- W7 One anonymous client, with few requests, stops sign-in for others or exhausts the process. Where: S1, S2, S3. Why: A4.
+- W8 An untrusted contributor or dependency changes a release or gets a CI credential. Where: S9. Why: A5.
+
+## Not wanted
+- N1 What the operator can do with the environment, database or command line.
+  Reason: users trust the operator. Source: `docs/SECURITY.md`, constitution.
+- N2 A missing general rate limit, other than on failed sign-ins and on passkey and provider sign-ins in progress.
+  Reason: documented as not covered. Source: `docs/SECURITY.md`, What is not covered.
+- N3 Unencrypted database, backups, and traffic between the proxy and the service.
+  Reason: documented as not covered. Source: `docs/SECURITY.md`.
+- N4 The metrics listener has no authentication.
+  Reason: the operator must not publish it. Source: `docs/SECURITY.md`, What the operator must do.
+- N5 With Cloudflare Access: whoever controls Cloudflare or its identity provider can sign in as any user, and an open
+  browser can delete the account without a password. Reason: documented. Source: `docs/SECURITY.md`.
+- N6 A corner case that does not happen in real use and that nobody gains from causing on purpose.
+  Reason: do not overcomplicate. Source: constitution, principle VIII. A case that somebody would cause on purpose, to
+  get at an account or at data, is wanted.
+- N7 One client that uses up the shared limits of its own network address: failed sign-ins, open passkey or provider
+  sign-ins, also when another website makes a visitor do it, or one IPv6 /64 of many. Reason: no account or data is
+  reached, and the limit for each account holds. Source: owner, 2026-12-27.
+- N8 Load that a signed-in user causes on purpose: the password checks, open passkey additions, the size of their own
+  export while it holds account data only. Reason: invited people, no account or data is reached. Source: owner, 2026-12-27.
+- N9 Load that a provider configured by an administrator causes with its answers. Reason: it can sign in as its linked
+  users anyway. Source: owner, 2026-12-27.
+- N10 Many provider sign-ins that wait for a slow provider at once. Reason: see N2. Source: owner, 2026-12-27.
+- N11 More security events about refused sign-ins than one for each block. Reason: noise only. Source: owner, 2026-12-27.
+- N12 Control characters in log values that act only on the terminal of a reader. Reason: the stored entries stay
+  intact. Source: owner, 2026-12-27.
+- N13 With Cloudflare Access: load that a client causes who reaches the service around Cloudflare. Reason: the operator
+  must prevent that. Source: `docs/SECURITY.md`, What the operator must do.
+- N14 Spellings that `scripts/test-workflow-permissions.sh` misses. Reason: a change can edit the script; the review
+  protects. Source: owner, 2026-12-27.
+- N15 A checkout of a foreign branch runs its version of the Git hooks. Reason: documented; read it first. Source:
+  `CONTRIBUTING.md`, owner, 2026-12-27.
+- N16 A sign-in at a provider that ignores `max_age` and reports no `auth_time` counts as recent. Reason: documented as
+  not covered. Source: `docs/SECURITY.md`, owner, 2026-12-27.
+
+## Validation
+- V1 A finding names the principal, the request or state that they control, and the path in the code to the result.
+- V2 A finding names the real situation in which it does harm (constitution, principle VIII).
+- V3 A race names the two transactions and the lock or condition that is missing.
+- V4 A defect is also a place where the code does not do what `docs/SECURITY.md` or `docs/AUTHENTICATION.md` says.
+
+## Surfaces
+### S1 HTTP entry: middleware, routing, access classes
+- paths: `internal/httpapi/*.go`, `api/**`, `internal/observability/*.go`
+- reached by: P1, P2, P4, P7
+- input: method, path, `Host`, `Origin`, `Sec-Fetch-Site`, `X-Forwarded-For`, cookies, body
+- invariants:
+  - I1 An operation without an access class is refused. Enforced: `internal/httpapi/access.go` `operationAccess`, `internal/httpapi/middleware_auth.go` `sessionMiddleware`.
+  - I2 Administrator rights are evaluated for each request from the configured list. Enforced: `internal/httpapi/middleware_auth.go` `identify`.
+  - I3 `X-Forwarded-For` is believed only from trusted proxies, read from the right. Enforced: `internal/httpapi/clientip.go` `clientIPResolver`.
+  - I4 A change that names another user than the signed-in one is refused. Enforced: `internal/httpapi/middleware_auth.go` `refusalOf`.
+  - I18 An administrator operation that gives lasting access needs a recent sign-in with the built-in login. Enforced: `internal/httpapi/recent.go` `requireRecentSignIn`.
+  - I19 A request is checked only up to its first error, so a hostile body costs no more than a valid one. Enforced: `internal/httpapi/validation.go` `newContract`.
+  - I20 No `GET` does anything for its caller but the two steps of a sign-in at a provider. Any request may note the use
+    of the session or mark the browser, and with Access the first one of a person opens their account. Enforced: `api/openapi.yaml`, review.
+- sinks: every domain operation, cookies, logs
+### S2 Password sign-in, code step, sessions, throttle
+- paths: `internal/auth/*.go`
+- reached by: P1, P4, P5
+- input: email address, password, TOTP and recovery codes, session cookie
+- invariants:
+  - I5 The database keeps only hashes of session tokens. Enforced: `internal/auth/sessions.go` `hashToken`.
+  - I6 Attempts are counted before the password is checked. Enforced: `internal/auth/throttle.go` `Reserve`.
+  - I7 A code works once. Enforced: `internal/auth/authenticator.go` `CheckCodeIn`, `internal/auth/recovery.go` `UseRecoveryCodeIn`.
+  - I21 Setting up an authenticator app, and changing or removing a way to sign in, ends the other sessions of the user. Enforced: `internal/auth/account.go` `EndOtherSessions`.
+  - I22 A block of an account does not refuse a browser in which it was signed in before, and that browser has a count of
+    its own, one for each session. Enforced: `internal/auth/knownbrowser.go` `KnownBrowsers`, `internal/auth/throttle.go` `attemptBuckets`.
+- sinks: session creation, argon2id memory, `auth_throttle`
+### S3 OpenID Connect
+- paths: `internal/oidc/*.go`
+- reached by: P1, P2, P4, P6, P7
+- input: `state`, `code`, discovery documents, ID tokens, provider configuration
+- invariants:
+  - I8 An identity is found by issuer and subject, never by email. Enforced: `internal/oidc/flows.go` `signInLinked`.
+  - I9 A flow finishes only in the browser that holds its state cookie. Enforced: `internal/oidc/flows.go` `take`.
+  - I23 Disabling or deleting a provider ends the sessions of its linked users, but not that of the acting administrator. Enforced: `internal/oidc/providers.go` `endSessionsThrough`.
+- sinks: outbound HTTPS requests, session creation, identity links
+### S4 Passkeys
+- paths: `internal/passkey/*.go`
+- reached by: P1, P4
+- input: WebAuthn answers, passkey names
+- invariants:
+  - I10 A ceremony is stored on the server and used once. Enforced: `internal/passkey/signin.go` `finishSignIn`.
+- sinks: session creation, stored credentials
+### S5 Accounts, links, export
+- paths: `internal/accounts/*.go`, `internal/export/*.go`, `internal/names/*.go`, `internal/keyset/*.go`
+- reached by: P3, P4, P5, P7
+- input: link tokens, names, ids of users
+- invariants:
+  - I11 A link is claimed once. Enforced: `internal/accounts/links.go` `claimLink`.
+  - I12 The last administrator with an active account stays. Enforced: `internal/accounts/admin.go` `lockForRemoval`.
+  - I24 An invite or reset link ends when its issuer loses the right to issue it, and a reset link when the password of its
+    user changes. Enforced: `internal/accounts/links.go` `issue`, `requireIssuer`, `internal/auth/account.go` `revokeLinks`.
+- sinks: account creation and deletion, password replacement, archive
+### S6 Settings, secrets, security events
+- paths: `internal/settings/*.go`, `internal/secrets/*.go`, `internal/securitylog/*.go`, `internal/config/*.go`
+- reached by: P4, P7, P8
+- input: setting keys and values
+- invariants:
+  - I13 A user reaches only settings of their own scope. Enforced: `internal/settings/service.go` `authorize`.
+  - I14 A ciphertext is bound to its owner and key. Enforced: `internal/secrets/keyring.go` `associatedData`.
+  - I25 The security events of a deleted account keep its ID and lose its address. Enforced: `internal/accounts/delete.go` `deleteAccount`.
+- sinks: encrypted values, instance configuration
+### S7 Storage and jobs
+- paths: `internal/store/**`, `internal/jobs/*.go`, `internal/app/*.go`, `cmd/tonesmith/*.go`
+- reached by: P1, P4, P8
+- input: values from the domain packages
+- invariants:
+  - I15 Queries take values as parameters. Enforced: `internal/store/queries` with sqlc.
+- sinks: PostgreSQL
+### S8 Cloudflare Access login and web app
+- paths: `internal/cfaccess/*.go`, `web/src/**`, `web/*.ts`
+- reached by: P1, P2, P4
+- input: Access token, API answers, link tokens in URL fragments, return addresses
+- invariants:
+  - I16 With Access, every request but the probes needs a valid token. Enforced: `internal/httpapi/external.go` `externalGuard`.
+- sinks: account creation, navigation, DOM
+### S9 Build and release
+- paths: `.github/**`, `Dockerfile`, `scripts/**`, `Taskfile.yml`
+- reached by: P10
+- input: pull request content, tags, downloaded tools
+- invariants:
+  - I17 A release needs a successful CI run on the tagged commit. Enforced: `scripts/require-ci.sh`.
+  - I26 Workflows name actions by commit. Enforced: `.github/workflows/*.yml`, review.
+- sinks: registry, GitHub release
+
+## Global invariants
+- G1 Passwords, tokens and secrets are not in logs, errors or answers, except where one is shown once. Enforced: `internal/config/secret.go`, `internal/oidc/verifier.go` `LogValue`, `internal/store/db.go` `ErrDatabaseURL`.
+- G2 A change and its security event are in one transaction. Enforced: `internal/securitylog/securitylog.go` `Record`.

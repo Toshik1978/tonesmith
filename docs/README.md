@@ -14,6 +14,7 @@ Each document covers one topic; start with [DEPLOYMENT.md](DEPLOYMENT.md) to run
 | [DATA-EXPORT](DATA-EXPORT.md) | Users and developers | What the archive of a user's data holds, file by file. |
 | [OBSERVABILITY](OBSERVABILITY.md) | Operators | How to tell whether an instance is healthy: probes, metrics and logs. |
 | [SECURITY](SECURITY.md) | Operators and users | What the service protects and how, what it does not cover, and what the operator must do. |
+| [THREAT-MODEL](THREAT-MODEL.md) | Developers and reviewers | Who can attack the service, which rules must hold and where the code enforces them, and which findings are wanted. |
 | [TROUBLESHOOTING](TROUBLESHOOTING.md) | Operators | What to do when an instance does not behave. |
 | [API](API.md) | API users and developers | How a program talks to the service, what its errors look like and how the API is changed. |
 | [ARCHITECTURE](ARCHITECTURE.md) | Developers | What runs, how a request passes through it, where each part lives and why. |
