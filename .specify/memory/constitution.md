@@ -125,6 +125,14 @@ Rationale: providers, APIs, and pricing change; self-hosters choose different pr
 
 ### VIII. Simplicity & Idiomatic Go
 
+- Do not overcomplicate: this is the main approach to development here. The leanest solution that
+  meets the requirement MUST be chosen; a more complex one needs a reason recorded in the plan.
+- Before a corner case is handled, how critical it is MUST be judged: who runs into it in real
+  use, how often, and what it costs them. A case that does not happen in real life is not handled.
+  A case that somebody would cause on purpose, to get at an account or at data, counts as real.
+- No optimization before a measurement or a stated requirement shows that it is needed.
+- The same bar holds for reviews: a finding names the real situation in which it does harm. One
+  that cannot is noted at most, not fixed, and gets no code or test.
 - Prefer the standard library. A new third-party dependency MUST be justified in the plan
   (what it replaces, why the standard library is insufficient, maintenance status).
 - YAGNI: build for current, specified requirements. Abstractions need at least two concrete
@@ -136,7 +144,8 @@ Rationale: providers, APIs, and pricing change; self-hosters choose different pr
   checked with `errors.Is`/`errors.As`. No silent error discards.
 
 Rationale: a single maintainer working with agents must be able to read, change, and trust
-every part of the codebase.
+every part of the codebase. Agents add code cheaply, and every guard against something that never
+happens still has to be read, tested, and maintained.
 
 ### IX. Observable by Default
 
@@ -209,4 +218,4 @@ Rationale: self-hosters debug from logs alone; structured, consistent logs make 
 - Compliance is checked at plan time (Constitution Check), during code review, and by
   `/speckit-analyze` before implementation. Unjustified violations block merge.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-26 | **Last Amended**: 2026-12-26
+**Version**: 1.1.0 | **Ratified**: 2026-12-26 | **Last Amended**: 2026-12-27

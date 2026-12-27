@@ -16,6 +16,9 @@ corrected.
 
 ## How to work
 
+- **Do not overcomplicate** (constitution, principle VIII). Choose the leanest approach that meets the requirement. Judge
+  each corner case before handling it: who hits it in real use, how often, at what cost. No early optimization, and no
+  fix or test for a problem that never happens in real life; a review finding of that kind is noted, not fixed.
 - A new feature starts with `superpowers:brainstorming`, never with `/speckit-specify` directly. A project then goes
   through Spec Kit, a small change does not: see "Starting a feature" in `CONTRIBUTING.md`.
 - Test-first (constitution, principle I): write the test, see it fail for the expected reason, then write the code.
