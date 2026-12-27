@@ -183,7 +183,7 @@ another name for an icon.
 | `internal/oidc` | Sign-in through an OpenID Connect provider: discovery, the authorization URL, the exchange of a code and the check of the ID token. Also the providers that administrators manage, with their client secrets, and what keeps a provider that somebody needs to sign in from being disabled or deleted. Also the flows that sign a person in through a provider, link an identity to their account or let an invitee join, and the unlinking of identities. |
 | `internal/passkey` | The passkeys of the users: adding, listing, renaming and removing them, and signing in with one. |
 | `internal/secrets` | Encryption of secret values with the configured keys, and the check of the keys at start. |
-| `internal/securitylog` | Records the security events, in the transaction of the change they describe. |
+| `internal/securitylog` | Records the security events, in the transaction of the change they describe, and lists them page by page for administrators. |
 | `internal/settings` | Declares the settings of the instance and of users, checks their values, and stores them. |
 | `internal/store` | Migrations, queries and transactions: the only place with SQL. |
 | `internal/testutil` | Helpers of the tests: databases, the contract check, captured logs, an OpenID provider. |

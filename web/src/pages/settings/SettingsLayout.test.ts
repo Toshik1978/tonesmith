@@ -67,6 +67,7 @@ describe('settings layout', () => {
       'Users -> /settings/admin/users',
       'Identity providers -> /settings/admin/providers',
       'Instance settings -> /settings/admin/instance',
+      'Security events -> /settings/admin/security-events',
     ])
     expect(links(wrapper)[0]!.attributes('aria-current')).toBe('page')
   })

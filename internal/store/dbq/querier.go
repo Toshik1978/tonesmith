@@ -198,10 +198,18 @@ type Querier interface {
 	ListOpenInvites(ctx context.Context, now time.Time) ([]ListOpenInvitesRow, error)
 	// ListPasskeys returns the passkeys of a user, the first added first.
 	ListPasskeys(ctx context.Context, userID uuid.UUID) ([]Passkey, error)
+	// ListSecurityEvents returns the newest security events first, the first page of the list that administrators read.
+	// The actor and the target are the addresses of the users that still exist, and the IDs of deleted ones too; an event about somebody without an account
+	// carries their address in its own target_email. The index on (occurred_at, id) serves the order.
+	ListSecurityEvents(ctx context.Context, limit int32) ([]ListSecurityEventsRow, error)
 	// ListSecurityEventsAboutUser returns every stored event that a user is the actor or the target of, oldest first,
 	// including those that name them only by their address, from before they had an account; the caller gives the address
 	// trimmed and lower-cased. It never returns an address, only whether an event names the user or anybody by one.
 	ListSecurityEventsAboutUser(ctx context.Context, arg ListSecurityEventsAboutUserParams) ([]ListSecurityEventsAboutUserRow, error)
+	// ListSecurityEventsAfter returns the next page of that list: the events older than the position (occurred_at, id) of
+	// the last event of the page before, newest first. The ID orders events of the same instant, so none is skipped or
+	// repeated.
+	ListSecurityEventsAfter(ctx context.Context, arg ListSecurityEventsAfterParams) ([]ListSecurityEventsAfterRow, error)
 	// ListSettingKeyIDs returns the IDs of the encryption keys that stored secret settings are encrypted under, in
 	// order: the start-up check refuses to run without one of them.
 	ListSettingKeyIDs(ctx context.Context) ([]string, error)

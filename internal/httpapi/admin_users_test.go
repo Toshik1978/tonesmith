@@ -465,6 +465,9 @@ func adminOperations() map[string]adminOperation {
 		"adminGetPasswordSignIn": {send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
 			return request(http.MethodGet, passwordSignInPath, "")(c)
 		}},
+		"adminListSecurityEvents": {send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodGet, securityEventsPath, "")(c)
+		}},
 		"adminRevokeInvite": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, id string) *http.Request {
 			return request(http.MethodDelete, invitesPath+"/"+id, "")(c)
 		}},

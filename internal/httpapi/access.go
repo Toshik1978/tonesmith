@@ -91,6 +91,7 @@ var operationAccess = map[string]access{
 	"AdminRemoveAuthenticator": accessAdmin,
 	"AdminCreateInvite":        accessAdmin,
 	"AdminRevokeInvite":        accessAdmin,
+	"AdminListSecurityEvents":  accessAdmin,
 	"AdminListProviders":       accessAdmin,
 	"AdminCreateProvider":      accessAdmin,
 	"AdminPutProvider":         accessAdmin,

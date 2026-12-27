@@ -21,6 +21,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
+	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
 )
 
@@ -68,6 +69,8 @@ type Options struct {
 	Links *accounts.Links
 	// UserAdmin carries out what administrators do to accounts.
 	UserAdmin *accounts.UserAdmin
+	// SecurityEvents lists the security events for administrators.
+	SecurityEvents *securitylog.Reader
 	// Account changes the password of the signed-in user, and lists and ends their sessions.
 	Account *auth.Account
 	// AccountDeletion deletes the account of the signed-in user.
@@ -166,14 +169,15 @@ type accountAPI struct {
 	ownSession     auth.SessionCookie
 }
 
-// adminAPI is what administrators do to users, invites, reset links, identity providers and the instance settings. The
-// session middleware lets only an administrator reach it.
+// adminAPI is what administrators do to users, invites, reset links, identity providers and the instance settings, and
+// their reading of the security events. The session middleware lets only an administrator reach it.
 type adminAPI struct {
 	admins         accounts.Admins
 	userAdmin      *accounts.UserAdmin
 	adminLinks     *accounts.Links
 	adminProviders *oidc.Providers
 	adminSettings  *settings.Service
+	events         *securitylog.Reader
 }
 
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
@@ -264,7 +268,7 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 		passkeys: opts.Passkeys, accountLog: opts.Logger,
 
 		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links, adminProviders: opts.Providers,
-		adminSettings: opts.Settings,
+		adminSettings: opts.Settings, events: opts.SecurityEvents,
 
 		providers: opts.Providers, inviteCookie: auth.NewInviteCookie(opts.Dev),
 
@@ -309,6 +313,7 @@ func missingDependency(opts Options) string {
 		{"sign-in service", opts.PasswordSignIn == nil},
 		{"link service", opts.Links == nil},
 		{"user administration service", opts.UserAdmin == nil},
+		{"security event reader", opts.SecurityEvents == nil},
 		{"sign-in metrics", opts.SignInMetrics == nil},
 		{"account service", opts.Account == nil},
 		{"account deletion service", opts.AccountDeletion == nil},

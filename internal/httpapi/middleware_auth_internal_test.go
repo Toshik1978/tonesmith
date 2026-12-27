@@ -22,6 +22,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
+	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
@@ -440,6 +441,7 @@ func (w *sessionWorld) handler(t *testing.T, dev bool) http.Handler {
 		PasswordSignIn: &auth.PasswordSignIn{},
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
 		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
+		SecurityEvents: &securitylog.Reader{},
 		SignInMetrics:  &observability.SignInMetrics{},
 
 		Account:         &auth.Account{},

@@ -23,6 +23,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
+	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
@@ -228,6 +229,7 @@ func getVersionWith(t *testing.T, logger *slog.Logger) *httptest.ResponseRecorde
 		PasswordSignIn: &auth.PasswordSignIn{},
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
 		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
+		SecurityEvents: &securitylog.Reader{},
 		SignInMetrics:  &observability.SignInMetrics{},
 
 		Account:         &auth.Account{},

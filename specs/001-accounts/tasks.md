@@ -227,9 +227,9 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: Do one of each recorded action and find it in the list with its time, actor and address
 
-- [ ] T063 [US7] Reading the events in `internal/securitylog/query.go` and operation `adminListSecurityEvents` in `internal/httpapi/admin_security.go`
+- [x] T063 [US7] Reading the events in `internal/securitylog/query.go` and operation `adminListSecurityEvents` in `internal/httpapi/admin_security.go`
   - FR-042, FR-044; newest first with a cursor; a test makes each kind of `security_events.kind` of data-model.md through the API or the command line.
-- [ ] T064 [US7] Security events page `web/src/pages/admin/SecurityEvents.vue`, its end-to-end check in `web/e2e/shell.spec.ts`, and "Security events" in `docs/AUTHENTICATION.md`
+- [x] T064 [US7] Security events page `web/src/pages/admin/SecurityEvents.vue`, its end-to-end check in `web/e2e/shell.spec.ts`, and "Security events" in `docs/AUTHENTICATION.md`
 
 **Checkpoint**: The P2 stories are complete.
 

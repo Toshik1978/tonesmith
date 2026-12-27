@@ -32,6 +32,11 @@ const pages = [
   { path: '/settings/admin/users', heading: 'Users', controls: fieldsAndButtons },
   { path: '/settings/admin/providers', heading: 'Identity providers', controls: fieldsAndButtons },
   { path: '/settings/admin/instance', heading: 'Instance settings', controls: fieldsAndButtons },
+  {
+    path: '/settings/admin/security-events',
+    heading: 'Security events',
+    controls: fieldsAndButtons,
+  },
   // A link that is opened where somebody is signed in.
   { path: `/link#${noSuchToken}`, heading: 'Someone is already signed in' },
 ]
@@ -406,6 +411,23 @@ test.describe('signed out', () => {
     await expect(page).toHaveURL(`${publicURL}/?from=bookmark#top`)
   })
 })
+
+// The events are those of the run so far, the first of them the setup link that global-setup.ts asked for.
+for (const width of [360, 1280]) {
+  test(`the security events are listed at ${width} px, in a table that the keyboard reaches`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/settings/admin/security-events')
+
+    const table = page.getByRole('region', { name: 'Security events table' })
+    await expect(table).toContainText('Sign-in succeeded')
+    await table.focus()
+    await expect(table).toBeFocused()
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+  })
+}
 
 test('switches the theme from the menu, which is remembered', async ({ page }) => {
   await page.goto('/')

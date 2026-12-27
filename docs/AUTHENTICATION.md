@@ -336,7 +336,8 @@ Disabling or deleting an identity provider ends the sessions of everybody who li
 administrator who does it.
 
 The button with your name, in the top bar of every page, opens the account menu: whose account it is, **Settings**, the
-theme and **Sign out**. Under Settings an administrator also finds **Users**. Signing out ends the session of this
+theme and **Sign out**. Under Settings an administrator also finds **Users**, **Identity providers**, **Instance
+settings** and **Security events**. Signing out ends the session of this
 browser; sessions of other devices go on. When it fails, the menu says so and you stay signed in.
 
 A page that was left open learns of a change with its next request, such as **Sign out**:
@@ -349,3 +350,30 @@ A page that was left open learns of a change with its next request, such as **Si
 
 A browser that is signed in cannot use a one-time link: the page of the link names the account and asks you to sign out
 first, then to open the link again.
+
+## Security events
+
+**Settings**, **Security events** shows an administrator what happened to the accounts, newest first: the time, what
+happened, who did it, to whom, for a changed setting or identity provider which, and the address of the client it came
+from. **Load more** goes on to older events. **Operator command** marks what was done on the command line. Nobody else
+can read the events.
+
+| Kind | Recorded when |
+|---|---|
+| `sign_in_succeeded`, `sign_in_failed`, `signed_out` | Somebody signed in, failed to, or signed out. |
+| `sessions_ended` | All sessions of a user were ended, by the user or an administrator. |
+| `invite_issued`, `invite_revoked`, `invite_used` | An invite was issued, revoked, or used to join. |
+| `setup_link_issued` | The operator printed the setup link of an administrator. |
+| `reset_link_issued`, `reset_link_revoked` | A password reset link was issued or revoked. |
+| `password_changed`, `password_removed` | A password was set, changed or reset, or removed from the account. |
+| `display_name_changed` | A user changed their name. |
+| `user_disabled`, `user_enabled`, `user_deleted` | An administrator disabled, enabled or deleted an account. |
+| `account_deleted` | A user deleted their own account. |
+| `identity_linked`, `identity_unlinked` | An identity of a provider was linked or unlinked. |
+| `instance_setting_changed`, `provider_changed` | A setting of the instance or an identity provider was changed. |
+| `data_exported` | A user downloaded their data. |
+| `authenticator_added`, `authenticator_removed` | An authenticator app was set up or removed. |
+| `recovery_codes_created`, `recovery_code_used` | New recovery codes were made, or one was used to sign in. |
+| `passkey_added`, `passkey_removed` | A passkey was added or removed. |
+
+What anybody can repeat without an account is recorded in bounded number, not one by one. Events are kept for 180 days.

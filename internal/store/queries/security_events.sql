@@ -8,6 +8,35 @@ VALUES (
     @target_email, @ip, @correlation_id, @detail
 );
 
+-- name: ListSecurityEvents :many
+-- ListSecurityEvents returns the newest security events first, the first page of the list that administrators read.
+-- The actor and the target are the addresses of the users that still exist, and the IDs of deleted ones too; an event about somebody without an account
+-- carries their address in its own target_email. The index on (occurred_at, id) serves the order.
+SELECT
+    e.id, e.occurred_at, e.kind, e.actor_user_id, actor.email AS actor_email,
+    e.target_user_id, target.email AS target_user_email, e.target_email,
+    e.ip, e.correlation_id, e.detail
+FROM security_events AS e
+LEFT JOIN users AS actor ON actor.id = e.actor_user_id
+LEFT JOIN users AS target ON target.id = e.target_user_id
+ORDER BY e.occurred_at DESC, e.id DESC
+LIMIT $1;
+
+-- name: ListSecurityEventsAfter :many
+-- ListSecurityEventsAfter returns the next page of that list: the events older than the position (occurred_at, id) of
+-- the last event of the page before, newest first. The ID orders events of the same instant, so none is skipped or
+-- repeated.
+SELECT
+    e.id, e.occurred_at, e.kind, e.actor_user_id, actor.email AS actor_email,
+    e.target_user_id, target.email AS target_user_email, e.target_email,
+    e.ip, e.correlation_id, e.detail
+FROM security_events AS e
+LEFT JOIN users AS actor ON actor.id = e.actor_user_id
+LEFT JOIN users AS target ON target.id = e.target_user_id
+WHERE (e.occurred_at, e.id) < (@after_occurred_at::timestamptz, @after_id::uuid)
+ORDER BY e.occurred_at DESC, e.id DESC
+LIMIT @page_size;
+
 -- name: ListSecurityEventsAboutUser :many
 -- ListSecurityEventsAboutUser returns every stored event that a user is the actor or the target of, oldest first,
 -- including those that name them only by their address, from before they had an account; the caller gives the address

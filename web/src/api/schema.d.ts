@@ -848,6 +848,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/security-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the security events */
+        get: operations["adminListSecurityEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1168,6 +1185,35 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             expires_at: string;
+        };
+        SecurityEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            occurred_at: string;
+            kind: string;
+            /** @description Actor email if the user still exists */
+            actor?: string | null;
+            /**
+             * Format: uuid
+             * @description Id of the actor, also of a deleted user; null when no user did it
+             */
+            actor_id?: string | null;
+            /** @description Target email */
+            target?: string | null;
+            /**
+             * Format: uuid
+             * @description Id of the target, also of a deleted user; null when it was no user
+             */
+            target_id?: string | null;
+            /** @description The client address the action came from; null for what the operator does on the command line, and when it is unknown */
+            ip?: string | null;
+            correlation_id?: string;
+            detail?: Record<string, never>;
+        };
+        SecurityEventPage: {
+            events: components["schemas"]["SecurityEvent"][];
+            next_cursor?: string | null;
         };
     };
     responses: {
@@ -2797,6 +2843,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasswordSignInStatus"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminListSecurityEvents: {
+        parameters: {
+            query?: {
+                /** @description The next_cursor of the page before; without it, the newest events. */
+                cursor?: string;
+                /** @description How many events the page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityEventPage"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

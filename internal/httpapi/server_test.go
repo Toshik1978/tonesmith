@@ -29,6 +29,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
+	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
@@ -86,6 +87,7 @@ func newHarness(t *testing.T, adjust func(opts *httpapi.Options)) harness {
 		PasswordSignIn: &auth.PasswordSignIn{},
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
 		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
+		SecurityEvents: &securitylog.Reader{},
 		SignInMetrics:  signInMetrics,
 		Authenticators: &auth.Authenticators{},
 
@@ -222,6 +224,7 @@ func TestNewHandlerRejectsIncompleteOptions(t *testing.T) {
 		PasswordSignIn: &auth.PasswordSignIn{},
 		Links:          accounts.NewLinks(accounts.LinksConfig{}),
 		UserAdmin:      accounts.NewUserAdmin(accounts.UserAdminConfig{}),
+		SecurityEvents: &securitylog.Reader{},
 		SignInMetrics:  &observability.SignInMetrics{},
 		Authenticators: &auth.Authenticators{},
 
@@ -245,6 +248,7 @@ func TestNewHandlerRejectsIncompleteOptions(t *testing.T) {
 		"no sign-in service":             func(opts *httpapi.Options) { opts.PasswordSignIn = nil },
 		"no link service":                func(opts *httpapi.Options) { opts.Links = nil },
 		"no user administration service": func(opts *httpapi.Options) { opts.UserAdmin = nil },
+		"no security event reader":       func(opts *httpapi.Options) { opts.SecurityEvents = nil },
 		"no sign-in metrics":             func(opts *httpapi.Options) { opts.SignInMetrics = nil },
 		"no account service":             func(opts *httpapi.Options) { opts.Account = nil },
 		"no account deletion service":    func(opts *httpapi.Options) { opts.AccountDeletion = nil },

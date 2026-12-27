@@ -30,6 +30,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/secrets"
+	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/store"
 )
@@ -286,6 +287,7 @@ func (a *App) accountOptions(
 	opts.UserAdmin = accounts.NewUserAdmin(accounts.UserAdminConfig{
 		DB: db, Admins: opts.Admins, Authenticators: authenticators, Settings: opts.Settings, Clock: a.deps.Clock,
 	})
+	opts.SecurityEvents = securitylog.NewReader(db)
 	if otherErr := a.otherSignIns(opts, db, sessions); otherErr != nil {
 		return otherErr
 	}

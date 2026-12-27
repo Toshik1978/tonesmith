@@ -23,6 +23,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
+	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
@@ -130,6 +131,7 @@ func (f *accountsFixture) harnessWith(t *testing.T, adjust func(*httpapi.Options
 			DB: store.NewDB(f.pool), Admins: opts.Admins, Authenticators: authenticators, Settings: settingsService,
 			Clock: f.clock,
 		})
+		opts.SecurityEvents = securitylog.NewReader(f.pool)
 		opts.Authenticators = authenticators
 		opts.Account = account
 		opts.AccountDeletion = accounts.NewAccountDeletion(accounts.AccountDeletionConfig{

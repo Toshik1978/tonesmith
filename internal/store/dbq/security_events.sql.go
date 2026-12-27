@@ -76,6 +76,67 @@ func (q *Queries) InsertSecurityEvent(ctx context.Context, arg InsertSecurityEve
 	return err
 }
 
+const listSecurityEvents = `-- name: ListSecurityEvents :many
+SELECT
+    e.id, e.occurred_at, e.kind, e.actor_user_id, actor.email AS actor_email,
+    e.target_user_id, target.email AS target_user_email, e.target_email,
+    e.ip, e.correlation_id, e.detail
+FROM security_events AS e
+LEFT JOIN users AS actor ON actor.id = e.actor_user_id
+LEFT JOIN users AS target ON target.id = e.target_user_id
+ORDER BY e.occurred_at DESC, e.id DESC
+LIMIT $1
+`
+
+type ListSecurityEventsRow struct {
+	ID              uuid.UUID
+	OccurredAt      time.Time
+	Kind            string
+	ActorUserID     *uuid.UUID
+	ActorEmail      *string
+	TargetUserID    *uuid.UUID
+	TargetUserEmail *string
+	TargetEmail     *string
+	Ip              *netip.Addr
+	CorrelationID   string
+	Detail          []byte
+}
+
+// ListSecurityEvents returns the newest security events first, the first page of the list that administrators read.
+// The actor and the target are the addresses of the users that still exist, and the IDs of deleted ones too; an event about somebody without an account
+// carries their address in its own target_email. The index on (occurred_at, id) serves the order.
+func (q *Queries) ListSecurityEvents(ctx context.Context, limit int32) ([]ListSecurityEventsRow, error) {
+	rows, err := q.db.Query(ctx, listSecurityEvents, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSecurityEventsRow{}
+	for rows.Next() {
+		var i ListSecurityEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.Kind,
+			&i.ActorUserID,
+			&i.ActorEmail,
+			&i.TargetUserID,
+			&i.TargetUserEmail,
+			&i.TargetEmail,
+			&i.Ip,
+			&i.CorrelationID,
+			&i.Detail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSecurityEventsAboutUser = `-- name: ListSecurityEventsAboutUser :many
 SELECT
     id, occurred_at, kind, actor_user_id, target_user_id,
@@ -126,6 +187,74 @@ func (q *Queries) ListSecurityEventsAboutUser(ctx context.Context, arg ListSecur
 			&i.TargetUserID,
 			&i.HasTargetEmail,
 			&i.NamesEmail,
+			&i.Ip,
+			&i.CorrelationID,
+			&i.Detail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSecurityEventsAfter = `-- name: ListSecurityEventsAfter :many
+SELECT
+    e.id, e.occurred_at, e.kind, e.actor_user_id, actor.email AS actor_email,
+    e.target_user_id, target.email AS target_user_email, e.target_email,
+    e.ip, e.correlation_id, e.detail
+FROM security_events AS e
+LEFT JOIN users AS actor ON actor.id = e.actor_user_id
+LEFT JOIN users AS target ON target.id = e.target_user_id
+WHERE (e.occurred_at, e.id) < ($1::timestamptz, $2::uuid)
+ORDER BY e.occurred_at DESC, e.id DESC
+LIMIT $3
+`
+
+type ListSecurityEventsAfterParams struct {
+	AfterOccurredAt time.Time
+	AfterID         uuid.UUID
+	PageSize        int32
+}
+
+type ListSecurityEventsAfterRow struct {
+	ID              uuid.UUID
+	OccurredAt      time.Time
+	Kind            string
+	ActorUserID     *uuid.UUID
+	ActorEmail      *string
+	TargetUserID    *uuid.UUID
+	TargetUserEmail *string
+	TargetEmail     *string
+	Ip              *netip.Addr
+	CorrelationID   string
+	Detail          []byte
+}
+
+// ListSecurityEventsAfter returns the next page of that list: the events older than the position (occurred_at, id) of
+// the last event of the page before, newest first. The ID orders events of the same instant, so none is skipped or
+// repeated.
+func (q *Queries) ListSecurityEventsAfter(ctx context.Context, arg ListSecurityEventsAfterParams) ([]ListSecurityEventsAfterRow, error) {
+	rows, err := q.db.Query(ctx, listSecurityEventsAfter, arg.AfterOccurredAt, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSecurityEventsAfterRow{}
+	for rows.Next() {
+		var i ListSecurityEventsAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.Kind,
+			&i.ActorUserID,
+			&i.ActorEmail,
+			&i.TargetUserID,
+			&i.TargetUserEmail,
+			&i.TargetEmail,
 			&i.Ip,
 			&i.CorrelationID,
 			&i.Detail,

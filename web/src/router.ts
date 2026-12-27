@@ -11,6 +11,7 @@ import { keepReturnPath, keptReturnPath, returnPath } from './composables/return
 import { appSession, type Session } from './composables/useSession'
 import IdentityProviders from './pages/admin/IdentityProviders.vue'
 import InstanceSettings from './pages/admin/InstanceSettings.vue'
+import SecurityEvents from './pages/admin/SecurityEvents.vue'
 import Users from './pages/admin/Users.vue'
 import LinkComplete from './pages/LinkComplete.vue'
 import NotFound from './pages/NotFound.vue'
@@ -115,6 +116,12 @@ export function createAppRouter(
             name: 'admin-instance',
             component: InstanceSettings,
             meta: { admin: true, settingsSection: 'Instance settings' },
+          },
+          {
+            path: 'admin/security-events',
+            name: 'admin-security-events',
+            component: SecurityEvents,
+            meta: { admin: true, settingsSection: 'Security events' },
           },
         ],
       },
