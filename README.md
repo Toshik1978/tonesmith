@@ -63,6 +63,7 @@ The documents of [docs/](docs/README.md), one per topic:
 | [Configuration](docs/CONFIGURATION.md) | Every setting with its default and limits, and secrets from files. |
 | [Deployment](docs/DEPLOYMENT.md) | Running, backing up, stopping and upgrading an instance. |
 | [Authentication](docs/AUTHENTICATION.md) | Signing in and out, sessions, the limit on failed sign-ins, and Cloudflare Access as the login. |
+| [Encryption keys](docs/ENCRYPTION-KEYS.md) | The keys that protect stored secrets, how to rotate one and what to do when one is lost. |
 | [Data export](docs/DATA-EXPORT.md) | What the archive of a user's data holds, file by file. |
 | [Observability](docs/OBSERVABILITY.md) | Health endpoints, metrics, logs and correlation IDs. |
 | [Security](docs/SECURITY.md) | What the service protects, what it does not cover, and what the operator must do. |

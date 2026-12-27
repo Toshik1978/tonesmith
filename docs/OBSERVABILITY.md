@@ -89,6 +89,11 @@ that enqueued it.
 | Entry | Level | Meaning |
 |---|---|---|
 | `expired data removed` | `info` | A run of the cleanup succeeded, with the number of rows removed of each kind, such as `sessions_deleted`. |
+| `reencryption enqueued` | `info` | A start found secrets under a key other than the primary one ([Encryption keys](ENCRYPTION-KEYS.md#rotating-a-key)). |
+| `reencryption complete` | `info`, `warn` if `remaining` is not 0 | The secrets were moved: `primary_key_id`, `reencrypted`, `remaining`. |
+| `secret left under its key` | `warn` | A secret could not be decrypted: `scope`, `setting_key`, `user_id`, `key_id`, `reason`. |
+| `reencryption deferred` | `info` | The job is for another primary key and was put back: `job_primary_key_id`, `primary_key_id`, `waited`. |
+| `reencryption cancelled` | `warn` | No instance with the job's primary key took it in 30 minutes: the same attributes. |
 | `background job failed` | `error` | An attempt returned an error: `job_kind`, `attempt`, `max_attempts`, `error`. |
 | `background job panicked` | `error` | An attempt panicked: the same, with `panic` and `trace`. |
 | `reading the background jobs for the metrics failed` | `warn` | A scrape could not read the jobs. |

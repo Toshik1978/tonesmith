@@ -222,7 +222,8 @@ docker compose exec -T postgres pg_dump --username=postgres --format=custom tone
 mv tonesmith.dump.part tonesmith.dump
 ```
 
-Run it every day, and keep copies on another machine, where only you can read them.
+Run it every day, and keep copies on another machine, where only you can read them. The dump does not hold the
+encryption keys: keep a copy of `secrets/encryption_keys` as well ([Encryption keys](ENCRYPTION-KEYS.md)).
 
 ### Restore a backup
 
@@ -247,8 +248,8 @@ On start, the service does the following, in this order, and logs its progress a
 2. Connects to the database and applies pending schema migrations.
 3. Checks the encryption keys against the database, and stops (exit code 1) on a wrong or a missing one
    ([TROUBLESHOOTING](TROUBLESHOOTING.md#exit-code-1-an-encryption-key)).
-4. Starts the background jobs, the first of which removes expired data
-   ([Background jobs](ARCHITECTURE.md#background-jobs)).
+4. Starts the background jobs, which remove expired data and, after a new primary key, encrypt the stored secrets
+   under it ([Background jobs](ARCHITECTURE.md#background-jobs), [Encryption keys](ENCRYPTION-KEYS.md#rotating-a-key)).
 5. Starts the metrics listener when `METRICS_ADDR` is set.
 6. Opens the public listener, so readiness can never pass before the schema is current.
 

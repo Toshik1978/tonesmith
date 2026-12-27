@@ -573,7 +573,7 @@ func (s *Service) secret(ctx context.Context, db dbq.DBTX, scope Scope, owner uu
 
 	// The binding comes from the row that was read, not from what was asked for: a row moved to another owner or key
 	// then does not open.
-	plaintext, err := s.keyring.Decrypt(*row.KeyID, row.Ciphertext, binding(row.Scope, row.UserID, row.Key))
+	plaintext, err := s.keyring.Decrypt(*row.KeyID, row.Ciphertext, Binding(row.Scope, row.UserID, row.Key))
 	if err != nil {
 		return "", false, fmt.Errorf("reading secret %s: %w", key, err)
 	}
@@ -653,7 +653,7 @@ func (s *Service) setPayload(params *dbq.UpsertSettingParams, decl Declaration, 
 			return &InvalidValueError{Reason: "a secret is a string"}
 		}
 
-		keyID, ciphertext, err := s.keyring.Encrypt([]byte(plaintext), binding(params.Scope, params.UserID, params.Key))
+		keyID, ciphertext, err := s.keyring.Encrypt([]byte(plaintext), Binding(params.Scope, params.UserID, params.Key))
 		if err != nil {
 			return fmt.Errorf("encrypting the value: %w", err)
 		}
@@ -764,9 +764,9 @@ func userID(scope Scope, owner uuid.UUID) *uuid.UUID {
 	return &owner
 }
 
-// binding names the setting of a row for its ciphertext: the scope, the owner's ID in its canonical form, empty for
+// Binding names the setting of a row for its ciphertext: the scope, the owner's ID in its canonical form, empty for
 // the instance, and the key.
-func binding(scope string, owner *uuid.UUID, key string) secrets.Binding {
+func Binding(scope string, owner *uuid.UUID, key string) secrets.Binding {
 	bound := secrets.Binding{Scope: scope, Name: key}
 	if owner != nil {
 		bound.Owner = owner.String()

@@ -42,3 +42,34 @@ SELECT DISTINCT key_id::text AS key_id
 FROM settings
 WHERE key_id IS NOT NULL
 ORDER BY key_id;
+
+-- name: ListSettingsToReencrypt :many
+-- ListSettingsToReencrypt returns up to @batch_size stored secrets that are encrypted under a key other than
+-- @primary_key_id, in identity order, starting after the identity (@after_scope, @after_owner, @after_key). The
+-- re-encryption pages through them with that cursor rather than asking again for the first rows, so a row that
+-- cannot be re-encrypted does not hold up the rows behind it. Start with an empty scope, the nil owner and an empty
+-- key. The order and the cursor are the identity index settings_identity_key (00003_accounts.sql).
+SELECT scope, user_id, key, value, ciphertext, key_id, updated_at, updated_by
+FROM settings
+WHERE key_id IS NOT NULL AND key_id <> @primary_key_id::text
+    AND (scope, coalesce(user_id, '00000000-0000-0000-0000-000000000000'::uuid), key)
+        > (@after_scope::text, @after_owner::uuid, @after_key::text)
+ORDER BY scope, coalesce(user_id, '00000000-0000-0000-0000-000000000000'::uuid), key
+LIMIT @batch_size::int;
+
+-- name: ReencryptSetting :execrows
+-- ReencryptSetting replaces the ciphertext of a stored secret and the key ID that goes with it, but only while both
+-- are still what the caller read (@old_ciphertext, @old_key_id): a secret that a user changed in the meantime is
+-- left alone, and the statement reports 0 rows. It does not touch updated_at or updated_by: re-encrypting does not
+-- change the secret, so "last changed" keeps naming the last change a person made.
+UPDATE settings
+SET ciphertext = @new_ciphertext, key_id = @new_key_id
+WHERE scope = @scope AND coalesce(user_id, '00000000-0000-0000-0000-000000000000'::uuid) = @owner::uuid
+    AND key = @key AND ciphertext = @old_ciphertext AND key_id = @old_key_id;
+
+-- name: CountSettingsToReencrypt :one
+-- CountSettingsToReencrypt returns how many stored secrets are encrypted under a key other than @primary_key_id:
+-- the old keys can be removed once it is zero.
+SELECT count(*)
+FROM settings
+WHERE key_id IS NOT NULL AND key_id <> @primary_key_id::text;

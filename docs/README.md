@@ -10,6 +10,7 @@ Each document covers one topic; start with [DEPLOYMENT.md](DEPLOYMENT.md) to run
 | [CONFIGURATION](CONFIGURATION.md) | Operators | Which settings the service reads, with their defaults and limits, and how a secret is given from a file. |
 | [DEPLOYMENT](DEPLOYMENT.md) | Operators | What an instance needs, how to run, back up, restore, stop and upgrade it, what its exit codes mean and when to run `migrate` as a separate step. |
 | [AUTHENTICATION](AUTHENTICATION.md) | Operators and users | How people sign in and out, how long a session lasts, what failed sign-ins cost and how Cloudflare Access replaces the login. |
+| [ENCRYPTION-KEYS](ENCRYPTION-KEYS.md) | Operators | The keys that protect stored secrets: their format, the checks at start, how to replace one and what to do when one is lost. |
 | [DATA-EXPORT](DATA-EXPORT.md) | Users and developers | What the archive of a user's data holds, file by file. |
 | [OBSERVABILITY](OBSERVABILITY.md) | Operators | How to tell whether an instance is healthy: probes, metrics and logs. |
 | [SECURITY](SECURITY.md) | Operators and users | What the service protects and how, what it does not cover, and what the operator must do. |

@@ -41,7 +41,8 @@ that a newer version has migrated is refused.
 
 The check of the keys keeps, in the table `key_checks`, a known value encrypted under each configured key. The start is
 refused when a key does not decrypt the value of its ID, or when a stored secret uses a key that is not configured. Only
-a start that passes stores the value of a new key, and of instances that start together the first to store it wins.
+a start that passes stores the value of a new key, and of instances that start together the first to store it wins
+([Encryption keys](ENCRYPTION-KEYS.md)).
 A start that fails later stops what it had started.
 
 On a stop, both listeners and the background jobs stop at the same time, and the database connections close after them.
@@ -56,6 +57,7 @@ a restart, a failed one is retried, and of several instances one does it.
 | Job | When | What it does |
 |---|---|---|
 | `cleanup_expired` | At start and every hour | Removes what has expired: sessions past their idle or absolute expiry, one-time links, sign-in flows, sign-ins that wait for a code and passkey ceremonies past theirs, sign-in throttle rows 15 minutes after both their window began and their block ended, marks of refusals whose period has ended, and security events older than 180 days. |
+| `reencrypt_secrets` | At a start that finds secrets under a key other than the primary one | Encrypts them under the primary key ([Encryption keys](ENCRYPTION-KEYS.md#rotating-a-key)). |
 
 A run of the cleanup removes each kind by itself, so a failure for one does not keep the others. It then fails as a
 whole and is tried up to five times; after that the next hour's run does the work. An attempt of a job is cancelled

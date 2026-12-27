@@ -125,5 +125,6 @@ never shown. The tests fail when one of the secrets they use turns up in the log
 - Do not publish the metrics port. It has no authentication.
 - Use an encrypted connection to the database when it is not on a trusted network.
 - Make backups of the database, and protect them like the database.
+- Keep a copy of the [encryption keys](ENCRYPTION-KEYS.md) apart from those backups.
 - Keep `DEV` off. It allows an instance without HTTPS.
 - Upgrade: only the latest release gets fixes.

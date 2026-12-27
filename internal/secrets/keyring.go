@@ -128,10 +128,15 @@ func newAEAD(key config.EncryptionKey) (cipher.AEAD, error) {
 	return aead, nil
 }
 
+// Primary returns the ID of the first key, the one [Keyring.Encrypt] uses.
+func (k *Keyring) Primary() string {
+	return k.ids[0]
+}
+
 // Encrypt encrypts plaintext for binding under the first key, with a fresh random nonce. It returns the ID of that
 // key, to be stored with the ciphertext, which is the nonce followed by the sealed text and its tag.
 func (k *Keyring) Encrypt(plaintext []byte, binding Binding) (keyID string, ciphertext []byte, err error) {
-	keyID = k.ids[0]
+	keyID = k.Primary()
 
 	ciphertext, err = k.seal(keyID, plaintext, binding.associatedData())
 	if err != nil {

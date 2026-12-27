@@ -38,6 +38,9 @@ type Querier interface {
 	CountJobs(ctx context.Context) ([]CountJobsRow, error)
 	// CountRecoveryCodesLeft returns how many recovery codes of a user are not used.
 	CountRecoveryCodesLeft(ctx context.Context, userID uuid.UUID) (int64, error)
+	// CountSettingsToReencrypt returns how many stored secrets are encrypted under a key other than @primary_key_id:
+	// the old keys can be removed once it is zero.
+	CountSettingsToReencrypt(ctx context.Context, primaryKeyID string) (int64, error)
 	// CountUsersByEmail tells whether an email has an account, ignoring case (the same rule as the unique index).
 	CountUsersByEmail(ctx context.Context, lower string) (int64, error)
 	// CreateExternalIdentity links an identity to a user. The unique constraints refuse one that is linked already and a
@@ -221,6 +224,12 @@ type Querier interface {
 	// instance setting: the expression the identity index settings_identity_key is built on (00003_accounts.sql), so
 	// every lookup by identity uses that index.
 	ListSettings(ctx context.Context, arg ListSettingsParams) ([]Setting, error)
+	// ListSettingsToReencrypt returns up to @batch_size stored secrets that are encrypted under a key other than
+	// @primary_key_id, in identity order, starting after the identity (@after_scope, @after_owner, @after_key). The
+	// re-encryption pages through them with that cursor rather than asking again for the first rows, so a row that
+	// cannot be re-encrypted does not hold up the rows behind it. Start with an empty scope, the nil owner and an empty
+	// key. The order and the cursor are the identity index settings_identity_key (00003_accounts.sql).
+	ListSettingsToReencrypt(ctx context.Context, arg ListSettingsToReencryptParams) ([]Setting, error)
 	// ListUsers returns every user, disabled ones included, oldest first, each with whether they have a confirmed
 	// authenticator and the end of their reset link that is open at the given time (not used, not revoked, not expired), if
 	// any. A unique index keeps at most one unused reset link per user, and a user has one authenticator at most, so no
@@ -315,6 +324,11 @@ type Querier interface {
 	//
 	// The parameters sit in the policy CTE because sqlc cannot place them inside the row sub-select of the update.
 	RecordAuthFailures(ctx context.Context, arg RecordAuthFailuresParams) ([]AuthThrottle, error)
+	// ReencryptSetting replaces the ciphertext of a stored secret and the key ID that goes with it, but only while both
+	// are still what the caller read (@old_ciphertext, @old_key_id): a secret that a user changed in the meantime is
+	// left alone, and the statement reports 0 rows. It does not touch updated_at or updated_by: re-encrypting does not
+	// change the secret, so "last changed" keeps naming the last change a person made.
+	ReencryptSetting(ctx context.Context, arg ReencryptSettingParams) (int64, error)
 	// RehashPasswordCredential replaces a user's password hash with one of the same password under the current
 	// parameters, but only while the stored hash is still the one that was verified, so it never undoes a password change
 	// made meanwhile. It returns how many rows changed.

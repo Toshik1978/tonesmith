@@ -48,7 +48,8 @@ and then start the older one ([Upgrades](DEPLOYMENT.md#upgrades)).
 missing one, a stored secret is encrypted under an ID that is not listed.
 
 **What to do.** Put the key back as it was, under the same ID, keeping any new key as a further entry. A database
-restored from a backup needs the keys of the time of the backup. A new key needs a new ID.
+restored from a backup needs the keys of the time of the backup. A new key needs a new ID. If the key is gone for good,
+see [A lost key](ENCRYPTION-KEYS.md#a-lost-key).
 
 ## It starts but is not ready
 

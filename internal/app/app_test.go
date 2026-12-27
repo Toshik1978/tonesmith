@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,7 +30,9 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/jobs"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/secrets"
+	"github.com/Toshik1978/tonesmith/internal/settings"
 	"github.com/Toshik1978/tonesmith/internal/store"
+	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
@@ -231,9 +234,11 @@ func checkMetricsListener(t *testing.T, base string) {
 		t.Errorf("metrics = %d, want 200 counting the requests served:\n%s", status, body)
 	}
 
-	for _, state := range []string{"queued", "running", "failed"} {
-		if series := `jobs{kind="cleanup_expired",state="` + state + `"} `; !strings.Contains(body, series) {
-			t.Errorf("metrics do not report %s:\n%s", series, body)
+	for _, kind := range []string{jobs.CleanupKind, jobs.ReencryptKind} {
+		for _, state := range []string{"queued", "running", "failed"} {
+			if series := `jobs{kind="` + kind + `",state="` + state + `"} `; !strings.Contains(body, series) {
+				t.Errorf("metrics do not report %s:\n%s", series, body)
+			}
 		}
 	}
 }
@@ -525,6 +530,102 @@ func TestRunStartsWithANewKeyInFrontAndStoresItsCheck(t *testing.T) {
 
 	if !slices.Equal(ids, []string{"k1", "k2"}) {
 		t.Errorf("key checks stored for %v, want [k1 k2]", ids)
+	}
+}
+
+// 001/SC-008: two restarts and no secret entered again.
+func TestRunMovesStoredSecretsToANewKeySoThatTheOldOneCanBeRemoved(t *testing.T) {
+	t.Parallel()
+
+	const secret = "made-up client secret of a provider"
+
+	cfg := testConfig(testutil.MigratedDatabase(t))
+	runOnce(t, cfg)
+	storeClientSecret(t, cfg, secret)
+
+	old, next := cfg.EncryptionKeys[0], encryptionKey("k2", 2)
+	cfg.EncryptionKeys = []config.EncryptionKey{next, old}
+	r := start(t, cfg)
+	r.waitListening(t)
+
+	deadline := time.Now().Add(waitTimeout)
+	for ; !hasEntry(r.logs, "reencryption complete"); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the secrets were not re-encrypted\nlogs: %s", r.logs.String())
+		}
+	}
+
+	if _, err := r.stop(t); err != nil {
+		t.Fatalf("Run after cancellation = %v, want nil", err)
+	}
+
+	cfg.EncryptionKeys = []config.EncryptionKey{next}
+	runOnce(t, cfg)
+
+	service, _ := secretSettings(t, cfg)
+
+	got, found, err := service.Secret(t.Context(), settings.ScopeInstance, uuid.Nil(), clientSecretKey)
+	if err != nil || !found || got != secret {
+		t.Errorf("Secret = %q, %v, %v; want the stored value under the new key alone", got, found, err)
+	}
+}
+
+const clientSecretKey = "oidc.example.client_secret"
+
+// secretSettings returns a settings service on the database of cfg with its keys, and that database.
+func secretSettings(t *testing.T, cfg config.Config) (*settings.Service, *store.DB) {
+	t.Helper()
+
+	pool, err := store.Open(t.Context(), cfg.DatabaseURL.Reveal(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(pool.Close)
+
+	keyring, err := secrets.NewKeyring(cfg.EncryptionKeys, clock.RealRandom{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db := store.NewDB(pool)
+
+	return settings.NewService(settings.Config{
+		DB: db, Registry: settings.Default(), Keyring: keyring, Clock: clock.RealClock{},
+	}), db
+}
+
+// storeClientSecret stores the client secret of a provider, as an administrator does.
+func storeClientSecret(t *testing.T, cfg config.Config, value string) {
+	t.Helper()
+
+	testutil.RegisterSecret(t, value)
+
+	admin := uuid.NewV7()
+
+	err := dbq.New(connect(t, cfg.DatabaseURL.Reveal())).CreateUser(t.Context(), dbq.CreateUserParams{
+		ID: admin, Email: "admin@example.com", DisplayName: "Admin", CreatedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service, db := secretSettings(t, cfg)
+
+	// A provider's client secret is stored in the transaction that changes the provider.
+	err = db.InTx(t.Context(), func(tx store.Tx) error {
+		_, putErr := service.PutIn(t.Context(), tx, settings.Actor{UserID: admin, Admin: true},
+			settings.ScopeInstance, clientSecretKey, raw)
+
+		return putErr //nolint:wrapcheck // reported below
+	})
+	if err != nil {
+		t.Fatalf("storing the secret: %v", err)
 	}
 }
 

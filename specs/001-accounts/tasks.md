@@ -260,9 +260,9 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: Store secrets, add a new first key, restart, wait, remove the old key, restart, use the secrets
 
-- [ ] T070 [US9] Job `reencrypt_secrets` in `internal/jobs/reencrypt.go`, queued by a start that needs it in `internal/app/app.go`
+- [x] T070 [US9] Job `reencrypt_secrets` in `internal/jobs/reencrypt.go`, queued by a start that needs it in `internal/app/app.go`
   - FR-050, SC-008; `settings.ciphertext` and `settings.key_id` of data-model.md; in batches, a change made meanwhile wins, instances with another first key leave the job alone, the end is logged with what remains.
-- [ ] T071 [US9] `docs/ENCRYPTION-KEYS.md`: format, checks at start, rotation with one and several instances, a lost key
+- [x] T071 [US9] `docs/ENCRYPTION-KEYS.md`: format, checks at start, rotation with one and several instances, a lost key
 
 **Checkpoint**: All stories are complete.
 

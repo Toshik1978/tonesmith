@@ -12,6 +12,21 @@ import (
 	"uuid"
 )
 
+const countSettingsToReencrypt = `-- name: CountSettingsToReencrypt :one
+SELECT count(*)
+FROM settings
+WHERE key_id IS NOT NULL AND key_id <> $1::text
+`
+
+// CountSettingsToReencrypt returns how many stored secrets are encrypted under a key other than @primary_key_id:
+// the old keys can be removed once it is zero.
+func (q *Queries) CountSettingsToReencrypt(ctx context.Context, primaryKeyID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countSettingsToReencrypt, primaryKeyID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteSetting = `-- name: DeleteSetting :execrows
 DELETE FROM settings
 WHERE scope = $1 AND coalesce(user_id, '00000000-0000-0000-0000-000000000000'::uuid) = $2::uuid
@@ -136,6 +151,101 @@ func (q *Queries) ListSettings(ctx context.Context, arg ListSettingsParams) ([]S
 		return nil, err
 	}
 	return items, nil
+}
+
+const listSettingsToReencrypt = `-- name: ListSettingsToReencrypt :many
+SELECT scope, user_id, key, value, ciphertext, key_id, updated_at, updated_by
+FROM settings
+WHERE key_id IS NOT NULL AND key_id <> $1::text
+    AND (scope, coalesce(user_id, '00000000-0000-0000-0000-000000000000'::uuid), key)
+        > ($2::text, $3::uuid, $4::text)
+ORDER BY scope, coalesce(user_id, '00000000-0000-0000-0000-000000000000'::uuid), key
+LIMIT $5::int
+`
+
+type ListSettingsToReencryptParams struct {
+	PrimaryKeyID string
+	AfterScope   string
+	AfterOwner   uuid.UUID
+	AfterKey     string
+	BatchSize    int32
+}
+
+// ListSettingsToReencrypt returns up to @batch_size stored secrets that are encrypted under a key other than
+// @primary_key_id, in identity order, starting after the identity (@after_scope, @after_owner, @after_key). The
+// re-encryption pages through them with that cursor rather than asking again for the first rows, so a row that
+// cannot be re-encrypted does not hold up the rows behind it. Start with an empty scope, the nil owner and an empty
+// key. The order and the cursor are the identity index settings_identity_key (00003_accounts.sql).
+func (q *Queries) ListSettingsToReencrypt(ctx context.Context, arg ListSettingsToReencryptParams) ([]Setting, error) {
+	rows, err := q.db.Query(ctx, listSettingsToReencrypt,
+		arg.PrimaryKeyID,
+		arg.AfterScope,
+		arg.AfterOwner,
+		arg.AfterKey,
+		arg.BatchSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Setting{}
+	for rows.Next() {
+		var i Setting
+		if err := rows.Scan(
+			&i.Scope,
+			&i.UserID,
+			&i.Key,
+			&i.Value,
+			&i.Ciphertext,
+			&i.KeyID,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reencryptSetting = `-- name: ReencryptSetting :execrows
+UPDATE settings
+SET ciphertext = $1, key_id = $2
+WHERE scope = $3 AND coalesce(user_id, '00000000-0000-0000-0000-000000000000'::uuid) = $4::uuid
+    AND key = $5 AND ciphertext = $6 AND key_id = $7
+`
+
+type ReencryptSettingParams struct {
+	NewCiphertext []byte
+	NewKeyID      *string
+	Scope         string
+	Owner         uuid.UUID
+	Key           string
+	OldCiphertext []byte
+	OldKeyID      *string
+}
+
+// ReencryptSetting replaces the ciphertext of a stored secret and the key ID that goes with it, but only while both
+// are still what the caller read (@old_ciphertext, @old_key_id): a secret that a user changed in the meantime is
+// left alone, and the statement reports 0 rows. It does not touch updated_at or updated_by: re-encrypting does not
+// change the secret, so "last changed" keeps naming the last change a person made.
+func (q *Queries) ReencryptSetting(ctx context.Context, arg ReencryptSettingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reencryptSetting,
+		arg.NewCiphertext,
+		arg.NewKeyID,
+		arg.Scope,
+		arg.Owner,
+		arg.Key,
+		arg.OldCiphertext,
+		arg.OldKeyID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertSetting = `-- name: UpsertSetting :one

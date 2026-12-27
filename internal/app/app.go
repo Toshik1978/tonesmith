@@ -170,7 +170,7 @@ func (a *App) start(ctx context.Context, pool *pgxpool.Pool, keyring *secrets.Ke
 		registry: observability.NewMetrics(a.deps.Clock),
 	}
 
-	err := a.startJobs(ctx, svc)
+	err := a.startJobs(ctx, svc, keyring)
 	if err == nil {
 		err = a.startMetrics(ctx, svc)
 	}
@@ -188,9 +188,17 @@ func (a *App) start(ctx context.Context, pool *pgxpool.Pool, keyring *secrets.Ke
 	return svc, nil
 }
 
-// startJobs registers the jobs of the service and starts working them.
-func (a *App) startJobs(ctx context.Context, svc *services) error {
+// startJobs registers the jobs of the service, starts working them, and enqueues the re-encryption when stored secrets
+// are not under the primary key.
+func (a *App) startJobs(ctx context.Context, svc *services, keyring *secrets.Keyring) error {
 	err := jobs.RegisterCleanup(a.deps.Jobs, store.NewDB(svc.pool), a.deps.Clock, a.deps.Logger)
+	if err != nil {
+		return fmt.Errorf("setting up the background jobs: %w", err)
+	}
+
+	err = jobs.RegisterReencryption(a.deps.Jobs, jobs.ReencryptConfig{
+		DB: svc.pool, Keyring: keyring, Clock: a.deps.Clock, Logger: a.deps.Logger,
+	})
 	if err != nil {
 		return fmt.Errorf("setting up the background jobs: %w", err)
 	}
@@ -208,6 +216,15 @@ func (a *App) startJobs(ctx context.Context, svc *services) error {
 
 	svc.jobs = client
 	a.deps.Logger.InfoContext(ctx, "background jobs started")
+
+	needed, err := jobs.EnqueueReencryption(ctx, client, keyring, store.NewSettingKeys(svc.pool))
+	if err != nil {
+		return fmt.Errorf("starting the re-encryption of secrets: %w", err)
+	}
+
+	if needed {
+		a.deps.Logger.InfoContext(ctx, "reencryption enqueued", slog.String("primary_key_id", keyring.Primary()))
+	}
 
 	return nil
 }
