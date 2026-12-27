@@ -30,7 +30,7 @@ encryption keys are checked against the database too.
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
 | `DATABASE_URL` | yes | — | PostgreSQL connection URL (`postgres://user@host/db` or `postgresql://`) or a `key=value` string. Supply it as a secret; add `sslmode=require` (or stricter) when the database is not on a trusted network. |
-| `PUBLIC_URL` | yes | — | The external base URL, for example `https://tonesmith.example.com`. It must be HTTPS, without credentials, path, query or fragment: the service needs a host (or subdomain) of its own. The service answers only requests for its host (and port), the health probes excepted, so a reverse proxy must pass that host on ([DEPLOYMENT](DEPLOYMENT.md#reverse-proxy)). A trailing slash is dropped, and `http://` is accepted only when `DEV` is `true`. |
+| `PUBLIC_URL` | yes | — | The external base URL, for example `https://tonesmith.example.com`. It must be HTTPS, without credentials, path, query or fragment: the service needs a host (or subdomain) of its own. The service answers only requests for its host (and port), the health probes excepted, so a reverse proxy must pass that host on ([DEPLOYMENT](DEPLOYMENT.md#reverse-proxy)). A trailing slash is dropped, and `http://` is accepted only when `DEV` is `true`. Passkeys belong to its host name, so read [After a change of the host name](AUTHENTICATION.md#after-a-change-of-the-host-name) before you change it. |
 | `ENCRYPTION_KEYS` | yes | — | Keys for encrypting secrets: comma-separated `id:base64key` entries, the first being the primary key. Each key is 32 random bytes in standard base64 (`openssl rand -base64 32` makes one). An ID is 1 to 64 letters, digits, `.`, `_` or `-`, and may not repeat. Keep the bytes of an ID unchanged: the start is refused when a key is not the one that its ID had before, or when a stored secret needs a key that is not listed. Supply it as a secret. To replace a key, see [Encryption keys](ENCRYPTION-KEYS.md#rotating-a-key). |
 | `ADMIN_EMAILS` | yes | — | Comma-separated email addresses of the administrators, compared case-insensitively. Plain addresses only, without a display name, of at most 254 characters each; at least one. |
 | `LISTEN_ADDR` | no | `:8080` | Public HTTP listener. A `host:port` address with a numeric port. |
@@ -63,10 +63,11 @@ proxy's address: the failures of all of them count together, a few people's typo
 of everybody, and the records name the proxy. The service logs a warning, once after a start, when `X-Forwarded-For`
 arrives from a peer that is not listed. With several proxies in a row, list every one of them.
 
-List only proxies you control: any other client could name an address of its choice. Every proxy you list must append
-the address it received the request from to `X-Forwarded-For`, or overwrite the header with that address. A proxy that
-passes the client's own header on unchanged lets every client choose its address, and the service cannot detect it.
-[Reverse proxy](DEPLOYMENT.md#reverse-proxy) says what Caddy and nginx need.
+List only proxies you control, not a whole network that holds clients too: a client inside a listed range counts as a
+proxy, so it can name any address it likes. Every proxy you list must append the address it received the request from to
+`X-Forwarded-For`, or overwrite the header with that address. A proxy that passes the client's own header on unchanged
+lets every client choose its address, and the service cannot detect it. [Reverse proxy](DEPLOYMENT.md#reverse-proxy)
+says what Caddy and nginx need.
 
 ## The optional .env file
 

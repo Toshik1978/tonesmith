@@ -45,12 +45,15 @@ A rotation replaces the primary key without entering any secret again. With one 
    changes.
 3. Wait for the log entry `reencryption complete`. `reencrypted` is how many secrets it moved, and `remaining` how many
    are still under another key.
-4. When `remaining` is `0`, remove the old key, so that only `k2:<new key>` is configured, and restart.
+4. When `remaining` is `0`, remove the old key, so that only `k2:<new key>` is configured, and restart. Keep the old key
+   itself with the database backups made before the rotation: their secrets can be read only with it.
 
-If `remaining` is not `0`, the entry is a warning, and each secret that could not be decrypted has a
-`secret left under its key` warning before it, with the setting, the user and the key ID. Keep the old key as long as
-secrets are under it: the service does not start without it. A job that fails, for example because the database is
-gone, is tried again with growing waits and does only what is left.
+If `remaining` is not `0`, the entry is a warning, and each secret that could not be decrypted has a `secret left under
+its key` warning before it, with the setting, the user and the key ID. Keep the old key as long as secrets are under it:
+the service does not start without it. A secret that the old key does not decrypt either, such as a row that was
+altered, stays where it is until it is stored anew: enter the client secret of that identity provider again, or remove
+that authenticator app and let its user set up a new one. A job that fails, for example because the database is gone, is
+tried again with growing waits and does only what is left.
 
 You can also ask the database which keys are in use:
 
@@ -64,8 +67,8 @@ docker compose exec -T postgres psql --username=postgres --dbname=tonesmith \
 Every instance must be able to read what any other writes, so roll the change out in two steps: first add the new key
 second (`k1:<old key>,k2:<new key>`) on every instance, then put it first (`k2:<new key>,k1:<old key>`) on every
 instance. Once all have it first, ask the database which keys are in use. If secrets are still under the old key (an
-instance that had not restarted yet may have saved one), restart one instance, which moves them. Then remove the old
-key.
+instance had not restarted yet may have saved one), restart one instance, which moves them, and wait for `reencryption
+complete`. Remove the old key only when the database names no key but the new one.
 
 Only an instance whose primary key is the one the job was queued for runs it. Another one that picks it up touches
 nothing, logs `reencryption deferred` and puts it back for a minute. A job that no such instance has taken 30 minutes

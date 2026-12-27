@@ -23,6 +23,7 @@ flowchart LR
     access["Cloudflare Access, optional"]
 
     process -.->|"its keys"| access
+    api -.->|"sign-in, optional"| idp["OpenID Connect providers"]
     browser -->|"HTTPS, through your proxy"| public
     public --> spa
     public --> api
@@ -61,7 +62,8 @@ a restart, a failed one is retried, and of several instances one does it.
 
 A run of the cleanup removes each kind by itself, so a failure for one does not keep the others. It then fails as a
 whole and is tried up to five times; after that the next hour's run does the work. An attempt of a job is cancelled
-after one minute unless its worker sets another limit.
+after one minute unless its worker sets another limit. A job that a stop abandons stays `running` until River rescues
+it, about an hour later; until then a new start does not run the cleanup at once.
 
 ## A request
 

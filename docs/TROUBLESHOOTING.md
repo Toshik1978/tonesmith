@@ -112,7 +112,8 @@ sign in has had 5 failures of its own: wait as long as the header `Retry-After` 
 The operator issues a link that sets a new one:
 `docker compose exec tonesmith /tonesmith admin reset-link --email admin@example.com`
 ([A forgotten password](DEPLOYMENT.md#a-forgotten-password)). The link works even while sign-in is refused with
-`throttled` after wrong passwords, for it asks for no old password.
+`throttled` after wrong passwords, for it asks for no old password, and it signs its holder in unless the account has an authenticator
+app. The block itself stays: the code of the app, or the new password elsewhere, may be refused until it ends.
 
 ## Nobody can sign in
 

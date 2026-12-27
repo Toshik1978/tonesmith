@@ -2,8 +2,6 @@
 
 How to run an instance of ToneSmith: what it needs, how to start, back up, stop and upgrade it.
 
-Accounts are not finished yet. Keep an instance off the open internet until they are.
-
 ## What you need
 
 - A container image of ToneSmith: a published release, or one you build with `task build:image`
@@ -204,7 +202,8 @@ docker compose exec tonesmith /tonesmith admin reset-link --email admin@example.
 It works for any account, and like `setup-link` it runs while the service runs, applies no migrations and writes the
 link, and only the link, to stdout. Hand the link to the person whose account it is: whoever opens it chooses the
 password of that account. Completing it ends every session of the account and signs that browser in; an account with an
-authenticator app is asked for a code first ([Authenticator app](AUTHENTICATION.md#authenticator-app)).
+authenticator app is asked for a code first ([Authenticator app](AUTHENTICATION.md#authenticator-app)). A browser that
+is signed in already cannot use the link: sign out first, or open it in one that is not.
 
 The link is a credential like the setup link. It works once, for `RESET_LINK_TTL`
 ([Settings](CONFIGURATION.md#settings), 24 hours by default), and printing another one for the account revokes it. A
@@ -322,8 +321,9 @@ service and Cloudflare agree on who the client is, which host is asked for and w
   honours it by default; do not add a Cache Rule (for example "Cache Everything") that reaches them, because an answer
   cached there is one user's data handed to another. The files of the web app under `/assets/` are fine to cache.
 - **Consider blocking `/healthz/*` and `/api/v1/version` at the edge** (a WAF custom rule that blocks those paths for
-  every request that is not yours). They answer without a session and at any host, and the version names the build of
-  the service. The probes of a container runtime reach the service at its own address and do not pass the edge.
+  every request that is not yours). The health probes answer without a session and at any host. The version needs no
+  session either, unless Cloudflare Access is the login, and names the build of the service. The probes of a container
+  runtime reach the service at its own address and do not pass the edge.
 - **HSTS has one source.** The service sends `Strict-Transport-Security` (`max-age=31536000`) by default. The same
   setting of Cloudflare (SSL/TLS, Edge Certificates, HTTP Strict Transport Security) replaces the header of the service
   with its own values, so two places decide, and the one that wins is the one you may not remember. Choose: keep
@@ -338,10 +338,10 @@ service and Cloudflare agree on who the client is, which host is asked for and w
 `serve` applies pending migrations itself, so a separate step is never required. `tonesmith migrate` takes the same
 configuration, applies pending migrations and exits. Two cases call for it:
 
-- The database role of the service may not change the schema. Run `tonesmith migrate` with a role that may, then
-  start the service with a role that can only read and write the data: `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the
-  tables and `USAGE` on the sequences, also on those that later migrations add. When a migration is pending, a service
-  started that way stops with exit code 1 and a `permission denied` from the database.
+- The database role of the service may not change the schema. Run `tonesmith migrate` with a role that may, then start
+  the service with a role that can only read and write the data: `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the
+  tables, `USAGE` on their schema and on the sequences, also on those that later migrations add. When a migration is
+  pending, a service started that way stops with exit code 1 and a `permission denied` from the database.
 - A rollout must stop before the first new instance starts. Run `tonesmith migrate` as a step of the rollout and go on
   only when it exits with code 0.
 

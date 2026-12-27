@@ -270,10 +270,10 @@ expected reason, then write the code (constitution, principle I).
 
 ## Phase 12: Polish & Cross-Cutting Concerns
 
-- [ ] T072 [P] Focus after actions, also refused ones, in `web/e2e/focus.spec.ts`, and all pages in every theme and width in `web/e2e/shell.spec.ts` (FR-055, SC-009)
-- [ ] T073 [P] Documents: `README.md`, `docs/README.md`, `ARCHITECTURE.md`, `SECURITY.md`, `API.md`, `OBSERVABILITY.md`, `DESIGN.md` and `TROUBLESHOOTING.md` complete and true, the accounts item leaves `docs/ROADMAP.md`, `scripts/test-docs.sh` knows the new documents (FR-059, SC-010)
-- [ ] T074 Replace `specs/001-accounts/contracts/openapi.yaml` by a pointer to `api/openapi.yaml` in `specs/001-accounts/contracts/README.md`, after comparing the two
-- [ ] T075 Run the walk-through of `specs/001-accounts/quickstart.md`, `task check`, `task test:e2e` and the image smoke test, and fix what they show (SC-001 to SC-003)
+- [x] T072 [P] Focus after actions, also refused ones, in `web/e2e/focus.spec.ts`, and all pages in every theme and width in `web/e2e/shell.spec.ts` (FR-055, SC-009)
+- [x] T073 [P] Documents: `README.md`, `docs/README.md`, `ARCHITECTURE.md`, `SECURITY.md`, `API.md`, `OBSERVABILITY.md`, `DESIGN.md` and `TROUBLESHOOTING.md` complete and true, the accounts item leaves `docs/ROADMAP.md`, `scripts/test-docs.sh` knows the new documents (FR-059, SC-010)
+- [x] T074 Replace `specs/001-accounts/contracts/openapi.yaml` by a pointer to `api/openapi.yaml` in `specs/001-accounts/contracts/README.md`, after comparing the two
+- [x] T075 Run the walk-through of `specs/001-accounts/quickstart.md`, `task check`, `task test:e2e` and the image smoke test, and fix what they show (SC-001 to SC-003)
 
 ---
 

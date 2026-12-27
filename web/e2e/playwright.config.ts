@@ -18,7 +18,7 @@ const harnessURL = `http://127.0.0.1:${harnessPort}`
 // The specs that change nothing in the service, because they open only harness pages or answer the API themselves. They
 // may run next to the others. A spec belongs here only if it signs nobody in and neither changes nor counts what is in
 // the database.
-const independent = ['components.spec.ts']
+const independent = ['components.spec.ts', 'focus.spec.ts']
 
 const chromium = { ...devices['Desktop Chrome'] }
 

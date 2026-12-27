@@ -1,0 +1,403 @@
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+
+// Where the keyboard focus is after an action was answered, accepted or refused (001/FR-055). Only a real browser
+// shows it: jsdom leaves the focus on a control that a browser would take it from. The pages are the real ones of the
+// service, and their API is answered here, so that a request can be held while the focus is looked at and each refusal
+// can be had without bringing the service into the state that causes it. Nothing reaches the database.
+
+type Answer = { status?: number; json?: unknown }
+type Responder = () => Answer
+
+const problem = (status: number, code: string, field?: [string, string]): Answer => ({
+  status,
+  json: {
+    type: 'about:blank',
+    title: 'Problem',
+    status,
+    code,
+    detail: 'The action was refused.',
+    correlation_id: 'e2e',
+    ...(field ? { errors: [{ field: field[0], message: field[1] }] } : {}),
+  },
+})
+const broken = () => problem(500, 'internal')
+const done = () => ({ status: 204 })
+
+const me = {
+  id: '0b0e5f0e-3d5c-4a55-9d0e-6f1d4c1b2a10',
+  email: 'admin@example.com',
+  display_name: 'Ada Admin',
+  is_admin: true,
+  has_password: true,
+  has_authenticator: false,
+  has_passkey: false,
+  can_sign_in_again: true,
+  created_at: '2026-01-02T03:04:05Z',
+}
+const invite = {
+  id: '7d0f6c1e-8a53-4f0e-9f5a-0a4f2f1c9b01',
+  email: 'invited@example.com',
+  created_at: '2026-01-02T03:04:05Z',
+  expires_at: '2036-01-02T03:04:05Z',
+}
+const issued = () => ({
+  status: 201,
+  json: {
+    id: invite.id,
+    url: 'https://tones.example.com/link#made-up',
+    expires_at: invite.expires_at,
+  },
+})
+const provider = {
+  id: '3b1c9d52-6a0e-4a3c-8f5e-5d2a7c4e8f10',
+  slug: 'example',
+  display_name: 'Example SSO',
+  issuer: 'https://sso.example.com',
+  client_id: 'tonesmith',
+  scopes: ['openid'],
+  enabled: true,
+  client_secret_set: true,
+  redirect_uri: 'https://tones.example.com/auth/oidc/example/callback',
+}
+const saveProvider = `PUT /api/v1/admin/identity-providers/${provider.id}`
+
+// open answers the requests of the page at path, and opens it. A request that routes does not name is answered like a
+// server that fails, so the page does not show what a test waits for.
+async function open(page: Page, path: string, routes: Record<string, Responder> = {}) {
+  const answers: Record<string, Responder> = {
+    'GET /api/v1/me': () => ({ json: me }),
+    'GET /api/v1/version': () => ({ json: { version: '1.2.3', commit: 'abc', built_at: '' } }),
+    'GET /api/v1/auth/options': () => ({
+      json: { password_sign_in: true, passkeys: false, providers: [] },
+    }),
+    'GET /api/v1/admin/users': () => ({ json: { users: [], invites: [invite] } }),
+    'GET /api/v1/admin/identity-providers': () => ({ json: [provider] }),
+    ...routes,
+  }
+  const received: string[] = []
+  const held = new Map<string, Promise<void>>()
+
+  await page.route('**/api/v1/**', async (route: Route) => {
+    const key = `${route.request().method()} ${new URL(route.request().url()).pathname}`
+    received.push(key)
+    await held.get(key)
+    const answer = (answers[key] ?? broken)()
+    await route.fulfill({
+      status: answer.status ?? 200,
+      ...(answer.json === undefined
+        ? { body: '' }
+        : {
+            contentType:
+              (answer.status ?? 200) < 400 ? 'application/json' : 'application/problem+json',
+            body: JSON.stringify(answer.json),
+          }),
+    })
+  })
+  await page.goto(path)
+
+  return {
+    count: (key: string) => received.filter((one) => one === key).length,
+    // hold keeps the answer to key back until the function it returns is called.
+    hold(key: string) {
+      let release = () => {}
+      held.set(key, new Promise((resolve) => (release = resolve)))
+
+      return () => release()
+    },
+  }
+}
+
+const signedOut = { 'GET /api/v1/me': () => problem(401, 'unauthenticated') }
+const openLink = (purpose: 'invite' | 'reset') => ({
+  ...signedOut,
+  'POST /api/v1/links/inspect': () => ({
+    json: { id: invite.id, purpose, email: invite.email, expires_at: invite.expires_at },
+  }),
+})
+
+const named = (name: string) => (page: Page) => page.getByRole('button', { name, exact: true })
+const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
+const editProvider = (page: Page) => named('Edit')(page).click()
+
+interface Action {
+  name: string
+  path: string
+  // routes answer what the page needs besides the action.
+  routes?: Record<string, Responder>
+  // prepare brings the page to where the action can be started.
+  prepare?: (page: Page) => Promise<void>
+  button: string
+  request: string
+  // accepted answers the action when the service accepts it; an action whose button goes then has none.
+  accepted?: Responder
+}
+
+const actions: Action[] = [
+  {
+    name: 'saving the name',
+    path: '/settings/account',
+    button: 'Save name',
+    request: 'PATCH /api/v1/me',
+    accepted: () => ({ json: me }),
+  },
+  {
+    name: 'changing the password',
+    path: '/settings/account',
+    button: 'Change password',
+    request: 'PUT /api/v1/me/password',
+    accepted: done,
+  },
+  {
+    name: 'downloading the data',
+    path: '/settings/account',
+    button: 'Download my data',
+    request: 'POST /api/v1/me/export',
+    accepted: () => ({ json: {} }),
+  },
+  {
+    name: 'creating an invite',
+    path: '/settings/admin/users',
+    button: 'Create invite',
+    request: 'POST /api/v1/admin/invites',
+    accepted: issued,
+  },
+  {
+    name: 'saving an identity provider',
+    path: '/settings/admin/providers',
+    prepare: editProvider,
+    button: 'Save provider',
+    request: saveProvider,
+  },
+  {
+    name: 'completing an invite link',
+    path: '/link#made-up',
+    routes: openLink('invite'),
+    button: 'Create account',
+    request: 'POST /api/v1/links/complete',
+  },
+  {
+    name: 'signing in',
+    path: '/sign-in',
+    routes: signedOut,
+    button: 'Sign in',
+    request: 'POST /api/v1/auth/sign-in',
+  },
+]
+
+for (const action of actions) {
+  const answers = { refused: broken, ...(action.accepted ? { accepted: action.accepted } : {}) }
+  for (const [outcome, answer] of Object.entries(answers)) {
+    test(`${action.name} keeps the focus on the button, when ${outcome}`, async ({ page }) => {
+      const api = await open(page, action.path, { ...action.routes, [action.request]: answer })
+      await action.prepare?.(page)
+      const button = named(action.button)(page)
+      const release = api.hold(action.request)
+      await button.focus()
+
+      // While the answer is awaited the button says that it is not available, and a second press sends nothing.
+      await page.keyboard.press('Enter')
+      await expect(button).toBeDisabled()
+      await expect(button).toBeFocused()
+      await page.keyboard.press('Enter')
+      release()
+
+      await expect(button).toBeEnabled()
+      await expect(button).toBeFocused()
+      expect(api.count(action.request)).toBe(1)
+    })
+  }
+}
+
+interface RefusedField {
+  name: string
+  path: string
+  routes: Record<string, Responder>
+  prepare?: (page: Page) => Promise<void>
+  button: string
+  field: string
+}
+
+const refusedFields: RefusedField[] = [
+  {
+    name: 'a refused display name',
+    path: '/settings/account',
+    routes: { 'PATCH /api/v1/me': () => problem(422, 'invalid_display_name') },
+    button: 'Save name',
+    field: 'Display name',
+  },
+  {
+    name: 'a wrong current password',
+    path: '/settings/account',
+    routes: { 'PUT /api/v1/me/password': () => problem(403, 'invalid_credentials') },
+    button: 'Change password',
+    field: 'Current password',
+  },
+  {
+    name: 'an address that is taken',
+    path: '/settings/admin/users',
+    routes: { 'POST /api/v1/admin/invites': () => problem(409, 'email_taken') },
+    button: 'Create invite',
+    field: 'Email',
+  },
+  {
+    name: 'a wrong client secret of a provider',
+    path: '/settings/admin/providers',
+    routes: {
+      [saveProvider]: () =>
+        problem(422, 'invalid_provider', ['client_secret', 'Enter the client secret.']),
+    },
+    prepare: editProvider,
+    button: 'Save provider',
+    field: 'New client secret',
+  },
+  {
+    name: 'a weak password on a link',
+    path: '/link#made-up',
+    routes: {
+      ...openLink('invite'),
+      'POST /api/v1/links/complete': () => problem(422, 'weak_password'),
+    },
+    button: 'Create account',
+    field: 'Password',
+  },
+]
+
+for (const refused of refusedFields) {
+  test(`${refused.name} gets the focus`, async ({ page }) => {
+    await open(page, refused.path, refused.routes)
+    await refused.prepare?.(page)
+
+    await named(refused.button)(page).press('Enter')
+
+    const field = page.getByRole('textbox', { name: refused.field }).or(
+      // A password field has no role.
+      page.locator('input[type="password"]').and(page.getByLabel(refused.field)),
+    )
+    await expect(field).toBeFocused()
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+  })
+}
+
+// press uses a control that the answer takes away.
+async function press(control: Locator) {
+  await control.press('Enter')
+  await expect(control).toHaveCount(0)
+}
+
+test('a saved identity provider gives the focus back to what opened its dialog', async ({
+  page,
+}) => {
+  await open(page, '/settings/admin/providers', { [saveProvider]: () => ({ json: provider }) })
+  await named('Edit')(page).press('Enter')
+
+  await named('Save provider')(page).press('Enter')
+
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(named('Edit')(page)).toBeFocused()
+})
+
+test('a revoked invite leaves the focus on the heading of the invites', async ({ page }) => {
+  let invites = [invite]
+  await open(page, '/settings/admin/users', {
+    'GET /api/v1/admin/users': () => ({ json: { users: [], invites } }),
+    [`DELETE /api/v1/admin/invites/${invite.id}`]: () => {
+      invites = []
+
+      return done()
+    },
+  })
+  await named('Revoke invite')(page).press('Enter')
+
+  await press(page.getByRole('alertdialog').getByRole('button', { name: 'Revoke invite' }))
+
+  await expect(heading(page, 'Pending invites')).toBeFocused()
+})
+
+test('a new invite link that is put away leaves the focus on the heading', async ({ page }) => {
+  await open(page, '/settings/admin/users', { 'POST /api/v1/admin/invites': issued })
+  await named('Create invite')(page).press('Enter')
+
+  await press(named('Done')(page))
+
+  await expect(heading(page, 'Invite someone')).toBeFocused()
+})
+
+interface GoneForm {
+  name: string
+  path: string
+  routes: Record<string, Responder>
+  // off is the refusal after which the instance says that password sign-in is off.
+  off?: string
+  button: string
+  heading: string
+}
+
+// Refusals that take the form, or its button, away.
+const goneForms: GoneForm[] = [
+  {
+    name: 'a link that turned out to be used',
+    path: '/link#made-up',
+    routes: {
+      ...openLink('reset'),
+      'POST /api/v1/links/complete': () => problem(410, 'link_gone'),
+    },
+    button: 'Set password',
+    heading: 'This link cannot be used',
+  },
+  {
+    name: 'a reset after password sign-in was turned off',
+    path: '/link#made-up',
+    routes: {
+      ...openLink('reset'),
+      'POST /api/v1/links/complete': () => problem(403, 'password_sign_in_off'),
+    },
+    off: 'POST /api/v1/links/complete',
+    button: 'Set password',
+    heading: 'Password sign-in is off',
+  },
+  {
+    name: 'a sign-in after password sign-in was turned off',
+    path: '/sign-in',
+    routes: {
+      ...signedOut,
+      'POST /api/v1/auth/sign-in': () => problem(403, 'password_sign_in_off'),
+    },
+    off: 'POST /api/v1/auth/sign-in',
+    button: 'Sign in',
+    heading: 'Sign in',
+  },
+  {
+    name: 'a password change after password sign-in was turned off',
+    path: '/settings/account',
+    routes: { 'PUT /api/v1/me/password': () => problem(403, 'password_sign_in_off') },
+    off: 'PUT /api/v1/me/password',
+    button: 'Change password',
+    heading: 'Account',
+  },
+]
+
+for (const gone of goneForms) {
+  test(`${gone.name} leaves the focus on the heading`, async ({ page }) => {
+    let on = true
+    const routes: Record<string, Responder> = {
+      'GET /api/v1/auth/options': () => ({
+        json: { password_sign_in: on, passkeys: false, providers: [] },
+      }),
+      ...gone.routes,
+    }
+    if (gone.off) {
+      const refuse = routes[gone.off]!
+      routes[gone.off] = () => {
+        on = false
+
+        return refuse()
+      }
+    }
+    await open(page, gone.path, routes)
+
+    await press(named(gone.button)(page))
+
+    // The page of the account has a heading for all its settings above its own.
+    await expect(heading(page, gone.heading)).toBeFocused()
+  })
+}

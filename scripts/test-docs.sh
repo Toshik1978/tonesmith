@@ -36,12 +36,16 @@ roadmap=docs/ROADMAP.md
 development=docs/DEVELOPMENT.md
 releasing=docs/RELEASING.md
 troubleshooting=docs/TROUBLESHOOTING.md
+authentication=docs/AUTHENTICATION.md
+encryption_keys=docs/ENCRYPTION-KEYS.md
+data_export=docs/DATA-EXPORT.md
+design=docs/DESIGN.md
 # topics are all the documents of docs/ except the index: a document added later is one of them, and README.md and the
 # index must link to it.
 topics=()
 while IFS= read -r doc; do topics+=("$doc"); done < <(find docs -maxdepth 1 -type f -name '*.md' ! -name README.md | sort)
 
-for doc in "$readme" "$contributing" "$policy" "$index" "$configuration" "$deployment" "$observability" "$architecture" "$security" "$api_doc" "$roadmap" "$development" "$releasing" "$troubleshooting" "${topics[@]}"; do
+for doc in "$readme" "$contributing" "$policy" "$index" "$configuration" "$deployment" "$observability" "$architecture" "$security" "$api_doc" "$roadmap" "$development" "$releasing" "$troubleshooting" "$authentication" "$encryption_keys" "$data_export" "$design" "${topics[@]}"; do
 	if [[ -f "$doc" ]]; then pass "$doc exists"; else fail "$doc exists"; fi
 done
 if ((failures != 0)); then
@@ -102,7 +106,7 @@ while IFS= read -r target; do
 done <<<"$public"
 
 # Every `task NAME` the files show, in the text or in a code block, is a public target (no invented or internal targets).
-for doc in "$readme" "$contributing" "$development" "$releasing" "$troubleshooting"; do
+for doc in "$readme" "$contributing" "$development" "$releasing" "$troubleshooting" "$authentication" "$encryption_keys" "$data_export" "$design"; do
 	while IFS= read -r name; do
 		if grep -Fxq -- "$name" <<<"$public"; then pass "$doc shows task $name, which exists"; else fail "$doc shows task $name, which is not a public target"; fi
 	done < <(grep -Eo '(^|`)task [a-z][a-z0-9:-]*' "$doc" | sed -E 's/^`?task //' | sort -u || true)
@@ -230,10 +234,10 @@ made_by_a_command() {
 	return 1
 }
 
-# Every path of the repository that the three guides name in backticks exists: a directory or a file below one of the
+# Every path of the repository that these guides name in backticks exists: a directory or a file below one of the
 # directories of the repository, or a file of the root. A directory that a command makes (made_by_a_command) may be
 # missing.
-for doc in "$development" "$releasing" "$troubleshooting"; do
+for doc in "$development" "$releasing" "$troubleshooting" "$authentication" "$encryption_keys" "$data_export"; do
 	while IFS= read -r named; do
 		if [[ -e "$named" ]] || made_by_a_command "$named"; then pass "$doc names $named, which exists or is made by a command"; else fail "$doc names $named, which does not exist"; fi
 	done < <(grep -Eo '`((api|cmd|docs|internal|scripts|web|\.github)/[a-z0-9_./-]*[a-z0-9_]|[A-Za-z][A-Za-z0-9_-]*\.(md|yml|yaml|toml|sh)|\.[a-z][a-z.-]*\.(toml|yml|yaml)|\.env\.example)`' "$doc" | tr -d '`' | sort -u || true)

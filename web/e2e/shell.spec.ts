@@ -391,6 +391,71 @@ test.describe('signed out', () => {
     })
   }
 
+  // What a visitor can be shown besides these, with what takes the most room: an identity provider with a long name.
+  // The answers are made up, as the run has no provider and no open link to spare.
+  const provider = {
+    slug: 'example',
+    display_name: 'Maximiliane Alexandra Featherstonehaugh-Worthington Single Sign-On',
+  }
+  const visitorScreens = [
+    {
+      name: 'the sign-in page with providers, passkeys and a failed sign-in at a provider',
+      path: '/sign-in?error=sign_in_refused',
+      heading: 'Sign in',
+      passwordSignIn: true,
+    },
+    {
+      name: 'the sign-in page while password sign-in is off',
+      path: '/sign-in',
+      heading: 'Sign in',
+      passwordSignIn: false,
+    },
+    {
+      name: 'an invite link that offers a provider',
+      path: `/link#${noSuchToken}`,
+      heading: 'Set up your account',
+      passwordSignIn: true,
+      purpose: 'invite',
+    },
+    {
+      name: 'a reset link while password sign-in is off',
+      path: `/link#${noSuchToken}`,
+      heading: 'Password sign-in is off',
+      passwordSignIn: false,
+      purpose: 'reset',
+    },
+  ]
+
+  for (const { name, path, heading, passwordSignIn, purpose } of visitorScreens) {
+    for (const width of [360, 1280]) {
+      test(`${name} fits ${width} px and is accessible in both themes`, async ({ page }) => {
+        await page.route('**/api/v1/auth/options', (route) =>
+          route.fulfill({
+            json: { password_sign_in: passwordSignIn, passkeys: true, providers: [provider] },
+          }),
+        )
+        await page.route('**/api/v1/links/inspect', (route) =>
+          route.fulfill({
+            json: {
+              id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
+              purpose,
+              email: 'a.rather.long.address.of.a.person@example.com',
+              expires_at: '2027-01-01T00:00:00Z',
+            },
+          }),
+        )
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto(path)
+        await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
+        if (purpose !== 'reset') {
+          await expect(page.getByRole('link', { name: provider.display_name })).toBeVisible()
+        }
+        await expectToFit(page, width, fieldsAndButtons(page))
+        await expectNoViolations(page)
+      })
+    }
+  }
+
   test('a page leads to the sign-in page, to return to afterwards', async ({ page }) => {
     await page.goto('/no/such/page')
     await expect(page).toHaveURL(`${publicURL}/sign-in?redirect=/no/such/page`)

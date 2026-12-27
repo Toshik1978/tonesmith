@@ -1,8 +1,7 @@
 # Authentication
 
 How people sign in to a ToneSmith instance, also to one that has no login of its own, because
-[Cloudflare Access](#cloudflare-access-as-the-login) stands in front of it. It describes what works today; accounts are
-not finished ([ROADMAP](ROADMAP.md)).
+[Cloudflare Access](#cloudflare-access-as-the-login) stands in front of it.
 
 ## Accounts
 
@@ -72,8 +71,7 @@ see its sessions or download its data.
 - **Protect the password** with an authenticator app under **Security** ([Authenticator app](#authenticator-app)).
 - **Add passkeys, and remove the password**, under **Security** too
   ([Passkeys and removing the password](#passkeys-and-removing-the-password)).
-- **Link and unlink identities** of identity providers under **Linked identities** ([Linked
-  sign-in](#linked-sign-in)).
+- **Link and unlink identities** of identity providers under **Linked identities** ([Linked sign-in](#linked-sign-in)).
 - **See the active sessions** under **Sessions**: the device, the address, and when it was signed in and last used,
   with the current one marked. **Sign out everywhere** asks first and ends all of them, the current one included. There
   is no way to end one other session alone.
@@ -84,10 +82,11 @@ see its sessions or download its data.
 ### Signing in again
 
 These changes need a sign-in within the last 5 minutes: a first password, the deletion of an account without a password
-(of any account while [password sign-in is off](#password-sign-in-turned-off)), every change of the authenticator app, adding and removing a passkey, and removing the password. When the sign-in is
-older, nothing is changed, and the page says what to do. A user who could sign in again, with their password, a passkey
-or an identity at an enabled provider, is offered to sign out, sign in and come back to the page, also by way of the
-provider; with an authenticator app the password takes a code too, which the page says.
+(of any account while [password sign-in is off](#password-sign-in-turned-off)), every change of the authenticator app,
+adding and removing a passkey, and removing the password. When the sign-in is older, nothing is changed, and the page
+says what to do. A user who could sign in again, with their password, a passkey or an identity at an enabled provider,
+is offered to sign out, sign in and come back to the page, also by way of the provider; with an authenticator app the
+password takes a code too, which the page says.
 
 A user without any such way, because their browser cannot use passkeys and they have neither a password that counts nor
 a linked identity at an enabled provider, could not sign in again there, so they are told to stay signed in and whom to
@@ -234,8 +233,8 @@ provider the user is led to the page they asked for, which the browser keeps for
 ### Changing a provider
 
 **Settings**, **Identity providers** lists each provider with its redirect address, and offers **Edit**, **Disable** or
-**Enable**, and **Delete**; the last two that take a way to sign in away ask first. The same operations are in the
-[API](API.md) under `/api/v1/admin/identity-providers`.
+**Enable**, and **Delete**; **Disable** and **Delete** ask first. The same operations are in the [API](API.md) under
+`/api/v1/admin/identity-providers`.
 
 The fields are the slug (lower-case letters, digits and hyphens, up to 40), name, issuer URL, client ID, client secret,
 scopes (`openid email profile` when none are given) and whether it is enabled. The redirect address is

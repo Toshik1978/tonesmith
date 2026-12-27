@@ -7,16 +7,14 @@ To report a vulnerability, see the [security policy](../SECURITY.md).
 
 ## Trust model
 
-Accounts are being built. Today the API makes accounts from one-time links, signs in and out, also through identity
-providers, shows the signed-in user their own account, and lets administrators invite, disable and delete users
-([Authentication](AUTHENTICATION.md)). Administrators are given the data of an account only. The files of the web app,
-the health and the version are open to whoever can reach the instance; its start page asks for a sign-in. With
-[Cloudflare Access as the login](#cloudflare-access-as-the-login) only the health is. Accounts come before any feature
-that stores data of a user ([ROADMAP](ROADMAP.md)).
+Only people with an account use an instance: an administrator is named by the configuration, everybody else is invited by
+one, or named in `EXTERNAL_AUTH_USERS` when Cloudflare Access is the login ([Authentication](AUTHENTICATION.md)). Administrators are given the data of an account only. The files of the web
+app, the health and the version are open to whoever can reach the instance; its start page asks for a sign-in. With
+[Cloudflare Access as the login](#cloudflare-access-as-the-login) only the health is.
 
-The model they will follow is in the constitution (`.specify/memory/constitution.md`, principles II, IV and V): users
-trust the operator, and the service protects users from each other, from outsiders, and stored credentials from a leaked
-copy of the database. This document describes each protection when it exists.
+The model is in the constitution (`.specify/memory/constitution.md`, principles II, IV and V): users trust the operator,
+and the service protects users from each other, from outsiders, and stored credentials from a leaked copy of the
+database. This document describes the protections that exist today.
 
 ## Passwords, sessions and links
 
@@ -35,6 +33,9 @@ copy of the database. This document describes each protection when it exists.
   `RESET_LINK_TTL`. An invite or reset link also ends when the administrator who issued it is disabled, deleted or no
   longer in `ADMIN_EMAILS`, signs out everywhere, is signed out by another administrator, or changes or removes their
   password. A change or the removal of a password ends the open reset link of its user too. The database keeps only the SHA-256 of their tokens.
+- Of a passkey the database keeps the public key only. An identity of a provider is found by issuer and subject, never by
+  its email address, and signs in only the account it was linked to. The client secrets of providers are stored encrypted
+  with `ENCRYPTION_KEYS` and are never shown.
 
 ## Cross-site requests
 
@@ -118,7 +119,6 @@ never shown. The tests fail when one of the secrets they use turns up in the log
 
 ## What the operator must do
 
-- Keep the instance off the open internet as long as accounts are not finished.
 - List your reverse proxy in `TRUSTED_PROXIES`.
 - Serve the instance over HTTPS, and keep the port of the service reachable only for the proxy, also with Cloudflare
   Access as the login.

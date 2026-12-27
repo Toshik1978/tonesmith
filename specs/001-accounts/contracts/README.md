@@ -2,9 +2,8 @@
 
 ## API
 
-[openapi.yaml](./openapi.yaml) is the whole API as it is when the feature is complete. Each task first adds its
-operations and schemas from there to `api/openapi.yaml`, then generates and implements them. When the feature is built,
-`api/openapi.yaml` is the only description, and this copy is replaced by a pointer to it.
+[`api/openapi.yaml`](../../../api/openapi.yaml) is the one description of the API: every operation of the feature, with its
+input, its answers and the codes of its errors.
 
 Every operation has one access class, and one without a class is refused:
 
@@ -64,7 +63,7 @@ All names have the prefix `TONESMITH_`.
 | `/sign-in` | sign-in, with the code step and the messages of a failed provider sign-in | signed out |
 | `/link#…` | completing a setup, invite or reset link | anybody with a link |
 | `/settings/account`, `/security`, `/sessions`, `/identities` | one's own account | users |
-| `/settings/admin/users`, `/identity-providers`, `/instance`, `/security-events` | administration | administrators |
+| `/settings/admin/users`, `/providers`, `/instance`, `/security-events` | administration | administrators |
 
 `/settings` leads to the account, `/settings/admin` to the users. Signed out, any page leads to the sign-in and back.
 Under the external login the security, sessions, identities, identity providers and instance pages do not exist.

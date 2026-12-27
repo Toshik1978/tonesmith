@@ -15,13 +15,14 @@ generator of guitar rigs, and your own notes, in one place that you run yourself
 
 ## Status
 
-The project is at its start. What runs today is the platform the features are built on: a Go service with its database
-migrations, health probes, metrics and structured logs, an API described by OpenAPI, and the shell of the web app with a
-light and a dark theme. Accounts are being built: the administrator that the configuration names sets up their account
-with a setup link, signs in and signs out, and under Settings invites others, resets their passwords and disables or
-deletes accounts. Everybody signed in changes their name and password there, sees their sessions and can sign out
-everywhere, downloads their data and can delete their account. An instance behind Cloudflare Access can leave the login
-to it. The features above are not built yet; the [roadmap](docs/ROADMAP.md) lists them.
+The project is at its start. What runs today is the platform the features are built on, a Go service with its database
+migrations, health probes, metrics and structured logs, an API described by OpenAPI and a web app with a light and a
+dark theme, and the accounts on it. The administrator that the configuration names sets up their account with a setup
+link and invites others; there is no open sign-up. People sign in with a password, a passkey or an identity provider they
+have linked, can protect the password with an authenticator app, and under Settings see their sessions, download their
+data and delete their account. Administrators manage accounts, invites and identity providers, can turn password sign-in
+off and read the security events. An instance behind Cloudflare Access can leave the login to it. The features above are
+not built yet; the [roadmap](docs/ROADMAP.md) lists them.
 
 What holds for all of them is in the [constitution](.specify/memory/constitution.md). In short: your files stay private
 to you, external catalogues are linked to and not copied, and what an AI made is marked as such.
@@ -52,8 +53,6 @@ Production is one container image plus configuration, pointed at a PostgreSQL se
 version 17 or newer. Releases are published as `ghcr.io/toshik1978/tonesmith:<version>`; there is none yet.
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) says how to run, back up and upgrade an instance.
 
-Accounts are not finished yet, so do not put an instance on the open internet.
-
 ## Documentation
 
 The documents of [docs/](docs/README.md), one per topic:
@@ -62,7 +61,7 @@ The documents of [docs/](docs/README.md), one per topic:
 |---|---|
 | [Configuration](docs/CONFIGURATION.md) | Every setting with its default and limits, and secrets from files. |
 | [Deployment](docs/DEPLOYMENT.md) | Running, backing up, stopping and upgrading an instance. |
-| [Authentication](docs/AUTHENTICATION.md) | Signing in and out, sessions, the limit on failed sign-ins, and Cloudflare Access as the login. |
+| [Authentication](docs/AUTHENTICATION.md) | Accounts and how people sign in: passwords, passkeys, authenticator apps, identity providers, sessions, security events, and Cloudflare Access as the login. |
 | [Encryption keys](docs/ENCRYPTION-KEYS.md) | The keys that protect stored secrets, how to rotate one and what to do when one is lost. |
 | [Data export](docs/DATA-EXPORT.md) | What the archive of a user's data holds, file by file. |
 | [Observability](docs/OBSERVABILITY.md) | Health endpoints, metrics, logs and correlation IDs. |

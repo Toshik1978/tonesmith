@@ -174,10 +174,11 @@ It is for tests only: the image build context leaves `internal/testutil` out, an
 release. Also after a failure, the spec leaves the instance with password sign-in on and no provider, as the specs after
 it expect.
 
-`web/e2e/shell.spec.ts` opens each screen once and checks it there in both themes at the widths of a phone and a
-desktop; a failure names the screen, the theme and the width. Two specs run at the same time at most. Those that use the
-service run one after the other, and only the specs listed as independent in `web/e2e/playwright.config.ts` run next to
-them. A new spec is not independent until you add it there.
+`web/e2e/shell.spec.ts` opens each page at the widths of a phone and a desktop and checks it there in both themes.
+`web/e2e/focus.spec.ts` follows the keyboard focus through the main actions, accepted and refused; it answers the API
+itself, so that a request can be held and every refusal can be had. Two specs run at the same time at most. Those that
+use the service run one after the other, and only the specs listed as independent in `web/e2e/playwright.config.ts` run
+next to them. A new spec is not independent until you add it there.
 
 `web/e2e/helpers.ts` holds what the specs share: the themes, the width of the screen and the accessibility check. The
 accessibility check also fails on a text whose contrast axe could not measure.

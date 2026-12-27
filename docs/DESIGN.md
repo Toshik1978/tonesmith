@@ -158,7 +158,7 @@ alerts, the content, the actions.
 | Card or entry | `flex flex-col gap-2 rounded-box border border-base-300 p-4`. |
 | Grid of cards | `grid grid-cols-1 items-start gap-3 lg:grid-cols-2`. |
 | Description list | `<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">`, `<dt class="font-medium">`. |
-| Narrow block | `mx-auto max-w-md` (empty state). A list, a form or a section of a page has no width of its own. |
+| Narrow block | `mx-auto max-w-md`: the empty state, and the sign-in and link pages. A list, a form or a section of any other page has no width of its own. |
 
 The spacing scale is Tailwind's `1`, `2`, `3`, `4`, `6` and `8` (0.25 to 2 rem); `p-4` is the padding of every card and
 of the shell.
@@ -208,7 +208,7 @@ rather than writing the markup again.
 | `LoadFailure` | The content of a page or part could not be loaded; offers Try again. | `message`, `retry` (default true), `busy`, `told`; event `retry(button)`. |
 | `LoadingMessage` | Says that something loads, until the page takes it away. | `text`. |
 | `DetailDialog` | The large dialog for one thing and what can be done to it. | `title`; `v-model:open`; default slot: the content. |
-| `admin/ProviderDialog` | The dialog that adds an identity provider or changes one. | `provider`, `knownAddress`, `reload`; `v-model:open`. |
+| `admin/ProviderDialog` | The dialog that adds an identity provider or changes one. | `provider`, `knownAddress`, `reload`; `v-model:open`; event `gone` (the provider is no more, and with it what opened the dialog). |
 | `admin/RedirectAddress` | The address to register at an identity provider, with a button to copy it. | `url`, `describedBy`. |
 | `admin/PasswordSignIn` | The switch of password sign-in under Instance settings: a button and a question, not a toggle, as turning it off locks people out. | None. |
 | `admin/ShownOnceLink` | A one-time link the server has just issued, with a button to copy it. | `kind`, `label`, `url`, `expiresAt`, `dismissible`; event `dismiss`; default slot: the start of the sentence that says what it is for. |
@@ -476,6 +476,7 @@ How it is tested:
 | axe, both themes | `expectNoViolations(page, { within })` of `web/e2e/helpers.ts` | Also fails on text whose contrast axe could not measure. `within` checks an open dialog. |
 | 360 px and 44 px | `expectToFit(page, 360)` of `web/e2e/helpers.ts` | The page is no wider than the screen; every control of a form fits and is at least 44 px high. |
 | Every screen | `web/e2e/shell.spec.ts` | Opens each screen at 360 and 1280 px in both themes and runs axe. A new screen is added to its list of screens. |
+| Focus after an action | `web/e2e/focus.spec.ts` | Presses the button of a main action, accepted and refused, with the API answered by the test. A new form is added to its tables. |
 | Dialogs, focus, the top layer, toasts | `web/e2e/components.spec.ts` on the harness page of `web/src/pages/dev/` | For behaviour jsdom does not model and no feature test reaches; see [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-page-for-a-component-test). |
 
 End-to-end tests run with `task test:e2e` against the built service.
@@ -486,8 +487,9 @@ End-to-end tests run with `task test:e2e` against the built service.
 2. Add the route to `web/src/router.ts`: no dot in the last segment. The component goes into `web/src/pages/`, in a
    folder for its area.
 3. Write the unit test first, next to the page, with `stubApi`.
-4. Build the page as a `<section aria-labelledby>` with its `<h2>`, load it with `usePageLoad`, and show loading,
-   `LoadFailure` and `EmptyState`.
+4. Build the page as a `<section aria-labelledby>` with its `<h2>`, load it with `usePageLoad` (or, where it needs
+   more, with `latestLoad` and `useRetryLoad`, as `admin/Users.vue` does), and show loading, `LoadFailure` and
+   `EmptyState`.
 5. Use the shared components and the classes of this guide: tokens only, `min-h-11` on every control, forms as in
    [Forms](#forms), `v-unavailable` and `focusAfterAction` for every request, `ConfirmDialog` before a loss, a toast for
    a success the page does not show otherwise.

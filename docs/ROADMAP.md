@@ -5,13 +5,8 @@ What is left to build. What ToneSmith does today is in the [README](../README.md
 constitution (`.specify/memory/constitution.md`) governs all of it.
 
 The items carry no dates. An item that is picked up starts with a brainstorm, where its intent, its size and its open
-questions are settled; [CONTRIBUTING](../CONTRIBUTING.md#starting-a-feature) says what follows from it. Accounts come
-first, because every record of the other items belongs to a user.
-
-## Accounts and settings
-
-Invite-only accounts with server-side sessions, administrators named by the configuration, settings of the instance and
-of each user, and encryption of stored credentials. This is the base of principles IV and V of the constitution.
+questions are settled; [CONTRIBUTING](../CONTRIBUTING.md#starting-a-feature) says what follows from it. Every record of
+these items belongs to a user of the accounts that there are.
 
 ## Tab catalogue
 
@@ -44,5 +39,5 @@ The user's own notes, alone or attached to a tab, a book, a track or a rig.
 
 ## Export
 
-All data of a user in documented, open formats, and the deletion of an account (principle III). Each item above adds its
-part when it is built.
+A user can already [download their data](DATA-EXPORT.md) in documented, open formats and delete their account
+(principle III). Each item above adds its part to both when it is built.

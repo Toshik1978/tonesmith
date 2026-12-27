@@ -5,7 +5,8 @@ log.
 
 ## Health
 
-The public listener serves three unauthenticated endpoints:
+The public listener serves three endpoints that need no session. With Cloudflare Access as the login the version needs
+its token, and only the two health probes answer without one:
 
 | Endpoint | Meaning |
 |---|---|

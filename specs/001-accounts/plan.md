@@ -67,8 +67,7 @@ specs/001-accounts/
 ├── data-model.md
 ├── quickstart.md
 ├── contracts/
-│   ├── README.md        # commands, configuration, cookies, pages, archive
-│   └── openapi.yaml     # the API as it is when the feature is complete
+│   └── README.md        # commands, configuration, cookies, pages, archive
 ├── checklists/
 └── tasks.md
 ```
@@ -76,7 +75,7 @@ specs/001-accounts/
 ### Source Code (repository root)
 
 ```text
-api/openapi.yaml                    # grows with each story towards contracts/openapi.yaml
+api/openapi.yaml                    # the one description of the API, grown with each story
 cmd/tonesmith/admin.go              # operator commands
 internal/
 ├── accounts/                       # administrators, links, invites, resets, user administration, deletion, external account
