@@ -59,9 +59,19 @@
   --color-kind-note-line: light-dark(#5b6472, #aab2bf);
 }
 
-/* The device chooses the theme, unless useTheme fixes one through the data-theme attribute. */
 :root {
+  /* The device chooses the theme, unless useTheme fixes one through the data-theme attribute. */
   color-scheme: light dark;
+
+  /* The space that the bar of the sections takes at the bottom of a narrow window (SectionNav.vue), with the area that
+     the system keeps for its gestures. The padding of the main area, the scroll padding and the toasts count it too. */
+  --bottom-bar: 0px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* And room for the focus outline of a control that is scrolled to the bar. */
+  scroll-padding-bottom: calc(var(--bottom-bar) + 0.5rem);
+
+  /* The place of the scrollbar is always kept, so that nothing moves sideways when it goes behind a dialog. */
+  scrollbar-gutter: stable;
 }
 
 [data-theme='tonesmith-light'] {
@@ -76,6 +86,21 @@
   :root {
     background-color: var(--color-background);
     color: var(--color-foreground);
+  }
+}
+
+/* A window that is low and wide enough for an icon beside its name, such as a phone held sideways. In px: in rem, a
+   large font of the browser would make an upright phone low. */
+@custom-variant short (@media (height < 480px) and (width >= 480px));
+
+/* The bar is there. */
+:root:has([data-bottom-bar]) {
+  @variant max-md {
+    --bottom-bar: calc(4rem + var(--safe-bottom));
+
+    @variant short {
+      --bottom-bar: calc(3rem + var(--safe-bottom));
+    }
   }
 }
 
@@ -109,13 +134,8 @@
   overflow-wrap: anywhere;
 }
 
-/* The page behind a dialog, which is modal, does not scroll. The place of its scrollbar is always kept, so that nothing
-   moves sideways when the scrollbar goes. The dialog cannot dim that place: the page's own background does, and the body
-   keeps its colour under the dimming of the dialog. */
-:root {
-  scrollbar-gutter: stable;
-}
-
+/* The page behind a dialog, which is modal, does not scroll. The dialog cannot dim the place of the scrollbar: the
+   page's own background does, and the body keeps its colour under the dimming of the dialog. */
 :root:has(dialog[open]) {
   overflow: hidden;
   background-color: color-mix(in srgb, var(--color-background), black 40%);

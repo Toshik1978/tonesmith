@@ -118,6 +118,8 @@ describe('toast host', () => {
     const stack = wrapper.get('[data-toasts]')
     expect(stack.element.querySelectorAll(':scope > [data-toast]')).toHaveLength(2)
     expect(stack.classes()).not.toContain('toast')
+    // Above the bottom bar, where there is one.
+    expect(stack.classes()).toContain('bottom-[calc(var(--bottom-bar)+1rem)]')
     expect(setTwice(stack.attributes('class')!)).toEqual([])
   })
 

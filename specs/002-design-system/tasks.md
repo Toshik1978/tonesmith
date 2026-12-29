@@ -99,14 +99,14 @@ both themes.
 **Independent Test**: On the harness page with four sections, reach each by mouse, touch and keyboard at 360 and 1280
 px; in the app, Songs is marked on the start page and no bottom bar shows.
 
-- [ ] T015 [US2] Sections from the router in `web/src/router.ts` and `web/src/composables/useSections.ts`
+- [x] T015 [US2] Sections from the router in `web/src/router.ts` and `web/src/composables/useSections.ts`
   - `Section.label` and `Section.icon` as `data-model.md` "Section" defines them, in `meta.section`; the order and who sees them as it says there (FR-002, FR-004). Only the start page has one: Songs. `@lucide/vue` is added for its icon.
-- [ ] T016 [US2] Navigation in `web/src/components/SectionNav.vue`, `TopBar.vue`, `AppShell.vue` and `web/src/style.css`
+- [x] T016 [US2] Navigation in `web/src/components/SectionNav.vue`, `TopBar.vue`, `AppShell.vue` and `web/src/style.css`
   - One `<nav aria-label="Main">` that CSS moves to the bottom below `md`; no bottom bar with fewer than two sections; the current one has `aria-current="page"` and a mark that is not only colour (FR-001, FR-003, FR-006; research.md, decision 6).
   - The token `bottom-bar` of `data-model.md` "Shapes and type" gives its height to the padding of the main area, to `scroll-padding-bottom` and to the toasts; `env(safe-area-inset-bottom)` is added (FR-021).
-- [ ] T017 [US2] Harness page `web/src/pages/dev/NavigationHarness.vue` at `/__harness/navigation` in `web/src/router.ts`, tested in `web/e2e/components.spec.ts`
+- [x] T017 [US2] Harness page `web/src/pages/dev/NavigationHarness.vue` at `/__harness/navigation` in `web/src/router.ts`, tested in `web/e2e/components.spec.ts`
   - Four sections, a long page with a field at its end, and a button that shows a toast. At 360 by 800, 800 by 360 and 1280 by 800, in both themes: names not cut, nothing sideways, axe clean; the end of the page, the focused field and the toast are clear of the bar. Also at 360 px with the text at 200 %.
-- [ ] T018 [US2] Start page in `web/src/pages/StartPage.vue`
+- [x] T018 [US2] Start page in `web/src/pages/StartPage.vue`
   - Says that there are no songs yet and offers no action (FR-007). `web/e2e/shell.spec.ts` expects its new heading, Songs marked on `/`, no section marked in the settings, and none for a visitor.
 
 **Checkpoint**: User stories 1 and 2 work together.

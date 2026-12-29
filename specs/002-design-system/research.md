@@ -133,10 +133,14 @@ breakpoint is in rem, so somebody with larger text gets the bottom bar earlier.
 
 **Details**:
 
-- The height of the bar is one token, `--bottom-bar`: 0 without the bar, 4 rem with it, 3 rem in a window less than 30
-  rem high, where icon and name stand side by side. The padding of the main area, `scroll-padding-bottom` and the
-  toasts use it.
-- `env(safe-area-inset-bottom)` is added to the bar. `viewport-fit=cover` is not set, so a browser keeps the page out
+- The height of the bar is one token, `--bottom-bar`: 0 without the bar, 4 rem with it, 3 rem in a window lower than
+  480 px and at least 480 px wide, where icon and name stand side by side; in px, because with a browser font of 32 px
+  30 rem would be 960 px and an upright phone would count as low. The padding of the main area,
+  `scroll-padding-bottom` (with 0.5 rem more, for the focus outline) and the toasts use it.
+- Below `md` the columns have no gap and no side padding, and are at least 44 px wide, so that four names are whole in
+  360 px with text at 200 %.
+- `env(safe-area-inset-bottom)` is added to the token, so that everything that uses it counts it, and the bar has it as
+  its padding below. `viewport-fit=cover` is not set, so a browser keeps the page out
   of the system area by itself where it does so today.
 - A dialog lies in the top layer and covers the bar, as it covers the page.
 - The keyboard on the screen lies over the bar in Chrome on Android; nothing is done for it.

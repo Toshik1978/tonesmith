@@ -11,6 +11,7 @@ import { useSignInAgain } from '../composables/useSignInAgain'
 import { useToasts } from '../composables/useToasts'
 import { vUnavailable } from '../directives/unavailable'
 import ConfirmDialog from './ConfirmDialog.vue'
+import SectionNav from './SectionNav.vue'
 import ThemePicker from './ThemePicker.vue'
 import { alertVariants } from './ui/alert'
 import { buttonVariants } from './ui/button'
@@ -135,7 +136,7 @@ onMounted(async () => {
 
 <template>
   <header class="border-b border-border bg-background">
-    <div class="mx-auto flex max-w-[96rem] items-center gap-2 px-4 py-2">
+    <div class="mx-auto flex max-w-[96rem] flex-wrap items-center gap-2 px-4 py-2">
       <h1 class="shrink-0 text-lg font-extrabold tracking-[-0.02em]">
         <RouterLink
           to="/"
@@ -145,57 +146,66 @@ onMounted(async () => {
           ToneSmith
         </RouterLink>
       </h1>
+      <SectionNav />
 
-      <div ref="area" class="relative ml-auto min-w-0" v-on="listeners">
-        <button
-          ref="button"
-          type="button"
-          :class="[buttonVariants({ variant: 'ghost' }), 'max-w-full min-w-0']"
-          :aria-label="user ? `Account: ${user.display_name}` : undefined"
-          :aria-expanded="open"
-          :aria-controls="menuId"
-          @click="open = !open"
-        >
-          <!-- A name can be long. The title shows one that is cut; it is on the text, not on the button, because a
-            screen reader would read it after the name of the button, which says it already. -->
-          <span v-if="user" class="max-w-40 truncate" :title="user.display_name">{{
-            user.display_name
-          }}</span>
-          <template v-else>Menu</template>
-        </button>
-        <div
-          v-if="open"
-          :id="menuId"
-          data-menu
-          class="absolute top-full right-0 z-20 mt-2 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-lg border border-border bg-background p-4"
-        >
-          <div v-if="user">
-            <p class="font-semibold break-words">{{ user.display_name }}</p>
-            <p class="text-sm break-all text-muted-foreground">{{ user.email }}</p>
-          </div>
-          <RouterLink
-            v-if="user"
-            to="/settings"
-            :class="buttonVariants({ variant: 'outline' })"
-            @click="close"
-            >Settings</RouterLink
+      <!-- The account goes to a row of its own only when less than 8rem is left for it, as with text at 200 % in a
+        narrow window: otherwise the name in its button would shrink to nothing. -->
+      <div class="flex min-w-0 grow basis-32 justify-end">
+        <div ref="area" class="relative min-w-0" v-on="listeners">
+          <button
+            ref="button"
+            type="button"
+            :class="[buttonVariants({ variant: 'ghost' }), 'max-w-full min-w-0']"
+            :aria-label="user ? `Account: ${user.display_name}` : undefined"
+            :aria-expanded="open"
+            :aria-controls="menuId"
+            @click="open = !open"
           >
-          <ThemePicker />
-          <template v-if="user && !session.isExternal.value">
-            <p v-if="signOutFailed" role="alert" :class="alertVariants({ variant: 'destructive' })">
-              {{ signOutFailure }}
-            </p>
-            <button
-              ref="signOutButton"
-              v-unavailable="signingOut"
-              type="button"
+            <!-- A name can be long. The title shows one that is cut; it is on the text, not on the button, because a
+              screen reader would read it after the name of the button, which says it already. -->
+            <span v-if="user" class="max-w-40 truncate" :title="user.display_name">{{
+              user.display_name
+            }}</span>
+            <template v-else>Menu</template>
+          </button>
+          <div
+            v-if="open"
+            :id="menuId"
+            data-menu
+            class="absolute top-full right-0 z-20 mt-2 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-lg border border-border bg-background p-4"
+          >
+            <div v-if="user">
+              <p class="font-semibold break-words">{{ user.display_name }}</p>
+              <p class="text-sm break-all text-muted-foreground">{{ user.email }}</p>
+            </div>
+            <RouterLink
+              v-if="user"
+              to="/settings"
               :class="buttonVariants({ variant: 'outline' })"
-              @click="askToSignOut"
+              @click="close"
+              >Settings</RouterLink
             >
-              Sign out
-            </button>
-          </template>
-          <p v-if="version" class="text-sm text-muted-foreground">Version {{ version }}</p>
+            <ThemePicker />
+            <template v-if="user && !session.isExternal.value">
+              <p
+                v-if="signOutFailed"
+                role="alert"
+                :class="alertVariants({ variant: 'destructive' })"
+              >
+                {{ signOutFailure }}
+              </p>
+              <button
+                ref="signOutButton"
+                v-unavailable="signingOut"
+                type="button"
+                :class="buttonVariants({ variant: 'outline' })"
+                @click="askToSignOut"
+              >
+                Sign out
+              </button>
+            </template>
+            <p v-if="version" class="text-sm text-muted-foreground">Version {{ version }}</p>
+          </div>
         </div>
       </div>
     </div>

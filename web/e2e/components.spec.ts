@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Locator, type Page } from '@playwright/test'
 
-import { expectNoViolations } from './helpers'
+import { expectNoViolations, expectToFit } from './helpers'
 
 // ConfirmDialog and ToastHost in a real browser, on the harness page (src/pages/dev/DialogHarness.vue) that the Vite
 // development server serves next to the service (see playwright.config.ts). jsdom does not model the top layer, the
@@ -328,4 +328,235 @@ test.describe('toasts', () => {
     expect(button.width).toBeGreaterThanOrEqual(44)
     expect(button.height).toBeGreaterThanOrEqual(44)
   })
+})
+
+// The navigation of the sections with four of them, on its harness page (src/pages/dev/NavigationHarness.vue). The
+// API is answered here with a made-up user: nobody signs in.
+const sections = ['Songs', 'Library', 'Rigs', 'To sort']
+const longName = 'Maximiliane Alexandra Featherstonehaugh-Worthington'
+
+async function openSignedIn(page: Page, path: string, displayName = 'Ada Example') {
+  await page.route('**/api/v1/me', (route) =>
+    route.fulfill({
+      json: {
+        id: '0b0e5f0e-3d5c-4a55-9d0e-6f1d4c1b2a10',
+        email: 'ada@example.com',
+        display_name: displayName,
+        is_admin: false,
+        has_password: true,
+        has_authenticator: false,
+        has_passkey: false,
+        can_sign_in_again: true,
+        external_auth: false,
+        created_at: '2026-01-02T03:04:05Z',
+      },
+    }),
+  )
+  await page.route('**/api/v1/version', (route) =>
+    route.fulfill({ json: { version: '1.2.3', commit: 'abc', built_at: '' } }),
+  )
+  await page.goto(new URL(path, harness).href)
+}
+
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
+const account = (page: Page) => page.getByRole('button', { name: /^Account: / })
+
+async function boxOf(target: Locator) {
+  const box = (await target.boundingBox())!
+
+  return { ...box, right: box.x + box.width, bottom: box.y + box.height }
+}
+
+// expectInWindow fails when the element sticks out of the window at a side.
+async function expectInWindow(page: Page, target: Locator) {
+  const box = await boxOf(target)
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.right).toBeLessThanOrEqual(await page.evaluate(() => document.body.clientWidth))
+}
+
+// expectSectionsWhole fails unless the four links stand beside each other in the window, each large enough for a finger
+// and with its whole name inside it.
+async function expectSectionsWhole(page: Page) {
+  const links = nav(page).getByRole('link')
+  await expect(links).toHaveText(sections)
+  let right = 0
+  for (const link of await links.all()) {
+    await expectInWindow(page, link)
+    const box = await boxOf(link)
+    expect(box.width).toBeGreaterThanOrEqual(44)
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    expect(box.x).toBeGreaterThanOrEqual(right)
+    right = box.right
+    const name = await link.evaluate((element) => {
+      const range = document.createRange()
+      range.selectNodeContents([...element.childNodes].find((node) => node.textContent?.trim())!)
+      const { left, right } = range.getBoundingClientRect()
+
+      return { left, right }
+    })
+    expect(name.left).toBeGreaterThanOrEqual(box.x)
+    expect(name.right).toBeLessThanOrEqual(box.right)
+  }
+}
+
+async function expectCurrent(page: Page, section: string) {
+  const current = nav(page).locator('[aria-current="page"]')
+  await expect(current).toHaveText([section])
+}
+
+// expectNothingCovered fails when a toast, the field at the end of the harness page as it takes the focus, or the end of
+// the page is not within clear, the height that a bar at the bottom leaves of the window. It leaves the page scrolled to
+// its end.
+async function expectNothingCovered(page: Page, clear: number) {
+  const show = page.getByRole('button', { name: 'Show toast' })
+  await show.click()
+  expect((await boxOf(page.locator('[data-toast]'))).bottom).toBeLessThanOrEqual(clear)
+  await page.getByRole('button', { name: 'Dismiss notification' }).click()
+
+  // The field takes the focus from the keyboard while it lies at the lower edge of the window, where a bar covers it.
+  // Its outline is 4 px wide.
+  const field = page.getByRole('textbox', { name: 'Last field' })
+  await field.evaluate((element) => {
+    window.scrollBy(0, element.getBoundingClientRect().bottom - window.innerHeight)
+  })
+  await show.evaluate((element) => (element as HTMLElement).focus({ preventScroll: true }))
+  await page.keyboard.press('Tab')
+  await expect(field).toBeFocused()
+  await expect.poll(async () => (await boxOf(field)).bottom + 4).toBeLessThanOrEqual(clear)
+
+  // At the end of the page the field is the last content.
+  await field.blur()
+  await page.keyboard.press('End')
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const { scrollTop, scrollHeight, clientHeight } = document.documentElement
+
+        return scrollHeight - clientHeight - scrollTop
+      }),
+    )
+    .toBeLessThan(1)
+  expect((await boxOf(field)).bottom).toBeLessThanOrEqual(clear)
+}
+
+test.describe('navigation', () => {
+  // bar is the height of the bar at the bottom; 0 where the sections stand in the top bar.
+  const windows = [
+    { width: 360, height: 800, bar: 64 },
+    { width: 640, height: 360, bar: 48 },
+    { width: 800, height: 360, bar: 0 },
+    { width: 1280, height: 800, bar: 0 },
+  ]
+
+  for (const { width, height, bar } of windows) {
+    test(`with four sections at ${width} by ${height} covers nothing of the page`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height })
+      await openSignedIn(page, '/__harness/navigation')
+      // What a bar at the bottom leaves of the window.
+      const clear = height - bar
+
+      await expectSectionsWhole(page)
+      await expectCurrent(page, 'Library')
+      const place = await boxOf(nav(page))
+      if (bar) {
+        expect(place.height).toBe(bar)
+        expect(place.bottom).toBe(height)
+      } else {
+        expect(place.bottom).toBeLessThanOrEqual((await boxOf(page.locator('header'))).bottom)
+      }
+      await nav(page).getByRole('link', { name: 'Rigs' }).click()
+      await expectCurrent(page, 'Rigs')
+      // The label of the field is a line of text, which nobody has to press.
+      await expectToFit(page, width, page.locator('a:visible, button:visible, input:visible'))
+
+      await expectNothingCovered(page, clear)
+      // The bar has stayed where it was while the page scrolled.
+      if (bar) {
+        expect(await boxOf(nav(page))).toEqual(place)
+      }
+      await expectNoViolations(page)
+    })
+  }
+
+  for (const { width, height } of windows.filter(({ bar }) => bar)) {
+    test(`with one section has no bar at ${width} by ${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await openSignedIn(page, '/__harness/dialog')
+
+      await expect(account(page)).toBeVisible()
+      // The role of a hidden element cannot be asked for.
+      const main = page.locator('nav[aria-label="Main"]')
+      await expect(main.locator('a')).toHaveText(['Songs'])
+      await expect(main).toBeHidden()
+      await expect(page.locator('main')).toHaveCSS('padding-bottom', '16px')
+    })
+  }
+
+  // The two ways in which text is made twice as large: by the page, and by the browser's own setting.
+  const enlargements = [
+    {
+      by: 'a root font of 32 px',
+      enlarge: (page: Page) =>
+        page.evaluate(() => {
+          document.documentElement.style.fontSize = '32px'
+        }),
+    },
+    {
+      by: 'a browser font of 32 px',
+      enlarge: async (page: Page) => {
+        const devtools = await page.context().newCDPSession(page)
+        await devtools.send('Page.enable')
+        await devtools.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
+      },
+    },
+  ]
+
+  for (const { by, enlarge } of enlargements) {
+    test(`keeps everything in reach and uncovered at 360 px with ${by}`, async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 800 })
+      await openSignedIn(page, '/__harness/navigation', longName)
+      await expect(account(page)).toBeVisible()
+      await enlarge(page)
+      await expect(page.locator('html')).toHaveCSS('font-size', '32px')
+
+      await expectSectionsWhole(page)
+      await expectToFit(page, 360)
+      await expectInWindow(page, account(page))
+      // Enough of the name to read, not only its ellipsis.
+      expect((await boxOf(account(page).locator('span'))).width).toBeGreaterThanOrEqual(150)
+      await account(page).click()
+      await expectInWindow(page, page.locator('[data-menu]'))
+      await page.keyboard.press('Escape')
+
+      // The bar is twice as high, as its height is in rem.
+      const place = await boxOf(nav(page))
+      expect(place.height).toBe(128)
+      await expectNothingCovered(page, place.y)
+      expect(await boxOf(nav(page))).toEqual(place)
+      await expectNoViolations(page)
+
+      for (const section of ['Rigs', 'To sort', 'Library', 'Songs']) {
+        await nav(page).getByRole('link', { name: section }).click()
+        await expectCurrent(page, section)
+      }
+    })
+  }
+
+  for (const width of [360, 768]) {
+    test(`keeps the top bar in one row at ${width} px with a long name`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await openSignedIn(page, '/__harness/navigation', longName)
+
+      const name = account(page).locator('span')
+      await expect(name).toBeVisible()
+      // One row of controls of 44 px, with 8 px above and below and the line under it.
+      expect((await boxOf(page.locator('header'))).height).toBe(61)
+      expect(await name.evaluate((text) => text.scrollWidth > text.clientWidth)).toBe(true)
+      await expectInWindow(page, account(page))
+      await account(page).click()
+      await expectInWindow(page, page.locator('[data-menu]'))
+    })
+  }
 })

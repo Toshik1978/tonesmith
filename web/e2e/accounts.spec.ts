@@ -58,7 +58,7 @@ test.describe('the first administrator', () => {
     await page.getByLabel('Password').fill(password)
     await page.getByRole('button', { name: 'Create account' }).click()
 
-    await expect(heading(page, 'Nothing here yet')).toBeVisible()
+    await expect(heading(page, 'No songs yet')).toBeVisible()
     await accountButton(page).click()
     await expect(page.locator('[data-menu]')).toContainText(name)
     await expect(page.locator('[data-menu]')).toContainText(own)
@@ -273,7 +273,7 @@ test.describe('an administrator and another account', () => {
     for (const path of ['/settings/admin', '/settings/admin/users']) {
       await personPage.goto(path)
       await expect(personPage).toHaveURL(`${publicURL}/`)
-      await expect(heading(personPage, 'Nothing here yet')).toBeVisible()
+      await expect(heading(personPage, 'No songs yet')).toBeVisible()
     }
     expect((await personPage.request.get('/api/v1/admin/users')).status()).toBe(403)
   })

@@ -1,5 +1,7 @@
+import { Music } from '@lucide/vue'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 
 import { apiKey } from '../api/client'
 import { createSession, sessionKey } from '../composables/useSession'
@@ -29,6 +31,7 @@ type Options = {
   isAdmin?: boolean
   canSignInAgain?: boolean
   external?: boolean
+  router?: Router
 }
 
 // topBar mounts the top bar on the start page. version and signOut are the answers to those requests; signedIn says
@@ -57,7 +60,7 @@ async function topBar(options: Options = {}) {
   const session = createSession(client, otherUser)
   await session.ensureLoaded()
   const toasts = createToasts()
-  const router = shellRouter()
+  const router = options.router ?? shellRouter()
   await router.push('/')
 
   const wrapper = mount(TopBar, {
@@ -90,6 +93,23 @@ const menuButton = (wrapper: VueWrapper) => wrapper.get('button')
 const isOpen = (wrapper: VueWrapper) => wrapper.find('[data-menu]').exists()
 
 describe('top bar', () => {
+  it('has the sections between the product name and the account menu', async () => {
+    const section = { label: 'Songs', icon: Music }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/', name: 'songs', component: { render: () => null }, meta: { section } }],
+    })
+    const { wrapper } = await topBar({ signedIn: true, router })
+
+    const nav = wrapper.get('nav[aria-label="Main"]').element
+    expect(wrapper.get('h1').element.compareDocumentPosition(nav)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(nav.compareDocumentPosition(menuButton(wrapper).element)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  })
+
   it('shows the product name as a link home', async () => {
     const { wrapper } = await topBar()
 

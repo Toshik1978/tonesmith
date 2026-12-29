@@ -1,3 +1,5 @@
+import { Inbox, LibraryBig, Music, SlidersHorizontal } from '@lucide/vue'
+import type { Component } from 'vue'
 import {
   createRouter,
   createWebHistory,
@@ -34,6 +36,8 @@ declare module 'vue-router' {
     builtInLogin?: boolean
     // a child route of the Settings layout with a settingsSection label is listed in the Settings navigation.
     settingsSection?: string
+    // a route with a section is a section of the app, listed in its navigation (composables/useSections.ts).
+    section?: { label: string; icon: Component }
   }
 }
 
@@ -66,7 +70,12 @@ export function createAppRouter(
     // The last segment of a client route must not contain a dot: the service answers such a path with 404 when it is
     // loaded directly, not with the app. A value that may contain a dot goes into the query.
     routes: [
-      { path: '/', name: 'home', component: StartPage },
+      {
+        path: '/',
+        name: 'home',
+        component: StartPage,
+        meta: { section: { label: 'Songs', icon: Music } },
+      },
       {
         path: '/sign-in',
         name: 'sign-in',
@@ -140,7 +149,7 @@ export function createAppRouter(
         ],
       },
       // The end-to-end tests of the shared components (web/e2e/components.spec.ts) run against the Vite development
-      // server and open this page, for what the end-to-end tests of the feature pages do not reach. Nothing of it is in
+      // server and open these pages, for what the end-to-end tests of the feature pages do not reach. Nothing of it is in
       // the built application.
       ...(import.meta.env.DEV
         ? [
@@ -150,6 +159,23 @@ export function createAppRouter(
               component: () => import('./pages/dev/DialogHarness.vue'),
               meta: { public: true },
             },
+            // The navigation with four sections: the three that are not built yet are pages of the harness, and exist
+            // only when the application was opened there, so that no other page lists them.
+            ...(history.location.startsWith('/__harness/navigation')
+              ? [
+                  { path: '/__harness/navigation', redirect: '/__harness/navigation/library' },
+                  ...[
+                    { slug: 'library', label: 'Library', icon: LibraryBig },
+                    { slug: 'rigs', label: 'Rigs', icon: SlidersHorizontal },
+                    { slug: 'to-sort', label: 'To sort', icon: Inbox },
+                  ].map(({ slug, label, icon }) => ({
+                    path: `/__harness/navigation/${slug}`,
+                    name: `dev-navigation-${slug}`,
+                    component: () => import('./pages/dev/NavigationHarness.vue'),
+                    meta: { public: true, section: { label, icon } },
+                  })),
+                ]
+              : []),
           ]
         : []),
       { path: '/:path(.*)*', name: 'not-found', component: NotFound },

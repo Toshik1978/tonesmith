@@ -6,8 +6,8 @@ the code, or correct the guide in the same commit. It also gives the rules for w
 tables, before a page has them.
 
 The app is Vue 3 with TypeScript, styled with Tailwind CSS 4 and its own class recipes in `web/src/components/ui/`.
-DaisyUI 5 is left for the harness page of the component tests only. The app has no other UI library: no icon set, no
-component kit. [ARCHITECTURE.md](ARCHITECTURE.md#the-web-app) says how the app is
+DaisyUI 5 is left for the dialog harness page of the component tests only. The icons are those of Lucide
+([Icons](#icons)); the app has no component kit. [ARCHITECTURE.md](ARCHITECTURE.md#the-web-app) says how the app is
 built and served, and [DEVELOPMENT.md](DEVELOPMENT.md#end-to-end-tests) how its tests run.
 
 ## Principles
@@ -66,10 +66,10 @@ yet.
 | `book` | `#f0be2c` | `#f0be2c` | `#14171f` | `#14171f` | `#8a6a00` | `#f0be2c` |
 | `note` | `#dfe3ea` | `#3a404b` | `#14171f` | `#ffffff` | `#5b6472` | `#aab2bf` |
 
-The harness page (`web/src/pages/dev/`) still uses the classes of DaisyUI, whose colour names refer to these tokens in
-one marked block of `style.css`: `base-100` is `background`, `base-200` is `muted`, `base-300` is `border`,
-`base-content` is `foreground`, `primary-content` is `primary-foreground`, `error` is `destructive`, and `tint` with
-`tint-content` is `accent` with `accent-foreground`. The text on a filled `info`, `success` or `warning` is
+The dialog harness page (`web/src/pages/dev/DialogHarness.vue`) still uses the classes of DaisyUI, whose colour names
+refer to these tokens in one marked block of `style.css`: `base-100` is `background`, `base-200` is `muted`, `base-300`
+is `border`, `base-content` is `foreground`, `primary-content` is `primary-foreground`, `error` is `destructive`, and
+`tint` with `tint-content` is `accent` with `accent-foreground`. The text on a filled `info`, `success` or `warning` is
 `primary-foreground`. DaisyUI has no theme of its own (`themes: false`), and its shapes are set in the same block.
 
 ### Where each status colour is used
@@ -163,16 +163,26 @@ lists use `list-disc ps-6` or `list-decimal ps-6`.
 `App.vue` frames every page with `AppShell.vue`.
 
 - **Top bar** (`TopBar.vue`): a `<header>` with `border-b border-border bg-background`, its row `mx-auto max-w-[96rem]
-  px-4 py-2`. It holds the product name with `/icon.svg` (24 px, `alt=""`), linking to `/`, and one menu button
-  (`ghost`). Signed in, the button shows the display name (cut when long) and is named "Account: …"; its panel
-  (`rounded-lg border border-border bg-background`, no shadow) has the name (`font-semibold`), the email address, the
-  link to [Settings](#settings), the theme, Sign out (not with a login in front of the service) and the version.
-  Settings and Sign out are `outline`; the email address and the version are secondary text. Signed out, the button is
-  Menu, with the theme and the version. The first feature adds the navigation of the sections here (the current one
-  with `aria-current="page"`).
-- **Main area**: `<main class="mx-auto max-w-[96rem] p-4">`. The page is at most 96 rem (1536 px) wide, and its content
-  fills that width. What is read, not filled in, keeps short lines: a rule of `style.css` holds every `<p>` of `<main>`
-  at 65 characters, except an alert (`alertVariants` lifts the limit) and those of a dialog.
+  px-4 py-2`. It holds the product name with `/icon.svg` (24 px, `alt=""`), linking to `/`, the navigation of the
+  sections and one menu button (`ghost`). Signed in, the button shows the display name (cut when long) and is named
+  "Account: …"; its panel (`rounded-lg border border-border bg-background`, no shadow) has the name (`font-semibold`),
+  the email address, the link to [Settings](#settings), the theme, Sign out (not with a login in front of the service)
+  and the version. Settings and Sign out are `outline`; the email address and the version are secondary text. Signed
+  out, the button is Menu, with the theme and the version. The row is one line; only where less than 8 rem is left for
+  the button, as with text at 200 % on a phone, does the button go to a line of its own.
+- **Sections** (`SectionNav.vue`): one `<nav aria-label="Main">` with a list, for a signed-in user. A section is a route
+  with `meta.section` (a label and an icon) in `router.ts`. A link has its icon and its name, never cut. The current
+  one, also on a page below it, has `aria-current="page"` and the mark of the Settings navigation. From `md` the links
+  stand in the row of the top bar; below it they are a bar fixed to the bottom, with a line on top, in columns without a
+  gap, equal where the names allow, the icon above the name (beside it in a window lower than 480 px and at least 480 px
+  wide, the variant `short`, in px so that a large browser font does not make an upright phone low). The names stay
+  whole in 360 px with text at 200 %. There the focus outline is drawn inside the link, and with one section there is no
+  bar. `--bottom-bar` of `style.css` is the space the bar takes (0, 3 or 4 rem, plus the safe area; the scroll padding
+  adds 0.5 rem): use it for whatever stands at the bottom of the window.
+- **Main area**: `<main class="mx-auto max-w-[96rem] px-4 pt-4">`, with `--bottom-bar` plus 1 rem below. The page is at
+  most 96 rem (1536 px) wide, and its content fills that width. What is read, not filled in, keeps short lines: a rule
+  of `style.css` holds every `<p>` of `<main>` at 65 characters, except an alert (`alertVariants` lifts the limit) and
+  those of a dialog.
 
 ### Settings
 
@@ -207,8 +217,8 @@ alerts, the content, the actions.
 | Description list | `<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">`, `<dt class="font-semibold">`. A value (`<dd>`) has the size and the colour of text, in a card too. |
 | Narrow block | `mx-auto max-w-md`: the empty state, and the sign-in and link pages. A list, a form or a section of any other page has no width of its own. |
 
-The spacing scale is Tailwind's `1`, `2`, `3`, `4`, `6` and `8` (0.25 to 2 rem); `p-4` is the padding of every card and
-of the shell.
+The spacing scale is Tailwind's `1`, `2`, `3`, `4`, `6` and `8` (0.25 to 2 rem); 1 rem is the padding of every card
+and of the shell.
 
 ### Breakpoints
 
@@ -218,15 +228,15 @@ Tailwind's defaults; the app is built for the phone first and adds columns upwar
 |---|---|---|
 | (none) | from 0 | One column; dialogs fill the screen; menus collapse. |
 | `sm` | 40 rem (640 px) | A large dialog becomes a window; table columns that a dialog repeats appear (`hidden sm:table-cell`). |
-| `md` | 48 rem (768 px) | The sections of the top bar show in the bar. |
+| `md` | 48 rem (768 px) | The sections move from the bar at the bottom into the top bar. |
 | `lg` | 64 rem (1024 px) | Side columns; two columns of cards and of the fields of a form. |
 
 ### The 360 px rule
 
 At 360 px nothing scrolls sideways, except a table of columns or a tab inside its own box (see
-[Lists, cards and tables](#lists-cards-and-tables)). What makes that hold: the shell's `p-4`; `min-w-0` on flex children
-that hold text; the breaking classes of [Typography](#typography); `flex-wrap` on every row of buttons; menus at most
-`max-w-[calc(100vw-2rem)]` wide; blocks instead of tables where a list must fit a phone.
+[Lists, cards and tables](#lists-cards-and-tables)). What makes that hold: the shell's padding of 1 rem; `min-w-0` on
+flex children that hold text; the breaking classes of [Typography](#typography); `flex-wrap` on every row of buttons;
+menus at most `max-w-[calc(100vw-2rem)]` wide; blocks instead of tables where a list must fit a phone.
 
 ## Components
 
@@ -445,8 +455,8 @@ text only (polite for success and info, assertive for errors). Dismissing gives 
 
 A toast looks like an alert: `alertVariants` with `success`, `info` or, for an error, `destructive`. Its dismiss button
 is `buttonVariants({ variant: 'ghost', size: 'icon' })`, with `aria-label` and `<span aria-hidden="true">&times;</span>`,
-and stays beside a long message. The toasts stand one below the other in the bottom right corner, 1 rem from the edges,
-at most 24 rem wide, and appear without an animation.
+and stays beside a long message. The toasts stand one below the other in the bottom right corner, 1 rem from the right
+edge and 1 rem above the bottom edge or the bar of the sections, at most 24 rem wide, and appear without an animation.
 
 Use a toast to confirm an action whose result is not otherwise announced, above all one after which the control is
 gone or the page changes. Show a failure next to what failed, as an alert or a field error, not as a toast: the user has
@@ -471,13 +481,11 @@ failure a toast.
 
 ### Icons
 
-There is no icon set. Buttons have words, not icons. The product icon `/icon.svg` has `alt=""` because the name stands
-next to it. The files of `web/public` are pinned by `web/src/icons.test.ts`;
-[DEVELOPMENT.md](DEVELOPMENT.md#changing-the-logo-or-the-icons) says how they are made. The close sign is
-`<span aria-hidden="true">&times;</span>` inside a button whose `aria-label` names it.
-
-A new icon is inline SVG with `currentColor` and `aria-hidden="true"`, next to words that say the same. An icon alone in
-a button needs an `aria-label`.
+The icon set is Lucide, through `@lucide/vue`: each icon is imported by its name, has `aria-hidden="true"` (the
+component sets it) and always stands next to words that say the same. Buttons have words, not icons. The product icon
+`/icon.svg` has `alt=""` because the name stands next to it. The files of `web/public` are pinned by
+`web/src/icons.test.ts`; [DEVELOPMENT.md](DEVELOPMENT.md#changing-the-logo-or-the-icons) says how they are made. The
+close sign is `<span aria-hidden="true">&times;</span>` inside a button whose `aria-label` names it.
 
 ### Loading, empty and failure
 
@@ -559,7 +567,7 @@ How it is tested:
 | 360 px and 44 px | `expectToFit(page, 360)` of `web/e2e/helpers.ts` | The page is no wider than the screen; every control of a form fits and is at least 44 px high. |
 | Every screen | `web/e2e/shell.spec.ts` | Opens each screen at 360 and 1280 px in both themes and runs axe. A new screen is added to its list of screens. |
 | Focus after an action | `web/e2e/focus.spec.ts` | Presses the button of a main action, accepted and refused, with the API answered by the test. A new form is added to its tables. |
-| Dialogs, focus, the top layer, toasts | `web/e2e/components.spec.ts` on the harness page of `web/src/pages/dev/` | For behaviour jsdom does not model and no feature test reaches; see [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-page-for-a-component-test). |
+| Dialogs, focus, the top layer, toasts, the bar of the sections | `web/e2e/components.spec.ts` on the harness pages of `web/src/pages/dev/` | For behaviour jsdom does not model and no feature test reaches; see [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-page-for-a-component-test). |
 
 End-to-end tests run with `task test:e2e` against the built service.
 

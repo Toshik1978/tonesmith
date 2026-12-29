@@ -57,7 +57,7 @@ Names: `kind-tab`, `kind-tab-foreground`, `kind-tab-line`, and so on.
 | `radius-lg` | 0.625rem | Panels, dialogs, blocks |
 | `radius-md` | 0.375rem | Buttons, fields, badges |
 | `font-sans` | Libre Franklin Variable, then the fonts of the device | All text but code |
-| `bottom-bar` | 0, 3rem or 4rem | The space that the bottom bar takes |
+| `bottom-bar` | 0, or 3rem or 4rem plus `env(safe-area-inset-bottom)` | The space that the bottom bar takes; 3rem when the window is lower than 480 px and at least 480 px wide, in px so that a large browser font does not make an upright phone low |
 
 | Text | Size | Weight |
 |---|---|---|
@@ -91,5 +91,5 @@ A route is a section when its `meta.section` is set.
 
 - The order is that of the routes.
 - The route of the current page, or a parent of it, makes the section current. A page under `/settings` has none.
-- A visitor sees no section. A user whose access ended sees none either, as they see no page.
+- A visitor sees no section. A user whose access ended sees none either, because no section would load for them.
 - This feature sets it for the start page only: Songs.

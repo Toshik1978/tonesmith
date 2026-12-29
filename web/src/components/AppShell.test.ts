@@ -26,4 +26,17 @@ describe('application shell', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
   })
+
+  it('leaves the space of the bottom bar free below the page', () => {
+    const { client } = stubApi({ 'GET /api/v1/version': versionResponse })
+    const wrapper = mount(AppShell, {
+      global: { plugins: [shellRouter()], provide: { [apiKey as symbol]: client } },
+    })
+
+    const padding = wrapper
+      .get('main')
+      .classes()
+      .filter((name) => /^p[xytrbl]?-/.test(name))
+    expect(padding).toEqual(['px-4', 'pt-4', 'pb-[calc(var(--bottom-bar)+1rem)]'])
+  })
 })

@@ -23,7 +23,7 @@ const fieldsAndButtons = (page: Page) =>
 test.use({ storageState: process.env.TONESMITH_E2E_SESSION })
 
 const pages = [
-  { path: '/', heading: 'Nothing here yet' },
+  { path: '/', heading: 'No songs yet', current: true },
   { path: '/no/such/page', heading: 'Page not found' },
   { path: '/settings', heading: 'Account', controls: fieldsAndButtons },
   { path: '/settings/security', heading: 'Security', controls: fieldsAndButtons },
@@ -41,7 +41,7 @@ const pages = [
   { path: `/link#${noSuchToken}`, heading: 'Someone is already signed in' },
 ]
 
-for (const { path, heading, controls = controlsOf } of pages) {
+for (const { path, heading, controls = controlsOf, current = false } of pages) {
   for (const width of [360, 1280]) {
     test(`${path} fits ${width} px and is accessible in both themes, with the menu closed and open`, async ({
       page,
@@ -49,6 +49,20 @@ for (const { path, heading, controls = controlsOf } of pages) {
       await page.setViewportSize({ width, height: 800 })
       await page.goto(path)
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
+      // Songs is the one section so far: listed in a wide window, where it is current on its own page only, and without
+      // a bar on a phone.
+      const sections = page.getByRole('navigation', { name: 'Main', exact: true })
+      if (width === 360) {
+        await expect(sections).toBeHidden()
+      } else {
+        const songs = sections.getByRole('link', { name: 'Songs' })
+        await expect(songs).toBeVisible()
+        if (current) {
+          await expect(songs).toHaveAttribute('aria-current', 'page')
+        } else {
+          await expect(songs).not.toHaveAttribute('aria-current')
+        }
+      }
       await expectToFit(page, width, controls(page))
       await expectNoViolations(page)
 
@@ -330,6 +344,7 @@ test.describe('signed out', () => {
       await page.setViewportSize({ width, height: 800 })
       await page.goto('/')
       await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+      await expect(page.getByRole('navigation', { name: 'Main', exact: true })).toHaveCount(0)
       await expectToFit(page, width, fieldsAndButtons(page))
       await expectNoViolations(page)
 
@@ -472,7 +487,7 @@ test.describe('signed out', () => {
     await page.getByLabel('Password').fill(adminPassword)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
-    await expect(page.getByRole('heading', { name: 'Nothing here yet' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'No songs yet' })).toBeVisible()
     await expect(page).toHaveURL(`${publicURL}/?from=bookmark#top`)
   })
 })

@@ -4,8 +4,8 @@ import EmptyState from '../components/EmptyState.vue'
 
 <template>
   <EmptyState
-    title="Nothing here yet"
-    description="Your tabs, books, backing tracks, rigs and notes will appear here."
+    title="No songs yet"
+    description="Your songs will appear here, each with its tabs, lessons and rigs."
   >
     <template #icon><img src="/icon.svg" alt="" width="64" height="64" /></template>
   </EmptyState>
