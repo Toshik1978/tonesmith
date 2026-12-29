@@ -88,6 +88,22 @@ Both themes share the shapes: `--radius-box: 0.5rem` (cards, menus, dialogs: `ro
 | Success | `alert alert-success` | The result of an action that stays on the page. |
 | All | Toasts | `alert-success`, `alert-info` and `alert-error` in `ToastHost`. |
 
+The `alert` classes above are those of DaisyUI. `alertVariants({ variant })` of `components/ui/alert.ts` replaces them,
+and the pages move to it one by one; an element has one or the other, never both. It gives the classes of a `<p>`, or of
+a `<div>` that holds a message and a button; `role` is set as before.
+
+| `variant` | Used for |
+|---|---|
+| `destructive` | What `alert-error` is used for above. |
+| `warning` | Something keeps a feature from working, or something is missing. |
+| `success` | The result of an action that stays on the page. |
+| `info` (default) | A note that is no failure. |
+
+A status is never a filled block: it is a pale box (`…-soft`) with a border and text in the colour of the status. Only
+the button that confirms a loss is filled with red. The box is as wide as its place, holds a line of text or a text with
+a button or a link beside it, which moves below where both do not fit, and breaks long words. A button in it is
+`outline`.
+
 ### Rules
 
 - Use the theme tokens through DaisyUI and Tailwind classes (`bg-base-100`, `border-base-300`, `text-error`,
@@ -119,6 +135,25 @@ All text but code is Libre Franklin (`font-sans` of `web/src/style.css`), with t
 app serves the font itself, from `@fontsource-variable/libre-franklin`: the normal style only, one variable file for
 each character set, of which a browser loads those that a page needs. `<code>`, `<pre>` and `font-mono` use Tailwind's
 default mono stack (a tab in plain text is mono too, or its columns do not line up).
+
+The text styles of the new look are below. A title class goes on the heading of whatever level the page needs (the pages
+of the settings start one level lower), has no colour of its own and breaks a long word.
+
+| Text | Classes | Size, weight and, for a title, line height |
+|---|---|---|
+| Page title | `title-page` | 2rem, from `md` 2.5rem; 800; 1.15 |
+| Section title | `title-section` | 1.25rem; 800; 1.3 |
+| Sub-section title | `title-sub` | 1rem; 600; 1.4 |
+| Body | none | 1rem; 400 |
+| Label | `font-semibold` | 1rem; 600 |
+| Secondary | `text-sm text-muted-foreground` | 0.875rem; 400 |
+
+Page and section titles also have a letter spacing of -0.02em.
+
+In the new look, panels, dialogs and blocks have corners of `rounded-lg` (0.625rem), buttons, fields and badges of
+`rounded-md` (0.375rem).
+
+Pages that have not moved to the new look still use these:
 
 | Element | Classes | Notes |
 |---|---|---|
@@ -269,11 +304,29 @@ The first comment of each component says more; read it before using one.
 - A button of a row in a list names its row for a screen reader: `aria-describedby` on the id of the row's title, or an
   `aria-label`.
 
+The classes above are those of DaisyUI. `buttonVariants({ variant, size })` of `components/ui/button.ts` replaces them,
+and the pages move to it one by one; an element has one or the other, never both. It gives the classes of a
+`<button type="button">` or a `RouterLink`.
+
+| `variant` | Used for |
+|---|---|
+| `default` | The one main action. |
+| `outline` | Every other action (the Default above); its border is `input`. |
+| `destructive` | Only the button that confirms a loss. |
+| `ghost` | Cancel next to a primary action, the buttons of the top bar, a close button. |
+| `link` | A button that looks like a link: blue and underlined. |
+
+`size` is `default`, or `icon` for a button that holds only a sign and has an `aria-label`. Both are at least 44 px high,
+and long text wraps. Hover underlines the text of a filled button and puts `muted` behind `outline` and `ghost`. A
+button that is `disabled` or `aria-disabled` (`v-unavailable`) looks the same: `muted-foreground` on `muted`.
+
 ### Links
 
-- In text: `class="link"`, underlined and `primary`. In an alert it has the colour of the alert's text. `style.css` sets
-  both, so a link needs no colour class.
-- A link that stands on its own: `link inline-flex min-h-11 items-center`, so it is a 44 px target.
+- In text: a link is underlined and `primary`, with `text-primary underline underline-offset-4`. Inside an alert made
+  with `alertVariants` it has only `underline underline-offset-4`, and so the colour of the alert's text.
+- `class="link"` is for the pages that have not moved to the recipes yet. `style.css` colours it `primary`, and as the
+  alert's text in an `alert` of DaisyUI, so there it needs no colour class.
+- A link that stands on its own also has `inline-flex min-h-11 items-center`, so it is a 44 px target.
 - A link to another site has `target="_blank" rel="noopener noreferrer"`; where leaving the tab would lose text, its
   words say that it opens a new one.
 - Links and other focusable elements that are not DaisyUI controls get the focus ring
@@ -323,6 +376,18 @@ The first comment of each component says more; read it before using one.
 - **Toggles** (`toggle`) are for a switch that takes effect at once.
 - **Radios**: `radio`, in a `<fieldset class="fieldset">` with `<legend class="fieldset-legend">`.
 - **Selects**: a native `<select>`, with a first option that names "any" where nothing is chosen.
+
+The classes above are those of DaisyUI. The constants of `components/ui/field.ts` replace them, and the pages move to
+them one by one; an element has one or the other, never both. Each is for the native element: `inputClass`,
+`textareaClass`, `selectClass`, `fileInputClass`, `checkboxClass` and `radioClass`.
+
+- A text field, textarea, select and file input is at least 44 px high, as wide as its place, with text of 1rem (a phone
+  zooms in on a smaller field), the border `input` and, with `aria-invalid="true"`, `destructive`. A placeholder is
+  `muted-foreground`. A `readonly` text field or textarea stands on `muted`.
+- The browser draws the checkbox, the radio and the arrow of a select. A checkbox and a radio take `primary` as their
+  `accent-color` and are smaller than 44 px, so the label around one is the target:
+  `<label class="flex min-h-11 items-center gap-2">`.
+- The focus is the outline in `ring` that a button shows.
 
 ### Tabs
 
@@ -404,7 +469,9 @@ failure a toast.
   `overflow-x-auto` and the focus ring classes: the only kind of box that may scroll sideways at 360 px, and one the
   keyboard can reach and scroll. Headers are `<th scope="col">`.
 - **Badges** mark a state or a tag: `badge h-auto border-tint bg-tint text-tint-content`, in a
-  `<ul role="list" class="flex flex-wrap gap-1">`. `h-auto` lets a long one wrap.
+  `<ul role="list" class="flex flex-wrap gap-1">`. `h-auto` lets a long one wrap. These are the classes of DaisyUI;
+  `badgeVariants({ variant })` of `components/ui/badge.ts` replaces them as the pages move: `neutral` (default, on
+  `muted`) or `accent` (on `accent`). A badge is not a control, so it is only as high as its text, and a long one wraps.
 - **Dates** are `<time :datetime>` with `Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })`.
 
 ### Icons

@@ -68,6 +68,9 @@ Names: `kind-tab`, `kind-tab-foreground`, `kind-tab-line`, and so on.
 | Label | 1rem | 600 |
 | Secondary | 0.875rem | 400 |
 
+Page and section titles have a letter spacing of -0.02em. The line height is 1.15 for a page title, 1.3 for a section
+title and 1.4 for a sub-section title.
+
 ### Rules that tests hold
 
 - Every token has two six-digit hex values.

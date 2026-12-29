@@ -53,14 +53,14 @@ the expected reason, then write the code (constitution, principle I).
 
 **⚠️ CRITICAL**: No user story can begin until this phase is complete
 
-- [ ] T003 Button recipe in `web/src/components/ui/button.ts`, with `class-variance-authority` in `web/package.json`
+- [x] T003 Button recipe in `web/src/components/ui/button.ts`, with `class-variance-authority` in `web/package.json`
   - Variants: default, destructive, outline, ghost, link. Sizes: default and icon, both 44 px high. Restyled from the button of shadcn-vue (MIT, in `NOTICE`).
   - An unavailable button (`disabled`, and `aria-disabled` of `v-unavailable`) looks the same in both cases; with `aria-disabled` it still takes the press, as `web/src/directives/unavailable.ts` needs.
-- [ ] T004 [P] Alert and badge recipes in `web/src/components/ui/alert.ts` and `web/src/components/ui/badge.ts`
+- [x] T004 [P] Alert and badge recipes in `web/src/components/ui/alert.ts` and `web/src/components/ui/badge.ts`
   - Alert: destructive, warning, success, info; a pale ground, a border and dark text, never a filled block (FR-012; research.md, decision 5). Badge: neutral and accent.
-- [ ] T005 [P] Field recipes in `web/src/components/ui/field.ts`
+- [x] T005 [P] Field recipes in `web/src/components/ui/field.ts`
   - For the native `input`, `textarea`, `select`, file input, checkbox and radio; `aria-invalid` shows the destructive border. The `.fields` grid of `web/src/style.css` stays.
-- [ ] T006 Base type in `web/src/style.css`: page, section and sub-section title, label and secondary text as in `data-model.md` "Shapes and type"
+- [x] T006 Base type in `web/src/style.css`: page, section and sub-section title, label and secondary text as in `data-model.md` "Shapes and type"
   - As few classes as pages need, usable on any heading level, as the settings start one level lower. Long words break.
 
 **Checkpoint**: The recipes have tests; no page uses them yet.
