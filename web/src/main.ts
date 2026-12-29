@@ -6,8 +6,7 @@ import { appTheme } from './composables/useTheme'
 import { createAppRouter } from './router'
 import './style.css'
 
-// The stored theme override is applied before the app mounts, so the first paint is in the chosen theme. This is
-// done here, not by an inline script in index.html, which the content security policy forbids.
+// The app takes over the stored theme, which public/theme.js has already applied to the page, before it mounts.
 appTheme.restore()
 
 createApp(App).use(createAppRouter()).mount('#app')

@@ -28,6 +28,7 @@ func spaHarness(t *testing.T) harness {
 		"favicon.ico":           {Data: []byte{0, 0, 1, 0, 1, 0, 32, 32}},
 		"icon.svg":              {Data: []byte("<svg xmlns='http://www.w3.org/2000/svg'/>")},
 		"icon-192.png":          {Data: []byte("\x89PNG\r\n\x1a\n")},
+		"theme.js":              {Data: []byte("'use strict'")},
 		"site.webmanifest":      {Data: []byte(`{"name":"ToneSmith"}`)},
 		"assets/app-abc123.js":  {Data: []byte(appJS)},
 		"assets/app-abc123.css": {Data: []byte("body{}")},
@@ -135,6 +136,7 @@ func TestSPAServesTheFilesOfPublicWithTheirOwnTypes(t *testing.T) {
 		"/icon.svg":         "image/svg+xml",
 		"/icon-192.png":     "image/png",
 		"/site.webmanifest": "application/manifest+json",
+		"/theme.js":         "text/javascript; charset=utf-8",
 	}
 
 	for target, contentType := range tests {

@@ -119,9 +119,11 @@ a button or a link beside it, which moves below where both do not fit, and break
 With no choice stored, the CSS follows the device: `color-scheme` is `light dark`. The user can override it per device
 in the menu of the top bar (`ThemePicker.vue`: System, Light, Dark). `composables/useTheme.ts` sets `data-theme` on
 `<html>` (`tonesmith-light` or `tonesmith-dark`), which fixes `color-scheme`, and keeps the choice in local storage under
-`tonesmith.theme`, the only thing the app keeps in local storage; System removes both. `main.ts` applies the stored
-choice before the app mounts, so the first paint is already right; there is no inline script, which the content security
-policy forbids. `web/index.html` sets `theme-color` to `background` (`#ffffff` and `#16181c`) for the browser's own
+`tonesmith.theme`, the only thing the app keeps in local storage; System removes both. `web/public/theme.js`, a classic
+script in the head of `web/index.html`, applies the stored choice before anything is painted: the app's own script is a
+module, which runs after the browser has begun to paint, so that a slow load would show a light page to a person who
+chose dark. It is a file, as the content security policy forbids inline script. `main.ts` hands the same choice to the
+app before it mounts. `web/index.html` sets `theme-color` to `background` (`#ffffff` and `#16181c`) for the browser's own
 frame.
 
 ## Typography

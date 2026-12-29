@@ -509,18 +509,115 @@ for (const width of [360, 1280]) {
   })
 }
 
-test('switches the theme from the menu, which is remembered', async ({ page }) => {
+// The background of the two themes as it is painted, and the key under which a choice is stored.
+const lightBackground = 'rgb(255, 255, 255)'
+const darkBackground = 'rgb(22, 24, 28)'
+const themeKey = 'tonesmith.theme'
+
+test('System follows the device while the page is open, a choice from the menu does not and is remembered', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/')
   const root = page.locator('html')
-  await expect(root).not.toHaveAttribute('data-theme')
+  await expect(page.getByRole('button', { name: account })).toBeVisible()
+  await expect(root).toHaveCSS('background-color', lightBackground)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(root).toHaveCSS('background-color', darkBackground)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(root).toHaveCSS('background-color', lightBackground)
 
   await page.getByRole('button', { name: account }).click()
   await page.getByRole('radio', { name: 'Dark' }).check()
-  await expect(root).toHaveAttribute('data-theme', 'tonesmith-dark')
+  await expect(root).toHaveCSS('background-color', darkBackground)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(root).toHaveCSS('background-color', darkBackground)
 
   await page.reload()
-  await expect(root).toHaveAttribute('data-theme', 'tonesmith-dark')
+  await expect(page.getByRole('button', { name: account })).toBeVisible()
+  await expect(root).toHaveCSS('background-color', darkBackground)
 })
+
+// The values are written out: they are what browsers hold already.
+for (const { stored, device, background } of [
+  { stored: 'light', device: 'dark', background: lightBackground },
+  { stored: 'dark', device: 'light', background: darkBackground },
+] as const) {
+  test(`a stored choice of ${stored} holds on a ${device} device, also after a reload`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: device })
+    await page.goto('/')
+    await page.evaluate(([key, value]) => localStorage.setItem(key!, value!), [themeKey, stored])
+
+    for (let load = 0; load < 2; load++) {
+      await page.reload()
+      await expect(page.getByRole('button', { name: account })).toBeVisible()
+      await expect(page.locator('html')).toHaveCSS('background-color', background)
+    }
+  })
+}
+
+// The colour of a point near the lower left corner of a screenshot, where a page has nothing but its background.
+async function cornerColour(decoder: Page, png: string) {
+  return decoder.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0))
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!
+    context.drawImage(bitmap, 0, 0)
+    return `rgb(${context
+      .getImageData(4, bitmap.height - 4, 1, 1)
+      .data.slice(0, 3)
+      .join(', ')})`
+  }, png)
+}
+
+// Every frame that the browser paints during the load is recorded. A browser shows white where it has painted nothing,
+// and records no paint entry for a white background, so its own colour is made magenta: a white frame is then one that
+// the page painted.
+for (const [slow, files] of [
+  ['script', '**/*.js'],
+  ['stylesheet', '**/assets/*.css'],
+] as const) {
+  test(`with dark stored on a light device, a late ${slow} lets no light frame be painted`, async ({
+    page,
+    context,
+  }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.addInitScript((key) => localStorage.setItem(key, 'dark'), themeKey)
+    let delayed = 0
+    await page.route(files, async (route) => {
+      delayed++
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      await route.continue()
+    })
+    const browser = await context.newCDPSession(page)
+    await browser.send('Emulation.setDefaultBackgroundColorOverride', {
+      color: { r: 255, g: 0, b: 255 },
+    })
+    const frames: string[] = []
+    browser.on('Page.screencastFrame', ({ data, sessionId }) => {
+      frames.push(data)
+      // The last frame may be answered after the test has closed the page.
+      browser.send('Page.screencastFrameAck', { sessionId }).catch(() => {})
+    })
+    await browser.send('Page.startScreencast', { format: 'png' })
+    const decoder = await context.newPage()
+    const colours = () => Promise.all(frames.map((frame) => cornerColour(decoder, frame)))
+    await page.bringToFront()
+    // The blank page before the load may still be painted white: the load starts once it is magenta.
+    await expect.poll(async () => (await colours()).at(-1)).toBe('rgb(255, 0, 255)')
+    frames.length = 0
+
+    await page.goto('/')
+    await expect(page.getByRole('button', { name: account })).toBeVisible()
+
+    await expect.poll(async () => (await colours()).at(-1)).toBe(darkBackground)
+    expect(await colours()).not.toContain(lightBackground)
+    expect(delayed).toBeGreaterThan(0)
+  })
+}
 
 test('closes the menu with Escape and when the keyboard focus leaves it', async ({ page }) => {
   await page.goto('/')

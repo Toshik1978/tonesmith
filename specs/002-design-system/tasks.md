@@ -119,7 +119,7 @@ px; in the app, Songs is marked on the start page and no bottom bar shows.
 
 **Independent Test**: `web/e2e/shell.spec.ts` in both themes, and the switch of the device with System chosen.
 
-- [ ] T019 [US3] Theme behaviour in the browser in `web/e2e/shell.spec.ts`, with corrections in `web/src/style.css` and `web/src/composables/useTheme.ts` where it fails
+- [x] T019 [US3] Theme behaviour in the browser in `web/e2e/shell.spec.ts`, with corrections in `web/src/style.css` and `web/src/composables/useTheme.ts` where it fails
   - A choice stored as today still holds, System follows a change of the device while the page is open, and with dark stored on a light device the first paint of a slow load is dark (FR-013). Each case is first seen to fail with the theme rules taken out.
 
 **Checkpoint**: Both themes are proven on every page.

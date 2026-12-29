@@ -153,9 +153,9 @@ visit, so an upgrade reaches the browser with the next page load.
 A path that is no file of the build gets the app's entry document, so a reload of any page of the app works, unless its
 last segment has a file extension. The app's own paths have no extension.
 
-The files of `web/public` (the icons and the web manifest) land in the root of the build. The service names the media
+The files of `web/public` (the icons, the web manifest and `theme.js`) land in the root of the build. The service names the media
 type of each of them itself: the released image has no system table of media types, and a machine that has one may use
-another name for an icon.
+another name for an icon or a script.
 
 ## Testing seams
 

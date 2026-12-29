@@ -66,8 +66,11 @@ paint. Two blocks of values and a media query: the dark values would stand twice
 its pages. The tokens must not be named `--border` and the like, as shadcn-vue does it, because DaisyUI uses `--border`
 for a width.
 
-**First paint**: With dark stored on a light device and a script that arrives 1.5 seconds late, Chromium and Firefox
-painted nothing before the app had set the theme. So no script in the page is needed for it.
+**First paint**: A module script does not hold back the first paint. With dark stored on a light device and the app's
+script 1.5 seconds late, Chromium painted a white page before the app had set the theme. So a small classic script of
+the app's own, `web/public/theme.js` in the head, applies the stored choice first; the content security policy stays as
+it is. A `first-paint` entry does not show this, as white is the browser's own background and leaves none. The test in
+`web/e2e/shell.spec.ts` gives the browser another background colour and looks at the painted frames.
 
 A `dark:` variant for copied components is declared when the first one uses it.
 

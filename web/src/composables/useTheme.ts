@@ -32,8 +32,9 @@ export function createTheme(storage: () => Storage, root: HTMLElement) {
     }
   }
 
-  // restore applies the stored override. It runs before the application mounts, so the first paint is already in
-  // the chosen theme. A missing, unreadable or unknown stored value means the device setting.
+  // restore takes over the stored override. It runs before the application mounts. public/theme.js has applied the
+  // same value while the page loaded, so that nothing is painted in the other theme. A missing, unreadable or unknown
+  // stored value means the device setting.
   function restore() {
     let stored: string | null = null
     try {

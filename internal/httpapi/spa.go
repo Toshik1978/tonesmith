@@ -115,6 +115,8 @@ func cacheFor(name string) string {
 // wherever it runs.
 func contentTypeOf(name string) string {
 	switch strings.ToLower(path.Ext(name)) {
+	case ".js":
+		return "text/javascript; charset=utf-8"
 	case ".woff":
 		return "font/woff"
 	case ".woff2":
