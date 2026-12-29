@@ -15,6 +15,9 @@ import { vUnavailable } from '../../directives/unavailable'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import RecentSignInHint from '../RecentSignInHint.vue'
 import SignInAgain from '../SignInAgain.vue'
+import { alertVariants } from '../ui/alert'
+import { buttonVariants } from '../ui/button'
+import { inputClass } from '../ui/field'
 
 type Passkey = components['schemas']['Passkey']
 
@@ -288,10 +291,12 @@ async function remove() {
 
 <template>
   <section :aria-labelledby="ids.heading" class="flex flex-col gap-3">
-    <h4 :id="ids.heading" ref="heading" tabindex="-1" class="font-semibold">Passkeys</h4>
+    <h4 :id="ids.heading" ref="heading" tabindex="-1" class="title-sub">Passkeys</h4>
 
     <SignInAgain v-if="tooOld" :action="tooOld.action" :next="tooOld.next" />
-    <p v-if="failure" role="alert" class="alert alert-error">{{ failure }}</p>
+    <p v-if="failure" role="alert" :class="alertVariants({ variant: 'destructive' })">
+      {{ failure }}
+    </p>
 
     <p>
       A passkey signs you in with your fingerprint, face or PIN, without an email address, a
@@ -304,12 +309,12 @@ async function remove() {
         <li
           v-for="passkey in passkeys"
           :key="passkey.id"
-          class="flex flex-col gap-2 rounded-box border border-base-300 p-4"
+          class="flex flex-col gap-2 rounded-lg border border-border p-4"
         >
-          <p :id="`${ids.row}-${passkey.id}`" data-name class="font-medium break-words">
+          <p :id="`${ids.row}-${passkey.id}`" data-name class="font-semibold break-words">
             {{ passkey.name }}
           </p>
-          <p class="text-sm">
+          <p class="text-sm text-muted-foreground">
             Added
             <time :datetime="passkey.created_at">{{
               date.format(new Date(passkey.created_at))
@@ -330,7 +335,7 @@ async function remove() {
             @submit.prevent="rename(passkey.id)"
           >
             <div class="flex flex-col gap-1">
-              <label :for="ids.newName" class="font-medium"
+              <label :for="ids.newName" class="font-semibold"
                 >New name<span aria-hidden="true" class="font-normal"> (required)</span></label
               >
               <input
@@ -340,22 +345,22 @@ async function remove() {
                 type="text"
                 autocomplete="off"
                 required
-                class="input min-h-11 w-full"
+                :class="inputClass"
                 :readonly="busy"
                 :aria-invalid="newNameError ? 'true' : undefined"
                 :aria-describedby="newNameError ? ids.newNameError : undefined"
               />
-              <p v-if="newNameError" :id="ids.newNameError" class="text-error">
+              <p v-if="newNameError" :id="ids.newNameError" class="text-destructive">
                 {{ newNameError }}
               </p>
             </div>
             <div class="flex flex-wrap gap-2">
-              <button v-unavailable="busy" type="submit" class="btn btn-primary min-h-11">
+              <button v-unavailable="busy" type="submit" :class="buttonVariants()">
                 Save name
               </button>
               <button
                 type="button"
-                class="btn btn-ghost min-h-11"
+                :class="buttonVariants({ variant: 'ghost' })"
                 @click="cancelRename(passkey.id)"
               >
                 Cancel
@@ -366,7 +371,7 @@ async function remove() {
             <button
               v-unavailable="busy"
               type="button"
-              class="btn min-h-11"
+              :class="buttonVariants({ variant: 'outline' })"
               :data-rename="passkey.id"
               :aria-describedby="`${ids.row}-${passkey.id}`"
               @click="startRename(passkey)"
@@ -376,7 +381,7 @@ async function remove() {
             <button
               v-unavailable="busy"
               type="button"
-              class="btn min-h-11"
+              :class="buttonVariants({ variant: 'outline' })"
               :aria-describedby="`${ids.row}-${passkey.id}`"
               @click="askRemoval(passkey)"
             >
@@ -400,7 +405,7 @@ async function remove() {
       @submit.prevent="add"
     >
       <div class="flex flex-col gap-1">
-        <label :for="ids.name" class="font-medium"
+        <label :for="ids.name" class="font-semibold"
           >Name of the new passkey<span aria-hidden="true" class="font-normal">
             (required)</span
           ></label
@@ -413,22 +418,22 @@ async function remove() {
           type="text"
           autocomplete="off"
           required
-          class="input min-h-11 w-full"
+          :class="inputClass"
           :readonly="busy"
           :aria-invalid="nameError ? 'true' : undefined"
           :aria-describedby="nameError ? ids.nameError : undefined"
         />
-        <p v-if="nameError" :id="ids.nameError" class="text-error">{{ nameError }}</p>
+        <p v-if="nameError" :id="ids.nameError" class="text-destructive">{{ nameError }}</p>
       </div>
       <div>
-        <button v-unavailable="busy" type="submit" class="btn btn-primary min-h-11">
-          Add a passkey
-        </button>
+        <button v-unavailable="busy" type="submit" :class="buttonVariants()">Add a passkey</button>
       </div>
     </form>
     <p v-else-if="!available">This instance cannot use passkeys: it needs a domain name.</p>
     <p v-else>This browser cannot use passkeys.</p>
-    <p role="status" class="text-sm">{{ waiting ? 'Waiting for your device…' : '' }}</p>
+    <p role="status" class="text-sm text-muted-foreground">
+      {{ waiting ? 'Waiting for your device…' : '' }}
+    </p>
 
     <ConfirmDialog
       v-model:open="asking"

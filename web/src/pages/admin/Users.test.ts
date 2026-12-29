@@ -11,6 +11,11 @@ import { createToasts, toastsKey } from '../../composables/useToasts'
 import { createAppRouter } from '../../router'
 import { meResponse, problem, problemWithFields, stubApi } from '../../testing/apiStub'
 import { installDialogPolyfill } from '../../testing/dialogPolyfill'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
+import { inputClass } from '../../components/ui/field'
+import { linkClass } from '../../components/ui/link'
+import { classesOf, each, expectNewLook } from '../../testing/newLook'
 
 // What an administrator does to users and invites, and that a question comes before what locks somebody out or cannot
 // be undone (001/FR-056).
@@ -963,5 +968,83 @@ describe('the Users page behind a login in front of the service', () => {
     await press(dialog, 'Delete account')
     expect(wrapper.text()).toContain('their next visit creates a new, empty account')
     expect(requested(fetch).some((call) => call.includes('/auth/'))).toBe(false)
+  })
+})
+
+describe('users page, its look', () => {
+  const outline = buttonVariants({ variant: 'outline' })
+  const failed = alertVariants({ variant: 'destructive' })
+
+  it('takes it from the recipes, in the lists and the form', async () => {
+    const { wrapper } = await opened({
+      others: [olive],
+      routes: { 'POST /api/v1/admin/invites': () => problem(500, 'internal_error') },
+    })
+    await invite(wrapper, 'new@example.com')
+
+    expect(classesOf(wrapper.get('h3'))).toBe('title-section')
+    for (const classes of each(wrapper, 'h4')) {
+      expect(classes).toBe('title-sub')
+    }
+    expect(classesOf(wrapper.get('form [role="alert"]'))).toBe(failed)
+    expect(classesOf(wrapper.get('label'))).toBe('font-semibold')
+    expect(classesOf(wrapper.get('input[name="email"]'))).toBe(inputClass)
+    expect(classesOf(wrapper.get('button[type="submit"]'))).toBe(buttonVariants())
+    for (const list of [invitesList(wrapper), accounts(wrapper)]) {
+      for (const classes of each(list, 'li')) {
+        expect(classes).toBe('flex flex-col gap-2 rounded-lg border border-border p-4')
+      }
+    }
+    for (const classes of each(wrapper, 'li button')) {
+      expect(classes).toBe(outline)
+    }
+    for (const classes of each(wrapper, 'dt')) {
+      expect(classes).toBe('font-semibold')
+    }
+    expect(classesOf(invitesList(wrapper).get('li p'))).toBe('font-semibold wrap-anywhere')
+    expect(classesOf(invitesList(wrapper).findAll('li p')[1]!)).toBe(
+      'text-sm text-muted-foreground',
+    )
+    expect(classesOf(accounts(wrapper).get('li p'))).toBe('font-semibold break-words')
+    expectNewLook(wrapper)
+  })
+
+  it('takes it from the recipes in the dialog of an account', async () => {
+    const { wrapper } = await opened({ others: [olive] })
+
+    const dialog = await manage(wrapper, olive.display_name)
+    await press(dialog, 'Issue reset link')
+
+    expect(classesOf(dialog.get('h3'))).toBe('title-sub')
+    for (const classes of each(dialog, 'dt')) {
+      expect(classes).toBe('font-semibold')
+    }
+    const texts = dialog.findAll('p')
+    const hint = texts.find((p) => p.text() === 'A new reset link ends the one that is open.')!
+    expect(classesOf(hint)).toBe('text-sm text-muted-foreground')
+    for (const label of ['Disable', 'Issue reset link', 'Revoke reset link', 'End sessions']) {
+      const button = dialog.findAll('button').find((found) => found.text() === label)!
+      expect(classesOf(button)).toBe(outline)
+    }
+    expectNewLook(wrapper)
+  })
+
+  it('takes it from the recipes where password sign-in is off and an action fails', async () => {
+    const { wrapper } = await opened({
+      others: [olive],
+      routes: {
+        'GET /api/v1/auth/options': () =>
+          Response.json({ password_sign_in: false, passkeys: true, providers: [] }),
+        [`DELETE /api/v1/admin/users/${olive.id}/sessions`]: () => problem(500, 'internal_error'),
+      },
+    })
+
+    const dialog = await manage(wrapper, olive.display_name)
+    await press(dialog, 'End sessions')
+    await press(question(wrapper), 'End sessions')
+
+    expect(classesOf(dialog.get('[role="alert"]'))).toBe(failed)
+    expect(classesOf(dialog.get('a[href="/settings/admin/instance"]'))).toBe(linkClass)
+    expectNewLook(wrapper)
   })
 })

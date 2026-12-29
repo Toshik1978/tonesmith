@@ -13,6 +13,9 @@ import { vUnavailable } from '../../directives/unavailable'
 import DetailDialog from '../DetailDialog.vue'
 import SignInAgain from '../SignInAgain.vue'
 import RedirectAddress from './RedirectAddress.vue'
+import { alertVariants } from '../ui/alert'
+import { buttonVariants } from '../ui/button'
+import { checkboxClass, inputClass } from '../ui/field'
 
 type Provider = components['schemas']['Provider']
 
@@ -281,16 +284,23 @@ async function save() {
   >
     <form ref="form" class="flex max-w-2xl flex-col gap-4" novalidate @submit.prevent="save">
       <SignInAgain v-if="tooOld" action="Saving an identity provider" next="save it again" />
-      <p v-if="failure" role="alert" class="alert alert-error">{{ failure }}</p>
+      <p v-if="failure" role="alert" :class="alertVariants({ variant: 'destructive' })">
+        {{ failure }}
+      </p>
 
       <div v-for="field in fields" :key="field.name" class="flex flex-col gap-1">
-        <label :for="ids.input(field.name)" class="font-medium"
+        <label :for="ids.input(field.name)" class="font-semibold"
           >{{ field.label
           }}<span v-if="field.required" aria-hidden="true" class="font-normal">
             (required)</span
           ></label
         >
-        <p v-if="field.hint" :id="ids.hint(field.name)" data-hint class="text-sm">
+        <p
+          v-if="field.hint"
+          :id="ids.hint(field.name)"
+          data-hint
+          class="text-sm text-muted-foreground"
+        >
           {{ field.hint }}
         </p>
         <input
@@ -303,35 +313,37 @@ async function save() {
           autocapitalize="off"
           spellcheck="false"
           :required="field.required"
-          class="input min-h-11 w-full"
+          :class="inputClass"
           :readonly="busy || (field.name === 'issuer' && provider !== undefined)"
           :aria-invalid="errors[field.name] ? 'true' : undefined"
           :aria-describedby="describedBy(field.name, field.hint)"
         />
-        <p v-if="errors[field.name]" :id="ids.error(field.name)" class="text-error">
+        <p v-if="errors[field.name]" :id="ids.error(field.name)" class="text-destructive">
           {{ errors[field.name] }}
         </p>
       </div>
 
       <label v-if="!provider" class="flex min-h-11 items-center gap-2">
-        <input v-model="enabled" name="enabled" type="checkbox" class="checkbox" />
+        <input v-model="enabled" name="enabled" type="checkbox" :class="checkboxClass" />
         Enabled, so that people can sign in with it
       </label>
 
-      <p v-if="slugChanged" data-slug-changed class="rounded-box border border-warning px-4 py-2">
+      <p v-if="slugChanged" data-slug-changed :class="alertVariants({ variant: 'warning' })">
         A new slug changes the redirect address. Register the new address at the provider before you
         save, or signing in through it fails.
       </p>
       <RedirectAddress v-if="address" :url="address" />
-      <p v-else class="text-sm">
+      <p v-else class="text-sm text-muted-foreground">
         The redirect address to register at the provider is shown here once the slug is typed.
       </p>
 
       <div class="flex flex-wrap gap-2">
-        <button ref="button" v-unavailable="busy" type="submit" class="btn btn-primary min-h-11">
+        <button ref="button" v-unavailable="busy" type="submit" :class="buttonVariants()">
           {{ provider ? 'Save provider' : 'Add provider' }}
         </button>
-        <button type="button" class="btn btn-ghost min-h-11" @click="open = false">Cancel</button>
+        <button type="button" :class="buttonVariants({ variant: 'ghost' })" @click="open = false">
+          Cancel
+        </button>
       </div>
     </form>
   </DetailDialog>

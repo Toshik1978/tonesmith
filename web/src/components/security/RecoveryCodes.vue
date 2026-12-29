@@ -5,6 +5,7 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { saveFile } from '../../api/downloads'
 import { useSession } from '../../composables/useSession'
 import ConfirmDialog from '../ConfirmDialog.vue'
+import { buttonVariants } from '../ui/button'
 
 // RecoveryCodes shows the recovery codes that the server has just made, this once, to copy or to download. Its owner
 // keeps them in memory and takes them away when the user says that they are saved. Until then, leaving the page asks
@@ -80,7 +81,7 @@ function download() {
 
 <template>
   <div class="flex flex-col gap-3">
-    <h5 :id="headingId" ref="heading" tabindex="-1" class="font-semibold">Your recovery codes</h5>
+    <h5 :id="headingId" ref="heading" tabindex="-1" class="title-sub">Your recovery codes</h5>
     <p v-if="passwordSignIn">
       If you do not have your authenticator app at hand, one of these codes signs you in together
       with your password. Each works once.
@@ -103,9 +104,13 @@ function download() {
       <li v-for="code in codes" :key="code">{{ code }}</li>
     </ul>
     <div class="flex flex-wrap gap-2">
-      <button type="button" class="btn min-h-11" @click="copy">Copy</button>
-      <button type="button" class="btn min-h-11" @click="download">Download</button>
-      <button type="button" class="btn btn-primary min-h-11" @click="emit('saved')">
+      <button type="button" :class="buttonVariants({ variant: 'outline' })" @click="copy">
+        Copy
+      </button>
+      <button type="button" :class="buttonVariants({ variant: 'outline' })" @click="download">
+        Download
+      </button>
+      <button type="button" :class="buttonVariants()" @click="emit('saved')">
         I have saved the codes
       </button>
     </div>

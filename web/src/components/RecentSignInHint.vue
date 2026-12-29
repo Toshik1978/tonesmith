@@ -28,11 +28,11 @@ onMounted(async () => {
 </script>
 
 <template>
-  <p v-if="checked && canSignInAgain" class="text-sm">
+  <p v-if="checked && canSignInAgain" class="text-sm text-muted-foreground">
     {{ action }} needs a recent sign-in: if you have not signed in within the last 5 minutes, you
     are asked to sign in again first.
   </p>
-  <p v-else-if="checked" class="text-sm">
+  <p v-else-if="checked" class="text-sm text-muted-foreground">
     {{ action }} needs a sign-in within the last 5 minutes. If yours is older, stay signed in and
     {{ help }}: signing out could lock you out.
   </p>

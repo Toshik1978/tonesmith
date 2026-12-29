@@ -7,8 +7,12 @@ import { createSession, sessionKey } from '../composables/useSession'
 import { createToasts, toastsKey } from '../composables/useToasts'
 import { createAppRouter } from '../router'
 import { meResponse, problem, problemWithFields, stubApi, type Me } from '../testing/apiStub'
+import { daisyClassesIn } from '../testing/recipeClasses'
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import AccountDeletion from './AccountDeletion.vue'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
+import { inputClass } from './ui/field'
 
 type Responder = (request: Request) => Response | Promise<Response>
 
@@ -515,5 +519,66 @@ describe('account deletion behind a login in front of the service', () => {
     expect(await deletions(fetch)).toEqual([{ confirm: 'DELETE' }])
     expect(session.access.value).toBe('deleted')
     expect(asked()).toBe(before)
+  })
+})
+
+describe('the look of the account deletion', () => {
+  const classesOf = (wrapper: Wrapper, text: string) =>
+    wrapper
+      .findAll('button')
+      .find((button) => button.text() === text)!
+      .classes()
+
+  it('draws the title, the opener in outline, and in the dialog the fields and actions', async () => {
+    const { wrapper } = await opened()
+
+    await openDialog(wrapper)
+
+    expect(wrapper.get('h4').classes()).toEqual(['title-sub'])
+    expect(classesOf(wrapper, 'Delete account')).toEqual(
+      buttonVariants({ variant: 'outline' }).split(' '),
+    )
+    expect(classesOf(wrapper, 'Delete my account')).toEqual(
+      buttonVariants({ variant: 'destructive' }).split(' '),
+    )
+    expect(classesOf(wrapper, 'Cancel')).toEqual(buttonVariants({ variant: 'ghost' }).split(' '))
+    for (const field of wrapper.findAll('input')) {
+      expect(field.classes()).toEqual(inputClass.split(' '))
+    }
+    for (const label of wrapper.findAll('label')) {
+      expect(label.classes()).toEqual(['font-semibold'])
+    }
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws the refused fields and a refusal that is about no field', async () => {
+    let refusals = 0
+    const { wrapper } = await opened(
+      {},
+      {
+        'POST /api/v1/me/delete': () =>
+          refusals++
+            ? problem(500, 'internal')
+            : problemWithFields([
+                { field: 'password', message: 'is required' },
+                { field: 'confirm', message: 'must be DELETE' },
+              ]),
+      },
+    )
+    await openDialog(wrapper)
+
+    await submit(wrapper, { confirm: 'DELETE', password: '' })
+
+    for (const name of ['password', 'confirm']) {
+      const id = input(wrapper, name).attributes('aria-describedby')
+      expect(wrapper.get(`[id="${id}"]`).classes()).toEqual(['text-destructive'])
+    }
+
+    await submit(wrapper, {})
+
+    expect(wrapper.get('[role="alert"]').classes()).toEqual(
+      alertVariants({ variant: 'destructive' }).split(' '),
+    )
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

@@ -19,6 +19,9 @@ import { useSessionEnded } from '../../composables/useSessionEnded'
 import { useSignInProviders } from '../../composables/useSignInProviders'
 import { useToasts } from '../../composables/useToasts'
 import { vUnavailable } from '../../directives/unavailable'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
+import { inputClass } from '../../components/ui/field'
 
 defineOptions({ name: 'AdminUsers' })
 
@@ -229,7 +232,7 @@ async function refresh() {
 
 <template>
   <section aria-labelledby="users-heading" class="flex flex-col gap-6">
-    <h3 id="users-heading" ref="heading" tabindex="-1" class="text-lg font-semibold">Users</h3>
+    <h3 id="users-heading" ref="heading" tabindex="-1" class="title-section">Users</h3>
 
     <LoadFailure
       v-if="loadError"
@@ -249,16 +252,18 @@ async function refresh() {
       </p>
       <template v-else>
         <section aria-labelledby="invite-heading" class="flex flex-col gap-4">
-          <h4 id="invite-heading" ref="inviteHeading" tabindex="-1" class="font-semibold">
+          <h4 id="invite-heading" ref="inviteHeading" tabindex="-1" class="title-sub">
             Invite someone
           </h4>
 
           <form class="flex flex-col gap-4" novalidate @submit.prevent="invite">
             <SignInAgain v-if="tooOld" action="Inviting someone" next="create the invite" />
-            <p v-if="inviteError" role="alert" class="alert alert-error">{{ inviteError }}</p>
+            <p v-if="inviteError" role="alert" :class="alertVariants({ variant: 'destructive' })">
+              {{ inviteError }}
+            </p>
 
             <div class="flex flex-col gap-1">
-              <label :for="ids.email" class="font-medium"
+              <label :for="ids.email" class="font-semibold"
                 >Email<span aria-hidden="true" class="font-normal"> (required)</span></label
               >
               <input
@@ -269,12 +274,14 @@ async function refresh() {
                 type="email"
                 autocomplete="off"
                 required
-                class="input min-h-11 w-full"
+                :class="inputClass"
                 :readonly="inviting"
                 :aria-invalid="emailError ? 'true' : undefined"
                 :aria-describedby="emailError ? ids.emailError : undefined"
               />
-              <p v-if="emailError" :id="ids.emailError" class="text-error">{{ emailError }}</p>
+              <p v-if="emailError" :id="ids.emailError" class="text-destructive">
+                {{ emailError }}
+              </p>
             </div>
 
             <div>
@@ -282,7 +289,7 @@ async function refresh() {
                 ref="inviteButton"
                 v-unavailable="inviting"
                 type="submit"
-                class="btn btn-primary min-h-11"
+                :class="buttonVariants()"
               >
                 Create invite
               </button>
@@ -303,21 +310,23 @@ async function refresh() {
         </section>
 
         <section aria-labelledby="pending-heading" class="flex flex-col gap-2">
-          <h4 id="pending-heading" ref="pendingHeading" tabindex="-1" class="font-semibold">
+          <h4 id="pending-heading" ref="pendingHeading" tabindex="-1" class="title-sub">
             Pending invites
           </h4>
-          <p v-if="revokeError" role="alert" class="alert alert-error">{{ revokeError }}</p>
+          <p v-if="revokeError" role="alert" :class="alertVariants({ variant: 'destructive' })">
+            {{ revokeError }}
+          </p>
           <p v-if="list.invites.length === 0">No pending invites.</p>
           <ul v-else role="list" class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
             <li
               v-for="pending in list.invites"
               :key="pending.id"
-              class="flex flex-col gap-2 rounded-box border border-base-300 p-4"
+              class="flex flex-col gap-2 rounded-lg border border-border p-4"
             >
-              <p :id="`${id}-${pending.id}`" class="font-medium wrap-anywhere">
+              <p :id="`${id}-${pending.id}`" class="font-semibold wrap-anywhere">
                 {{ pending.email }}
               </p>
-              <p class="text-sm">
+              <p class="text-sm text-muted-foreground">
                 Valid until
                 <time :datetime="pending.expires_at">{{ formatted(pending.expires_at) }}</time>
               </p>
@@ -325,7 +334,7 @@ async function refresh() {
                 <button
                   v-unavailable="revokeBusy"
                   type="button"
-                  class="btn min-h-11"
+                  :class="buttonVariants({ variant: 'outline' })"
                   :aria-describedby="`${id}-${pending.id}`"
                   @click="revoking = pending"
                 >
@@ -338,28 +347,28 @@ async function refresh() {
       </template>
 
       <section aria-labelledby="accounts-heading" class="flex flex-col gap-2">
-        <h4 id="accounts-heading" ref="accountsHeading" tabindex="-1" class="font-semibold">
+        <h4 id="accounts-heading" ref="accountsHeading" tabindex="-1" class="title-sub">
           Accounts
         </h4>
         <ul role="list" class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
           <li
             v-for="user in list.users"
             :key="user.id"
-            class="flex flex-col gap-2 rounded-box border border-base-300 p-4"
+            class="flex flex-col gap-2 rounded-lg border border-border p-4"
           >
-            <p class="font-medium break-words">{{ user.display_name }}</p>
+            <p class="font-semibold break-words">{{ user.display_name }}</p>
             <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
-              <dt class="font-medium">Email</dt>
+              <dt class="font-semibold">Email</dt>
               <dd class="break-all">{{ user.email }}</dd>
-              <dt class="font-medium">Role</dt>
+              <dt class="font-semibold">Role</dt>
               <dd>{{ user.is_admin ? 'Administrator' : 'User' }}</dd>
-              <dt class="font-medium">Status</dt>
+              <dt class="font-semibold">Status</dt>
               <dd>{{ user.status === 'active' ? 'Active' : 'Disabled' }}</dd>
-              <dt class="font-medium">Created</dt>
+              <dt class="font-semibold">Created</dt>
               <dd>
                 <time :datetime="user.created_at">{{ formatted(user.created_at) }}</time>
               </dd>
-              <dt class="font-medium">Last sign-in</dt>
+              <dt class="font-semibold">Last sign-in</dt>
               <dd>
                 <time v-if="user.last_sign_in_at" :datetime="user.last_sign_in_at">{{
                   formatted(user.last_sign_in_at)
@@ -370,7 +379,7 @@ async function refresh() {
             <div>
               <button
                 type="button"
-                class="btn min-h-11"
+                :class="buttonVariants({ variant: 'outline' })"
                 :aria-label="`Manage ${user.display_name} (${user.email})`"
                 @click="open(user)"
               >

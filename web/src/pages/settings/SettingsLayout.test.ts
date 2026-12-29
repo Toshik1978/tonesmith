@@ -7,6 +7,7 @@ import { apiKey } from '../../api/client'
 import { createSession, sessionKey } from '../../composables/useSession'
 import { createAppRouter } from '../../router'
 import { meResponse, stubApi } from '../../testing/apiStub'
+import { daisyClassesIn, setTwice } from '../../testing/recipeClasses'
 
 // settingsAt mounts the application's routes at path for an administrator or a plain user. The layout is the
 // route's component, so the test renders the router's own view.
@@ -100,5 +101,53 @@ describe('settings layout behind a login in front of the service', () => {
 
     const labels = wrapper.findAll('nav[aria-label="Settings sections"] a').map((a) => a.text())
     expect(labels).toEqual(['Account', 'Users', 'Security events'])
+  })
+})
+
+describe('the look of the settings frame', () => {
+  // With the colour, what marks the current section without it.
+  const mark = [
+    'bg-accent',
+    'text-accent-foreground',
+    'font-semibold',
+    'underline',
+    'decoration-2',
+    'underline-offset-4',
+  ]
+
+  it('draws the title and the links of its navigation without DaisyUI', async () => {
+    const { wrapper } = await settingsAt('/settings', true)
+    const nav = wrapper.get('nav')
+
+    expect(wrapper.get('h2').classes()).toEqual(['title-page'])
+    expect(daisyClassesIn(nav.element)).toEqual([])
+    for (const link of nav.findAll('a')) {
+      expect(link.classes()).toEqual(
+        expect.arrayContaining([
+          'min-h-11',
+          'rounded-md',
+          'focus-visible:outline-ring',
+          // Only while it is not the current one, whose ground stays under the pointer.
+          'not-aria-[current=page]:hover:bg-muted',
+        ]),
+      )
+      expect(setTwice(link.classes().join(' '))).toEqual([])
+    }
+  })
+
+  it('marks the current section by more than colour, and no other', async () => {
+    const { wrapper, router } = await settingsAt('/settings', false)
+
+    for (const path of ['/settings/account', '/settings/sessions']) {
+      await router.push(path)
+      await flushPromises()
+
+      const current = wrapper.findAll('nav a[aria-current="page"]')
+      expect(current.map((link) => link.attributes('href'))).toEqual([path])
+      expect(current[0]!.classes()).toEqual(expect.arrayContaining(mark))
+      for (const other of wrapper.findAll('nav a:not([aria-current])')) {
+        expect(other.classes().filter((name) => mark.includes(name))).toEqual([])
+      }
+    }
   })
 })

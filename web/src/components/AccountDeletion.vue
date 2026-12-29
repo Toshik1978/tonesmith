@@ -18,6 +18,9 @@ import DetailDialog from './DetailDialog.vue'
 import LoadFailure from './LoadFailure.vue'
 import LoadingMessage from './LoadingMessage.vue'
 import SignInAgain from './SignInAgain.vue'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
+import { inputClass } from './ui/field'
 
 // AccountDeletion lets the signed-in user delete their account and everything it owns. It asks in a dialog, where the
 // user types a word and gives their password; a user without a password, and everybody while password sign-in is off,
@@ -188,15 +191,18 @@ async function deleteAccount() {
 
 <template>
   <section aria-labelledby="deletion-heading" class="flex flex-col gap-4">
-    <h4 id="deletion-heading" ref="heading" tabindex="-1" class="font-semibold">
-      Delete your account
-    </h4>
+    <h4 id="deletion-heading" ref="heading" tabindex="-1" class="title-sub">Delete your account</h4>
     <p>
       Your account and everything it owns are removed. This cannot be undone, so export your data
       first if you want to keep it.
     </p>
     <div>
-      <button type="button" class="btn min-h-11" data-action="delete-account" @click="open = true">
+      <button
+        type="button"
+        :class="buttonVariants({ variant: 'outline' })"
+        data-action="delete-account"
+        @click="open = true"
+      >
         Delete account
       </button>
     </div>
@@ -230,10 +236,12 @@ async function deleteAccount() {
           next="delete it"
           @signed-out="open = false"
         />
-        <p v-if="formError" role="alert" class="alert alert-error">{{ formError }}</p>
+        <p v-if="formError" role="alert" :class="alertVariants({ variant: 'destructive' })">
+          {{ formError }}
+        </p>
 
         <div v-if="byPassword" class="flex flex-col gap-1">
-          <label :for="ids.password" class="font-medium"
+          <label :for="ids.password" class="font-semibold"
             >Your password<span aria-hidden="true" class="font-normal"> (required)</span></label
           >
           <input
@@ -244,16 +252,18 @@ async function deleteAccount() {
             type="password"
             autocomplete="current-password"
             required
-            class="input min-h-11 w-full"
+            :class="inputClass"
             :readonly="deleting"
             :aria-invalid="passwordError ? 'true' : undefined"
             :aria-describedby="passwordError ? ids.passwordError : undefined"
           />
-          <p v-if="passwordError" :id="ids.passwordError" class="text-error">{{ passwordError }}</p>
+          <p v-if="passwordError" :id="ids.passwordError" class="text-destructive">
+            {{ passwordError }}
+          </p>
         </div>
 
         <div class="flex flex-col gap-1">
-          <label :for="ids.confirm" class="font-medium"
+          <label :for="ids.confirm" class="font-semibold"
             >Type {{ confirmation }} to confirm<span aria-hidden="true" class="font-normal">
               (required)</span
             ></label
@@ -268,12 +278,14 @@ async function deleteAccount() {
             autocapitalize="characters"
             spellcheck="false"
             required
-            class="input min-h-11 w-full"
+            :class="inputClass"
             :readonly="deleting"
             :aria-invalid="confirmError ? 'true' : undefined"
             :aria-describedby="confirmError ? ids.confirmError : undefined"
           />
-          <p v-if="confirmError" :id="ids.confirmError" class="text-error">{{ confirmError }}</p>
+          <p v-if="confirmError" :id="ids.confirmError" class="text-destructive">
+            {{ confirmError }}
+          </p>
         </div>
 
         <div class="flex flex-wrap gap-2">
@@ -281,11 +293,13 @@ async function deleteAccount() {
             ref="button"
             v-unavailable="deleting"
             type="submit"
-            class="btn btn-error min-h-11"
+            :class="buttonVariants({ variant: 'destructive' })"
           >
             Delete my account
           </button>
-          <button type="button" class="btn btn-ghost min-h-11" @click="open = false">Cancel</button>
+          <button type="button" :class="buttonVariants({ variant: 'ghost' })" @click="open = false">
+            Cancel
+          </button>
         </div>
       </form>
     </DetailDialog>

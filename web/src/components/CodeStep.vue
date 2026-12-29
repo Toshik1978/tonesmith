@@ -7,6 +7,9 @@ import { ask, reasonOf } from '../composables/pageRequest'
 import { useGoneRefusal } from '../composables/useGoneRefusal'
 import { useSession } from '../composables/useSession'
 import { vUnavailable } from '../directives/unavailable'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
+import { inputClass } from './ui/field'
 
 // CodeStep is the second step of a sign-in to an account with an authenticator app: one field for a code of the app or a
 // recovery code. The browser holds the started sign-in in a cookie, so nothing of the first step is kept here or in the
@@ -139,13 +142,13 @@ function left(count: number): string {
 
 <template>
   <div v-if="codesLeft !== null" class="flex flex-col gap-4">
-    <p :id="ids.left" class="alert alert-info">
+    <p :id="ids.left" :class="alertVariants({ variant: 'info' })">
       You signed in with a recovery code, which cannot be used again. {{ left(codesLeft) }}
     </p>
     <button
       ref="button"
       type="button"
-      class="btn btn-primary min-h-11"
+      :class="buttonVariants()"
       :aria-describedby="ids.left"
       @click="proceed"
     >
@@ -155,13 +158,20 @@ function left(count: number): string {
 
   <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="submit">
     <p v-if="note" :id="ids.note">{{ note }}</p>
-    <p v-if="formError" role="alert" class="alert alert-error">{{ formError }}</p>
+    <p
+      v-if="formError"
+      role="alert"
+      data-form-error
+      :class="alertVariants({ variant: 'destructive' })"
+    >
+      {{ formError }}
+    </p>
 
     <div class="flex flex-col gap-1">
-      <label :for="ids.code" class="font-medium"
+      <label :for="ids.code" class="font-semibold"
         >Code<span aria-hidden="true" class="font-normal"> (required)</span></label
       >
-      <p :id="ids.hint" data-hint class="text-sm">
+      <p :id="ids.hint" data-hint class="text-sm text-muted-foreground">
         The code that your authenticator app shows, or one of your recovery codes.
       </p>
       <!-- No keyboard of digits only: a recovery code has letters. -->
@@ -175,7 +185,7 @@ function left(count: number): string {
         autocapitalize="none"
         spellcheck="false"
         required
-        class="input min-h-11 w-full"
+        :class="inputClass"
         :readonly="submitting"
         :aria-invalid="codeError ? 'true' : undefined"
         :aria-describedby="
@@ -183,11 +193,11 @@ function left(count: number): string {
         "
       />
       <!-- An alert, as the field has the focus already when the code is sent with Enter. -->
-      <p v-if="codeError" :id="ids.error" role="alert" class="text-error">{{ codeError }}</p>
+      <p v-if="codeError" :id="ids.error" role="alert" data-field-error class="text-destructive">
+        {{ codeError }}
+      </p>
     </div>
 
-    <button v-unavailable="submitting" type="submit" class="btn btn-primary min-h-11">
-      Continue
-    </button>
+    <button v-unavailable="submitting" type="submit" :class="buttonVariants()">Continue</button>
   </form>
 </template>

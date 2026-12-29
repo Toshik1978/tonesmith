@@ -7,7 +7,7 @@ defineOptions({ name: 'AdminInstanceSettings' })
 
 <template>
   <section aria-labelledby="instance-heading" class="flex flex-col gap-4">
-    <h3 id="instance-heading" tabindex="-1" class="text-lg font-semibold">Instance settings</h3>
+    <h3 id="instance-heading" tabindex="-1" class="title-section">Instance settings</h3>
     <p>Settings that apply to everyone on this instance.</p>
     <PasswordSignIn />
   </section>

@@ -10,6 +10,9 @@ import { createToasts, toastsKey } from '../../composables/useToasts'
 import { createAppRouter } from '../../router'
 import { meResponse, problem, stubApi, type Me } from '../../testing/apiStub'
 import { installDialogPolyfill } from '../../testing/dialogPolyfill'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
+import { daisyClassesIn } from '../../testing/recipeClasses'
 
 // The identities of identity providers that are linked to an account: one for each provider, listed, linked and
 // unlinked (001/FR-027).
@@ -342,5 +345,68 @@ describe('what the pages know of the other ways in', () => {
     const { wrapper } = await opened()
 
     expect(wrapper.text()).not.toContain('is linked.')
+  })
+})
+
+describe('the look of the linked identities', () => {
+  it('draws the titles, each identity and its action', async () => {
+    const { wrapper } = await opened()
+
+    expect(wrapper.get('h3').classes()).toEqual(['title-section'])
+    expect(wrapper.get('[data-identities] h4').classes()).toEqual(['title-sub'])
+    expect(wrapper.get('#link-heading').classes()).toEqual(['title-sub'])
+    expect(wrapper.get('[data-identities] li').classes()).toEqual(
+      'flex flex-col gap-2 rounded-lg border border-border p-4'.split(' '),
+    )
+    expect(wrapper.get('dl').classes()).not.toContain('items-baseline')
+    const terms = wrapper.findAll('dt')
+    expect(terms).not.toHaveLength(0)
+    for (const term of terms) {
+      expect(term.classes()).toEqual(['font-semibold'])
+    }
+    const facts = wrapper.findAll('dd')
+    expect(facts).not.toHaveLength(0)
+    for (const fact of facts) {
+      // A value has the size and the colour of text: only where it breaks is said.
+      expect(fact.classes().filter((name) => !name.startsWith('break-'))).toEqual([])
+    }
+    expect(unlinkButton(wrapper).classes()).toEqual(
+      buttonVariants({ variant: 'outline' }).split(' '),
+    )
+    expect(wrapper.get('[role="status"]').classes()).toEqual(['sr-only'])
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws what was linked as a success', async () => {
+    window.sessionStorage.setItem(
+      'tonesmith.linking',
+      JSON.stringify({ slug: 'acme-id', user: '0b0e5f0e-3d5c-4a55-9d0e-6f1d4c1b2a10' }),
+    )
+
+    const { wrapper } = await opened()
+
+    expect(wrapper.get('[role="status"]').classes()).toEqual(
+      alertVariants({ variant: 'success' }).split(' '),
+    )
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it.each([
+    ['a link that failed', '/settings/identities?error=identity_linked_elsewhere', {}],
+    [
+      'an unlinking that was refused',
+      '/settings/identities',
+      { [`DELETE /api/v1/me/identities/${acme.id}`]: () => problem(500, 'internal') },
+    ],
+  ])('draws %s as a failure', async (_, path, routes) => {
+    const { wrapper } = await opened({ path, routes })
+    if (path === '/settings/identities') {
+      await unlink(wrapper)
+    }
+
+    expect(wrapper.get('[role="alert"]:not(dialog)').classes()).toEqual(
+      alertVariants({ variant: 'destructive' }).split(' '),
+    )
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

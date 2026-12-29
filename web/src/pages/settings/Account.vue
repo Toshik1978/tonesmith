@@ -9,6 +9,9 @@ import AccountExport from '../../components/AccountExport.vue'
 import LoadFailure from '../../components/LoadFailure.vue'
 import LoadingMessage from '../../components/LoadingMessage.vue'
 import SignInAgain from '../../components/SignInAgain.vue'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
+import { inputClass } from '../../components/ui/field'
 import { focusAfterAction, focusRefused } from '../../composables/focusAfterAction'
 import { ask, reasonOf, type PageAnswer } from '../../composables/pageRequest'
 import { useGoneRefusal } from '../../composables/useGoneRefusal'
@@ -207,10 +210,10 @@ async function refusePassword(answer: PageAnswer<unknown>, id: string | undefine
 
 <template>
   <section aria-labelledby="account-heading" class="flex flex-col gap-8">
-    <h3 id="account-heading" ref="heading" tabindex="-1" class="text-lg font-semibold">Account</h3>
+    <h3 id="account-heading" ref="heading" tabindex="-1" class="title-section">Account</h3>
 
     <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
-      <dt class="font-medium">Email</dt>
+      <dt class="font-semibold">Email</dt>
       <dd class="break-all">{{ session.user.value?.email }}</dd>
     </dl>
 
@@ -222,10 +225,12 @@ async function refusePassword(answer: PageAnswer<unknown>, id: string | undefine
         novalidate
         @submit.prevent="saveName"
       >
-        <h4 id="name-heading" class="font-semibold">Your name</h4>
-        <p v-if="nameFormError" role="alert" class="alert alert-error">{{ nameFormError }}</p>
+        <h4 id="name-heading" class="title-sub">Your name</h4>
+        <p v-if="nameFormError" role="alert" :class="alertVariants({ variant: 'destructive' })">
+          {{ nameFormError }}
+        </p>
         <div class="flex flex-col gap-1">
-          <label :for="ids.name" class="font-medium"
+          <label :for="ids.name" class="font-semibold"
             >Display name<span aria-hidden="true" class="font-normal"> (required)</span></label
           >
           <input
@@ -236,19 +241,19 @@ async function refusePassword(answer: PageAnswer<unknown>, id: string | undefine
             type="text"
             autocomplete="name"
             required
-            class="input min-h-11 w-full"
+            :class="inputClass"
             :readonly="savingName"
             :aria-invalid="nameError ? 'true' : undefined"
             :aria-describedby="nameError ? ids.nameError : undefined"
           />
-          <p v-if="nameError" :id="ids.nameError" class="text-error">{{ nameError }}</p>
+          <p v-if="nameError" :id="ids.nameError" class="text-destructive">{{ nameError }}</p>
         </div>
         <div>
           <button
             ref="nameButton"
             v-unavailable="savingName"
             type="submit"
-            class="btn btn-primary min-h-11"
+            :class="buttonVariants()"
           >
             Save name
           </button>
@@ -267,7 +272,7 @@ async function refusePassword(answer: PageAnswer<unknown>, id: string | undefine
         @retry="optionsRetry.retry"
       />
       <div v-else-if="!passwordSignIn" class="flex flex-col gap-4">
-        <h4 class="font-semibold">Password</h4>
+        <h4 class="title-sub">Password</h4>
         <p>
           Password sign-in is turned off on this instance, so a password cannot be set or changed.
           {{ hasPassword ? 'Yours is kept for when it is turned on again.' : '' }}
@@ -281,11 +286,11 @@ async function refusePassword(answer: PageAnswer<unknown>, id: string | undefine
         novalidate
         @submit.prevent="changePassword"
       >
-        <h4 id="password-heading" class="font-semibold">
+        <h4 id="password-heading" class="title-sub">
           {{ hasPassword ? 'Change password' : 'Set a password' }}
         </h4>
         <SignInAgain v-if="needsSignIn" action="Setting a first password" next="set the password" />
-        <p v-if="passwordFormError" role="alert" class="alert alert-error">
+        <p v-if="passwordFormError" role="alert" :class="alertVariants({ variant: 'destructive' })">
           {{ passwordFormError }}
         </p>
         <!-- For a password manager, which saves the new password with the address. -->
@@ -299,7 +304,7 @@ async function refusePassword(answer: PageAnswer<unknown>, id: string | undefine
         />
 
         <div v-if="hasPassword" class="flex flex-col gap-1">
-          <label :for="ids.current" class="font-medium"
+          <label :for="ids.current" class="font-semibold"
             >Current password<span aria-hidden="true" class="font-normal"> (required)</span></label
           >
           <input
@@ -310,19 +315,23 @@ async function refusePassword(answer: PageAnswer<unknown>, id: string | undefine
             type="password"
             autocomplete="current-password"
             required
-            class="input min-h-11 w-full"
+            :class="inputClass"
             :readonly="changingPassword"
             :aria-invalid="currentError ? 'true' : undefined"
             :aria-describedby="currentError ? ids.currentError : undefined"
           />
-          <p v-if="currentError" :id="ids.currentError" class="text-error">{{ currentError }}</p>
+          <p v-if="currentError" :id="ids.currentError" class="text-destructive">
+            {{ currentError }}
+          </p>
         </div>
 
         <div class="flex flex-col gap-1">
-          <label :for="ids.next" class="font-medium"
+          <label :for="ids.next" class="font-semibold"
             >New password<span aria-hidden="true" class="font-normal"> (required)</span></label
           >
-          <p :id="ids.nextHint" data-hint class="text-sm">{{ passwordHint }}</p>
+          <p :id="ids.nextHint" data-hint class="text-sm text-muted-foreground">
+            {{ passwordHint }}
+          </p>
           <input
             :id="ids.next"
             ref="newInput"
@@ -331,12 +340,12 @@ async function refusePassword(answer: PageAnswer<unknown>, id: string | undefine
             type="password"
             autocomplete="new-password"
             required
-            class="input min-h-11 w-full"
+            :class="inputClass"
             :readonly="changingPassword"
             :aria-invalid="newError ? 'true' : undefined"
             :aria-describedby="newError ? `${ids.nextError} ${ids.nextHint}` : ids.nextHint"
           />
-          <p v-if="newError" :id="ids.nextError" class="text-error">{{ newError }}</p>
+          <p v-if="newError" :id="ids.nextError" class="text-destructive">{{ newError }}</p>
         </div>
 
         <div>
@@ -344,7 +353,7 @@ async function refusePassword(answer: PageAnswer<unknown>, id: string | undefine
             ref="passwordButton"
             v-unavailable="changingPassword"
             type="submit"
-            class="btn btn-primary min-h-11"
+            :class="buttonVariants()"
           >
             {{ hasPassword ? 'Change password' : 'Set password' }}
           </button>

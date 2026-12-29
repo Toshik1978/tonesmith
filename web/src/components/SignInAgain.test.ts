@@ -9,6 +9,9 @@ import { createAppRouter } from '../router'
 import { meResponse, problem, stubApi, type Me } from '../testing/apiStub'
 import { removeWebAuthn, stubWebAuthn } from '../testing/webauthn'
 import SignInAgain from './SignInAgain.vue'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
+import { daisyClassesIn } from '../testing/recipeClasses'
 
 type Responder = (request: Request) => Response | Promise<Response>
 
@@ -393,5 +396,23 @@ describe('signing in again when the ways in are not known', () => {
     )
 
     expect(message(wrapper)).toBe(unknown)
+  })
+})
+
+describe('the look of the answer to an old sign-in', () => {
+  it('draws an alert with one column of the message and the button', async () => {
+    const { wrapper } = await opened()
+
+    expect(wrapper.classes()).toEqual(alertVariants({ variant: 'destructive' }).split(' '))
+    // The alert centres its items in a row: what stands below each other has an element of its own.
+    expect(wrapper.element.children).toHaveLength(1)
+    const column = wrapper.element.firstElementChild!
+    expect(column.classList.value).toBe('flex flex-col items-start gap-2')
+    expect([...column.children]).toEqual([
+      wrapper.get('[role="alert"]').element,
+      button(wrapper).element,
+    ])
+    expect(button(wrapper).classes()).toEqual(buttonVariants({ variant: 'outline' }).split(' '))
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

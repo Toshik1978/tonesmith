@@ -17,5 +17,5 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <p role="status">{{ said ? text : '' }}</p>
+  <p role="status" class="text-muted-foreground">{{ said ? text : '' }}</p>
 </template>

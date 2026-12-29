@@ -8,6 +8,8 @@ import { useSessionEnded } from '../composables/useSessionEnded'
 import { alternatives } from '../composables/alternatives'
 import { useSignInAgain } from '../composables/useSignInAgain'
 import { vUnavailable } from '../directives/unavailable'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
 
 // SignInAgain is the answer to a change that the server refused because the last sign-in is too old
 // (reconfirmation_required). It leads the user through a sign-out to the sign-in page, which returns here, but only a
@@ -120,27 +122,30 @@ async function signOutToReturn() {
 </script>
 
 <template>
-  <div v-if="checked" class="alert alert-error flex flex-col items-start gap-2">
-    <!-- The alert holds the message only, so that it is announced without the button. -->
-    <div ref="message" role="alert" tabindex="-1">
-      <p v-if="canSignInAgain">
-        {{ action }} needs a recent sign-in. Sign in again with {{ ways }}, and then {{ next }}
-        within 5 minutes.
-      </p>
-      <p v-else>
-        {{ action }} needs a recent sign-in, but {{ reason }}. Stay signed in and {{ help }}.
-      </p>
-      <p v-if="failed">Signing out failed. Try again.</p>
+  <div v-if="checked" :class="alertVariants({ variant: 'destructive' })">
+    <!-- One column of its own: the alert lays its items in a row and centres them. -->
+    <div class="flex flex-col items-start gap-2">
+      <!-- The alert holds the message only, so that it is announced without the button. -->
+      <div ref="message" role="alert" tabindex="-1">
+        <p v-if="canSignInAgain">
+          {{ action }} needs a recent sign-in. Sign in again with {{ ways }}, and then {{ next }}
+          within 5 minutes.
+        </p>
+        <p v-else>
+          {{ action }} needs a recent sign-in, but {{ reason }}. Stay signed in and {{ help }}.
+        </p>
+        <p v-if="failed">Signing out failed. Try again.</p>
+      </div>
+      <button
+        v-if="canSignInAgain"
+        v-unavailable="leaving"
+        type="button"
+        :class="buttonVariants({ variant: 'outline' })"
+        data-action="sign-in-again"
+        @click="signInAgain"
+      >
+        Sign out and sign in again
+      </button>
     </div>
-    <button
-      v-if="canSignInAgain"
-      v-unavailable="leaving"
-      type="button"
-      class="btn min-h-11"
-      data-action="sign-in-again"
-      @click="signInAgain"
-    >
-      Sign out and sign in again
-    </button>
   </div>
 </template>

@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import { createToasts, toastsKey } from '../composables/useToasts'
+import { setTwice } from '../testing/recipeClasses'
 import ToastHost from './ToastHost.vue'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
 
 enableAutoUnmount(afterEach)
 beforeEach(() => vi.useFakeTimers())
@@ -106,15 +109,38 @@ describe('toast host', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('keeps the toasts in a wrapper of their own, so that the animation of its children is not played for each one', async () => {
+  it('has one stack that holds the toasts as its own children', async () => {
     const { wrapper, toasts } = host()
     toasts.info('One')
+    toasts.info('Two')
     await nextTick()
 
-    const stack = wrapper.get('.toast')
-    expect(stack.element.children).toHaveLength(1)
-    expect(stack.element.querySelector(':scope > [data-toast]')).toBeNull()
-    expect(stack.get('[data-toast]').element.parentElement?.parentElement).toBe(stack.element)
+    const stack = wrapper.get('[data-toasts]')
+    expect(stack.element.querySelectorAll(':scope > [data-toast]')).toHaveLength(2)
+    expect(stack.classes()).not.toContain('toast')
+    expect(setTwice(stack.attributes('class')!)).toEqual([])
+  })
+
+  it('draws each toast as the alert of its kind, with the ghost icon button to dismiss it', async () => {
+    const { wrapper, toasts } = host()
+    toasts.success('Saved')
+    toasts.info('Syncing')
+    toasts.error('Could not save')
+    await nextTick()
+
+    const shown = wrapper.findAll('[data-toast]')
+    const variants = ['success', 'info', 'destructive'] as const
+    expect(shown).toHaveLength(variants.length)
+    for (const [index, toast] of shown.entries()) {
+      expect(toast.classes()).toEqual(alertVariants({ variant: variants[index] }).split(' '))
+      const button = toast.get('button')
+      expect(button.classes()).toEqual(
+        expect.arrayContaining(buttonVariants({ variant: 'ghost', size: 'icon' }).split(' ')),
+      )
+      expect(button.classes()).not.toContain('btn')
+      expect(setTwice(toast.attributes('class')!)).toEqual([])
+      expect(setTwice(button.attributes('class')!)).toEqual([])
+    }
   })
 
   it('labels each toast with its kind in words, not only in colour', async () => {

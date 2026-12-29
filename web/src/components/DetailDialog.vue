@@ -2,6 +2,7 @@
 import { ref, useId } from 'vue'
 
 import { useModalDialog } from '../composables/useModalDialog'
+import { buttonVariants } from './ui/button'
 
 // DetailDialog is the large dialog that shows one thing and what can be done to it. It fills the screen on a phone and
 // is a large window from the sm breakpoint up. The owner decides when it is open (v-model:open): the dialog only asks to
@@ -20,20 +21,21 @@ const listeners = useModalDialog(open, dialog)
 <template>
   <dialog
     ref="dialog"
-    class="modal focus:outline-none"
+    class="fixed inset-0 m-0 size-full max-h-none max-w-none items-center justify-center overflow-clip bg-transparent p-0 text-foreground backdrop:bg-black/40 open:flex focus:outline-none"
     tabindex="-1"
     :aria-labelledby="titleId"
     v-on="listeners"
   >
     <div
       v-if="open"
-      class="modal-box flex h-dvh max-h-none w-full max-w-none flex-col overflow-hidden rounded-none p-0 sm:h-[90dvh] sm:w-11/12 sm:max-w-5xl sm:rounded-box"
+      data-dialog-box
+      class="flex h-dvh w-full flex-col overflow-hidden border-y border-border bg-background text-foreground sm:h-[90dvh] sm:w-11/12 sm:max-w-5xl sm:rounded-lg sm:border-x"
     >
-      <div class="flex items-center justify-between gap-2 border-b border-base-300 px-4 py-3">
-        <h2 :id="titleId" class="min-w-0 text-lg font-semibold break-words">{{ title }}</h2>
+      <div class="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <h2 :id="titleId" class="title-section min-w-0">{{ title }}</h2>
         <button
           type="button"
-          class="btn btn-ghost btn-square min-h-11 min-w-11"
+          :class="buttonVariants({ variant: 'ghost', size: 'icon' })"
           aria-label="Close"
           @click="open = false"
         >

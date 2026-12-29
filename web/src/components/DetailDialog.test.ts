@@ -3,8 +3,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
+import { setTwice } from '../testing/recipeClasses'
 import { createToasts, toastsKey } from '../composables/useToasts'
 import DetailDialog from './DetailDialog.vue'
+import { buttonVariants } from './ui/button'
 import ToastHost from './ToastHost.vue'
 
 enableAutoUnmount(afterEach)
@@ -265,14 +267,32 @@ describe('detail dialog', () => {
     it('fills the screen below the sm breakpoint and is large, with a scrolling body, above it', () => {
       const wrapper = dialog()
 
-      const box = wrapper.get('.modal-box')
+      const box = wrapper.get('[data-dialog-box]')
+      expect(box.classes()).toEqual(expect.arrayContaining(['h-dvh', 'w-full']))
       expect(box.classes()).toEqual(
-        expect.arrayContaining(['h-dvh', 'w-full', 'max-w-none', 'rounded-none']),
+        expect.arrayContaining(['sm:h-[90dvh]', 'sm:max-w-5xl', 'sm:rounded-lg', 'sm:border-x']),
       )
-      expect(box.classes()).toEqual(
-        expect.arrayContaining(['sm:h-[90dvh]', 'sm:max-w-5xl', 'sm:rounded-box']),
-      )
+      // While it fills the screen it has no corners and no border at its sides.
+      expect(box.classes().filter((name) => /^(rounded|border$|border-x)/.test(name))).toEqual([])
       expect(wrapper.get('[data-dialog-body]').classes()).toContain('overflow-y-auto')
+    })
+  })
+
+  describe('look', () => {
+    it('is that of the design system, without a class of DaisyUI or a shadow', () => {
+      const wrapper = dialog()
+
+      const element = wrapper.get('dialog')
+      expect(element.classes()).not.toContain('modal')
+      expect(wrapper.get('h2').classes()).toContain('title-section')
+      expect(wrapper.get('button[aria-label="Close"]').classes()).toEqual(
+        buttonVariants({ variant: 'ghost', size: 'icon' }).split(' '),
+      )
+      const box = wrapper.get('[data-dialog-box]')
+      expect(box.classes()).toContain('bg-background')
+      expect(box.classes().filter((name) => name.includes('shadow'))).toEqual([])
+      expect(setTwice(element.attributes('class')!)).toEqual([])
+      expect(setTwice(box.attributes('class')!)).toEqual([])
     })
   })
 

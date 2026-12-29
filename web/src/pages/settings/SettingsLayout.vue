@@ -27,15 +27,15 @@ const sections = computed(() => {
 
 <template>
   <section aria-labelledby="settings-heading" class="flex flex-col gap-4">
-    <h2 id="settings-heading" class="text-lg font-semibold">Settings</h2>
+    <h2 id="settings-heading" class="title-page">Settings</h2>
     <div class="flex flex-col gap-4 lg:flex-row lg:items-start">
       <nav aria-label="Settings sections" class="lg:w-56 lg:shrink-0">
-        <ul class="menu menu-horizontal w-full flex-wrap gap-1 p-0 lg:menu-vertical lg:flex-nowrap">
+        <ul class="flex w-full flex-wrap gap-1 lg:flex-col lg:flex-nowrap">
           <li v-for="section in sections" :key="String(section.name)">
             <RouterLink
               :to="{ name: section.name }"
-              exact-active-class="menu-active"
-              class="min-h-11 content-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              exact-active-class="bg-accent text-accent-foreground font-semibold underline decoration-2 underline-offset-4"
+              class="flex min-h-11 items-center rounded-md px-3 py-2 not-aria-[current=page]:hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {{ section.label }}
             </RouterLink>

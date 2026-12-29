@@ -1,6 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { daisyClassesIn } from '../../testing/recipeClasses'
+import { buttonVariants } from '../ui/button'
+import { inputClass } from '../ui/field'
 import ShownOnceLink from './ShownOnceLink.vue'
 
 const url = `https://app.example.com/link#${'T'.repeat(43)}`
@@ -74,5 +77,22 @@ describe('shown-once link panel', () => {
     await wrapper.get('button[data-action="dismiss"]').trigger('click')
 
     expect(wrapper.emitted('dismiss')).toHaveLength(1)
+  })
+
+  it('takes its look from the recipes', () => {
+    const wrapper = panel({ dismissible: true })
+
+    expect(wrapper.classes().join(' ')).toBe(
+      'flex flex-col gap-2 rounded-lg border border-border p-4',
+    )
+    expect(wrapper.get('label').classes()).toEqual(['font-semibold'])
+    expect(wrapper.get('input').classes().join(' ')).toBe(`${inputClass} font-mono`)
+    expect(wrapper.get('button[data-action="copy"]').classes().join(' ')).toBe(
+      buttonVariants({ variant: 'outline' }),
+    )
+    expect(wrapper.get('button[data-action="dismiss"]').classes().join(' ')).toBe(
+      buttonVariants({ variant: 'ghost' }),
+    )
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

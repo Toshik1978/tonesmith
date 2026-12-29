@@ -13,6 +13,8 @@ import { vUnavailable } from '../../directives/unavailable'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import RecentSignInHint from '../RecentSignInHint.vue'
 import SignInAgain from '../SignInAgain.vue'
+import { alertVariants } from '../ui/alert'
+import { buttonVariants } from '../ui/button'
 
 // PasswordRemoval removes the password of a user who has another way to sign in. The question names what goes with it.
 const { removable, available, authenticator, passwordSignIn, reload } = defineProps<{
@@ -88,10 +90,12 @@ async function remove() {
 
 <template>
   <section :aria-labelledby="headingId" class="flex flex-col gap-3">
-    <h4 :id="headingId" ref="heading" tabindex="-1" class="font-semibold">Password</h4>
+    <h4 :id="headingId" ref="heading" tabindex="-1" class="title-sub">Password</h4>
 
     <SignInAgain v-if="tooOld" action="Removing the password" next="remove it" />
-    <p v-if="failure" role="alert" class="alert alert-error">{{ failure }}</p>
+    <p v-if="failure" role="alert" :class="alertVariants({ variant: 'destructive' })">
+      {{ failure }}
+    </p>
 
     <p v-if="!hasPassword && passwordSignIn">
       Your account has no password. You can set one under Account.
@@ -133,7 +137,7 @@ async function remove() {
         <button
           v-unavailable="busy"
           type="button"
-          class="btn min-h-11"
+          :class="buttonVariants({ variant: 'outline' })"
           data-action="remove-password"
           @click="question"
         >

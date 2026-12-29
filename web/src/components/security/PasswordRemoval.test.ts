@@ -10,6 +10,9 @@ import { meResponse, problem, stubApi, type Me } from '../../testing/apiStub'
 import { installDialogPolyfill } from '../../testing/dialogPolyfill'
 import { removeWebAuthn, stubWebAuthn } from '../../testing/webauthn'
 import PasswordRemoval from './PasswordRemoval.vue'
+import { alertVariants } from '../ui/alert'
+import { buttonVariants } from '../ui/button'
+import { daisyClassesIn } from '../../testing/recipeClasses'
 
 // How a user with a passkey removes their password. A question comes before what cannot be undone (001/FR-056).
 
@@ -211,7 +214,7 @@ describe('removing the password', () => {
 
     expect(page.button().attributes('aria-disabled')).toBe('true')
     await page.press()
-    expect(page.wrapper.find('dialog .modal-box').exists()).toBe(false)
+    expect(page.wrapper.find('dialog [data-dialog-box]').exists()).toBe(false)
 
     page.wrapper.unmount()
     respond(problem(500, 'internal_error'))
@@ -270,4 +273,21 @@ describe('the password part while password sign-in is off or not known', () => {
       expect(page.wrapper.text()).not.toContain('under Account')
     },
   )
+})
+
+describe('the look of the password part', () => {
+  it('draws the title, the action and a refusal', async () => {
+    stubWebAuthn()
+    const page = await opened({ remove: () => problem(500, 'internal') })
+
+    expect(page.wrapper.get('h4').classes()).toEqual(['title-sub'])
+    expect(page.button().classes()).toEqual(buttonVariants({ variant: 'outline' }).split(' '))
+    await page.press()
+    await page.answer('confirm')
+
+    expect(page.wrapper.get('[role="alert"]:not(dialog)').classes()).toEqual(
+      alertVariants({ variant: 'destructive' }).split(' '),
+    )
+    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
+  })
 })

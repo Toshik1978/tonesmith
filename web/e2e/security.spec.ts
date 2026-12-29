@@ -317,7 +317,7 @@ test('an administrator removes the app of a user, whose sessions end', async () 
   await expect(question).toContainText('signed out everywhere')
   // axe does not know that one modal dialog covers another, and leaves the contrast of the upper one unmeasured over
   // the text below. That text is inert and behind the backdrop, so it is taken out of the picture while axe looks.
-  const behind = adminPage.locator('dialog[open]:not([role="alertdialog"]) .modal-box')
+  const behind = adminPage.locator('dialog[open]:not([role="alertdialog"]) [data-dialog-box]')
   await behind.evaluate((box: HTMLElement) => (box.style.visibility = 'hidden'))
   await expectQuestion(adminPage, 'Cancel')
   await behind.evaluate((box: HTMLElement) => (box.style.visibility = ''))

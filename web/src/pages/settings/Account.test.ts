@@ -4,10 +4,14 @@ import { createMemoryHistory } from 'vue-router'
 
 import { apiKey } from '../../api/client'
 import { passwordHint } from '../../api/passwordRules'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
+import { inputClass } from '../../components/ui/field'
 import { createSession, sessionKey } from '../../composables/useSession'
 import { createToasts, toastsKey } from '../../composables/useToasts'
 import { createAppRouter } from '../../router'
 import { meResponse, problem, problemWithFields, stubApi, type Me } from '../../testing/apiStub'
+import { daisyClassesIn } from '../../testing/recipeClasses'
 import Account from './Account.vue'
 
 type Responder = (request: Request) => Response | Promise<Response>
@@ -532,5 +536,74 @@ describe('Account section behind a login in front of the service', () => {
     expect(wrapper.text().toLowerCase()).not.toContain('password')
     expect(wrapper.find('form[aria-labelledby="name-heading"]').exists()).toBe(true)
     expect(fetch.mock.calls.some(([request]) => request.url.includes('/auth/'))).toBe(false)
+  })
+})
+
+describe('the look of the account page', () => {
+  it('draws the titles, the facts, the fields and the actions', async () => {
+    const { wrapper } = await opened()
+
+    expect(wrapper.get('h3').classes()).toEqual(['title-section'])
+    for (const heading of wrapper.findAll('h4')) {
+      expect(heading.classes()).toEqual(['title-sub'])
+    }
+    expect(wrapper.get('dt').classes()).toEqual(['font-semibold'])
+    expect(wrapper.get('[data-hint]').classes()).toEqual(['text-sm', 'text-muted-foreground'])
+    for (const field of wrapper.findAll('input:not([hidden])')) {
+      expect(field.classes()).toEqual(inputClass.split(' '))
+    }
+    for (const label of wrapper.findAll('label')) {
+      expect(label.classes()).toEqual(['font-semibold'])
+    }
+    for (const button of wrapper.findAll('button[type="submit"]')) {
+      expect(button.classes()).toEqual(buttonVariants().split(' '))
+    }
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws the refused fields and the refusals that are about no field', async () => {
+    const { wrapper } = await opened(
+      {},
+      {
+        'PATCH /api/v1/me': () => problem(500, 'internal'),
+        'PUT /api/v1/me/password': () =>
+          problemWithFields([
+            { field: 'current_password', message: 'is required' },
+            { field: 'new_password', message: 'is required' },
+          ]),
+      },
+    )
+
+    await rename(wrapper, 'Ada Lovelace')
+    await changePassword(wrapper, '', '')
+
+    expect(wrapper.get('[role="alert"]').classes()).toEqual(
+      alertVariants({ variant: 'destructive' }).split(' '),
+    )
+    for (const name of ['current_password', 'new_password']) {
+      const id = input(wrapper, name).attributes('aria-describedby')!.split(' ')[0]
+      expect(wrapper.get(`[id="${id}"]`).classes()).toEqual(['text-destructive'])
+    }
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws the refused name and the refusal of the password form', async () => {
+    const { wrapper } = await opened(
+      {},
+      {
+        'PATCH /api/v1/me': () =>
+          problemWithFields([{ field: 'display_name', message: 'is too long' }]),
+        'PUT /api/v1/me/password': () => problem(500, 'internal'),
+      },
+    )
+
+    await rename(wrapper, 'Ada Lovelace')
+    await changePassword(wrapper, oldPassword, newPassword)
+
+    const id = input(wrapper, 'display_name').attributes('aria-describedby')
+    expect(wrapper.get(`[id="${id}"]`).classes()).toEqual(['text-destructive'])
+    expect(wrapper.get('[role="alert"]').classes()).toEqual(
+      alertVariants({ variant: 'destructive' }).split(' '),
+    )
   })
 })

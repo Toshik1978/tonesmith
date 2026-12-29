@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { createSession, sessionKey } from '../composables/useSession'
 import { meResponse, stubApi } from '../testing/apiStub'
 import ProviderLinks from './ProviderLinks.vue'
+import { daisyClassesIn, setTwice } from '../testing/recipeClasses'
+import { buttonVariants } from './ui/button'
 
 const providers = [
   { slug: 'acme-id', display_name: 'Acme ID' },
@@ -82,5 +84,23 @@ describe('provider links', () => {
     })
 
     expect(wrapper.find('ul').exists()).toBe(false)
+  })
+})
+
+describe('the look of the provider links', () => {
+  it('draws each as an outline button over the whole width, which a long name wraps in', () => {
+    const wrapper = mount(ProviderLinks, {
+      props: { providers, intent: 'signin', action: 'Sign in with' },
+    })
+
+    for (const link of wrapper.findAll('a')) {
+      expect(link.classes()).toEqual([
+        ...buttonVariants({ variant: 'outline' }).split(' '),
+        'w-full',
+        'wrap-anywhere',
+      ])
+      expect(setTwice(link.attributes('class')!)).toEqual([])
+    }
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

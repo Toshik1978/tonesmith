@@ -10,6 +10,9 @@ import CodeStep from '../components/CodeStep.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
 import ProviderLinks from '../components/ProviderLinks.vue'
+import { alertVariants } from '../components/ui/alert'
+import { buttonVariants } from '../components/ui/button'
+import { inputClass } from '../components/ui/field'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { ask, reasonOf } from '../composables/pageRequest'
 import { alternatives } from '../composables/alternatives'
@@ -229,9 +232,11 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
 
 <template>
   <section aria-labelledby="sign-in-heading" class="mx-auto flex max-w-md flex-col gap-4">
-    <h2 id="sign-in-heading" ref="heading" tabindex="-1" class="text-lg font-semibold">Sign in</h2>
+    <h2 id="sign-in-heading" ref="heading" tabindex="-1" class="title-page">Sign in</h2>
 
-    <p v-if="formError" role="alert" class="alert alert-error">{{ formError }}</p>
+    <p v-if="formError" role="alert" :class="alertVariants({ variant: 'destructive' })">
+      {{ formError }}
+    </p>
     <LoadFailure
       v-if="accountNotLoaded"
       message="You are signed in, but your account could not be loaded."
@@ -249,7 +254,7 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
     />
     <form v-else-if="asksPassword" class="flex flex-col gap-4" novalidate @submit.prevent="submit">
       <div class="flex flex-col gap-1">
-        <label :for="ids.email" class="font-medium"
+        <label :for="ids.email" class="font-semibold"
           >Email<span aria-hidden="true" class="font-normal"> (required)</span></label
         >
         <input
@@ -260,15 +265,15 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
           type="email"
           autocomplete="username"
           required
-          class="input min-h-11 w-full"
+          :class="inputClass"
           :readonly="submitting"
           :aria-invalid="emailError ? 'true' : undefined"
           :aria-describedby="emailError ? ids.emailError : undefined"
         />
-        <p v-if="emailError" :id="ids.emailError" class="text-error">{{ emailError }}</p>
+        <p v-if="emailError" :id="ids.emailError" class="text-destructive">{{ emailError }}</p>
       </div>
       <div class="flex flex-col gap-1">
-        <label :for="ids.password" class="font-medium"
+        <label :for="ids.password" class="font-semibold"
           >Password<span aria-hidden="true" class="font-normal"> (required)</span></label
         >
         <input
@@ -279,19 +284,16 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
           type="password"
           autocomplete="current-password"
           required
-          class="input min-h-11 w-full"
+          :class="inputClass"
           :readonly="submitting"
           :aria-invalid="passwordError ? 'true' : undefined"
           :aria-describedby="passwordError ? ids.passwordError : undefined"
         />
-        <p v-if="passwordError" :id="ids.passwordError" class="text-error">{{ passwordError }}</p>
+        <p v-if="passwordError" :id="ids.passwordError" class="text-destructive">
+          {{ passwordError }}
+        </p>
       </div>
-      <button
-        ref="button"
-        v-unavailable="submitting"
-        type="submit"
-        class="btn btn-primary min-h-11"
-      >
+      <button ref="button" v-unavailable="submitting" type="submit" :class="buttonVariants()">
         Sign in
       </button>
     </form>
@@ -312,12 +314,12 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
             ref="passkeyButton"
             v-unavailable="submitting"
             type="button"
-            class="btn min-h-11"
+            :class="buttonVariants({ variant: 'outline' })"
             @click="passkeySignIn"
           >
             Sign in with a passkey
           </button>
-          <p role="status" :class="waiting ? 'text-sm' : 'sr-only'">
+          <p role="status" :class="waiting ? 'text-sm text-muted-foreground' : 'sr-only'">
             {{ waiting ? 'Waiting for your device…' : '' }}
           </p>
         </template>

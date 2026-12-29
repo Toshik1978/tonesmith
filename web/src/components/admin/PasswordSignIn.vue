@@ -17,6 +17,9 @@ import ConfirmDialog from '../ConfirmDialog.vue'
 import LoadFailure from '../LoadFailure.vue'
 import LoadingMessage from '../LoadingMessage.vue'
 import SignInAgain from '../SignInAgain.vue'
+import { alertVariants } from '../ui/alert'
+import { buttonVariants } from '../ui/button'
+import { linkClass } from '../ui/link'
 
 // PasswordSignIn is the administrators' switch for password sign-in. The server says whether it is on, why it would
 // refuse to turn it off for this administrator, and how many users could not sign in while it is off; the question
@@ -141,7 +144,7 @@ async function set(value: boolean) {
 
 <template>
   <section :aria-labelledby="headingId" class="flex flex-col gap-3">
-    <h4 :id="headingId" ref="heading" tabindex="-1" class="font-semibold">Password sign-in</h4>
+    <h4 :id="headingId" ref="heading" tabindex="-1" class="title-sub">Password sign-in</h4>
 
     <LoadFailure
       v-if="loadError"
@@ -152,7 +155,9 @@ async function set(value: boolean) {
     />
     <LoadingMessage v-else-if="!status" text="Loading how password sign-in is set…" />
     <SignInAgain v-if="tooOld" action="Changing password sign-in" next="change it again" />
-    <p v-if="failure" role="alert" class="alert alert-error">{{ failure }}</p>
+    <p v-if="failure" role="alert" :class="alertVariants({ variant: 'destructive' })">
+      {{ failure }}
+    </p>
 
     <template v-if="status">
       <p data-state>
@@ -171,9 +176,7 @@ async function set(value: boolean) {
         </p>
         <div v-if="status.refusal === 'no_enabled_provider'" data-refusal>
           <p>It cannot be turned off while no identity provider is enabled. Add or enable one.</p>
-          <RouterLink
-            :to="{ name: 'admin-providers' }"
-            class="link inline-flex min-h-11 items-center"
+          <RouterLink :to="{ name: 'admin-providers' }" :class="linkClass"
             >Go to Identity providers</RouterLink
           >
         </div>
@@ -183,12 +186,10 @@ async function set(value: boolean) {
             or add a passkey first.
           </p>
           <div class="flex flex-wrap gap-x-4">
-            <RouterLink :to="{ name: 'identities' }" class="link inline-flex min-h-11 items-center"
+            <RouterLink :to="{ name: 'identities' }" :class="linkClass"
               >Go to Linked identities</RouterLink
             >
-            <RouterLink :to="{ name: 'security' }" class="link inline-flex min-h-11 items-center"
-              >Go to Security</RouterLink
-            >
+            <RouterLink :to="{ name: 'security' }" :class="linkClass">Go to Security</RouterLink>
           </div>
         </div>
         <div v-else>
@@ -196,7 +197,7 @@ async function set(value: boolean) {
             ref="button"
             v-unavailable="busy"
             type="button"
-            class="btn min-h-11"
+            :class="buttonVariants({ variant: 'outline' })"
             @click="question"
           >
             Turn off password sign-in
@@ -211,12 +212,7 @@ async function set(value: boolean) {
           <code class="wrap-anywhere">tonesmith admin enable-password-sign-in</code>.
         </p>
         <div>
-          <button
-            v-unavailable="busy"
-            type="button"
-            class="btn btn-primary min-h-11"
-            @click="set(true)"
-          >
+          <button v-unavailable="busy" type="button" :class="buttonVariants()" @click="set(true)">
             Turn on password sign-in
           </button>
         </div>

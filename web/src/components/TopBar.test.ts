@@ -8,8 +8,11 @@ import { createToasts, toastsKey } from '../composables/useToasts'
 import { meResponse, problem, stubApi, versionResponse } from '../testing/apiStub'
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { memoryStorage } from '../testing/memoryStorage'
+import { daisyClassesIn, setTwice } from '../testing/recipeClasses'
 import { shellRouter } from '../testing/shellRouter'
 import TopBar from './TopBar.vue'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
 
 enableAutoUnmount(afterEach)
 
@@ -191,6 +194,41 @@ describe('account menu', () => {
     await signOutButton(wrapper)!.trigger('click')
     await flushPromises()
   }
+
+  it('has the look of the design system, without a class of DaisyUI or a shadow', async () => {
+    const { wrapper } = await signedIn({ signOut: () => problem(500, 'internal_error') })
+    await signOut(wrapper)
+
+    const button = (variant: 'ghost' | 'outline') => buttonVariants({ variant }).split(' ')
+    const settings = wrapper.findAll('[data-menu] a').find((link) => link.text() === 'Settings')!
+    expect(menuButton(wrapper).classes()).toEqual(expect.arrayContaining(button('ghost')))
+    expect(menuButton(wrapper).classes()).toEqual(expect.arrayContaining(['max-w-full', 'min-w-0']))
+    expect(settings.classes()).toEqual(button('outline'))
+    expect(signOutButton(wrapper)!.classes()).toEqual(button('outline'))
+    expect(wrapper.get('[role="alert"]').classes()).toEqual(
+      alertVariants({ variant: 'destructive' }).split(' '),
+    )
+    expect(wrapper.get('header').classes()).toEqual(['border-b', 'border-border', 'bg-background'])
+    expect(wrapper.get('h1').classes()).toEqual(
+      expect.arrayContaining(['text-lg', 'font-extrabold', 'tracking-[-0.02em]']),
+    )
+    expect(wrapper.get('h1 a').classes()).toContain('focus-visible:outline-ring')
+    expect(wrapper.get('[data-menu]').classes()).toEqual(
+      expect.arrayContaining(['rounded-lg', 'border', 'border-border', 'bg-background']),
+    )
+    const [name, email, version] = wrapper.findAll('[data-menu] p:not([role])')
+    expect(name!.classes()).toContain('font-semibold')
+    for (const secondary of [email!, version!]) {
+      expect(secondary.classes()).toEqual(
+        expect.arrayContaining(['text-sm', 'text-muted-foreground']),
+      )
+    }
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+    for (const element of wrapper.element.querySelectorAll('[class]')) {
+      expect(setTwice(element.getAttribute('class')!)).toEqual([])
+      expect(element.getAttribute('class')).not.toContain('shadow')
+    }
+  })
 
   it('has a button named after the user', async () => {
     const { wrapper } = await topBar({ signedIn: true })

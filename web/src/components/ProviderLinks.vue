@@ -3,6 +3,7 @@ import { computed } from 'vue'
 
 import { useSession } from '../composables/useSession'
 import type { PublicProvider } from '../composables/useSignInProviders'
+import { buttonVariants } from './ui/button'
 
 // ProviderLinks lists the identity providers as links that start a sign-in at the server: to sign in, to link an
 // identity to the signed-in user's account, or to join with an invite (startOidc in api/openapi.yaml).
@@ -49,7 +50,7 @@ const links = computed(() =>
     <li v-for="link in links" :key="link.slug">
       <a
         :href="link.href"
-        class="btn h-auto min-h-11 w-full py-2 break-words whitespace-normal"
+        :class="[buttonVariants({ variant: 'outline' }), 'w-full wrap-anywhere']"
         @click="emit('follow', link.slug, $event)"
         >{{ link.label }}</a
       >

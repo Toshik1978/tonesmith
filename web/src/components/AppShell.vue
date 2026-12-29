@@ -5,7 +5,7 @@ import TopBar from './TopBar.vue'
 </script>
 
 <template>
-  <div class="min-h-screen bg-base-100 text-base-content">
+  <div class="min-h-screen bg-background text-foreground">
     <TopBar />
     <main class="mx-auto max-w-[96rem] p-4">
       <slot />

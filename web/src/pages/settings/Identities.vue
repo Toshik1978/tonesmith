@@ -11,6 +11,8 @@ import LoadingMessage from '../../components/LoadingMessage.vue'
 import ProviderLinks from '../../components/ProviderLinks.vue'
 import RecentSignInHint from '../../components/RecentSignInHint.vue'
 import SignInAgain from '../../components/SignInAgain.vue'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
 import { alternatives } from '../../composables/alternatives'
 import { focusAfterAction } from '../../composables/focusAfterAction'
 import { ask, reasonOf } from '../../composables/pageRequest'
@@ -196,16 +198,22 @@ async function unlink() {
 
 <template>
   <section aria-labelledby="identities-heading" class="flex flex-col gap-4">
-    <h3 id="identities-heading" ref="heading" tabindex="-1" class="text-lg font-semibold">
+    <h3 id="identities-heading" ref="heading" tabindex="-1" class="title-section">
       Linked identities
     </h3>
     <p>Sign in with an account that you have at an identity provider, one for each provider.</p>
 
     <!-- Always in the page, so that what appears in it is announced. -->
-    <p role="status" :class="linked ? 'alert alert-success' : 'sr-only'">{{ linked }}</p>
-    <p v-if="failedLink" role="alert" class="alert alert-error">{{ failedLink }}</p>
+    <p role="status" :class="linked ? alertVariants({ variant: 'success' }) : 'sr-only'">
+      {{ linked }}
+    </p>
+    <p v-if="failedLink" role="alert" :class="alertVariants({ variant: 'destructive' })">
+      {{ failedLink }}
+    </p>
     <SignInAgain v-if="tooOld" :action="tooOld.action" :next="tooOld.next" />
-    <p v-if="failure" role="alert" class="alert alert-error">{{ failure }}</p>
+    <p v-if="failure" role="alert" :class="alertVariants({ variant: 'destructive' })">
+      {{ failure }}
+    </p>
 
     <LoadFailure v-if="loadError" :message="loadError" :busy="retrying" @retry="retry" />
     <LoadingMessage v-else-if="!identities" text="Loading your linked identities…" />
@@ -221,19 +229,19 @@ async function unlink() {
           <li
             v-for="identity in identities"
             :key="identity.id"
-            class="flex flex-col gap-2 rounded-box border border-base-300 p-4"
+            class="flex flex-col gap-2 rounded-lg border border-border p-4"
           >
-            <h4 class="font-semibold break-words">{{ identity.provider_name }}</h4>
+            <h4 class="title-sub">{{ identity.provider_name }}</h4>
             <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
               <template v-if="identity.email_hint">
-                <dt class="font-medium">Email</dt>
+                <dt class="font-semibold">Email</dt>
                 <dd class="break-all">{{ identity.email_hint }}</dd>
               </template>
-              <dt class="font-medium">Linked</dt>
+              <dt class="font-semibold">Linked</dt>
               <dd>
                 <time :datetime="identity.linked_at">{{ formatted(identity.linked_at) }}</time>
               </dd>
-              <dt class="font-medium">Last used</dt>
+              <dt class="font-semibold">Last used</dt>
               <dd>
                 <time v-if="identity.last_used_at" :datetime="identity.last_used_at">{{
                   formatted(identity.last_used_at)
@@ -245,7 +253,7 @@ async function unlink() {
               <button
                 v-unavailable="busy"
                 type="button"
-                class="btn min-h-11"
+                :class="buttonVariants({ variant: 'outline' })"
                 :aria-label="`Unlink ${identity.provider_name}`"
                 @click="question(identity)"
               >
@@ -257,7 +265,7 @@ async function unlink() {
       </div>
 
       <section aria-labelledby="link-heading" class="flex flex-col gap-3">
-        <h4 id="link-heading" ref="linkHeading" tabindex="-1" class="font-semibold">
+        <h4 id="link-heading" ref="linkHeading" tabindex="-1" class="title-sub">
           Link an identity
         </h4>
         <LoadingMessage v-if="optionsStatus === 'loading'" text="Loading the identity providers…" />

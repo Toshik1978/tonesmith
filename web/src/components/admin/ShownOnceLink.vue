@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref, useId, watch } from 'vue'
+import { buttonVariants } from '../ui/button'
+import { inputClass } from '../ui/field'
 
 // ShownOnceLink shows a one-time link the server has just issued: the link in a read-only field, a button to copy it,
 // when it expires, and the promise that it is shown only once. The link holds a token the server never shows again, so
@@ -42,28 +44,35 @@ async function copy() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-2 rounded-box border border-base-300 p-4">
+  <div class="flex flex-col gap-2 rounded-lg border border-border p-4">
     <p>
       <slot />
       valid until <time :datetime="expiresAt">{{ dateTime.format(new Date(expiresAt)) }}</time>. The
       link is shown only once: copy it now and pass it on.
     </p>
-    <label :for="fieldId" class="font-medium">{{ label }}</label>
+    <label :for="fieldId" class="font-semibold">{{ label }}</label>
     <input
       :id="fieldId"
       :name="`${kind}_url`"
       type="text"
       readonly
       :value="url"
-      class="input min-h-11 w-full font-mono"
+      :class="[inputClass, 'font-mono']"
       @focus="($event.target as HTMLInputElement).select()"
     />
     <div class="flex flex-wrap gap-2">
-      <button type="button" class="btn min-h-11" data-action="copy" @click="copy">Copy link</button>
+      <button
+        type="button"
+        :class="buttonVariants({ variant: 'outline' })"
+        data-action="copy"
+        @click="copy"
+      >
+        Copy link
+      </button>
       <button
         v-if="dismissible"
         type="button"
-        class="btn btn-ghost min-h-11"
+        :class="buttonVariants({ variant: 'ghost' })"
         data-action="dismiss"
         @click="emit('dismiss')"
       >

@@ -3,6 +3,8 @@ import { computed, useId } from 'vue'
 
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { useToasts, type Toast, type ToastKind } from '../composables/useToasts'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
 
 // ToastHost shows the messages pushed through useToasts. It is mounted once, in App.vue. Both live regions are always
 // in the page, because a screen reader announces only what is added to a region it already knows. They have no role
@@ -69,10 +71,10 @@ function dismiss(id: number, event: Event) {
 }
 
 const labels: Record<ToastKind, string> = { success: 'Success', info: 'Info', error: 'Error' }
-const styles: Record<ToastKind, string> = {
-  success: 'alert-success',
-  info: 'alert-info',
-  error: 'alert-error',
+const styles: Record<ToastKind, 'success' | 'info' | 'destructive'> = {
+  success: 'success',
+  info: 'info',
+  error: 'destructive',
 }
 </script>
 
@@ -86,34 +88,35 @@ const styles: Record<ToastKind, string> = {
           {{ labels[toast.kind] }}: {{ toast.message }}
         </p>
       </div>
-      <div class="toast toast-end toast-bottom z-50" @focusin="enter">
-        <!-- DaisyUI plays an animation on every direct child of .toast as it is inserted. The wrapper is the only child,
-           so that the animation runs once with the page, as it always did, and a new toast simply appears. -->
-        <div class="flex flex-col gap-2">
-          <div
-            v-for="toast in visible"
-            :key="toast.id"
-            data-toast
-            class="alert"
-            :class="styles[toast.kind]"
-            @pointerenter="toasts.hold(toast.id, 'pointer')"
-            @pointerleave="toasts.release(toast.id, 'pointer')"
-            @focusin="toasts.hold(toast.id, 'focus')"
-            @focusout="toasts.release(toast.id, 'focus')"
+      <!-- The stack in the bottom right corner. Without toasts it has no size, so it takes no click from the page. -->
+      <div
+        data-toasts
+        class="fixed right-4 bottom-4 z-50 flex w-max max-w-[min(24rem,calc(100%-2rem))] flex-col gap-2"
+        @focusin="enter"
+      >
+        <div
+          v-for="toast in visible"
+          :key="toast.id"
+          data-toast
+          :class="alertVariants({ variant: styles[toast.kind] })"
+          @pointerenter="toasts.hold(toast.id, 'pointer')"
+          @pointerleave="toasts.release(toast.id, 'pointer')"
+          @focusin="toasts.hold(toast.id, 'focus')"
+          @focusout="toasts.release(toast.id, 'focus')"
+        >
+          <p :id="messageId(toast)" class="min-w-0 flex-1">
+            <strong>{{ labels[toast.kind] }}:</strong> {{ toast.message }}
+          </p>
+          <!-- The negative margin keeps a toast of one line from growing as tall as its padding and the button. -->
+          <button
+            type="button"
+            :class="[buttonVariants({ variant: 'ghost', size: 'icon' }), '-my-2 -me-2']"
+            aria-label="Dismiss notification"
+            :aria-describedby="messageId(toast)"
+            @click="dismiss(toast.id, $event)"
           >
-            <p :id="messageId(toast)">
-              <strong>{{ labels[toast.kind] }}:</strong> {{ toast.message }}
-            </p>
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm btn-square text-current hover:border-current hover:bg-transparent"
-              aria-label="Dismiss notification"
-              :aria-describedby="messageId(toast)"
-              @click="dismiss(toast.id, $event)"
-            >
-              <span aria-hidden="true">&times;</span>
-            </button>
-          </div>
+            <span aria-hidden="true">&times;</span>
+          </button>
         </div>
       </div>
     </section>

@@ -8,6 +8,10 @@ import { createSession, sessionKey } from '../composables/useSession'
 import { createAppRouter } from '../router'
 import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiStub'
 import LinkComplete from './LinkComplete.vue'
+import { alertVariants } from '../components/ui/alert'
+import { buttonVariants } from '../components/ui/button'
+import { inputClass } from '../components/ui/field'
+import { daisyClassesIn, setTwice } from '../testing/recipeClasses'
 
 const token = 'A'.repeat(43)
 const password = 'correct horse battery'
@@ -950,5 +954,138 @@ describe('a link page that cannot tell what the instance offers', () => {
 
     expect(window.sessionStorage.getItem('tonesmith.joining')).toBe('1')
     expect(page.wrapper.find('.divider').exists()).toBe(false)
+  })
+})
+
+describe('the look of the page of a one-time link', () => {
+  const alert = (variant: 'destructive' | 'warning') => alertVariants({ variant }).split(' ')
+
+  // theLinks expects every link that stands alone to look like a link in text, 44 px high, with the focus of a button.
+  function theLinks(page: Opened, count: number) {
+    const links = page.wrapper.findAll('a:not([href^="/auth/"])')
+    expect(links).toHaveLength(count)
+    for (const link of links) {
+      expect(link.classes()).toEqual([
+        'inline-flex',
+        'min-h-11',
+        'items-center',
+        'text-primary',
+        'underline',
+        'underline-offset-4',
+        ...buttonVariants()
+          .split(' ')
+          .filter((name) => name.startsWith('focus-visible:')),
+      ])
+      expect(setTwice(link.attributes('class')!)).toEqual([])
+    }
+  }
+
+  it('draws the title, the fields, the hint and the main action', async () => {
+    const page = await opened({ inspect: linkOf('invite'), offers: offering(true) })
+
+    expect(page.wrapper.get('h2').classes()).toEqual(['title-page'])
+    for (const input of page.wrapper.findAll('input')) {
+      expect(input.classes()).toEqual(inputClass.split(' '))
+    }
+    for (const label of page.wrapper.findAll('label')) {
+      expect(label.classes()).toEqual(['font-semibold'])
+    }
+    expect(page.wrapper.get('[data-hint]').classes()).toEqual(['text-sm', 'text-muted-foreground'])
+    expect(page.wrapper.get('button').classes()).toEqual(buttonVariants().split(' '))
+    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
+  })
+
+  it('draws the messages of refused fields in destructive', async () => {
+    const page = await opened({
+      complete: () =>
+        problemWithFields([
+          { field: 'display_name', message: 'is required' },
+          { field: 'password', message: 'is required' },
+        ]),
+    })
+
+    await fillAndSubmit(page.wrapper)
+
+    for (const name of ['display_name', 'password']) {
+      const id = page.wrapper.get(`input[name="${name}"]`).attributes('aria-describedby')!
+      expect(page.wrapper.get(`[id="${id.split(' ')[0]}"]`).classes()).toEqual(['text-destructive'])
+    }
+    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
+  })
+
+  it('draws a failure of the form as a destructive alert', async () => {
+    const page = await opened({ complete: () => problem(500, 'internal_error') })
+
+    await fillAndSubmit(page.wrapper)
+
+    expect(page.wrapper.get('[role="alert"]').classes()).toEqual(alert('destructive'))
+    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
+  })
+
+  it.each([
+    ['a link that is gone', { inspect: () => problem(410, 'link_gone') }, 'destructive'],
+    ['a browser that is signed in', { signedIn: true }, 'warning'],
+    [
+      'a reset while password sign-in is off',
+      { inspect: linkOf('reset'), offers: offering(false) },
+      'warning',
+    ],
+  ] as const)('draws %s as an alert with a link', async (_, given, variant) => {
+    const page = await opened(given)
+
+    expect(page.wrapper.get('[role="alert"]').classes()).toEqual(alert(variant))
+    theLinks(page, 1)
+    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
+  })
+
+  it.each([
+    ['sign_in_expired', 401],
+    ['password_sign_in_off', 403],
+  ])('draws a step of the code that ended with %s as a warning', async (code, status) => {
+    const page = await opened({
+      inspect: linkOf('reset'),
+      complete: () => Response.json({ next: 'code' }),
+      code: () => problem(status, code),
+    })
+    await page.wrapper.get('input[name="password"]').setValue(password)
+    await page.wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await page.wrapper.get('input[name="code"]').setValue('123456')
+    await page.wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(page.wrapper.get('[role="alert"]').classes()).toEqual(alert('warning'))
+    theLinks(page, 1)
+    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
+  })
+
+  it('draws what a reset has left as boxes, with the links and the main action', async () => {
+    const page = await opened({
+      inspect: linkOf('reset'),
+      identities: () =>
+        Response.json([
+          {
+            id: '0192f3a0-1c1e-7000-8000-00000000000b',
+            provider_name: 'Acme ID',
+            email_hint: 'a***@example.com',
+            linked_at: '2026-12-01T08:00:00Z',
+          },
+        ]),
+    })
+    await page.wrapper.get('input[name="password"]').setValue(password)
+    await page.wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const box = page.wrapper.get('li')
+    expect(box.classes()).toEqual(['rounded-lg', 'border', 'border-border', 'p-4'])
+    const [name, ...facts] = box.findAll('p')
+    expect(name!.classes()).toEqual(['font-semibold', 'break-words'])
+    expect(facts).toHaveLength(2)
+    for (const fact of facts) {
+      expect(fact.classes()).toEqual(expect.arrayContaining(['text-sm', 'text-muted-foreground']))
+    }
+    theLinks(page, 2)
+    expect(page.wrapper.get('button').classes()).toEqual(buttonVariants().split(' '))
+    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
   })
 })

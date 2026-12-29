@@ -12,6 +12,8 @@ import { useRetryLoad } from '../../composables/useRetryLoad'
 import { useSession } from '../../composables/useSession'
 import { useSessionEnded } from '../../composables/useSessionEnded'
 import { vUnavailable } from '../../directives/unavailable'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
 
 defineOptions({ name: 'AdminSecurityEvents' })
 
@@ -218,11 +220,15 @@ async function loadMore() {
     () => tableBox.value,
   )
 }
+
+// The classes of the column heads and the cells of the table.
+const headClass = 'px-3 py-2 align-middle font-semibold whitespace-nowrap text-muted-foreground'
+const cellClass = 'px-3 py-2 align-middle'
 </script>
 
 <template>
   <section aria-labelledby="security-events-heading" class="flex flex-col gap-4">
-    <h3 id="security-events-heading" ref="heading" tabindex="-1" class="text-lg font-semibold">
+    <h3 id="security-events-heading" ref="heading" tabindex="-1" class="title-section">
       Security events
     </h3>
 
@@ -234,7 +240,9 @@ async function loadMore() {
       :busy="retrying"
       @retry="retry"
     />
-    <p v-if="moreError" role="alert" class="alert alert-error">{{ moreError }}</p>
+    <p v-if="moreError" role="alert" :class="alertVariants({ variant: 'destructive' })">
+      {{ moreError }}
+    </p>
 
     <template v-if="loaded">
       <EmptyState
@@ -250,32 +258,32 @@ async function loadMore() {
         <section
           ref="tableBox"
           aria-label="Security events table"
-          class="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          class="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           tabindex="0"
         >
-          <table class="table">
+          <table class="w-full text-left text-sm">
             <thead>
-              <tr>
-                <th scope="col">Time</th>
-                <th scope="col">Event</th>
-                <th scope="col">Actor</th>
-                <th scope="col">Target</th>
-                <th scope="col">Detail</th>
-                <th scope="col">Address</th>
+              <tr class="border-b border-border">
+                <th scope="col" :class="headClass">Time</th>
+                <th scope="col" :class="headClass">Event</th>
+                <th scope="col" :class="headClass">Actor</th>
+                <th scope="col" :class="headClass">Target</th>
+                <th scope="col" :class="headClass">Detail</th>
+                <th scope="col" :class="headClass">Address</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="event in events" :key="event.id">
-                <td>
+              <tr v-for="event in events" :key="event.id" class="border-b border-border">
+                <td :class="cellClass">
                   <time :datetime="event.occurred_at">{{
                     dateTime.format(new Date(event.occurred_at))
                   }}</time>
                 </td>
-                <td>{{ kindLabel(event.kind) }}</td>
-                <td>{{ actorLabel(event) }}</td>
-                <td>{{ targetLabel(event) }}</td>
-                <td>{{ detailLabel(event) }}</td>
-                <td>{{ event.ip || 'None' }}</td>
+                <td :class="cellClass">{{ kindLabel(event.kind) }}</td>
+                <td :class="cellClass">{{ actorLabel(event) }}</td>
+                <td :class="cellClass">{{ targetLabel(event) }}</td>
+                <td :class="cellClass">{{ detailLabel(event) }}</td>
+                <td :class="cellClass">{{ event.ip || 'None' }}</td>
               </tr>
             </tbody>
           </table>
@@ -286,7 +294,7 @@ async function loadMore() {
             ref="moreButton"
             v-unavailable="loadingMore"
             type="button"
-            class="btn min-h-11"
+            :class="buttonVariants({ variant: 'outline' })"
             data-action="load-more"
             @click="loadMore"
           >

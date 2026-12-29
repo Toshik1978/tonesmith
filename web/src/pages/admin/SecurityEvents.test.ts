@@ -12,6 +12,9 @@ import { createSession, sessionKey } from '../../composables/useSession'
 import { createToasts, toastsKey } from '../../composables/useToasts'
 import { createAppRouter } from '../../router'
 import { meResponse, problem, stubApi } from '../../testing/apiStub'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
+import { classesOf, each, expectNewLook } from '../../testing/newLook'
 
 type SecurityEvent = components['schemas']['SecurityEvent']
 
@@ -561,5 +564,38 @@ describe('Security events page', () => {
     })
 
     expect(wrapper.get('[role="alert"]').text()).toContain('could not be loaded')
+  })
+})
+
+describe('Security events page, its look', () => {
+  it('takes it from the recipes, and draws the table with utilities', async () => {
+    const { wrapper } = await opened({
+      respond: (request) =>
+        new URL(request.url).searchParams.get('cursor')
+          ? problem(500, 'internal_error')
+          : Response.json({ events: [newest, middle], next_cursor: 'cursor-1' }),
+    })
+    await wrapper.get('button[data-action="load-more"]').trigger('click')
+    await flushPromises()
+
+    expect(classesOf(wrapper.get('h3'))).toBe('title-section')
+    expect(classesOf(wrapper.get('[role="alert"]'))).toBe(alertVariants({ variant: 'destructive' }))
+    expect(classesOf(wrapper.get('button[data-action="load-more"]'))).toBe(
+      buttonVariants({ variant: 'outline' }),
+    )
+    expect(classesOf(wrapper.get('section[tabindex="0"]'))).toContain('focus-visible:outline-ring')
+    expect(classesOf(wrapper.get('table'))).toBe('w-full text-left text-sm')
+    for (const classes of each(wrapper, 'tr')) {
+      expect(classes).toBe('border-b border-border')
+    }
+    for (const classes of each(wrapper, 'th')) {
+      expect(classes).toBe(
+        'px-3 py-2 align-middle font-semibold whitespace-nowrap text-muted-foreground',
+      )
+    }
+    for (const classes of each(wrapper, 'td')) {
+      expect(classes).toBe('px-3 py-2 align-middle')
+    }
+    expectNewLook(wrapper)
   })
 })

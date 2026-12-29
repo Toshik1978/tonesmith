@@ -2,7 +2,9 @@ import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
+import { setTwice } from '../testing/recipeClasses'
 import ConfirmDialog from './ConfirmDialog.vue'
+import { buttonVariants } from './ui/button'
 
 enableAutoUnmount(afterEach)
 
@@ -19,6 +21,8 @@ function question(open = true) {
     slots: { default: '<p>Its achievements are deleted with it.</p>' },
   })
 }
+
+const recipe = (options: Parameters<typeof buttonVariants>[0]) => buttonVariants(options).split(' ')
 
 describe('confirm dialog', () => {
   it('renders nothing until it is opened', () => {
@@ -53,7 +57,7 @@ describe('confirm dialog', () => {
     const showModal = HTMLDialogElement.prototype.showModal
     HTMLDialogElement.prototype.showModal = function focusingTheBox(this: HTMLDialogElement) {
       showModal.call(this)
-      const box = this.querySelector<HTMLElement>('.modal-box')!
+      const box = this.querySelector<HTMLElement>('[data-dialog-box]')!
       box.tabIndex = -1
       box.focus()
     }
@@ -113,11 +117,27 @@ describe('confirm dialog', () => {
 
   it('marks the action as a loss, unless it asks for consent to something that loses nothing', async () => {
     const wrapper = question()
+    const confirm = wrapper.get('[data-action="confirm"]')
 
-    expect(wrapper.get('[data-action="confirm"]').classes()).toContain('btn-error')
+    expect(confirm.classes()).toEqual(recipe({ variant: 'destructive' }))
     await wrapper.setProps({ consent: true })
-    expect(wrapper.get('[data-action="confirm"]').classes()).not.toContain('btn-error')
-    expect(wrapper.get('[data-action="confirm"]').classes()).toContain('btn-primary')
+    expect(confirm.classes()).toEqual(recipe({ variant: 'default' }))
+  })
+
+  it('has the look of the design system, without a class of DaisyUI or a shadow', () => {
+    const wrapper = question()
+
+    const element = wrapper.get('dialog')
+    expect(element.classes()).not.toContain('modal')
+    expect(wrapper.get('h2').classes()).toEqual(['title-section'])
+    expect(wrapper.get('[data-action="cancel"]').classes()).toEqual(recipe({ variant: 'outline' }))
+    const box = wrapper.get('[data-dialog-box]')
+    expect(box.classes()).toEqual(
+      expect.arrayContaining(['rounded-lg', 'border', 'border-border', 'bg-background']),
+    )
+    expect(box.classes().filter((name) => name.includes('shadow'))).toEqual([])
+    expect(setTwice(element.attributes('class')!)).toEqual([])
+    expect(setTwice(box.attributes('class')!)).toEqual([])
   })
 
   it('has buttons that do not submit a form it stands in', () => {

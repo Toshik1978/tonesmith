@@ -11,6 +11,10 @@ import { meResponse, problem, problemWithFields, stubApi, type Me } from '../../
 import { installDialogPolyfill } from '../../testing/dialogPolyfill'
 import { refusing, removeWebAuthn, stubWebAuthn, waiting } from '../../testing/webauthn'
 import PasskeysSection from './PasskeysSection.vue'
+import { alertVariants } from '../ui/alert'
+import { buttonVariants } from '../ui/button'
+import { inputClass } from '../ui/field'
+import { daisyClassesIn } from '../../testing/recipeClasses'
 
 // How a user adds, renames and removes passkeys. A question comes before what cannot be undone (001/FR-056).
 
@@ -486,5 +490,80 @@ describe('the passkeys of an account', () => {
     await answer('confirm')
 
     expect(wrapper.text()).toContain('Removing a passkey needs a recent sign-in.')
+  })
+})
+
+describe('the look of the passkeys', () => {
+  const drawn = (variant: 'default' | 'outline' | 'ghost') => buttonVariants({ variant }).split(' ')
+  const box = ['flex', 'flex-col', 'gap-2', 'rounded-lg', 'border', 'border-border', 'p-4']
+
+  it('draws each passkey, its facts and the form that adds one', async () => {
+    stubWebAuthn()
+    const { wrapper, button } = await opened({ passkeys: [laptop, phone] })
+
+    expect(wrapper.get('h4').classes()).toEqual(['title-sub'])
+    const rows = wrapper.findAll('li')
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      expect(row.classes()).toEqual(box)
+      expect(row.get('[data-name]').classes()).toEqual(['font-semibold', 'break-words'])
+      expect(row.get('time').element.parentElement!.classList.value).toBe(
+        'text-sm text-muted-foreground',
+      )
+    }
+    expect(button('Rename')!.classes()).toEqual(drawn('outline'))
+    expect(button('Remove')!.classes()).toEqual(drawn('outline'))
+    expect(button('Add a passkey')!.classes()).toEqual(drawn('default'))
+    expect(wrapper.get('label').classes()).toEqual(['font-semibold'])
+    expect(wrapper.get('input').classes()).toEqual(inputClass.split(' '))
+    expect(wrapper.get('[role="status"]').classes()).toEqual(['text-sm', 'text-muted-foreground'])
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws the form that renames one, and its refused name', async () => {
+    stubWebAuthn()
+    const { wrapper, press, button } = await opened({
+      passkeys: [laptop],
+      routes: {
+        [`PATCH /api/v1/me/passkeys/${laptop.id}`]: () =>
+          problemWithFields([{ field: 'name', message: 'Too long.' }]),
+      },
+    })
+
+    await press('Rename')
+    await wrapper.get('li form').trigger('submit')
+    await flushPromises()
+
+    const field = wrapper.get('li input')
+    expect(field.classes()).toEqual(inputClass.split(' '))
+    expect(wrapper.get('li label').classes()).toEqual(['font-semibold'])
+    expect(wrapper.get(`[id="${field.attributes('aria-describedby')}"]`).classes()).toEqual([
+      'text-destructive',
+    ])
+    expect(button('Save name')!.classes()).toEqual(drawn('default'))
+    expect(button('Cancel')!.classes()).toEqual(drawn('ghost'))
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws a refusal that is about no field, and a refused new passkey', async () => {
+    stubWebAuthn()
+    let field = false
+    const { wrapper, add, alert } = await opened({
+      routes: {
+        'POST /api/v1/me/passkeys': () =>
+          field
+            ? problemWithFields([{ field: 'name', message: 'Too long.' }])
+            : problem(409, 'passkey_exists', 'This passkey is in use already.'),
+      },
+    })
+
+    await add('Phone')
+
+    expect(alert().classes()).toEqual(alertVariants({ variant: 'destructive' }).split(' '))
+    field = true
+    await add('Phone')
+    const id = wrapper.get('input[name="passkey_name"]').attributes('aria-describedby')
+    expect(wrapper.get(`[id="${id}"]`).classes()).toEqual(['text-destructive'])
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

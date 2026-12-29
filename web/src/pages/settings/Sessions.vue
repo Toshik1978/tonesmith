@@ -6,6 +6,8 @@ import { useApi } from '../../api/client'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import LoadFailure from '../../components/LoadFailure.vue'
 import LoadingMessage from '../../components/LoadingMessage.vue'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
 import { focusAfterAction } from '../../composables/focusAfterAction'
 import { ask, reasonOf } from '../../composables/pageRequest'
 import { useGoneRefusal } from '../../composables/useGoneRefusal'
@@ -167,9 +169,7 @@ async function endAll() {
 
 <template>
   <section aria-labelledby="sessions-heading" class="flex flex-col gap-4">
-    <h3 id="sessions-heading" ref="heading" tabindex="-1" class="text-lg font-semibold">
-      Sessions
-    </h3>
+    <h3 id="sessions-heading" ref="heading" tabindex="-1" class="title-section">Sessions</h3>
     <p>Where you are signed in. Signing out everywhere ends all of these, this one included.</p>
 
     <LoadFailure v-if="loadError" :message="loadError" :busy="retrying" @retry="retry" />
@@ -185,19 +185,21 @@ async function endAll() {
       <li
         v-for="item in sessions"
         :key="item.id"
-        class="flex flex-col gap-2 rounded-box border border-base-300 p-4"
+        class="flex flex-col gap-2 rounded-lg border border-border p-4"
       >
         <p v-if="item.current" class="font-semibold">This session</p>
         <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
-          <dt class="font-medium">Device</dt>
-          <dd class="break-words">{{ item.device || 'Unknown device' }}</dd>
-          <dt class="font-medium">Address</dt>
+          <dt class="font-semibold">Device</dt>
+          <dd class="break-words">
+            {{ item.device || 'Unknown device' }}
+          </dd>
+          <dt class="font-semibold">Address</dt>
           <dd class="break-all">{{ item.ip ?? 'Unknown' }}</dd>
-          <dt class="font-medium">Signed in</dt>
+          <dt class="font-semibold">Signed in</dt>
           <dd>
             <time :datetime="item.created_at">{{ formatted(item.created_at) }}</time>
           </dd>
-          <dt class="font-medium">Last used</dt>
+          <dt class="font-semibold">Last used</dt>
           <dd>
             <time :datetime="item.last_used_at">{{ formatted(item.last_used_at) }}</time>
           </dd>
@@ -207,13 +209,13 @@ async function endAll() {
 
     <!-- Signing out everywhere does not depend on the list, and it is what a user needs after a suspected theft, which
          is also when the server may be failing: it is offered whether or not the list could be loaded. -->
-    <p v-if="error" role="alert" class="alert alert-error">{{ error }}</p>
+    <p v-if="error" role="alert" :class="alertVariants({ variant: 'destructive' })">{{ error }}</p>
     <div>
       <button
         ref="button"
         v-unavailable="busy"
         type="button"
-        class="btn min-h-11"
+        :class="buttonVariants({ variant: 'outline' })"
         data-action="sign-out-everywhere"
         @click="question"
       >

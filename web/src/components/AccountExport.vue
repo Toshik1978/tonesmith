@@ -8,6 +8,8 @@ import { ask, reasonOf } from '../composables/pageRequest'
 import { useGoneRefusal } from '../composables/useGoneRefusal'
 import { useSessionEnded } from '../composables/useSessionEnded'
 import { vUnavailable } from '../directives/unavailable'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
 
 // AccountExport offers the signed-in user the archive of what ToneSmith stores about them. The page fetches it and
 // hands it to the browser, so that a refusal is told here in words.
@@ -46,18 +48,18 @@ async function download() {
 
 <template>
   <section aria-labelledby="export-heading" class="flex flex-col gap-4">
-    <h4 id="export-heading" ref="heading" tabindex="-1" class="font-semibold">Export your data</h4>
+    <h4 id="export-heading" ref="heading" tabindex="-1" class="title-sub">Export your data</h4>
     <p>
       Download an archive of what ToneSmith stores about you: your account, your passkeys, your
       linked identities, your active sessions, your settings and your security events.
     </p>
-    <p v-if="error" role="alert" class="alert alert-error">{{ error }}</p>
+    <p v-if="error" role="alert" :class="alertVariants({ variant: 'destructive' })">{{ error }}</p>
     <div class="flex flex-wrap items-center gap-2">
       <button
         ref="button"
         v-unavailable="downloading"
         type="button"
-        class="btn min-h-11"
+        :class="buttonVariants({ variant: 'outline' })"
         @click="download"
       >
         Download my data

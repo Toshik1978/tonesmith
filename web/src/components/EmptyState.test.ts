@@ -14,15 +14,16 @@ describe('empty state', () => {
   })
 
   it.each([
-    [undefined, 'h2'],
-    [3, 'h3'],
-    [4, 'h4'],
-  ] as const)('has the heading level %s asks for', (level, tag) => {
+    [undefined, 'h2', 'title-page'],
+    [3, 'h3', 'title-section'],
+    [4, 'h4', 'title-sub'],
+  ] as const)('has the heading level %s asks for, and its title style', (level, tag, style) => {
     const wrapper = mount(EmptyState, {
       props: { title: 'Nothing yet', description: 'Soon.', level },
     })
 
     expect(wrapper.get(tag).text()).toBe('Nothing yet')
+    expect(wrapper.get(tag).classes()).toEqual([style])
   })
 
   it('leaves out the icon and the action when it is given none', () => {

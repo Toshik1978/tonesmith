@@ -19,10 +19,10 @@ export async function useTheme(page: Page, theme: Theme) {
     for (let frame = 0; frame < 2; frame++) {
       await new Promise((resolve) => requestAnimationFrame(resolve))
     }
-    // Colours fade to those of the theme, and a toast that has just appeared fades in. axe measures contrast on the
-    // colours as they are, so every fade is brought to its end first, which shows the same as waiting for it. An
-    // animation without an end, such as a spinner, goes on. It looks again each time, because an element that inherits
-    // its colour starts a fade of its own when the one above it has changed.
+    // Colours fade to those of the theme. axe measures contrast on the colours as they are, so every fade is brought to
+    // its end first, which shows the same as waiting for it. An animation without an end, such as a spinner, goes on. It
+    // looks again each time, because an element that inherits its colour starts a fade of its own when the one above it
+    // has changed.
     const fades = () =>
       document
         .getAnimations()

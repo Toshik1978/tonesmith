@@ -12,6 +12,9 @@ import { createAppRouter } from '../../router'
 import { meResponse, problem, stubApi, type Me } from '../../testing/apiStub'
 import { installDialogPolyfill } from '../../testing/dialogPolyfill'
 import { removeWebAuthn, stubWebAuthn } from '../../testing/webauthn'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
+import { daisyClassesIn } from '../../testing/recipeClasses'
 
 type SessionInfo = components['schemas']['Session']
 
@@ -86,7 +89,7 @@ type Wrapper = Opened['wrapper']
 
 const signOutButton = (wrapper: Wrapper) => wrapper.get('[data-action="sign-out-everywhere"]')
 const question = (wrapper: Wrapper) => wrapper.get('dialog[role="alertdialog"]')
-const asked = (wrapper: Wrapper) => question(wrapper).find('.modal-box').exists()
+const asked = (wrapper: Wrapper) => question(wrapper).find('[data-dialog-box]').exists()
 const rows = (wrapper: Wrapper) => wrapper.findAll('[data-sessions-list] > li')
 
 async function ask(wrapper: Wrapper) {
@@ -409,5 +412,40 @@ describe('signing out everywhere with an authenticator app', () => {
     expect(question(wrapper).text()).toContain(
       'sign in again on each device, with a code of your authenticator app or a recovery code.',
     )
+  })
+})
+
+describe('the look of the sessions', () => {
+  it('draws the title, each session, the action and a refusal', async () => {
+    const { wrapper } = await opened({
+      'DELETE /api/v1/me/sessions': () => problem(500, 'internal'),
+    })
+
+    expect(wrapper.get('h3').classes()).toEqual(['title-section'])
+    expect(rows(wrapper)).toHaveLength(2)
+    for (const row of rows(wrapper)) {
+      expect(row.classes()).toEqual(
+        'flex flex-col gap-2 rounded-lg border border-border p-4'.split(' '),
+      )
+      expect(row.get('dl').classes()).not.toContain('items-baseline')
+      for (const term of row.findAll('dt')) {
+        expect(term.classes()).toEqual(['font-semibold'])
+      }
+      for (const fact of row.findAll('dd')) {
+        // A value has the size and the colour of text: only where it breaks is said.
+        expect(fact.classes().filter((name) => !name.startsWith('break-'))).toEqual([])
+      }
+    }
+    expect(rows(wrapper)[0]!.findAll('dd')).not.toHaveLength(0)
+    expect(rows(wrapper)[0]!.get('p').classes()).toEqual(['font-semibold'])
+    expect(signOutButton(wrapper).classes()).toEqual(
+      buttonVariants({ variant: 'outline' }).split(' '),
+    )
+    await ask(wrapper)
+    await answer(wrapper, 'confirm')
+    expect(wrapper.get('p[role="alert"]').classes()).toEqual(
+      alertVariants({ variant: 'destructive' }).split(' '),
+    )
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

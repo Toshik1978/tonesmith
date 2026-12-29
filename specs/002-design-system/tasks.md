@@ -74,18 +74,18 @@ the expected reason, then write the code (constitution, principle I).
 **Independent Test**: `task test:e2e` passes with its assertions about behaviour unchanged; every page looks new in
 both themes.
 
-- [ ] T007 [US1] Dialogs in `web/src/components/ConfirmDialog.vue` and `web/src/components/DetailDialog.vue`
+- [x] T007 [US1] Dialogs in `web/src/components/ConfirmDialog.vue` and `web/src/components/DetailDialog.vue`
   - `useModalDialog` stays as it is. The hook `data-dialog-box` replaces `.modal-box` in the unit tests and in `web/e2e/components.spec.ts`, `security.spec.ts` and `shell.spec.ts`. A dialog fits 360 px and scrolls inside.
-- [ ] T008 [P] [US1] Toasts in `web/src/components/ToastHost.vue`
+- [x] T008 [P] [US1] Toasts in `web/src/components/ToastHost.vue`
   - `useToasts`, the live regions and the focus stay. The toasts look like alerts.
-- [ ] T009 [P] [US1] Shared states in `web/src/components/EmptyState.vue`, `LoadFailure.vue`, `LoadingMessage.vue`, `AccessNotice.vue`, `AccountDeleted.vue` and `web/src/pages/NotFound.vue`
-- [ ] T010 [US1] Top bar and menu in `web/src/components/TopBar.vue`, `ThemePicker.vue` and `AppShell.vue`
+- [x] T009 [P] [US1] Shared states in `web/src/components/EmptyState.vue`, `LoadFailure.vue`, `LoadingMessage.vue`, `AccessNotice.vue`, `AccountDeleted.vue` and `web/src/pages/NotFound.vue`
+- [x] T010 [US1] Top bar and menu in `web/src/components/TopBar.vue`, `ThemePicker.vue` and `AppShell.vue`
   - `useMenu` stays. The menu keeps everything FR-005 lists, also without Sign out. A long name is cut and does not widen the page.
-- [ ] T011 [US1] Signed-out pages in `web/src/pages/SignIn.vue`, `web/src/pages/LinkComplete.vue`, `web/src/components/ProviderLinks.vue` and `web/src/components/CodeStep.vue`
-- [ ] T012 [US1] Settings frame and account in `web/src/pages/settings/SettingsLayout.vue`, `web/src/pages/settings/Account.vue`, `web/src/components/AccountExport.vue` and `web/src/components/AccountDeletion.vue`
+- [x] T011 [US1] Signed-out pages in `web/src/pages/SignIn.vue`, `web/src/pages/LinkComplete.vue`, `web/src/components/ProviderLinks.vue` and `web/src/components/CodeStep.vue`
+- [x] T012 [US1] Settings frame and account in `web/src/pages/settings/SettingsLayout.vue`, `web/src/pages/settings/Account.vue`, `web/src/components/AccountExport.vue` and `web/src/components/AccountDeletion.vue`
   - The navigation of the settings marks the current page by more than colour.
-- [ ] T013 [US1] Security, identities and sessions in `web/src/pages/settings/Security.vue`, `Identities.vue`, `Sessions.vue`, `web/src/components/security/*.vue`, `web/src/components/SignInAgain.vue` and `web/src/components/RecentSignInHint.vue`
-- [ ] T014 [US1] Administration in `web/src/pages/admin/*.vue` and `web/src/components/admin/*.vue`
+- [x] T013 [US1] Security, identities and sessions in `web/src/pages/settings/Security.vue`, `Identities.vue`, `Sessions.vue`, `web/src/components/security/*.vue`, `web/src/components/SignInAgain.vue` and `web/src/components/RecentSignInHint.vue`
+- [x] T014 [US1] Administration in `web/src/pages/admin/*.vue` and `web/src/components/admin/*.vue`
   - Lists, the table of the security events, dialogs of a user and of a provider, links shown once.
 
 **Checkpoint**: No page or component but the harness has a class of DaisyUI; the end-to-end tests pass.

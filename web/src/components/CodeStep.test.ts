@@ -6,6 +6,10 @@ import { createSession, sessionKey } from '../composables/useSession'
 import { createToasts, toastsKey } from '../composables/useToasts'
 import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiStub'
 import CodeStep from './CodeStep.vue'
+import { daisyClassesIn } from '../testing/recipeClasses'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
+import { inputClass } from './ui/field'
 
 enableAutoUnmount(afterEach)
 
@@ -143,7 +147,7 @@ describe('code step', () => {
     await send(wrapper, '000000')
 
     const alert = wrapper.get('[role="alert"]')
-    expect(alert.classes()).toContain('text-error')
+    expect(alert.attributes('data-field-error')).toBeDefined()
     expect(input(wrapper).nextElementSibling).toBe(alert.element)
   })
 
@@ -152,7 +156,7 @@ describe('code step', () => {
 
     await send(wrapper, '000000')
 
-    expect(wrapper.get('[role="alert"]').classes()).toContain('alert-error')
+    expect(wrapper.get('[role="alert"]').attributes('data-form-error')).toBeDefined()
     expect(input(wrapper).getAttribute('aria-invalid')).toBeNull()
   })
 
@@ -256,5 +260,50 @@ describe('code step while password sign-in is off', () => {
     await send(wrapper, '123456')
 
     expect(wrapper.emitted('expired')).toEqual([['Password sign-in is turned off.', true]])
+  })
+})
+
+describe('the look of the code step', () => {
+  const classes = (wrapper: Wrapper, selector: string) => wrapper.get(selector).classes()
+
+  it('draws the field, its label and hint and the main action', async () => {
+    const { wrapper } = await opened()
+
+    expect(classes(wrapper, 'input')).toEqual(inputClass.split(' '))
+    expect(classes(wrapper, 'label')).toEqual(['font-semibold'])
+    expect(classes(wrapper, 'label span')).toEqual(['font-normal'])
+    expect(classes(wrapper, '[data-hint]')).toEqual(['text-sm', 'text-muted-foreground'])
+    expect(classes(wrapper, 'button')).toEqual(buttonVariants().split(' '))
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws a refused code in destructive', async () => {
+    const { wrapper } = await opened(() => problem(401, 'invalid_code', 'The code is not right.'))
+
+    await send(wrapper, '000000')
+
+    expect(classes(wrapper, '[data-field-error]')).toEqual(['text-destructive'])
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws a failure of the form as a destructive alert', async () => {
+    const { wrapper } = await opened(() => problem(500, 'internal_error'))
+
+    await send(wrapper, '000000')
+
+    expect(classes(wrapper, '[data-form-error]')).toEqual(
+      alertVariants({ variant: 'destructive' }).split(' '),
+    )
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws the note about a recovery code as an info alert, with the main action', async () => {
+    const { wrapper } = await opened(accepted(true, 7))
+
+    await send(wrapper, 'ABCD-EFGH')
+
+    expect(classes(wrapper, 'p')).toEqual(alertVariants({ variant: 'info' }).split(' '))
+    expect(classes(wrapper, 'button')).toEqual(buttonVariants().split(' '))
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

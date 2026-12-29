@@ -14,6 +14,9 @@ import { vUnavailable } from '../../directives/unavailable'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import RecentSignInHint from '../RecentSignInHint.vue'
 import SignInAgain from '../SignInAgain.vue'
+import { alertVariants } from '../ui/alert'
+import { buttonVariants } from '../ui/button'
+import { inputClass } from '../ui/field'
 import RecoveryCodes from './RecoveryCodes.vue'
 
 // AuthenticatorSection sets up the authenticator app that protects the user's password, makes new recovery codes and
@@ -244,10 +247,12 @@ async function codesSaved() {
 
 <template>
   <section :aria-labelledby="ids.heading" class="flex flex-col gap-3">
-    <h4 :id="ids.heading" ref="heading" tabindex="-1" class="font-semibold">Authenticator app</h4>
+    <h4 :id="ids.heading" ref="heading" tabindex="-1" class="title-sub">Authenticator app</h4>
 
     <SignInAgain v-if="tooOld" :action="tooOld.action" :next="tooOld.next" />
-    <p v-if="failure" role="alert" class="alert alert-error">{{ failure }}</p>
+    <p v-if="failure" role="alert" :class="alertVariants({ variant: 'destructive' })">
+      {{ failure }}
+    </p>
 
     <RecoveryCodes
       v-if="codes.length > 0"
@@ -285,7 +290,7 @@ async function codesSaved() {
         }}</span>
       </p>
       <div class="flex flex-col gap-1">
-        <label :for="ids.code" class="font-medium"
+        <label :for="ids.code" class="font-semibold"
           >Code<span aria-hidden="true" class="font-normal"> (required)</span></label
         >
         <input
@@ -297,18 +302,21 @@ async function codesSaved() {
           inputmode="numeric"
           autocomplete="one-time-code"
           required
-          class="input min-h-11 w-full"
+          :class="inputClass"
           :readonly="busy"
           :aria-invalid="codeError ? 'true' : undefined"
           :aria-describedby="codeError ? ids.codeError : undefined"
         />
-        <p v-if="codeError" :id="ids.codeError" class="text-error">{{ codeError }}</p>
+        <p v-if="codeError" :id="ids.codeError" class="text-destructive">{{ codeError }}</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button v-unavailable="busy" type="submit" class="btn btn-primary min-h-11">
-          Turn it on
-        </button>
-        <button v-unavailable="busy" type="button" class="btn btn-ghost min-h-11" @click="cancel">
+        <button v-unavailable="busy" type="submit" :class="buttonVariants()">Turn it on</button>
+        <button
+          v-unavailable="busy"
+          type="button"
+          :class="buttonVariants({ variant: 'ghost' })"
+          @click="cancel"
+        >
           Cancel
         </button>
       </div>
@@ -339,10 +347,20 @@ async function codesSaved() {
       </p>
       <RecentSignInHint action="Changing this" />
       <div class="flex flex-wrap gap-2">
-        <button v-unavailable="busy" type="button" class="btn min-h-11" @click="asking = 'renew'">
+        <button
+          v-unavailable="busy"
+          type="button"
+          :class="buttonVariants({ variant: 'outline' })"
+          @click="asking = 'renew'"
+        >
           Make new recovery codes
         </button>
-        <button v-unavailable="busy" type="button" class="btn min-h-11" @click="asking = 'remove'">
+        <button
+          v-unavailable="busy"
+          type="button"
+          :class="buttonVariants({ variant: 'outline' })"
+          @click="asking = 'remove'"
+        >
           Remove the authenticator app
         </button>
       </div>
@@ -367,7 +385,7 @@ async function codesSaved() {
       </p>
       <RecentSignInHint action="Setting it up" />
       <div>
-        <button v-unavailable="busy" type="button" class="btn btn-primary min-h-11" @click="start">
+        <button v-unavailable="busy" type="button" :class="buttonVariants()" @click="start">
           Set up an authenticator app
         </button>
       </div>

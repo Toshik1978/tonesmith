@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 
 import LoadFailure from './LoadFailure.vue'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
 
 enableAutoUnmount(afterEach)
 
@@ -15,6 +17,17 @@ describe('load failure', () => {
     expect(button.text()).toBe('Try again')
     await button.trigger('click')
     expect(wrapper.emitted('retry')).toHaveLength(1)
+  })
+
+  it('is a destructive alert box with an ordinary button', () => {
+    const wrapper = mount(LoadFailure, { props: { message: 'The users could not be loaded.' } })
+
+    expect(wrapper.get('[data-load-failure]').classes()).toEqual(
+      alertVariants({ variant: 'destructive' }).split(' '),
+    )
+    expect(wrapper.get('[data-action="retry"]').classes()).toEqual(
+      buttonVariants({ variant: 'outline' }).split(' '),
+    )
   })
 
   it('offers no other try when one cannot help', () => {

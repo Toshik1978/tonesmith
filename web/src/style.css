@@ -109,6 +109,23 @@
   overflow-wrap: anywhere;
 }
 
+/* The page behind a dialog, which is modal, does not scroll. The place of its scrollbar is always kept, so that nothing
+   moves sideways when the scrollbar goes. The dialog cannot dim that place: the page's own background does, and the body
+   keeps its colour under the dimming of the dialog. */
+:root {
+  scrollbar-gutter: stable;
+}
+
+:root:has(dialog[open]) {
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--color-background), black 40%);
+}
+
+:root:has(dialog[open]) body {
+  min-height: 100dvh;
+  background-color: var(--color-background);
+}
+
 /* DaisyUI: what it needs while the pages still use its classes. The stock themes are off and it has no theme of its
    own: its colour names, and tint of the pages, refer to the tokens, and its shapes are set here. */
 @plugin 'daisyui' {

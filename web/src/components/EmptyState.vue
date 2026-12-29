@@ -7,6 +7,8 @@ const { level = 2 } = defineProps<{
   description: string
   level?: 2 | 3 | 4
 }>()
+
+const titles = { 2: 'title-page', 3: 'title-section', 4: 'title-sub' } as const
 </script>
 
 <template>
@@ -14,7 +16,7 @@ const { level = 2 } = defineProps<{
     <div v-if="$slots.icon" data-empty-icon aria-hidden="true" class="text-4xl">
       <slot name="icon" />
     </div>
-    <component :is="`h${level}`" class="text-lg font-semibold">{{ title }}</component>
+    <component :is="`h${level}`" :class="titles[level]">{{ title }}</component>
     <p>{{ description }}</p>
     <div v-if="$slots.action" data-empty-action class="mt-2">
       <slot name="action" />

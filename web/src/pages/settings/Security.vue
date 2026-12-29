@@ -41,9 +41,7 @@ onMounted(loadOptions)
 
 <template>
   <section aria-labelledby="security-heading" class="flex flex-col gap-4">
-    <h3 id="security-heading" ref="heading" tabindex="-1" class="text-lg font-semibold">
-      Security
-    </h3>
+    <h3 id="security-heading" ref="heading" tabindex="-1" class="title-section">Security</h3>
     <p>How you sign in, and what protects your account.</p>
 
     <LoadFailure v-if="loadError" :message="loadError" :busy="retrying" @retry="retry" />

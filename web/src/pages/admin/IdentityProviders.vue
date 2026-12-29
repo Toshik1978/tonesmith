@@ -19,6 +19,9 @@ import { useRetryLoad } from '../../composables/useRetryLoad'
 import { useSessionEnded } from '../../composables/useSessionEnded'
 import { useToasts } from '../../composables/useToasts'
 import { vUnavailable } from '../../directives/unavailable'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
+import { linkClass } from '../../components/ui/link'
 
 defineOptions({ name: 'AdminIdentityProviders' })
 
@@ -191,7 +194,7 @@ function confirmed() {
 
 <template>
   <section aria-labelledby="providers-heading" class="flex flex-col gap-4">
-    <h3 id="providers-heading" ref="heading" tabindex="-1" class="text-lg font-semibold">
+    <h3 id="providers-heading" ref="heading" tabindex="-1" class="title-section">
       Identity providers
     </h3>
     <p>
@@ -209,7 +212,7 @@ function confirmed() {
 
     <template v-if="providers">
       <div>
-        <button type="button" class="btn btn-primary min-h-11" @click="edit()">
+        <button type="button" :class="buttonVariants()" @click="edit()">
           Add identity provider
         </button>
       </div>
@@ -229,9 +232,9 @@ function confirmed() {
         <li
           v-for="provider in providers"
           :key="provider.id"
-          class="flex flex-col gap-2 rounded-box border border-base-300 p-4"
+          class="flex flex-col gap-2 rounded-lg border border-border p-4"
         >
-          <h4 :id="titleId(provider)" class="font-semibold break-words">
+          <h4 :id="titleId(provider)" class="title-sub">
             {{ provider.display_name }}
           </h4>
           <template v-if="failure?.id === provider.id">
@@ -240,29 +243,31 @@ function confirmed() {
               action="Changing an identity provider"
               next="change it again"
             />
-            <p v-else role="alert" class="alert alert-error">{{ failure.reason }}</p>
+            <p v-else role="alert" :class="alertVariants({ variant: 'destructive' })">
+              {{ failure.reason }}
+            </p>
             <RouterLink
               v-if="failure.code === 'password_sign_in_off'"
               :to="{ name: 'admin-instance' }"
-              class="link inline-flex min-h-11 items-center"
+              :class="linkClass"
               >Go to Instance settings</RouterLink
             >
           </template>
           <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
-            <dt class="font-medium">Status</dt>
+            <dt class="font-semibold">Status</dt>
             <dd>{{ provider.enabled ? 'Enabled' : 'Disabled' }}</dd>
-            <dt class="font-medium">Issuer</dt>
+            <dt class="font-semibold">Issuer</dt>
             <dd class="break-all">{{ provider.issuer }}</dd>
-            <dt class="font-medium">Slug</dt>
+            <dt class="font-semibold">Slug</dt>
             <dd class="break-all">{{ provider.slug }}</dd>
-            <dt class="font-medium">Client ID</dt>
+            <dt class="font-semibold">Client ID</dt>
             <dd class="break-all">{{ provider.client_id }}</dd>
-            <dt class="font-medium">Client secret</dt>
+            <dt class="font-semibold">Client secret</dt>
             <dd data-secret>{{ provider.client_secret_set ? 'Set' : 'Not set' }}</dd>
-            <dt class="font-medium">Scopes</dt>
+            <dt class="font-semibold">Scopes</dt>
             <dd class="wrap-anywhere">{{ provider.scopes.join(' ') }}</dd>
           </dl>
-          <p v-if="!provider.client_secret_set" class="rounded-box border border-warning px-4 py-2">
+          <p v-if="!provider.client_secret_set" :class="alertVariants({ variant: 'warning' })">
             Nobody can sign in with this provider until it has a client secret.
           </p>
           <RedirectAddress
@@ -273,7 +278,7 @@ function confirmed() {
           <div class="flex flex-wrap gap-2">
             <button
               type="button"
-              class="btn min-h-11"
+              :class="buttonVariants({ variant: 'outline' })"
               :aria-describedby="titleId(provider)"
               @click="edit(provider)"
             >
@@ -282,7 +287,7 @@ function confirmed() {
             <button
               v-unavailable="busy"
               type="button"
-              class="btn min-h-11"
+              :class="buttonVariants({ variant: 'outline' })"
               :aria-describedby="titleId(provider)"
               @click="toggle(provider, $event)"
             >
@@ -291,7 +296,7 @@ function confirmed() {
             <button
               v-unavailable="busy"
               type="button"
-              class="btn min-h-11"
+              :class="buttonVariants({ variant: 'outline' })"
               :aria-describedby="titleId(provider)"
               @click="confirmFirst('delete', provider, $event)"
             >

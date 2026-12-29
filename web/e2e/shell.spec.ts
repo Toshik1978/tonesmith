@@ -233,7 +233,7 @@ for (const width of [360, 1280]) {
     await expectToFit(page, width, question.locator('button'))
     // axe does not know that one modal dialog covers another, and leaves the contrast of the upper one unmeasured over
     // the text below. That text is inert and behind the backdrop, so it is taken out of the picture while axe looks.
-    const behind = page.locator('dialog[open]:not([role="alertdialog"]) .modal-box')
+    const behind = page.locator('dialog[open]:not([role="alertdialog"]) [data-dialog-box]')
     await behind.evaluate((box: HTMLElement) => (box.style.visibility = 'hidden'))
     await expectNoViolations(page, { within: '[role="alertdialog"]' })
     await behind.evaluate((box: HTMLElement) => (box.style.visibility = ''))

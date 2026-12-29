@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 
 import { useSession } from '../composables/useSession'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
 
 // AccessNotice says that a login in front of the service no longer lets the page through (api/access.ts). It does not
 // reload the page by itself: a page that is open may hold text that is not saved, and signing in again in another tab
@@ -26,8 +28,13 @@ const reload = () => window.location.reload()
 
 <template>
   <div v-if="message" class="mx-auto flex max-w-[96rem] flex-wrap items-center gap-2 px-4 pt-4">
-    <p role="alert" class="alert alert-error">{{ message }}</p>
-    <button type="button" class="btn min-h-11" data-action="reload" @click="reload">
+    <p role="alert" :class="alertVariants({ variant: 'destructive' })">{{ message }}</p>
+    <button
+      type="button"
+      :class="buttonVariants({ variant: 'outline' })"
+      data-action="reload"
+      @click="reload"
+    >
       Reload the page
     </button>
   </div>

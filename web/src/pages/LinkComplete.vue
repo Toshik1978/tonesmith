@@ -10,6 +10,10 @@ import CodeStep from '../components/CodeStep.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
 import ProviderLinks from '../components/ProviderLinks.vue'
+import { alertVariants } from '../components/ui/alert'
+import { buttonVariants } from '../components/ui/button'
+import { inputClass } from '../components/ui/field'
+import { linkClass } from '../components/ui/link'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { ask, reasonOf } from '../composables/pageRequest'
 import { rememberJoining } from '../composables/providerTrip'
@@ -370,11 +374,15 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
 
 <template>
   <section aria-labelledby="link-heading" class="mx-auto flex max-w-md flex-col gap-4">
-    <h2 id="link-heading" ref="headingElement" tabindex="-1" class="text-lg font-semibold">
+    <h2 id="link-heading" ref="headingElement" tabindex="-1" class="title-page">
       {{ heading }}
     </h2>
 
-    <p v-if="state === 'open' && formError" role="alert" class="alert alert-error">
+    <p
+      v-if="state === 'open' && formError"
+      role="alert"
+      :class="alertVariants({ variant: 'destructive' })"
+    >
       {{ formError }}
     </p>
 
@@ -404,7 +412,7 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
     >
       <!-- Shown as a field, so that a password manager saves the address with the password. -->
       <div class="flex flex-col gap-1">
-        <label :for="ids.email" class="font-medium">Email</label>
+        <label :for="ids.email" class="font-semibold">Email</label>
         <input
           :id="ids.email"
           :value="link?.email"
@@ -412,12 +420,12 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
           type="email"
           autocomplete="username"
           readonly
-          class="input min-h-11 w-full"
+          :class="inputClass"
         />
       </div>
 
       <div v-if="!isReset" class="flex flex-col gap-1">
-        <label :for="ids.name" class="font-medium"
+        <label :for="ids.name" class="font-semibold"
           >Display name<span aria-hidden="true" class="font-normal"> (required)</span></label
         >
         <input
@@ -428,20 +436,22 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
           type="text"
           autocomplete="name"
           required
-          class="input min-h-11 w-full"
+          :class="inputClass"
           :readonly="submitting"
           :aria-invalid="nameError ? 'true' : undefined"
           :aria-describedby="nameError ? ids.nameError : undefined"
         />
-        <p v-if="nameError" :id="ids.nameError" class="text-error">{{ nameError }}</p>
+        <p v-if="nameError" :id="ids.nameError" class="text-destructive">{{ nameError }}</p>
       </div>
 
       <div class="flex flex-col gap-1">
-        <label :for="ids.password" class="font-medium"
+        <label :for="ids.password" class="font-semibold"
           >{{ isReset ? 'New password' : 'Password'
           }}<span aria-hidden="true" class="font-normal"> (required)</span></label
         >
-        <p :id="ids.passwordHint" data-hint class="text-sm">{{ passwordHint }}</p>
+        <p :id="ids.passwordHint" data-hint class="text-sm text-muted-foreground">
+          {{ passwordHint }}
+        </p>
         <input
           :id="ids.password"
           ref="passwordInput"
@@ -450,34 +460,29 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
           type="password"
           autocomplete="new-password"
           required
-          class="input min-h-11 w-full"
+          :class="inputClass"
           :readonly="submitting"
           :aria-invalid="passwordError ? 'true' : undefined"
           :aria-describedby="
             passwordError ? `${ids.passwordError} ${ids.passwordHint}` : ids.passwordHint
           "
         />
-        <p v-if="passwordError" :id="ids.passwordError" class="text-error">{{ passwordError }}</p>
+        <p v-if="passwordError" :id="ids.passwordError" class="text-destructive">
+          {{ passwordError }}
+        </p>
       </div>
 
-      <button
-        ref="button"
-        v-unavailable="submitting"
-        type="submit"
-        class="btn btn-primary min-h-11"
-      >
+      <button ref="button" v-unavailable="submitting" type="submit" :class="buttonVariants()">
         {{ isReset ? 'Set password' : 'Create account' }}
       </button>
     </form>
 
     <template v-else-if="state === 'open' && isReset">
-      <p v-if="!formError" role="alert" class="alert alert-warning">
+      <p v-if="!formError" role="alert" :class="alertVariants({ variant: 'warning' })">
         Password sign-in is turned off on this instance, so a password cannot be set now. Sign in
         another way, or ask an administrator for help.
       </p>
-      <RouterLink :to="{ name: 'sign-in' }" class="link inline-flex min-h-11 items-center"
-        >Go to sign in</RouterLink
-      >
+      <RouterLink :to="{ name: 'sign-in' }" :class="linkClass">Go to sign in</RouterLink>
     </template>
 
     <p v-else-if="state === 'open' && offersProviders">
@@ -489,12 +494,10 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
     </p>
 
     <template v-else-if="state === 'gone'">
-      <p role="alert" class="alert alert-error">
+      <p role="alert" :class="alertVariants({ variant: 'destructive' })">
         This link is incomplete, has expired or has already been used. Ask for a new one.
       </p>
-      <RouterLink :to="{ name: 'sign-in' }" class="link inline-flex min-h-11 items-center"
-        >Go to sign in</RouterLink
-      >
+      <RouterLink :to="{ name: 'sign-in' }" :class="linkClass">Go to sign in</RouterLink>
     </template>
 
     <LoadFailure
@@ -505,16 +508,14 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
     />
 
     <template v-else-if="state === 'lapsed'">
-      <p v-if="lapsedOff" role="alert" class="alert alert-warning">
+      <p v-if="lapsedOff" role="alert" :class="alertVariants({ variant: 'warning' })">
         Password sign-in is turned off on this instance now. Your new password is kept; sign in
         another way.
       </p>
-      <p v-else role="alert" class="alert alert-warning">
+      <p v-else role="alert" :class="alertVariants({ variant: 'warning' })">
         The sign-in took too long or was ended. Sign in with the new password.
       </p>
-      <RouterLink :to="{ name: 'sign-in' }" class="link inline-flex min-h-11 items-center"
-        >Go to sign in</RouterLink
-      >
+      <RouterLink :to="{ name: 'sign-in' }" :class="linkClass">Go to sign in</RouterLink>
     </template>
 
     <template v-else-if="state === 'remaining'">
@@ -537,10 +538,10 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
           <li
             v-for="passkey in remaining.passkeys"
             :key="passkey.id"
-            class="rounded-box border border-base-300 p-4"
+            class="rounded-lg border border-border p-4"
           >
-            <p class="font-medium break-words">{{ passkey.name }}</p>
-            <p class="text-sm">
+            <p class="font-semibold break-words">{{ passkey.name }}</p>
+            <p class="text-sm text-muted-foreground">
               Passkey, added
               <time :datetime="passkey.created_at">{{
                 date.format(new Date(passkey.created_at))
@@ -550,11 +551,13 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
           <li
             v-for="identity in remaining.identities"
             :key="identity.id"
-            class="rounded-box border border-base-300 p-4"
+            class="rounded-lg border border-border p-4"
           >
-            <p class="font-medium break-words">{{ identity.provider_name }}</p>
-            <p v-if="identity.email_hint" class="text-sm break-all">{{ identity.email_hint }}</p>
-            <p class="text-sm">
+            <p class="font-semibold break-words">{{ identity.provider_name }}</p>
+            <p v-if="identity.email_hint" class="text-sm break-all text-muted-foreground">
+              {{ identity.email_hint }}
+            </p>
+            <p class="text-sm text-muted-foreground">
               Identity, linked
               <time :datetime="identity.linked_at">{{
                 date.format(new Date(identity.linked_at))
@@ -563,25 +566,17 @@ async function showRefusal(answer: Parameters<typeof reasonOf>[0]) {
           </li>
         </ul>
       </template>
-      <RouterLink to="/settings/security" class="link inline-flex min-h-11 items-center"
-        >Go to Security</RouterLink
-      >
-      <RouterLink to="/settings/identities" class="link inline-flex min-h-11 items-center"
-        >Go to Linked identities</RouterLink
-      >
-      <button type="button" class="btn btn-primary min-h-11" @click="router.replace('/')">
-        Continue
-      </button>
+      <RouterLink to="/settings/security" :class="linkClass">Go to Security</RouterLink>
+      <RouterLink to="/settings/identities" :class="linkClass">Go to Linked identities</RouterLink>
+      <button type="button" :class="buttonVariants()" @click="router.replace('/')">Continue</button>
     </template>
 
     <template v-else-if="state === 'occupied'">
-      <p role="alert" class="alert alert-warning">
+      <p role="alert" :class="alertVariants({ variant: 'warning' })">
         This browser is signed in{{ session.user.value ? ` as ${session.user.value.email}` : '' }}.
         Sign out first, then open the link again.
       </p>
-      <RouterLink :to="{ name: 'home' }" class="link inline-flex min-h-11 items-center"
-        >Go to ToneSmith</RouterLink
-      >
+      <RouterLink :to="{ name: 'home' }" :class="linkClass">Go to ToneSmith</RouterLink>
     </template>
 
     <template v-if="state === 'open' && !accountNotLoaded && link?.purpose === 'invite'">

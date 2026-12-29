@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { apiKey } from '../api/client'
 import { stubApi, versionResponse } from '../testing/apiStub'
+import { daisyClassesIn } from '../testing/recipeClasses'
 import { shellRouter } from '../testing/shellRouter'
 import AppShell from './AppShell.vue'
 
@@ -16,6 +17,8 @@ describe('application shell', () => {
       global: { plugins: [shellRouter()], provide: { [apiKey as symbol]: client } },
     })
 
+    expect(wrapper.classes()).toEqual(expect.arrayContaining(['bg-background', 'text-foreground']))
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
     const main = wrapper.get('main')
     expect(main.text()).toBe('The page')
     expect(

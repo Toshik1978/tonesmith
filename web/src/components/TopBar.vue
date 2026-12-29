@@ -12,6 +12,8 @@ import { useToasts } from '../composables/useToasts'
 import { vUnavailable } from '../directives/unavailable'
 import ConfirmDialog from './ConfirmDialog.vue'
 import ThemePicker from './ThemePicker.vue'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
 
 const api = useApi()
 const route = useRoute()
@@ -129,19 +131,15 @@ onMounted(async () => {
     // The server is unreachable; the version stays out of the menu.
   }
 })
-
-const focusRing =
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
 </script>
 
 <template>
-  <header class="border-b border-base-300 bg-base-100">
+  <header class="border-b border-border bg-background">
     <div class="mx-auto flex max-w-[96rem] items-center gap-2 px-4 py-2">
-      <h1 class="shrink-0 text-lg font-semibold">
+      <h1 class="shrink-0 text-lg font-extrabold tracking-[-0.02em]">
         <RouterLink
           to="/"
-          class="flex min-h-11 items-center gap-2 rounded-field px-1"
-          :class="focusRing"
+          class="flex min-h-11 items-center gap-2 rounded-md px-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <img src="/icon.svg" alt="" width="24" height="24" />
           ToneSmith
@@ -152,7 +150,7 @@ const focusRing =
         <button
           ref="button"
           type="button"
-          class="btn btn-ghost min-h-11 max-w-full"
+          :class="[buttonVariants({ variant: 'ghost' }), 'max-w-full min-w-0']"
           :aria-label="user ? `Account: ${user.display_name}` : undefined"
           :aria-expanded="open"
           :aria-controls="menuId"
@@ -169,29 +167,35 @@ const focusRing =
           v-if="open"
           :id="menuId"
           data-menu
-          class="absolute top-full right-0 z-20 mt-2 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-box border border-base-300 bg-base-100 p-4"
+          class="absolute top-full right-0 z-20 mt-2 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-lg border border-border bg-background p-4"
         >
           <div v-if="user">
-            <p class="font-medium break-words">{{ user.display_name }}</p>
-            <p class="text-sm break-all">{{ user.email }}</p>
+            <p class="font-semibold break-words">{{ user.display_name }}</p>
+            <p class="text-sm break-all text-muted-foreground">{{ user.email }}</p>
           </div>
-          <RouterLink v-if="user" to="/settings" class="btn min-h-11" @click="close"
+          <RouterLink
+            v-if="user"
+            to="/settings"
+            :class="buttonVariants({ variant: 'outline' })"
+            @click="close"
             >Settings</RouterLink
           >
           <ThemePicker />
           <template v-if="user && !session.isExternal.value">
-            <p v-if="signOutFailed" role="alert" class="alert alert-error">{{ signOutFailure }}</p>
+            <p v-if="signOutFailed" role="alert" :class="alertVariants({ variant: 'destructive' })">
+              {{ signOutFailure }}
+            </p>
             <button
               ref="signOutButton"
               v-unavailable="signingOut"
               type="button"
-              class="btn min-h-11"
+              :class="buttonVariants({ variant: 'outline' })"
               @click="askToSignOut"
             >
               Sign out
             </button>
           </template>
-          <p v-if="version" class="text-xs">Version {{ version }}</p>
+          <p v-if="version" class="text-sm text-muted-foreground">Version {{ version }}</p>
         </div>
       </div>
     </div>

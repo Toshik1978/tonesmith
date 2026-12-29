@@ -9,6 +9,10 @@ import { createToasts, toastsKey } from '../composables/useToasts'
 import { createAppRouter } from '../router'
 import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiStub'
 import { refusing, removeWebAuthn, stubWebAuthn, waiting as open } from '../testing/webauthn'
+import { alertVariants } from '../components/ui/alert'
+import { buttonVariants } from '../components/ui/button'
+import { inputClass } from '../components/ui/field'
+import { daisyClassesIn } from '../testing/recipeClasses'
 
 enableAutoUnmount(afterEach)
 
@@ -858,5 +862,55 @@ describe('a join that failed', () => {
     await signInPage()
 
     expect(window.sessionStorage.getItem('tonesmith.joining')).toBeNull()
+  })
+})
+
+describe('the look of the sign-in page', () => {
+  const outline = buttonVariants({ variant: 'outline' }).split(' ')
+  const button = (wrapper: Awaited<ReturnType<typeof opened>>['wrapper'], text: string) =>
+    wrapper.findAll('button').find((found) => found.text() === text)!
+
+  it('draws the title, the fields and one main action, the other ways in outline', async () => {
+    stubWebAuthn()
+    const { wrapper } = await signInPage()
+
+    expect(wrapper.get('h2').classes()).toEqual(['title-page'])
+    for (const input of wrapper.findAll('input')) {
+      expect(input.classes()).toEqual(inputClass.split(' '))
+    }
+    for (const label of wrapper.findAll('label')) {
+      expect(label.classes()).toEqual(['font-semibold'])
+    }
+    expect(button(wrapper, 'Sign in').classes()).toEqual(buttonVariants().split(' '))
+    expect(button(wrapper, 'Sign in with a passkey').classes()).toEqual(outline)
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws a refusal as a destructive alert', async () => {
+    const { wrapper, submit } = await opened('/', () => problem(401, 'invalid_credentials'))
+
+    await submit()
+
+    expect(wrapper.get('[role="alert"]').classes()).toEqual(
+      alertVariants({ variant: 'destructive' }).split(' '),
+    )
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws the message of a refused field in destructive', async () => {
+    const { wrapper, submit } = await opened('/', () =>
+      problemWithFields([
+        { field: 'email', message: 'must be an email address' },
+        { field: 'password', message: 'is required' },
+      ]),
+    )
+
+    await submit()
+
+    for (const input of wrapper.findAll('input')) {
+      const id = input.attributes('aria-describedby')
+      expect(wrapper.get(`[id="${id}"]`).classes()).toEqual(['text-destructive'])
+    }
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

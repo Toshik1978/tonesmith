@@ -14,6 +14,9 @@ import ConfirmDialog from '../ConfirmDialog.vue'
 import DetailDialog from '../DetailDialog.vue'
 import SignInAgain from '../SignInAgain.vue'
 import ShownOnceLink from './ShownOnceLink.vue'
+import { alertVariants } from '../ui/alert'
+import { buttonVariants } from '../ui/button'
+import { linkClass } from '../ui/link'
 
 type AdminUser = components['schemas']['AdminUser']
 
@@ -348,20 +351,20 @@ async function confirmed(account: AdminUser) {
   <DetailDialog v-model:open="open" :title="user?.display_name ?? 'Account'">
     <div v-if="user" class="flex max-w-2xl flex-col gap-6">
       <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
-        <dt class="font-medium">Email</dt>
+        <dt class="font-semibold">Email</dt>
         <dd class="break-all">{{ user.email }}</dd>
-        <dt class="font-medium">Role</dt>
+        <dt class="font-semibold">Role</dt>
         <dd>{{ user.is_admin ? 'Administrator' : 'User' }}</dd>
-        <dt class="font-medium">Status</dt>
+        <dt class="font-semibold">Status</dt>
         <dd>{{ user.status === 'active' ? 'Active' : 'Disabled' }}</dd>
         <template v-if="!session.isExternal.value">
-          <dt class="font-medium">Ways to sign in</dt>
+          <dt class="font-semibold">Ways to sign in</dt>
           <dd>{{ waysOf(user) }}</dd>
-          <dt class="font-medium">Authenticator app</dt>
+          <dt class="font-semibold">Authenticator app</dt>
           <dd>{{ user.has_authenticator ? 'Set up' : 'Not set up' }}</dd>
         </template>
         <template v-if="user.reset_link_expires_at && !session.isExternal.value">
-          <dt class="font-medium">Open reset link</dt>
+          <dt class="font-semibold">Open reset link</dt>
           <dd>
             valid until
             <time :datetime="user.reset_link_expires_at">{{
@@ -372,9 +375,11 @@ async function confirmed(account: AdminUser) {
       </dl>
 
       <section :aria-labelledby="actionsId" class="flex flex-col gap-3">
-        <h3 :id="actionsId" ref="actionsHeading" tabindex="-1" class="font-semibold">Actions</h3>
+        <h3 :id="actionsId" ref="actionsHeading" tabindex="-1" class="title-sub">Actions</h3>
         <SignInAgain v-if="tooOld" action="This change" next="make it again" />
-        <p v-if="actionError" role="alert" class="alert alert-error">{{ actionError }}</p>
+        <p v-if="actionError" role="alert" :class="alertVariants({ variant: 'destructive' })">
+          {{ actionError }}
+        </p>
         <p v-if="isOwn">This is your own account. You cannot disable or delete your own account.</p>
         <p v-if="isOwn && !session.isExternal.value">Change your own password under Account.</p>
         <p v-if="isOwn && user.has_authenticator && !session.isExternal.value">
@@ -385,7 +390,7 @@ async function confirmed(account: AdminUser) {
             v-if="!isOwn"
             v-unavailable="busy"
             type="button"
-            class="btn min-h-11"
+            :class="buttonVariants({ variant: 'outline' })"
             @click="toggleStatus(user, $event)"
           >
             {{ user.status === 'active' ? 'Disable' : 'Enable' }}
@@ -395,7 +400,7 @@ async function confirmed(account: AdminUser) {
               v-if="!isOwn && passwordSignIn !== false"
               v-unavailable="busy"
               type="button"
-              class="btn min-h-11"
+              :class="buttonVariants({ variant: 'outline' })"
               @click="issueResetLink(user, $event)"
             >
               Issue reset link
@@ -404,7 +409,7 @@ async function confirmed(account: AdminUser) {
               v-if="user.reset_link_expires_at"
               v-unavailable="busy"
               type="button"
-              class="btn min-h-11"
+              :class="buttonVariants({ variant: 'outline' })"
               @click="confirmFirst('revoke-link', $event)"
             >
               Revoke reset link
@@ -412,7 +417,7 @@ async function confirmed(account: AdminUser) {
             <button
               v-unavailable="busy"
               type="button"
-              class="btn min-h-11"
+              :class="buttonVariants({ variant: 'outline' })"
               @click="confirmFirst('end-sessions', $event)"
             >
               End sessions
@@ -421,7 +426,7 @@ async function confirmed(account: AdminUser) {
               v-if="!isOwn && user.has_authenticator"
               v-unavailable="busy"
               type="button"
-              class="btn min-h-11"
+              :class="buttonVariants({ variant: 'outline' })"
               @click="confirmFirst('remove-authenticator', $event)"
             >
               Remove authenticator app
@@ -431,7 +436,7 @@ async function confirmed(account: AdminUser) {
             v-if="!isOwn"
             v-unavailable="busy"
             type="button"
-            class="btn min-h-11"
+            :class="buttonVariants({ variant: 'outline' })"
             @click="confirmFirst('delete', $event)"
           >
             Delete account
@@ -439,13 +444,11 @@ async function confirmed(account: AdminUser) {
         </div>
         <div v-if="!session.isExternal.value && passwordSignIn === false">
           <p>Password sign-in is turned off, so no reset link can be issued.</p>
-          <RouterLink
-            :to="{ name: 'admin-instance' }"
-            class="link inline-flex min-h-11 items-center"
+          <RouterLink :to="{ name: 'admin-instance' }" :class="linkClass"
             >Go to Instance settings</RouterLink
           >
         </div>
-        <p v-else-if="!isOwn && !session.isExternal.value" class="text-sm">
+        <p v-else-if="!isOwn && !session.isExternal.value" class="text-sm text-muted-foreground">
           A new reset link ends the one that is open.
         </p>
       </section>

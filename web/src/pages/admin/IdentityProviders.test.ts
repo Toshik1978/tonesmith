@@ -13,6 +13,11 @@ import { createToasts, toastsKey } from '../../composables/useToasts'
 import { createAppRouter } from '../../router'
 import { meResponse, problem, problemWithFields, stubApi } from '../../testing/apiStub'
 import { installDialogPolyfill } from '../../testing/dialogPolyfill'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
+import { checkboxClass, inputClass } from '../../components/ui/field'
+import { linkClass } from '../../components/ui/link'
+import { classesOf, each, expectNewLook } from '../../testing/newLook'
 
 // What an administrator does to identity providers: add, change, disable, enable and delete them, with a question
 // before what takes a way to sign in away, and the client secret never shown (001/FR-026).
@@ -619,5 +624,100 @@ describe('the identity providers page, disabling and deleting', () => {
     await press(question(wrapper), 'Delete provider')
 
     expect(messages()).toEqual(['error: No identity provider has this ID.'])
+  })
+})
+
+describe('the identity providers page, its look', () => {
+  const outline = buttonVariants({ variant: 'outline' })
+  const warning = alertVariants({ variant: 'warning' })
+  const failed = alertVariants({ variant: 'destructive' })
+
+  it('takes it from the recipes in the list', async () => {
+    const { wrapper } = await opened({
+      routes: {
+        [`PUT /api/v1/admin/identity-providers/${acme.id}`]: () =>
+          problem(409, 'password_sign_in_off', 'Turn password sign-in on first.'),
+      },
+    })
+    await press(card(wrapper, 'Acme ID'), 'Disable')
+    await press(question(wrapper), 'Disable')
+
+    expect(classesOf(wrapper.get('h3'))).toBe('title-section')
+    for (const classes of each(wrapper, 'h4')) {
+      expect(classes).toBe('title-sub')
+    }
+    for (const classes of each(wrapper, 'ul[aria-labelledby="providers-heading"] > li')) {
+      expect(classes).toBe('flex flex-col gap-2 rounded-lg border border-border p-4')
+    }
+    for (const classes of each(wrapper, 'dt')) {
+      expect(classes).toBe('font-semibold')
+    }
+    for (const classes of each(wrapper, 'li button')) {
+      expect(classes).toBe(outline)
+    }
+    const add = wrapper.findAll('button').find((b) => b.text() === 'Add identity provider')!
+    expect(classesOf(add)).toBe(buttonVariants())
+    const unset = card(wrapper, 'Corp')
+      .findAll('p')
+      .find((p) => p.text().startsWith('Nobody can sign in'))!
+    expect(classesOf(unset)).toBe(warning)
+    expect(unset.attributes('role')).toBeUndefined()
+    expect(classesOf(card(wrapper, 'Acme ID').get('[role="alert"]'))).toBe(failed)
+    expect(classesOf(card(wrapper, 'Acme ID').get('a'))).toBe(linkClass)
+    const address = card(wrapper, 'Acme ID')
+    expect(classesOf(address.get('label'))).toBe('font-semibold')
+    expect(classesOf(address.get('input[name="redirect_uri"]'))).toBe(`${inputClass} font-mono`)
+    expectNewLook(wrapper)
+  })
+
+  it('takes it from the recipes in the dialog of a provider', async () => {
+    const { wrapper } = await opened({
+      routes: {
+        'POST /api/v1/admin/identity-providers': () =>
+          problemWithFields(
+            [{ field: 'issuer', message: 'Use the HTTPS issuer URL.' }],
+            422,
+            'invalid_provider',
+          ),
+      },
+    })
+    await press(wrapper, 'Add identity provider')
+
+    expect(classesOf(field(wrapper, 'enabled'))).toBe(checkboxClass)
+    const unaddressed = dialog(wrapper)
+      .findAll('p')
+      .find((p) => p.text().startsWith('The redirect address'))!
+    expect(classesOf(unaddressed)).toBe('text-sm text-muted-foreground')
+
+    await save(wrapper)
+
+    expect(classesOf(field(wrapper, 'issuer'))).toBe(inputClass)
+    expect(classesOf(dialog(wrapper).get('label'))).toBe('font-semibold')
+    for (const classes of each(dialog(wrapper), '[data-hint]')) {
+      expect(classes).toBe('text-sm text-muted-foreground')
+    }
+    const [error] = field(wrapper, 'issuer').attributes('aria-describedby')!.split(' ')
+    expect(classesOf(dialog(wrapper).get(`[id="${error}"]`))).toBe('text-destructive')
+    expect(classesOf(dialog(wrapper).get('button[type="submit"]'))).toBe(buttonVariants())
+    const cancel = dialog(wrapper)
+      .findAll('button')
+      .find((b) => b.text() === 'Cancel')!
+    expect(classesOf(cancel)).toBe(buttonVariants({ variant: 'ghost' }))
+    expectNewLook(wrapper)
+  })
+
+  it('takes it from the recipes for a changed slug and a refusal of the whole form', async () => {
+    const { wrapper } = await opened({
+      routes: {
+        [`PUT /api/v1/admin/identity-providers/${acme.id}`]: () => problem(500, 'internal_error'),
+      },
+    })
+    await press(card(wrapper, 'Acme ID'), 'Edit')
+    await fill(wrapper, { slug: 'acme' })
+    await save(wrapper)
+
+    expect(classesOf(dialog(wrapper).get('[data-slug-changed]'))).toBe(warning)
+    expect(classesOf(dialog(wrapper).get('[role="alert"]'))).toBe(failed)
+    expectNewLook(wrapper)
   })
 })

@@ -2,6 +2,8 @@
 import { ref, watch } from 'vue'
 
 import { vUnavailable } from '../directives/unavailable'
+import { alertVariants } from './ui/alert'
+import { buttonVariants } from './ui/button'
 
 // LoadFailure says that the content of a page could not be loaded and, unless no other try can help (the user is not
 // allowed to see it), offers another try; the page loads again on the retry event, which brings the button that asked.
@@ -40,7 +42,7 @@ watch(
 
 <template>
   <!-- The alert holds the message only, so that it is announced without the button. -->
-  <div class="alert alert-error flex flex-wrap items-center gap-2" data-load-failure>
+  <div :class="alertVariants({ variant: 'destructive' })" data-load-failure>
     <div role="alert">
       <span :key="tries">{{ message }}</span>
     </div>
@@ -48,7 +50,7 @@ watch(
       v-if="retry"
       v-unavailable="busy"
       type="button"
-      class="btn min-h-11"
+      :class="buttonVariants({ variant: 'outline' })"
       data-action="retry"
       @click="emit('retry', $event.currentTarget as HTMLElement)"
     >

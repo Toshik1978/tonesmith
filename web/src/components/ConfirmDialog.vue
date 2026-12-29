@@ -2,6 +2,7 @@
 import { ref, useId } from 'vue'
 
 import { useModalDialog } from '../composables/useModalDialog'
+import { buttonVariants } from './ui/button'
 
 // ConfirmDialog asks before something is lost, such as a deleted entry or text that was not saved. Its slot says what
 // is lost. The owner decides when it is open (v-model:open). The confirm event is the only consent: the cancel button,
@@ -41,23 +42,31 @@ function confirmed() {
   <dialog
     ref="dialog"
     role="alertdialog"
-    class="modal focus:outline-none"
+    class="fixed inset-0 m-0 size-full max-h-none max-w-none items-center justify-center overflow-clip bg-transparent p-0 text-foreground backdrop:bg-black/40 open:flex focus:outline-none"
     tabindex="-1"
     :aria-labelledby="ids.title"
     :aria-describedby="ids.text"
     v-on="listeners"
   >
-    <div v-if="open" class="modal-box flex flex-col gap-4">
-      <h2 :id="ids.title" class="text-lg font-semibold break-words">{{ title }}</h2>
+    <div
+      v-if="open"
+      data-dialog-box
+      class="flex max-h-[calc(100%-2rem)] w-11/12 max-w-lg flex-col gap-4 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background p-6 text-foreground"
+    >
+      <h2 :id="ids.title" class="title-section">{{ title }}</h2>
       <div :id="ids.text"><slot /></div>
       <div class="flex flex-wrap justify-end gap-2">
-        <button type="button" class="btn min-h-11" data-action="cancel" @click="open = false">
+        <button
+          type="button"
+          :class="buttonVariants({ variant: 'outline' })"
+          data-action="cancel"
+          @click="open = false"
+        >
           {{ cancel }}
         </button>
         <button
           type="button"
-          class="btn min-h-11"
-          :class="consent ? 'btn-primary' : 'btn-error'"
+          :class="buttonVariants({ variant: consent ? 'default' : 'destructive' })"
           data-action="confirm"
           @click="confirmed"
         >

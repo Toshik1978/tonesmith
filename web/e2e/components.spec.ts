@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { chromium, expect, test, type Locator, type Page } from '@playwright/test'
 
 import { expectNoViolations } from './helpers'
 
@@ -90,10 +90,70 @@ test.describe('confirm dialog', () => {
     await page.setViewportSize({ width: 360, height: 640 })
     const { dialog } = await openDialog(page)
 
-    const box = (await dialog.locator('.modal-box').boundingBox())!
+    const box = (await dialog.locator('[data-dialog-box]').boundingBox())!
     expect(box.x).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual(360)
     await expectNoViolations(page, { within: '[role="alertdialog"]' })
+  })
+
+  test('scrolls a long text inside its box, which stays in the middle of a low screen', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 400 })
+    const { dialog } = await openDialog(page)
+    await dialog.getByText('The note is lost.').evaluate((text) => {
+      text.textContent = 'The note is lost. '.repeat(200)
+    })
+
+    const box = dialog.locator('[data-dialog-box]')
+    const { x, y, width, height } = (await box.boundingBox())!
+    expect(x).toBeGreaterThan(0)
+    expect(y).toBeGreaterThan(0)
+    expect(x + width).toBeLessThan(360)
+    expect(y + height).toBeLessThan(400)
+    expect(Math.abs(y - (400 - y - height))).toBeLessThanOrEqual(1)
+    const confirm = dialog.getByRole('button', { name: 'Delete' })
+    await expect(confirm).not.toBeInViewport()
+    await confirm.scrollIntoViewIfNeeded()
+    await expect(confirm).toBeInViewport()
+    expect(await box.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+  })
+
+  // A headless browser hides its scrollbars unless it is told not to, and without one nothing could jump.
+  test('holds the page behind it still: it neither scrolls nor moves sideways', async () => {
+    const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+    try {
+      const page = await browser.newPage()
+      await page.goto(harness)
+      await page.evaluate(() => {
+        const filler = document.createElement('div')
+        filler.style.height = '300vh'
+        document.body.append(filler)
+      })
+      const opener = page.getByRole('button', { name: 'Open dialog' })
+      // At the right end of the top bar, so it moves when the page gets wider.
+      const menu = page.locator('header button')
+      const before = (await menu.boundingBox())!
+      const scrolled = () => page.evaluate(() => window.scrollY)
+
+      await opener.click()
+      await expect(page.getByRole('alertdialog')).toBeVisible()
+      expect((await menu.boundingBox())!.x).toBe(before.x)
+      // The place of the scrollbar, at the right edge, is dimmed as the page beside it is.
+      const pixel = (x: number) => page.screenshot({ clip: { x, y: 600, width: 1, height: 1 } })
+      expect(await pixel(1279)).toEqual(await pixel(1200))
+      // Over the backdrop, then a turn of the wheel, which the browser applies a moment later.
+      await page.mouse.move(4, 4)
+      await page.mouse.wheel(0, 500)
+      await page.waitForTimeout(300)
+      expect(await scrolled()).toBe(0)
+
+      await page.keyboard.press('Escape')
+      await page.mouse.wheel(0, 500)
+      await expect.poll(scrolled).toBeGreaterThan(0)
+    } finally {
+      await browser.close()
+    }
   })
 })
 
@@ -129,8 +189,8 @@ test.describe('toasts', () => {
     await show.click()
     await show.click()
 
-    // DaisyUI animates what is added to its toast container. The computed name is read, not the running animations,
-    // because those end after a quarter of a second and the check would then pass on a slow machine.
+    // The computed name is read, not the running animations, because one ends after a moment and the check would then
+    // pass on a slow machine.
     const toasts = page.locator('[data-toast]')
     await expect(toasts).toHaveCount(2)
     expect(
@@ -231,27 +291,41 @@ test.describe('toasts', () => {
     expect(await topAt(toast)).toBe(true)
   })
 
-  test('keep their colours when the dismiss button is hovered, so their text keeps its contrast', async ({
+  test('keep their contrast in either theme when the dismiss button is hovered', async ({
     page,
   }) => {
     await page.goto(harness)
     await page.getByRole('button', { name: 'Show page toast' }).click()
-    const toast = page.locator('[data-toast]')
-    const dismiss = toast.getByRole('button', { name: 'Dismiss notification' })
+    const dismiss = page
+      .locator('[data-toast]')
+      .getByRole('button', { name: 'Dismiss notification' })
 
     await dismiss.hover()
 
-    const colours = await toast.evaluate((element) => {
-      const button = element.querySelector('button')!
-      const style = getComputedStyle(button)
+    await expectNoViolations(page, { within: '[data-toast]' })
+  })
 
-      return {
-        buttonText: style.color,
-        buttonBackground: style.backgroundColor,
-        toastText: getComputedStyle(element).color,
-      }
+  test('fit a phone screen with a long text, with the dismiss button beside it', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 640 })
+    await page.goto(harness)
+    await page.getByRole('button', { name: 'Show page toast' }).click()
+    const toast = page.locator('[data-toast]')
+    // The pointer holds the toast, so that it does not time out while it is measured.
+    await toast.hover()
+    await toast.locator('p').evaluate((text) => {
+      text.append(' The note could not be saved.'.repeat(6), ' ', 'x'.repeat(80))
     })
-    expect(colours.buttonText).toBe(colours.toastText)
-    expect(colours.buttonBackground).toBe('rgba(0, 0, 0, 0)')
+
+    const box = (await toast.boundingBox())!
+    const text = (await toast.locator('p').boundingBox())!
+    const button = (await toast.getByRole('button').boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(16)
+    expect(box.x + box.width).toBeLessThanOrEqual(360 - 16)
+    expect(button.x).toBeGreaterThanOrEqual(text.x + text.width)
+    expect(button.x + button.width).toBeLessThanOrEqual(box.x + box.width)
+    expect(button.width).toBeGreaterThanOrEqual(44)
+    expect(button.height).toBeGreaterThanOrEqual(44)
   })
 })

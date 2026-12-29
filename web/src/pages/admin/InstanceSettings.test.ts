@@ -13,6 +13,10 @@ import { createToasts, toastsKey } from '../../composables/useToasts'
 import { createAppRouter } from '../../router'
 import { meResponse, problem, stubApi } from '../../testing/apiStub'
 import { installDialogPolyfill } from '../../testing/dialogPolyfill'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
+import { linkClass } from '../../components/ui/link'
+import { classesOf, each, expectNewLook } from '../../testing/newLook'
 
 // The switch of password sign-in: what an administrator is told before turning it off, why it can be refused, and the
 // way back (001/FR-033).
@@ -303,4 +307,41 @@ describe('the instance settings page', () => {
       'error: Turning password sign-in off failed. Something went wrong on the server. Try again.',
     ])
   })
+})
+
+describe('the instance settings page, its look', () => {
+  it('takes it from the recipes, with the switch and a refusal', async () => {
+    const { wrapper } = await opened({
+      routes: { [setRoute]: () => problem(500, 'internal_error') },
+    })
+    await press(wrapper, 'Turn off password sign-in')
+    await press(question(wrapper), 'Turn it off')
+
+    expect(classesOf(wrapper.get('h3'))).toBe('title-section')
+    expect(classesOf(wrapper.get('h4'))).toBe('title-sub')
+    expect(classesOf(wrapper.get('[role="alert"]'))).toBe(alertVariants({ variant: 'destructive' }))
+    expect(classesOf(find(wrapper, 'Turn off password sign-in')!)).toBe(
+      buttonVariants({ variant: 'outline' }),
+    )
+    expectNewLook(wrapper)
+  })
+
+  it('takes it from the recipes to turn it on again', async () => {
+    const { wrapper } = await opened({ status: { enabled: false } })
+
+    expect(classesOf(find(wrapper, 'Turn on password sign-in')!)).toBe(buttonVariants())
+    expectNewLook(wrapper)
+  })
+
+  it.each(['no_enabled_provider', 'admin_identity_required'] as const)(
+    'takes it from the recipes on the ways out of %s',
+    async (refusal) => {
+      const { wrapper } = await opened({ status: { refusal } })
+
+      for (const classes of each(wrapper, '[data-refusal] a')) {
+        expect(classes).toBe(linkClass)
+      }
+      expectNewLook(wrapper)
+    },
+  )
 })

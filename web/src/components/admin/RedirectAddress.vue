@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref, useId, watch } from 'vue'
+import { buttonVariants } from '../ui/button'
+import { inputClass } from '../ui/field'
 
 // RedirectAddress shows the address to register at an identity provider, in a read-only field with a button that
 // copies it. Unlike a one-time link it is no secret and is shown whenever its provider is.
@@ -30,19 +32,24 @@ async function copy() {
 
 <template>
   <div class="flex flex-col gap-1">
-    <label :for="fieldId" class="font-medium">Redirect address to register at the provider</label>
+    <label :for="fieldId" class="font-semibold">Redirect address to register at the provider</label>
     <input
       :id="fieldId"
       name="redirect_uri"
       type="text"
       readonly
       :value="url"
-      class="input min-h-11 w-full font-mono"
+      :class="[inputClass, 'font-mono']"
       :aria-describedby="describedBy"
       @focus="($event.target as HTMLInputElement).select()"
     />
     <div>
-      <button type="button" class="btn min-h-11" :aria-describedby="describedBy" @click="copy">
+      <button
+        type="button"
+        :class="buttonVariants({ variant: 'outline' })"
+        :aria-describedby="describedBy"
+        @click="copy"
+      >
         Copy address
       </button>
     </div>

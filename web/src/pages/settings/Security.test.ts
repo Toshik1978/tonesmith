@@ -11,6 +11,10 @@ import { createToasts, toastsKey } from '../../composables/useToasts'
 import { createAppRouter } from '../../router'
 import { meResponse, problem, problemWithFields, stubApi, type Me } from '../../testing/apiStub'
 import { installDialogPolyfill } from '../../testing/dialogPolyfill'
+import { alertVariants } from '../../components/ui/alert'
+import { buttonVariants } from '../../components/ui/button'
+import { inputClass } from '../../components/ui/field'
+import { daisyClassesIn } from '../../testing/recipeClasses'
 
 // How a user protects their password with an authenticator app. A question comes before what cannot be undone
 // (001/FR-056).
@@ -149,7 +153,7 @@ async function opened({
     await flushPromises()
   }
   const dialog = () =>
-    wrapper.findAll('dialog[role="alertdialog"]').find((d) => d.find('.modal-box').exists())
+    wrapper.findAll('dialog[role="alertdialog"]').find((d) => d.find('[data-dialog-box]').exists())
   const answer = async (action: 'confirm' | 'cancel') => {
     await dialog()!.get(`[data-action="${action}"]`).trigger('click')
     await flushPromises()
@@ -717,5 +721,81 @@ describe('the Security page while password sign-in is off or not known', () => {
     expect(page.wrapper.findComponent(LoadingMessage).props('text')).toBe(
       'Loading how your account is protected…',
     )
+  })
+})
+
+describe('the look of the Security page', () => {
+  const drawn = (variant: 'default' | 'outline' | 'ghost') => buttonVariants({ variant }).split(' ')
+
+  it('draws the titles, the hints and the actions of an account with an app', async () => {
+    const { wrapper, button } = await opened({ left: 10, removable: true })
+
+    expect(wrapper.get('h3').classes()).toEqual(['title-section'])
+    const titles = wrapper.findAll('h4')
+    expect(titles).toHaveLength(3)
+    for (const title of titles) {
+      expect(title.classes()).toEqual(['title-sub'])
+    }
+    const hints = wrapper.findAll('p').filter((p) => p.text().includes('recent sign-in'))
+    expect(hints).not.toHaveLength(0)
+    for (const hint of hints) {
+      expect(hint.classes()).toEqual(['text-sm', 'text-muted-foreground'])
+    }
+    for (const name of [
+      'Make new recovery codes',
+      'Remove the authenticator app',
+      'Remove the password',
+    ]) {
+      expect(button(name)!.classes()).toEqual(drawn('outline'))
+    }
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws the setup, its refused code and the recovery codes', async () => {
+    let refuse = true
+    const page = await opened({
+      routes: {
+        'POST /api/v1/me/authenticator/confirm': () =>
+          refuse
+            ? problem(422, 'invalid_code', 'The code is not correct.')
+            : Response.json({ codes }),
+      },
+    })
+    const { wrapper, button, press, submit, code } = page
+    expect(button('Set up an authenticator app')!.classes()).toEqual(drawn('default'))
+
+    await press('Set up an authenticator app')
+    await submit('000000')
+
+    expect(wrapper.get('label').classes()).toEqual(['font-semibold'])
+    expect(code().classes()).toEqual(inputClass.split(' '))
+    expect(wrapper.get(`[id="${code().attributes('aria-describedby')}"]`).classes()).toEqual([
+      'text-destructive',
+    ])
+    expect(button('Turn it on')!.classes()).toEqual(drawn('default'))
+    expect(button('Cancel')!.classes()).toEqual(drawn('ghost'))
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+
+    refuse = false
+    await submit('123456')
+
+    expect(wrapper.get('h5').classes()).toEqual(['title-sub'])
+    expect(button('Copy')!.classes()).toEqual(drawn('outline'))
+    expect(button('Download')!.classes()).toEqual(drawn('outline'))
+    expect(button('I have saved the codes')!.classes()).toEqual(drawn('default'))
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
+  })
+
+  it('draws a refusal of the authenticator app', async () => {
+    const { wrapper, press } = await opened({
+      routes: { 'POST /api/v1/me/authenticator': () => problem(500, 'internal') },
+    })
+
+    await press('Set up an authenticator app')
+
+    expect(wrapper.get('[role="alert"]').classes()).toEqual(
+      alertVariants({ variant: 'destructive' }).split(' '),
+    )
+    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })
