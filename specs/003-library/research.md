@@ -1,0 +1,94 @@
+# Research: Library
+
+Trials ran on 2026-12-29 against PostgreSQL 19 and a real collection of a few thousand files and e-books, multiplied
+to 12,500 entries for the search. No name or content of that collection is in this repository.
+
+## 1. Reading in place
+
+- **Decision**: the operator names folders in `TONESMITH_LIBRARY_ROOTS`; an administrator connects a folder below one of
+  them. Files are opened through `os.Root` for reading only, and links that lead out of a library are not followed.
+- **Rationale**: the owner's files already lie on the server and are maintained there. `os.Root` refuses to leave the
+  folder, also when a link changes between the check and the opening. The documented mount is read-only.
+- **Alternatives considered**: uploading in the browser gives a second copy and has to be repeated after each change. A
+  helper program on the user's computer is one more program to build and to maintain. Both are on the roadmap for users
+  without a folder on the server.
+
+## 2. Noticing changes
+
+- **Decision**: a job per library, once an hour, at start and on request. It walks the folder and compares path, size and
+  time of change with what is stored. A Calibre library is skipped while `calibre.Fingerprint` is the same.
+- **Rationale**: walking a few thousand files took about a second. Watching the file system does not work on network disks and
+  needs the walk as well.
+
+## 3. Recognising a renamed file
+
+- **Decision**: the identity of a file is the SHA-256 of its size and its first and last 64 KiB. A file that is gone and a
+  new one are taken for the same only when that identity is unique on both sides.
+- **Rationale**: a few thousand files took 1.2 s, against reading several gigabytes. The trial found one pair of different files with the
+  same identity, so uniqueness is required; without it the old file is missing and the new one is new, which the user
+  sees and can put right.
+- **Alternatives considered**: a hash of the whole file reads every byte of every video. The inode changes on copying and
+  on some network disks.
+
+## 4. Search
+
+- **Decision**: PostgreSQL full-text search with the configuration `simple` and prefix matching; every word of the query
+  must match. A word that matches nothing is replaced by the closest words of the titles, persons and file names that the
+  user may see. The distance is counted in Go, a swap of neighbours as one error: up to 1 for words of 3 and 4 letters, 2
+  for 5 to 7, 3 from 8 on, and only the smallest distance found is used. An exact match ranks first, then names, then
+  descriptions.
+- **Rationale**: with 12,500 entries an exact search took under 1 ms, collecting the words 17 ms, and comparing eight
+  misspelt words with them 26 ms. No extension of PostgreSQL and no table of words is needed. `simple` treats all
+  languages alike; prefixes find most plurals.
+- **Alternatives considered**: trigrams (`pg_trgm`), the first idea, miss two swapped letters in a short word and missed a
+  misspelt name with three wrong letters, which the distance found. A separate search engine is a second service, which
+  the constitution excludes. A search by meaning needs an AI model for every text; the roadmap keeps it for the search
+  inside books.
+
+## 5. Facts from files
+
+- **Decision**:
+  - E-books, PDFs and Calibre: `github.com/Toshik1978/ebook` v0.1 (`ReadMetadata`, `ReadCover`, `calibre.List`). Its error
+    kinds are matched; the texts of its errors can hold names and are never logged.
+  - Tabs: `.gp` (Guitar Pro 7 and 8) is a ZIP with an XML file; title, artist and tuning come from there with the standard
+    library, under a limit of size. The older `.gp3` to `.gpx` and files locked by their author are filed by name.
+  - Tracks: title and artist from ID3v2 tags in MP3 files, with a small reader of our own. Other audio is filed by name.
+- **Rationale**: in the collection more than nine of ten tabs are `.gp`, and few of these are locked. Nearly all tagged audio is MP3.
+- **Alternatives considered**: `dhowden/tag` reads more formats but has no release and no change since April 2024.
+  `go-taglib` carries a WebAssembly runtime for two text fields.
+- The version of the module is pinned; it needs no cgo, and its SQLite driver comes only with its package for Calibre.
+
+## 6. Delivering files
+
+- **Decision**: one operation returns a file, with ranges, by `http.ServeContent`. A short list of types is shown in the
+  browser (common audio and video, PDF); anything else is an attachment of the type `application/octet-stream`. The type
+  comes from the list, never from the file. The answer has the policy `default-src 'none'; frame-ancestors 'none'` and
+  keeps `nosniff`. The write deadline of the server is extended while the file is being read.
+- **Rationale**: in a trial, Chromium showed a PDF under that policy with the other headers of the service. HTML and SVG are
+  never shown, so a file cannot run script in the app's origin. Firefox and Safari were not tried; the quickstart has them.
+- **Alternatives considered**: a PDF viewer inside the app is a large dependency for what every browser has.
+
+## 7. Playing
+
+- **Decision**: the `audio` and `video` elements of the browser with their own controls. One player in the app at a time.
+- **Rationale**: play, pause and jumping, the keyboard and the lock screen of a phone come with them. The policy of the app
+  allows media from its own origin already.
+
+## 8. Filing by layout
+
+- **Decision**: rules in code, a pure function from paths to entries, for the layout in [contracts](./contracts/README.md).
+  An e-book and its companions in different libraries of one owner become one entry when author and title are equal
+  without regard to case, accents and punctuation.
+- **Alternatives considered**: guessing the meaning of any folder tree gives wrong answers that must be found first. An AI
+  that files is on the roadmap.
+
+## 9. Constitution
+
+The feature needs amendment 1.2.0 before its first code. MINOR: what complied before still complies.
+
+- Principle II, first point, gains: "An administrator may share a connected folder with every user of the instance after
+  confirming that they have the right to share all of it; ToneSmith warns, records who confirmed it, and never claims to
+  have checked it."
+- Principle III, first two points: ToneSmith is the master copy of what users write and upload. "The files of a connected
+  folder belong to that folder, which is their master copy: ToneSmith MUST NOT write to it, and keeps what the user adds
+  about them apart."

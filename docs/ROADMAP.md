@@ -18,20 +18,30 @@ A player owns more material than they can keep in their head: tab files, books, 
 and more than one way to plug in a guitar. ToneSmith answers one question about it: **"I remember the song. Where is
 the tab, where is the lesson, and how do I set my rig for it?"**
 
-- **It finds and prepares; it does not play.** The player has a tab program, an amplifier and an audio interface for
-  that. Playing in the app stays possible later and is not designed out.
+- **It finds and prepares; it is not a practice tool.** The player has a tab program, an amplifier and an audio
+  interface for that. A track, a video or a PDF opens in the app, plainly. Speed, loops and tabs on the screen stay
+  possible later and are not designed out.
 - **The song is the centre.** Tabs, lessons, rig settings, tracks, book pages and notes attach to a song.
 - **A song needs no files.** It can be only a title. Somebody who reads tabs on a site they subscribe to can still ask
   for rig settings and keep the links.
 - **What is missing is shown.** A song without a lesson says so, and offers the one action that fills the gap.
 - **Nothing about gear or sites is hardcoded.** Rigs, their devices and the sites to search are the user's
   configuration.
-- **The app files, the user corrects.** An import identifies what it can by itself and asks only about the rest.
+- **A book is a centre too.** Much of what a player owns belongs to a book or a course, not to a song: a paper book has
+  tracks, an e-book has a disc.
+- **The app files, the user corrects.** It identifies what it can by itself and asks only about the rest.
 
-## 1. Songs
+## 1. Library
 
-A song with its title and artist, and links attached to it.
+Being specified. Folders on the server are read where they lie, books and courses hold everything that belongs to them,
+and one search finds any of it. With it comes the section To sort, for what could not be filed by itself.
 
+## 2. Songs
+
+A song with its title and artist, what the library has for it, and links attached to it.
+
+- Songs are created from what the tabs in the library say, without a question for each one. One tab file can hold
+  several songs.
 - Typing a title finds the song, or offers a new one, which is saved as soon as something is added or generated.
 - A song has two pages: "What you have" and "Rig settings".
 - A link can be a tab, a lesson, a track or a page about the song. A link to a tab counts as a tab.
@@ -40,10 +50,23 @@ A song with its title and artist, and links attached to it.
 - **Search sites** are a list in the user's settings, each a name and a search address into which the title is put. The
   app opens the site in the browser, where the user's own subscription applies. It does not sign in there, read the
   results or copy a tab (principle II).
-- Open: how two songs of the same title are told apart, and whether a course is entered lesson by lesson or from a
-  pasted list.
+- Open: how two songs of the same title are told apart, how versions of one tab are grouped, and whether a course is
+  entered lesson by lesson or from a pasted list.
 
-## 2. Rigs and generated settings
+## 3. Search inside books
+
+The search of the library also covers the text of e-books and PDFs, and says the book, the chapter or page, and the
+sentence around the match.
+
+- The app shows the book at the place that was found.
+- The text of a PDF can be read by [docling-serve](https://github.com/docling-project/docling-serve), as an optional
+  service beside ToneSmith; its answer names the page of each piece of text. That needs an amendment of the constitution,
+  which allows no companion services. Without the service, PDFs are found by title and name as before.
+- Text recognition for scanned pages comes with it or later.
+- Open: how the search by words treats several languages, and whether a search by meaning, which needs an AI model, adds
+  enough to it.
+
+## 4. Rigs and generated settings
 
 ### Rigs
 
@@ -80,30 +103,7 @@ everything as well as a board of pedals. The section Rigs holds the user's rigs,
 - Open: which AI providers, the limit on what it may cost, whether the AI may search the web for controls, and whether
   known devices are shared between the users of an instance.
 
-## 3. Import and library
-
-The user adds a folder, and the app files what is in it.
-
-| Kind | What identifies it | What is often missing |
-|---|---|---|
-| Guitar Pro tabs | Title, artist, tuning, tempo and tracks from the file | Any of them, when the author of the tab left it out |
-| Backing tracks | Title and artist from the tags, or from the file and folder name | Key and tempo |
-| Books | Title and author from the PDF; its text, which makes its pages searchable | Everything, when the pages are scanned pictures |
-
-- Songs are created from what the files say, without a question for each one.
-- **To sort**, a section with the number of files that wait beside its name, lists only what could not be placed with
-  certainty: no artist, no tags, a scanned book, the same file twice. Each entry says what is unclear and suggests an
-  answer, and an answer can be undone.
-- A guess is not stored as a fact: a file name that suggests a key leads to a question.
-- Files are kept byte for byte as they were uploaded (principle III), and a tab is downloaded again to open it in the
-  tab program.
-- **Library**, a section for when there is no song in mind (a technique, a key, a tempo), searches all kinds at once,
-  filters by kind, key and tempo, and says why each result matched: a page inside a book, a tag, the key in the file.
-- Open: which versions of the Guitar Pro format can be read and with which library, how a browser hands over a large
-  folder, limits on size and storage, and how versions of one tab are grouped.
-- Later: key and tempo from the sound of a track, and text recognition for scanned books.
-
-## 4. TONE3000
+## 5. TONE3000
 
 [TONE3000](https://www.tone3000.com) is a public catalogue of NAM captures and impulse responses, which some amplifiers
 load directly from the user's account there. Settings for a song could then name a capture and have it ready on the
@@ -131,6 +131,14 @@ to its rig settings. A first, plain form can come with songs.
 
 ## Later
 
+- Files of users who have no folder on the server: uploading in the browser, or a small program that sends changes from
+  their computer. An uploaded file is kept byte for byte (principle III). Open: how a browser hands over a large folder,
+  and limits on size and storage.
+- AI that proposes how to file what the layout of the folders does not say. It sees names of files, so the user starts
+  it and is told what is sent.
+- Progress in a book or a course, such as the day of a plan of exercises or the lessons that were watched.
+- Looking inside disc images: their list of files, and playing a video DVD.
+- Key and tempo from the sound of a track, and filters by key, tempo and tuning.
 - Playing: a large tab that is read from a distance, a backing track with loop and speed, and a session made of several
   songs.
 - Reading books in the app, and where the user is in each.
