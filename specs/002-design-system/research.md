@@ -126,13 +126,14 @@ the sample goes when a real page covers it.
 
 ## 6. Navigation
 
-**Decision**: One `<nav aria-label="Main">` in the top bar. Below the `md` breakpoint (48 rem) CSS fixes it to the
+**Decision**: One `<nav aria-label="Main">` in the top bar. Below the `md` breakpoint (45 rem) CSS fixes it to the
 bottom of the window. It lists the routes whose `meta.section` gives a label and an icon. With fewer than two sections
 it is not shown in a narrow window.
 
 **Rationale**: One list in one place in the document: screen readers and the keyboard meet it at the same point in both
 forms, and no script measures the window. The settings build their navigation from the router in the same way. The
-breakpoint is in rem, so somebody with larger text gets the bottom bar earlier.
+breakpoint is in rem, so somebody with larger text gets the bottom bar earlier. It is 45 rem and not the 48 of
+Tailwind, because an unfolded phone held upright is 755 px wide and has room for the sections in the top bar.
 
 **Details**:
 

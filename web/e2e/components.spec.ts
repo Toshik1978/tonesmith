@@ -444,6 +444,8 @@ test.describe('navigation', () => {
   const windows = [
     { width: 360, height: 800, bar: 64 },
     { width: 640, height: 360, bar: 48 },
+    // An unfolded phone, held upright.
+    { width: 755, height: 637, bar: 0 },
     { width: 800, height: 360, bar: 0 },
     { width: 1280, height: 800, bar: 0 },
   ]
@@ -544,7 +546,7 @@ test.describe('navigation', () => {
     })
   }
 
-  for (const width of [360, 768]) {
+  for (const width of [360, 720]) {
     test(`keeps the top bar in one row at ${width} px with a long name`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 })
       await openSignedIn(page, '/__harness/navigation', longName)

@@ -214,13 +214,14 @@ and of the shell.
 
 ### Breakpoints
 
-Tailwind's defaults; the app is built for the phone first and adds columns upwards.
+Tailwind's defaults, but for `md`, which is 48 rem there: an unfolded phone held upright (755 px) has room for the
+sections in the top bar. The app is built for the phone first and adds columns upwards.
 
 | Breakpoint | Width | Used for |
 |---|---|---|
 | (none) | from 0 | One column; dialogs fill the screen. |
 | `sm` | 40 rem (640 px) | A large dialog becomes a window; recovery codes stand in two columns. |
-| `md` | 48 rem (768 px) | The sections move from the bar at the bottom into the top bar; two columns of the blocks of a [song](#the-page-of-a-song), which no page uses yet. |
+| `md` | 45 rem (720 px) | The sections move from the bar at the bottom into the top bar; two columns of the blocks of a [song](#the-page-of-a-song), which no page uses yet. |
 | `lg` | 64 rem (1024 px) | Side columns; two columns of cards, of forms and of the fields of a form. |
 | `xl` | 80 rem (1280 px) | Three columns of the blocks of a [song](#the-page-of-a-song); no page uses it yet. |
 
