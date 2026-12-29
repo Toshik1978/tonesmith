@@ -14,7 +14,6 @@ import { installDialogPolyfill } from '../../testing/dialogPolyfill'
 import { alertVariants } from '../../components/ui/alert'
 import { buttonVariants } from '../../components/ui/button'
 import { inputClass } from '../../components/ui/field'
-import { daisyClassesIn } from '../../testing/recipeClasses'
 
 // How a user protects their password with an authenticator app. A question comes before what cannot be undone
 // (001/FR-056).
@@ -748,7 +747,6 @@ describe('the look of the Security page', () => {
     ]) {
       expect(button(name)!.classes()).toEqual(drawn('outline'))
     }
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws the setup, its refused code and the recovery codes', async () => {
@@ -774,7 +772,6 @@ describe('the look of the Security page', () => {
     ])
     expect(button('Turn it on')!.classes()).toEqual(drawn('default'))
     expect(button('Cancel')!.classes()).toEqual(drawn('ghost'))
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
 
     refuse = false
     await submit('123456')
@@ -783,7 +780,6 @@ describe('the look of the Security page', () => {
     expect(button('Copy')!.classes()).toEqual(drawn('outline'))
     expect(button('Download')!.classes()).toEqual(drawn('outline'))
     expect(button('I have saved the codes')!.classes()).toEqual(drawn('default'))
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws a refusal of the authenticator app', async () => {
@@ -796,6 +792,5 @@ describe('the look of the Security page', () => {
     expect(wrapper.get('[role="alert"]').classes()).toEqual(
       alertVariants({ variant: 'destructive' }).split(' '),
     )
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

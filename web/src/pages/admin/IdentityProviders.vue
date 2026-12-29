@@ -253,7 +253,9 @@ function confirmed() {
               >Go to Instance settings</RouterLink
             >
           </template>
-          <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+          <dl
+            class="grid grid-cols-1 gap-x-4 gap-y-1 min-[20rem]:grid-cols-[max-content_minmax(0,1fr)]"
+          >
             <dt class="font-semibold">Status</dt>
             <dd>{{ provider.enabled ? 'Enabled' : 'Disabled' }}</dd>
             <dt class="font-semibold">Issuer</dt>

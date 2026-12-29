@@ -212,7 +212,7 @@ async function refusePassword(answer: PageAnswer<unknown>, id: string | undefine
   <section aria-labelledby="account-heading" class="flex flex-col gap-8">
     <h3 id="account-heading" ref="heading" tabindex="-1" class="title-section">Account</h3>
 
-    <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+    <dl class="grid grid-cols-1 gap-x-4 gap-y-1 min-[20rem]:grid-cols-[max-content_minmax(0,1fr)]">
       <dt class="font-semibold">Email</dt>
       <dd class="break-all">{{ session.user.value?.email }}</dd>
     </dl>

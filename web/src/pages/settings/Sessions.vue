@@ -188,7 +188,9 @@ async function endAll() {
         class="flex flex-col gap-2 rounded-lg border border-border p-4"
       >
         <p v-if="item.current" class="font-semibold">This session</p>
-        <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+        <dl
+          class="grid grid-cols-1 gap-x-4 gap-y-1 min-[20rem]:grid-cols-[max-content_minmax(0,1fr)]"
+        >
           <dt class="font-semibold">Device</dt>
           <dd class="break-words">
             {{ item.device || 'Unknown device' }}

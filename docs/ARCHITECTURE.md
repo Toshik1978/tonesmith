@@ -129,10 +129,10 @@ deleted meanwhile, the error is `store.ErrUserGone`.
 
 The web app is a single-page application in `web/`. Its build is embedded in the binary, so one image holds both the app
 and the API it was built for. It uses only the API of `api/openapi.yaml`, on its own origin.
-The rules are in the server; the app shows what the server decided. It loads nothing from other sites, fonts included,
-and keeps little in the browser's storage: the chosen theme and, in the tab's session storage, the message to show after
-a reload for another account and, for the way through an identity provider, the page to return to, the provider that
-was being linked and that a join was started.
+The rules are in the server; the app shows what the server decided. It loads nothing from other sites: its font, Libre
+Franklin, is a file of the build, which the instance serves. It keeps little in the browser's storage: the chosen theme
+and, in the tab's session storage, the message to show after a reload for another account and, for the way through an
+identity provider, the page to return to, the provider that was being linked and that a join was started.
 
 Every page but the sign-in page and the page of a one-time link (`/link`) needs a signed-in user; the app asks the
 server who that is (`GET /api/v1/me`), sends a signed-out visitor to sign in and afterwards back to the page asked for,
@@ -142,6 +142,12 @@ When it answers that the session has ended, the page says so and leads to the si
 the login there is no sign-in page: a notice above the page says that the access ended, and the page stays. The menu in
 the top bar shows whose account is signed in and signs out. It leads to the settings, where everybody has the pages of
 their account; the pages of administration the app opens to administrators only.
+
+The pages are in `web/src/pages`, and `web/src/router.ts` lists their routes. A route that carries a `section` (a label
+and an icon) is a section of the app, and one navigation, `SectionNav.vue`, lists the sections that the routes declare:
+in the top bar, or in a narrow window at the bottom once there are two. The look is made of the colour, font and shape
+tokens of `web/src/style.css` and of class recipes in `web/src/components/ui`, which go on native elements; the shared
+components are in `web/src/components`. [DESIGN](DESIGN.md) has the rules.
 
 The token of a link is in the fragment of its address, which a browser sends to no server. The page takes it out of the
 address bar and the history entry as soon as it has read it, keeps it in memory and sends it only in the body of its
@@ -153,9 +159,9 @@ visit, so an upgrade reaches the browser with the next page load.
 A path that is no file of the build gets the app's entry document, so a reload of any page of the app works, unless its
 last segment has a file extension. The app's own paths have no extension.
 
-The files of `web/public` (the icons, the web manifest and `theme.js`) land in the root of the build. The service names the media
-type of each of them itself: the released image has no system table of media types, and a machine that has one may use
-another name for an icon or a script.
+The files of `web/public` (the icons, the web manifest and `theme.js`) land in the root of the build. The service names
+the media type of each of them itself: the released image has no system table of media types, and a machine that has one
+may use another name for an icon or a script.
 
 ## Testing seams
 
@@ -224,5 +230,8 @@ These decisions apply to every feature of the [roadmap](ROADMAP.md).
   failure before CI does. Releases follow semantic versioning, and the changelog is made from the commit messages.
 - **Users will trust the operator.** The system is to protect users from each other, from outsiders, and from a leaked
   database, not from whoever runs it. People are invited; there is no open sign-up.
-- **One look for the web app.** Neutral with one accent colour, a light and a dark theme, and everything works at the
-  width of a phone. [DESIGN.md](DESIGN.md) has the details.
+- **One look for the web app.** Neutral with one accent colour for actions, a colour for each kind of material, a light
+  and a dark theme, and everything works at the width of a phone. The styles are recipes in the repository,
+  restyled from those of shadcn-vue. There is no component kit: the one that was tried needs injected styles and
+  requests to another site, which the strict Content-Security-Policy blocks. Reka UI gives the behaviour once a component
+  needs it. [DESIGN.md](DESIGN.md) has the details.

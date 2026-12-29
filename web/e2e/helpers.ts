@@ -40,8 +40,6 @@ export async function useTheme(page: Page, theme: Theme) {
 // The rules a page is held to: levels A and AA of WCAG 2.0, 2.1 and 2.2, and what axe calls best practice.
 const rules = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
 
-const daisyImages = '.btn, .alert, .badge, .menu-active, select'
-
 // isCutOff says whether the element is in a table that is wider than its box at this width, and so scrolls in it.
 function isCutOff(element: Locator) {
   return element.evaluate((target) => {
@@ -55,9 +53,6 @@ function isCutOff(element: Locator) {
 // open dialog. It also gives every text whose contrast axe could not measure, such as one behind other content: axe
 // reports that as incomplete, not as a violation, so it would pass without a word. axe does not notice a text behind an
 // empty box. covered names the part that an open menu lies over, whose text nobody can read until the menu is closed.
-//
-// DaisyUI gives the elements of daisyImages a background image, for an effect that style.css switches off and for the arrow
-// of a list to choose from. axe measures nothing on an image, so the images are away while it looks.
 //
 // Two reasons are let through: an empty field has no text, and the columns of a table that scrolls by itself on a
 // phone are cut off at the edge of its box. Where the table fits its box every text has to be measured, so a page with
@@ -78,15 +73,7 @@ export async function violationsOf(
     axe.include(within)
   }
 
-  const prepare = (measuring: boolean) =>
-    page.locator(daisyImages).evaluateAll((elements, on) => {
-      for (const element of elements as HTMLElement[]) {
-        element.style.setProperty('background-image', on ? 'none' : '')
-      }
-    }, measuring)
-  await prepare(true)
   const { violations, incomplete } = await axe.analyze()
-  await prepare(false)
 
   const unmeasured: { rule: string; nodes: string[] }[] = []
   for (const node of incomplete

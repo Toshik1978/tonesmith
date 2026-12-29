@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { createSession, sessionKey } from '../composables/useSession'
 import { meResponse, stubApi } from '../testing/apiStub'
 import ProviderLinks from './ProviderLinks.vue'
-import { daisyClassesIn, setTwice } from '../testing/recipeClasses'
+import { setTwice } from '../testing/recipeClasses'
 import { buttonVariants } from './ui/button'
 
 const providers = [
@@ -101,6 +101,5 @@ describe('the look of the provider links', () => {
       ])
       expect(setTwice(link.attributes('class')!)).toEqual([])
     }
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

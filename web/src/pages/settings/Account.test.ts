@@ -11,7 +11,6 @@ import { createSession, sessionKey } from '../../composables/useSession'
 import { createToasts, toastsKey } from '../../composables/useToasts'
 import { createAppRouter } from '../../router'
 import { meResponse, problem, problemWithFields, stubApi, type Me } from '../../testing/apiStub'
-import { daisyClassesIn } from '../../testing/recipeClasses'
 import Account from './Account.vue'
 
 type Responder = (request: Request) => Response | Promise<Response>
@@ -558,7 +557,6 @@ describe('the look of the account page', () => {
     for (const button of wrapper.findAll('button[type="submit"]')) {
       expect(button.classes()).toEqual(buttonVariants().split(' '))
     }
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws the refused fields and the refusals that are about no field', async () => {
@@ -584,7 +582,6 @@ describe('the look of the account page', () => {
       const id = input(wrapper, name).attributes('aria-describedby')!.split(' ')[0]
       expect(wrapper.get(`[id="${id}"]`).classes()).toEqual(['text-destructive'])
     }
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws the refused name and the refusal of the password form', async () => {

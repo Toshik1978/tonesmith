@@ -1,7 +1,7 @@
 // What the tests of a page that is made of the recipes of components/ui assert about its classes.
 import { expect } from 'vitest'
 
-import { daisyClassesIn, setTwice } from './recipeClasses'
+import { setTwice } from './recipeClasses'
 
 interface Classed {
   classes: () => string[]
@@ -16,9 +16,8 @@ export function each(scope: { findAll: (selector: string) => Classed[] }, select
   return found.map(classesOf)
 }
 
-// A look that is all of the recipes: no class of DaisyUI, and no property asked for twice.
+// A look that is all of the recipes asks for no property twice.
 export function expectNewLook(wrapper: { element: Element }) {
-  expect(daisyClassesIn(wrapper.element)).toEqual([])
   for (const element of [wrapper.element, ...wrapper.element.querySelectorAll('*')]) {
     expect(setTwice(element.getAttribute('class') ?? '')).toEqual([])
   }

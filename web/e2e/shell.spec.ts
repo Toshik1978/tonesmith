@@ -22,6 +22,48 @@ const fieldsAndButtons = (page: Page) =>
 // The pages of the application need a session: that of the administrator that global-setup.ts made.
 test.use({ storageState: process.env.TONESMITH_E2E_SESSION })
 
+// No screen asks another site for anything or breaks the Content-Security-Policy of the service, whatever a test of this
+// file opens: a screen, a menu or a dialog. The listeners are on the context, so a page that a test opens later counts
+// too. A request is seen before a test can answer or abort it, also one that the policy then stops. The browser says on
+// the console what the policy stops, unless the code catches the error, as a try around new Function does. The document
+// still gets an event then, which a script in every page writes to the console.
+let strayRequests: string[]
+let policyViolations: string[]
+
+test.beforeEach(async ({ context }) => {
+  strayRequests = []
+  policyViolations = []
+  context.on('request', (request) => {
+    const url = new URL(request.url())
+    // What a data: or blob: address holds is not asked of any site.
+    if (!['data:', 'blob:'].includes(url.protocol) && url.origin !== new URL(publicURL).origin) {
+      strayRequests.push(`${request.frame().url()} asked for ${url.href}`)
+    }
+  })
+  context.on('console', (message) => {
+    if (/content.security.policy/i.test(message.text())) {
+      policyViolations.push(`${message.page()?.url()}: ${message.text()}`)
+    }
+  })
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (event) => {
+      console.error(
+        `Content-Security-Policy: ${event.violatedDirective} blocked ${event.blockedURI}`,
+      )
+    })
+  })
+})
+
+test.afterEach(async ({ context }) => {
+  // The event of a violation comes after what broke the policy, so maybe after the last step of a test. A turn of every
+  // page lets it, and its message, come before the lists are read.
+  for (const page of context.pages()) {
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)))
+  }
+  expect.soft(strayRequests, 'requests to another site').toEqual([])
+  expect.soft(policyViolations, 'violations of the Content-Security-Policy').toEqual([])
+})
+
 const pages = [
   { path: '/', heading: 'No songs yet', current: true },
   { path: '/no/such/page', heading: 'Page not found' },
@@ -334,6 +376,22 @@ for (const width of [360, 1280]) {
   })
 }
 
+// The label column of a description list is as wide as its longest label, which with large text leaves nothing for the
+// values of a narrow window.
+test('the facts of an account fit 360 px with the text of the browser at 200 %', async ({
+  page,
+}) => {
+  const devtools = await page.context().newCDPSession(page)
+  await devtools.send('Page.enable')
+  await devtools.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/settings/admin/users')
+  await expect(page.getByText('Last sign-in').first()).toBeVisible()
+  await expect(page.locator('html')).toHaveCSS('font-size', '32px')
+
+  await expectToFit(page, 360)
+})
+
 test.describe('signed out', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -643,20 +701,6 @@ test('serves the icons and the manifest with their types, which the page may loa
   // A cookie to look for in the request of the manifest, as a login in front of the service would set one.
   await context.addCookies([{ name: 'front_login', value: 'example', url: publicURL }])
 
-  const reports: string[] = []
-  page.on('console', (message) => {
-    if (/content security policy/i.test(message.text())) {
-      reports.push(message.text())
-    }
-  })
-  // A violation is an event of the document; the listener is in place before the page's own scripts run.
-  await page.addInitScript(() => {
-    const found: string[] = ((window as unknown as { violations?: string[] }).violations = [])
-    document.addEventListener('securitypolicyviolation', (event) => {
-      found.push(`${event.violatedDirective}: ${event.blockedURI}`)
-    })
-  })
-
   const favicon = await page.request.get('/favicon.ico')
   expect(favicon.status()).toBe(200)
   expect(favicon.headers()['content-type']).toBe('image/x-icon')
@@ -720,9 +764,4 @@ test('serves the icons and the manifest with their types, which the page may loa
   expect(loaded.filter((line) => !line.endsWith('loaded'))).toEqual([])
   // Three links of the page and three icons of the manifest.
   expect(loaded).toHaveLength(6)
-
-  expect(
-    await page.evaluate(() => (window as unknown as { violations: string[] }).violations),
-  ).toEqual([])
-  expect(reports).toEqual([])
 })

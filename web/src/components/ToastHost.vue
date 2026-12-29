@@ -71,7 +71,7 @@ function dismiss(id: number, event: Event) {
 }
 
 const labels: Record<ToastKind, string> = { success: 'Success', info: 'Info', error: 'Error' }
-const styles: Record<ToastKind, 'success' | 'info' | 'destructive'> = {
+const variants: Record<ToastKind, 'success' | 'info' | 'destructive'> = {
   success: 'success',
   info: 'info',
   error: 'destructive',
@@ -99,7 +99,7 @@ const styles: Record<ToastKind, 'success' | 'info' | 'destructive'> = {
           v-for="toast in visible"
           :key="toast.id"
           data-toast
-          :class="alertVariants({ variant: styles[toast.kind] })"
+          :class="alertVariants({ variant: variants[toast.kind] })"
           @pointerenter="toasts.hold(toast.id, 'pointer')"
           @pointerleave="toasts.release(toast.id, 'pointer')"
           @focusin="toasts.hold(toast.id, 'focus')"

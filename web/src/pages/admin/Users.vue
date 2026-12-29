@@ -357,7 +357,9 @@ async function refresh() {
             class="flex flex-col gap-2 rounded-lg border border-border p-4"
           >
             <p class="font-semibold break-words">{{ user.display_name }}</p>
-            <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+            <dl
+              class="grid grid-cols-1 gap-x-4 gap-y-1 min-[20rem]:grid-cols-[max-content_minmax(0,1fr)]"
+            >
               <dt class="font-semibold">Email</dt>
               <dd class="break-all">{{ user.email }}</dd>
               <dt class="font-semibold">Role</dt>

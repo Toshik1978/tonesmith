@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createTheme, themeKey, themeStorageKey } from '../composables/useTheme'
 import { memoryStorage } from '../testing/memoryStorage'
-import { daisyClassesIn, setTwice } from '../testing/recipeClasses'
+import { setTwice } from '../testing/recipeClasses'
 import { radioClass } from './ui/field'
 import ThemePicker from './ThemePicker.vue'
 
@@ -34,7 +34,7 @@ describe('theme picker', () => {
     expect(new Set(radios.map((radio) => radio.attributes('name'))).size).toBe(1)
   })
 
-  it('has the look of the design system, without a class of DaisyUI', () => {
+  it('has the look of the design system', () => {
     const { wrapper } = picker()
 
     expect(wrapper.get('fieldset').classes()).toEqual(['min-w-0'])
@@ -44,7 +44,6 @@ describe('theme picker', () => {
       expect(setTwice(label.attributes('class')!)).toEqual([])
       expect(label.get('input').classes()).toEqual(radioClass.split(' '))
     }
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('shows the current preference as selected', () => {

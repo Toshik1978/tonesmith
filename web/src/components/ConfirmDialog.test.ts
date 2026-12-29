@@ -124,7 +124,7 @@ describe('confirm dialog', () => {
     expect(confirm.classes()).toEqual(recipe({ variant: 'default' }))
   })
 
-  it('has the look of the design system, without a class of DaisyUI or a shadow', () => {
+  it('has the look of the design system, without a shadow', () => {
     const wrapper = question()
 
     const element = wrapper.get('dialog')

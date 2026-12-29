@@ -31,7 +31,7 @@ describe('badgeVariants', () => {
     expect(classes(variant)).not.toContain('whitespace-nowrap')
   })
 
-  // 0.875rem is the smallest text of the design (data-model.md, "Shapes and type").
+  // 0.875rem is the smallest text of the design (002/data-model.md, "Shapes and type").
   it.each(variants)('gives %s the small text, not a smaller one', (variant) => {
     expect(classes(variant)).toContain('text-sm')
     expect(classes(variant)).not.toContain('text-xs')

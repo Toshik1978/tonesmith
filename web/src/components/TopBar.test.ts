@@ -10,7 +10,7 @@ import { createToasts, toastsKey } from '../composables/useToasts'
 import { meResponse, problem, stubApi, versionResponse } from '../testing/apiStub'
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { memoryStorage } from '../testing/memoryStorage'
-import { daisyClassesIn, setTwice } from '../testing/recipeClasses'
+import { setTwice } from '../testing/recipeClasses'
 import { shellRouter } from '../testing/shellRouter'
 import TopBar from './TopBar.vue'
 import { alertVariants } from './ui/alert'
@@ -215,7 +215,7 @@ describe('account menu', () => {
     await flushPromises()
   }
 
-  it('has the look of the design system, without a class of DaisyUI or a shadow', async () => {
+  it('has the look of the design system, without a shadow', async () => {
     const { wrapper } = await signedIn({ signOut: () => problem(500, 'internal_error') })
     await signOut(wrapper)
 
@@ -243,7 +243,6 @@ describe('account menu', () => {
         expect.arrayContaining(['text-sm', 'text-muted-foreground']),
       )
     }
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
     for (const element of wrapper.element.querySelectorAll('[class]')) {
       expect(setTwice(element.getAttribute('class')!)).toEqual([])
       expect(element.getAttribute('class')).not.toContain('shadow')

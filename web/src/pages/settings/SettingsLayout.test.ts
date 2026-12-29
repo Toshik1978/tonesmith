@@ -7,7 +7,7 @@ import { apiKey } from '../../api/client'
 import { createSession, sessionKey } from '../../composables/useSession'
 import { createAppRouter } from '../../router'
 import { meResponse, stubApi } from '../../testing/apiStub'
-import { daisyClassesIn, setTwice } from '../../testing/recipeClasses'
+import { setTwice } from '../../testing/recipeClasses'
 
 // settingsAt mounts the application's routes at path for an administrator or a plain user. The layout is the
 // route's component, so the test renders the router's own view.
@@ -115,12 +115,11 @@ describe('the look of the settings frame', () => {
     'underline-offset-4',
   ]
 
-  it('draws the title and the links of its navigation without DaisyUI', async () => {
+  it('draws the title and the links of its navigation', async () => {
     const { wrapper } = await settingsAt('/settings', true)
     const nav = wrapper.get('nav')
 
     expect(wrapper.get('h2').classes()).toEqual(['title-page'])
-    expect(daisyClassesIn(nav.element)).toEqual([])
     for (const link of nav.findAll('a')) {
       expect(link.classes()).toEqual(
         expect.arrayContaining([

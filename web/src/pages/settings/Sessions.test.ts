@@ -14,7 +14,6 @@ import { installDialogPolyfill } from '../../testing/dialogPolyfill'
 import { removeWebAuthn, stubWebAuthn } from '../../testing/webauthn'
 import { alertVariants } from '../../components/ui/alert'
 import { buttonVariants } from '../../components/ui/button'
-import { daisyClassesIn } from '../../testing/recipeClasses'
 
 type SessionInfo = components['schemas']['Session']
 
@@ -446,6 +445,5 @@ describe('the look of the sessions', () => {
     expect(wrapper.get('p[role="alert"]').classes()).toEqual(
       alertVariants({ variant: 'destructive' }).split(' '),
     )
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

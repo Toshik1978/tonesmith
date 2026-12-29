@@ -6,7 +6,6 @@ import { createSession, sessionKey } from '../composables/useSession'
 import { createToasts, toastsKey } from '../composables/useToasts'
 import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiStub'
 import CodeStep from './CodeStep.vue'
-import { daisyClassesIn } from '../testing/recipeClasses'
 import { alertVariants } from './ui/alert'
 import { buttonVariants } from './ui/button'
 import { inputClass } from './ui/field'
@@ -274,7 +273,6 @@ describe('the look of the code step', () => {
     expect(classes(wrapper, 'label span')).toEqual(['font-normal'])
     expect(classes(wrapper, '[data-hint]')).toEqual(['text-sm', 'text-muted-foreground'])
     expect(classes(wrapper, 'button')).toEqual(buttonVariants().split(' '))
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws a refused code in destructive', async () => {
@@ -283,7 +281,6 @@ describe('the look of the code step', () => {
     await send(wrapper, '000000')
 
     expect(classes(wrapper, '[data-field-error]')).toEqual(['text-destructive'])
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws a failure of the form as a destructive alert', async () => {
@@ -294,7 +291,6 @@ describe('the look of the code step', () => {
     expect(classes(wrapper, '[data-form-error]')).toEqual(
       alertVariants({ variant: 'destructive' }).split(' '),
     )
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws the note about a recovery code as an info alert, with the main action', async () => {
@@ -304,6 +300,5 @@ describe('the look of the code step', () => {
 
     expect(classes(wrapper, 'p')).toEqual(alertVariants({ variant: 'info' }).split(' '))
     expect(classes(wrapper, 'button')).toEqual(buttonVariants().split(' '))
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

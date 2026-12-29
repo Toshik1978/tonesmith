@@ -11,21 +11,12 @@ const html = readFileSync(resolve('index.html'), 'utf8')
 const themes = ['light', 'dark'] as const
 type Theme = (typeof themes)[number]
 
-const declarations = [...stylesheet.matchAll(/^\s*--color-([\w-]+):\s*([^;]+);/gm)].map(
+const tokens = [...stylesheet.matchAll(/^\s*--color-([\w-]+):\s*([^;]+);/gm)].map(
   ([, name, value]) => ({ name: name!, value: value!.trim() }),
 )
 
-// A token is a colour with values of its own; a reference gives a name of DaisyUI the value of a token.
-const tokens = declarations.filter(({ value }) => !value.startsWith('var('))
-const references = new Map(
-  declarations
-    .filter(({ value }) => value.startsWith('var('))
-    .map(({ name, value }) => [name, /^var\(--color-([\w-]+)\)$/.exec(value)?.[1]]),
-)
-
 function colour(name: string, theme: Theme): string {
-  const token = references.get(name) ?? name
-  const value = tokens.find((declared) => declared.name === token)?.value ?? ''
+  const value = tokens.find((declared) => declared.name === name)?.value ?? ''
   const pair = /^light-dark\(\s*(#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\s*\)$/i.exec(value)
   expect(pair, `${name} must be light-dark() of two six-digit hex values`).not.toBeNull()
 
@@ -120,23 +111,9 @@ const kindPairs = kinds.flatMap((first, index) =>
   kinds.slice(index + 1).map((second): [string, string] => [first, second]),
 )
 
-// What DaisyUI draws on a page: its text colour on the fill of the same name.
-const daisyFills = ['primary', 'accent', 'info', 'success', 'warning', 'error', 'tint']
-
 describe('theme tokens', () => {
   it('are each declared once', () => {
     expect(tokens.map(({ name }) => name).sort()).toEqual([...names].sort())
-  })
-
-  it('give every kind of material a fill, a text on it and a line', () => {
-    for (const kind of kinds) {
-      for (const name of [`kind-${kind}`, `kind-${kind}-foreground`, `kind-${kind}-line`]) {
-        expect(
-          tokens.map((token) => token.name),
-          name,
-        ).toContain(name)
-      }
-    }
   })
 
   it('follow the device, unless data-theme fixes one theme', () => {
@@ -176,29 +153,6 @@ describe('theme tokens', () => {
           distance(colour(`kind-${first}`, theme), colour(`kind-${second}`, theme)),
         ).toBeGreaterThanOrEqual(10)
       })
-    })
-  }
-})
-
-// Until the pages have left DaisyUI, it takes its colours from the tokens.
-describe('the colour names of DaisyUI', () => {
-  it('are the only ones it has: no theme of its own or from its plugin', () => {
-    expect(stylesheet).toMatch(/@plugin\s+['"]daisyui['"]\s*\{[^}]*themes:\s*false/)
-    expect(stylesheet).not.toContain('daisyui/theme')
-  })
-
-  it('refer to tokens', () => {
-    for (const [name, token] of references) {
-      expect(names, name).toContain(token)
-    }
-  })
-
-  for (const theme of themes) {
-    it.each(daisyFills)(`keep their text on %s readable in the ${theme} theme`, (fill) => {
-      expect(references.has(`${fill}-content`), `${fill}-content`).toBe(true)
-      expect(
-        contrast(colour(`${fill}-content`, theme), colour(fill, theme)),
-      ).toBeGreaterThanOrEqual(4.5)
     })
   }
 })

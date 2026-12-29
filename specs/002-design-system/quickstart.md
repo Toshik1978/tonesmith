@@ -23,12 +23,14 @@
 3. **Navigation, narrow**: at 360 px the app has no bottom bar, as there is one section. Open `/__harness/navigation`:
    four sections stand at the bottom. Scroll to the end: the last line can be read. Tab through the page: the focused
    control is never behind the bar. Show a message: it stands above the bar.
-4. **Sideways**: the same page at 800 by 360: the bar is lower, with the names beside the icons.
+4. **Sideways**: the same page at 640 by 360: the bar is lower, with the names beside the icons. A window of 768 px or
+   more, such as 800 by 360, is a wide one: the sections stand in the top bar.
 5. **Theme**: switch the device between light and dark with System chosen, then choose each. Reload in the dark theme:
    no white flash.
 6. **Large text**: set the text of the browser to 200 %. Everything can be reached.
-7. **Requests**: in the network panel, every request goes to the instance; the console has no message about the
-   Content-Security-Policy.
+7. **Requests**: on the built app (`bin/tonesmith` or the image), as the Vite server of `task dev` sends no
+   Content-Security-Policy: in the network panel, every request goes to the instance; the console has no message about
+   the policy.
 8. **Sample**: open `/__harness/song` in both themes. The six kinds can be told apart, and the error and the warning do
    not look like a track or a book.
 

@@ -15,7 +15,7 @@ It has no component kit. The icons are those of Lucide ([Icons](#icons)).
 
 | Principle | What it means in the code |
 |---|---|
-| Neutral look, one accent | White or near-black surfaces and text, one blue for the primary action, links, the focus ring and what is on or selected, with a pale form of it behind what is active or marked. The status colours keep their usual meaning, and each kind of material has a colour of its own; neither is used for anything else. No shadows, no gradients (`--depth: 0`, `--noise: 0`). |
+| Neutral look, one accent | White or near-black surfaces and text, one blue for the primary action, links, the focus ring and what is on or selected, with a pale form of it behind what is active or marked. The status colours keep their usual meaning, and each kind of material has a colour of its own; neither is used for anything else. No shadows, no gradients. |
 | Plain language | Short sentences in sentence case that say what happened and what to do next. See [Writing UI text](#writing-ui-text). |
 | The server decides, the app shows | The app holds no business rule. It calls only the API of `api/openapi.yaml` through `web/src/api/client.ts`, shows the server's state, limits and reasons, and shows a refusal in the server's words. A table, limit or sentence of the server that the app repeats is pinned to its source by a test. |
 | Usable at 360 px | Every screen works at a width of 360 px without scrolling sideways, and every control of a form is at least 44 px high. |
@@ -115,13 +115,6 @@ person who chose dark. It is a file, as the content security policy forbids inli
 choice to the app before it mounts. `web/index.html` sets `theme-color` to `background` (`#ffffff` and `#16181c`) for
 the browser's own frame.
 
-### What is left of DaisyUI
-
-The dialog harness page (`web/src/pages/dev/DialogHarness.vue`) still uses the classes of DaisyUI 5, and no other page
-does. One marked block of `style.css` makes its colour names refer to the tokens above and sets its shapes; it has no
-theme of its own (`themes: false`). `themes.test.ts` holds each `…-content` of DaisyUI on its colour, and
-`web/e2e/helpers.ts` takes the background images of DaisyUI away while axe measures.
-
 ## Typography
 
 All text but code is Libre Franklin (`font-sans` of `web/src/style.css`), with the fonts of the device behind it. The
@@ -213,7 +206,7 @@ the actions.
 | Row of buttons | `flex flex-wrap gap-2`; a single button in a `<div>` so it keeps its width. |
 | Card or entry | `flex flex-col gap-2 rounded-lg border border-border p-4`. |
 | Grid of cards | `grid grid-cols-1 items-start gap-3 lg:grid-cols-2`. |
-| Description list | `<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">`, `<dt class="font-semibold">`. A value (`<dd>`) has the size and the colour of text, in a card too. |
+| Description list | `<dl class="grid grid-cols-1 gap-x-4 gap-y-1 min-[20rem]:grid-cols-[max-content_minmax(0,1fr)]">`, `<dt class="font-semibold">`. A value (`<dd>`) has the size and the colour of text, in a card too. A value stands below its label where the window is narrower than 20 rem, as a phone is with large text. |
 | Narrow block | `mx-auto max-w-md`: the empty state, and the sign-in and link pages. A list, a form or a section of any other page has no width of its own. |
 
 The spacing scale is Tailwind's `1`, `2`, `3`, `4`, `6` and `8` (0.25 to 2 rem); 1 rem is the padding of every card
@@ -225,7 +218,7 @@ Tailwind's defaults; the app is built for the phone first and adds columns upwar
 
 | Breakpoint | Width | Used for |
 |---|---|---|
-| (none) | from 0 | One column; dialogs fill the screen; menus collapse. |
+| (none) | from 0 | One column; dialogs fill the screen. |
 | `sm` | 40 rem (640 px) | A large dialog becomes a window; recovery codes stand in two columns. |
 | `md` | 48 rem (768 px) | The sections move from the bar at the bottom into the top bar; two columns of the blocks of a [song](#the-page-of-a-song), which no page uses yet. |
 | `lg` | 64 rem (1024 px) | Side columns; two columns of cards, of forms and of the fields of a form. |
@@ -563,6 +556,8 @@ For every new page and component:
   announced through a `role="status"` that was already in the page.
 - [ ] Dialogs use `useModalDialog`; nothing else traps or moves the focus.
 - [ ] Only theme tokens; any new pair of text and background is in `themes.test.ts`.
+- [ ] Only Tailwind utilities and the classes of this guide: `web/src/classGuard.test.ts` fails on a class that only DaisyUI
+  had, such as `btn` or `text-error`, in a class attribute of a `.vue` file.
 - [ ] Nothing scrolls sideways at 360 px; long words break.
 
 How it is tested:
@@ -573,7 +568,7 @@ How it is tested:
 | Colours of the themes | `web/src/themes.test.ts` | Computes contrast and distance from the values of the tokens, see [Rules](#rules). |
 | axe, both themes | `expectNoViolations(page, { within })` of `web/e2e/helpers.ts` | Also fails on text whose contrast axe could not measure. `within` checks an open dialog. |
 | 360 px and 44 px | `expectToFit(page, 360)` of `web/e2e/helpers.ts` | The page is no wider than the screen; every control of a form fits and is at least 44 px high. |
-| Every screen | `web/e2e/shell.spec.ts` | Opens each screen at 360 and 1280 px in both themes and runs axe. A new screen is added to its `pages` list, or to that of the signed-out screens. |
+| Every screen | `web/e2e/shell.spec.ts` | Opens each screen at 360 and 1280 px in both themes and runs axe. No screen, menu or dialog there may ask another site for anything or break the Content-Security-Policy. A new screen is added to its `pages` list, or to that of the signed-out screens. |
 | What a user does from start to end | `web/e2e/accounts.spec.ts`, `providers.spec.ts`, `security.spec.ts` | Against the built service, signed up with `web/e2e/signUp.ts`. |
 | Focus after an action | `web/e2e/focus.spec.ts` | Presses the button of a main action, accepted and refused, with the API answered by the test. A new form is added to its tables. |
 | Dialogs, focus, the top layer, toasts, the bar of the sections, the rules for later features | `web/e2e/components.spec.ts` on the harness pages `/__harness/dialog`, `/__harness/navigation` and `/__harness/song` (`web/src/pages/dev/`) | For what jsdom does not model and no feature test reaches; see [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-page-for-a-component-test). |

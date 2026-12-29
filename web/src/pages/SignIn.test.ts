@@ -12,7 +12,6 @@ import { refusing, removeWebAuthn, stubWebAuthn, waiting as open } from '../test
 import { alertVariants } from '../components/ui/alert'
 import { buttonVariants } from '../components/ui/button'
 import { inputClass } from '../components/ui/field'
-import { daisyClassesIn } from '../testing/recipeClasses'
 
 enableAutoUnmount(afterEach)
 
@@ -883,7 +882,6 @@ describe('the look of the sign-in page', () => {
     }
     expect(button(wrapper, 'Sign in').classes()).toEqual(buttonVariants().split(' '))
     expect(button(wrapper, 'Sign in with a passkey').classes()).toEqual(outline)
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws a refusal as a destructive alert', async () => {
@@ -894,7 +892,6 @@ describe('the look of the sign-in page', () => {
     expect(wrapper.get('[role="alert"]').classes()).toEqual(
       alertVariants({ variant: 'destructive' }).split(' '),
     )
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws the message of a refused field in destructive', async () => {
@@ -911,6 +908,5 @@ describe('the look of the sign-in page', () => {
       const id = input.attributes('aria-describedby')
       expect(wrapper.get(`[id="${id}"]`).classes()).toEqual(['text-destructive'])
     }
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

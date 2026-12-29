@@ -150,8 +150,7 @@ export function createAppRouter(
       },
       // The end-to-end tests of the shared components (web/e2e/components.spec.ts) run against the Vite development
       // server and open these pages, for what the end-to-end tests of the feature pages do not reach, and for the sample
-      // of rules that no feature page follows yet. Nothing of it is in
-      // the built application.
+      // of rules that no feature page follows yet. Nothing of it is in the built application.
       ...(import.meta.env.DEV
         ? [
             {

@@ -7,7 +7,6 @@ import { createSession, sessionKey } from '../composables/useSession'
 import { createToasts, toastsKey } from '../composables/useToasts'
 import { createAppRouter } from '../router'
 import { meResponse, problem, problemWithFields, stubApi, type Me } from '../testing/apiStub'
-import { daisyClassesIn } from '../testing/recipeClasses'
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import AccountDeletion from './AccountDeletion.vue'
 import { alertVariants } from './ui/alert'
@@ -548,7 +547,6 @@ describe('the look of the account deletion', () => {
     for (const label of wrapper.findAll('label')) {
       expect(label.classes()).toEqual(['font-semibold'])
     }
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws the refused fields and a refusal that is about no field', async () => {
@@ -579,6 +577,5 @@ describe('the look of the account deletion', () => {
     expect(wrapper.get('[role="alert"]').classes()).toEqual(
       alertVariants({ variant: 'destructive' }).split(' '),
     )
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

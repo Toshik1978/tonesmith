@@ -7,7 +7,6 @@ import { createSession, sessionKey } from '../composables/useSession'
 import { createToasts, toastsKey } from '../composables/useToasts'
 import { createAppRouter } from '../router'
 import { meResponse, problem, stubApi } from '../testing/apiStub'
-import { daisyClassesIn } from '../testing/recipeClasses'
 import AccountExport from './AccountExport.vue'
 import { alertVariants } from './ui/alert'
 import { buttonVariants } from './ui/button'
@@ -207,6 +206,5 @@ describe('the look of the export', () => {
     expect(wrapper.get('[role="alert"]').classes()).toEqual(
       alertVariants({ variant: 'destructive' }).split(' '),
     )
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

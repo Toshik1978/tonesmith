@@ -12,7 +12,6 @@ import { removeWebAuthn, stubWebAuthn } from '../../testing/webauthn'
 import PasswordRemoval from './PasswordRemoval.vue'
 import { alertVariants } from '../ui/alert'
 import { buttonVariants } from '../ui/button'
-import { daisyClassesIn } from '../../testing/recipeClasses'
 
 // How a user with a passkey removes their password. A question comes before what cannot be undone (001/FR-056).
 
@@ -288,6 +287,5 @@ describe('the look of the password part', () => {
     expect(page.wrapper.get('[role="alert"]:not(dialog)').classes()).toEqual(
       alertVariants({ variant: 'destructive' }).split(' '),
     )
-    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
   })
 })

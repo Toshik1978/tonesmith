@@ -350,7 +350,9 @@ async function confirmed(account: AdminUser) {
 <template>
   <DetailDialog v-model:open="open" :title="user?.display_name ?? 'Account'">
     <div v-if="user" class="flex max-w-2xl flex-col gap-6">
-      <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+      <dl
+        class="grid grid-cols-1 gap-x-4 gap-y-1 min-[20rem]:grid-cols-[max-content_minmax(0,1fr)]"
+      >
         <dt class="font-semibold">Email</dt>
         <dd class="break-all">{{ user.email }}</dd>
         <dt class="font-semibold">Role</dt>

@@ -146,11 +146,11 @@ checks of a real page.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T022 Remove DaisyUI from `web/package.json`, `web/src/style.css`, `web/src/pages/dev/DialogHarness.vue`, `web/e2e/helpers.ts` and the comments that name it
+- [x] T022 Remove DaisyUI from `web/package.json`, `web/src/style.css`, `web/src/pages/dev/DialogHarness.vue`, `web/e2e/helpers.ts` and the comments that name it
   - The block of references of T001, the overrides of its components and the workaround `daisyImages` go. A unit test fails when a Vue file uses one of its component classes, such as `btn` (FR-017).
-- [ ] T023 Requests, policy and size in `web/e2e/shell.spec.ts`
+- [x] T023 Requests, policy and size in `web/e2e/shell.spec.ts`
   - Each screen makes no request to another origin and causes no violation of the Content-Security-Policy (FR-016, SC-005). The size of the sign-in page is measured as `quickstart.md` "Size" says and written in the last commit message (SC-007).
-- [ ] T024 Close the feature: `quickstart.md` by hand, on a phone too, item 1 out of `docs/ROADMAP.md`, `docs/ARCHITECTURE.md` where it describes the web app, then `task check`
+- [x] T024 Close the feature: `quickstart.md` by hand, on a phone too, item 1 out of `docs/ROADMAP.md`, `docs/ARCHITECTURE.md` where it describes the web app, then `task check`
 
 ---
 

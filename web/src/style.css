@@ -86,6 +86,9 @@
   :root {
     background-color: var(--color-background);
     color: var(--color-foreground);
+    /* A scrollbar that the browser draws beside the content is a quiet thumb in the colour of the text, without a
+       track: the place kept for it then looks as the page does, also dimmed behind a dialog. */
+    scrollbar-color: color-mix(in oklch, currentColor 35%, transparent) transparent;
   }
 }
 
@@ -146,80 +149,10 @@
   background-color: var(--color-background);
 }
 
-/* DaisyUI: what it needs while the pages still use its classes. The stock themes are off and it has no theme of its
-   own: its colour names, and tint of the pages, refer to the tokens, and its shapes are set here. */
-@plugin 'daisyui' {
-  themes: false;
-}
-
-@theme static {
-  --color-base-100: var(--color-background);
-  --color-base-200: var(--color-muted);
-  --color-base-300: var(--color-border);
-  --color-base-content: var(--color-foreground);
-  --color-primary-content: var(--color-primary-foreground);
-  --color-secondary: var(--color-muted-foreground);
-  --color-secondary-content: var(--color-background);
-  --color-accent-content: var(--color-accent-foreground);
-  --color-neutral: var(--color-foreground);
-  --color-neutral-content: var(--color-background);
-  --color-info-content: var(--color-primary-foreground);
-  --color-success-content: var(--color-primary-foreground);
-  --color-warning-content: var(--color-primary-foreground);
-  --color-error: var(--color-destructive);
-  --color-error-content: var(--color-destructive-foreground);
-  --color-tint: var(--color-accent);
-  --color-tint-content: var(--color-accent-foreground);
-}
-
-:root {
-  --radius-selector: 0.5rem;
-  --radius-field: 0.375rem;
-  --radius-box: 0.5rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 0;
-  --noise: 0;
-}
-/* End of what DaisyUI needs. */
-
-/* What is active, on or can be pressed is blue, whatever component draws it: the open item of a menu, a box, radio or
-   toggle that is on, and a link. A link in an alert keeps the colour of the alert's text, on which blue cannot be read. */
-.menu {
-  --menu-active-bg: var(--color-tint);
-  --menu-active-fg: var(--color-tint-content);
-}
-
-/* An item of a menu is higher than its text, for a finger. The text stands in the middle. */
-.menu li > :is(a, button) {
-  align-content: center;
-}
-
-:is(.checkbox, .radio, .toggle):checked {
-  --input-color: var(--color-primary);
-}
-
-.checkbox:checked {
-  color: var(--color-primary-content);
-}
-
-.link:not(.alert .link) {
-  color: var(--color-primary);
-}
-
-/* A button that is unavailable for now (v-unavailable) looks as DaisyUI draws a disabled one. DaisyUI also lets a
-   press go through it to what is behind, which takes the keyboard focus from the button: here the button takes the
-   press, and ignores it. */
-.btn[aria-disabled='true'] {
-  cursor: default;
-  pointer-events: auto;
-}
-
-/* A page is as wide as its window, but what is read keeps short lines. A paragraph that is a box is as wide as its
-   place, and a dialog has a width of its own. */
+/* A page is as wide as its window, but what is read keeps short lines. A dialog has a width of its own, and a
+   paragraph that is a box, as an alert is, lifts the limit with max-w-none. */
 @layer base {
-  main p:not(.alert, .rounded-box, dialog *) {
+  main p:not(dialog *) {
     max-width: 65ch;
   }
 }

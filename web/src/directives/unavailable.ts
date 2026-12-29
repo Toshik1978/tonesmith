@@ -4,7 +4,7 @@ import type { Directive, DirectiveBinding } from 'vue'
 // The button is not disabled natively, because a browser takes the keyboard focus from a button that is disabled, and
 // the user starts again from the top of the page. It says it is not available instead (aria-disabled),
 // keeps the focus, and ignores presses: also the Enter key in a field of its form, which a browser turns into a press
-// on the submit button. It looks as a disabled button does (DaisyUI, and style.css).
+// on the submit button. It looks as a disabled button does (components/ui/button.ts).
 //
 // Use it in place of :disabled, as v-unavailable="busy". A button that stays unavailable for a reason the page explains
 // may still be disabled natively.

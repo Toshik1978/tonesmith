@@ -232,7 +232,9 @@ async function unlink() {
             class="flex flex-col gap-2 rounded-lg border border-border p-4"
           >
             <h4 class="title-sub">{{ identity.provider_name }}</h4>
-            <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+            <dl
+              class="grid grid-cols-1 gap-x-4 gap-y-1 min-[20rem]:grid-cols-[max-content_minmax(0,1fr)]"
+            >
               <template v-if="identity.email_hint">
                 <dt class="font-semibold">Email</dt>
                 <dd class="break-all">{{ identity.email_hint }}</dd>

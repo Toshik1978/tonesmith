@@ -14,7 +14,6 @@ import PasskeysSection from './PasskeysSection.vue'
 import { alertVariants } from '../ui/alert'
 import { buttonVariants } from '../ui/button'
 import { inputClass } from '../ui/field'
-import { daisyClassesIn } from '../../testing/recipeClasses'
 
 // How a user adds, renames and removes passkeys. A question comes before what cannot be undone (001/FR-056).
 
@@ -517,7 +516,6 @@ describe('the look of the passkeys', () => {
     expect(wrapper.get('label').classes()).toEqual(['font-semibold'])
     expect(wrapper.get('input').classes()).toEqual(inputClass.split(' '))
     expect(wrapper.get('[role="status"]').classes()).toEqual(['text-sm', 'text-muted-foreground'])
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws the form that renames one, and its refused name', async () => {
@@ -542,7 +540,6 @@ describe('the look of the passkeys', () => {
     ])
     expect(button('Save name')!.classes()).toEqual(drawn('default'))
     expect(button('Cancel')!.classes()).toEqual(drawn('ghost'))
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws a refusal that is about no field, and a refused new passkey', async () => {
@@ -564,6 +561,5 @@ describe('the look of the passkeys', () => {
     await add('Phone')
     const id = wrapper.get('input[name="passkey_name"]').attributes('aria-describedby')
     expect(wrapper.get(`[id="${id}"]`).classes()).toEqual(['text-destructive'])
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

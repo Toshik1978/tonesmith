@@ -1,7 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { daisyClassesIn } from '../../testing/recipeClasses'
 import { buttonVariants } from '../ui/button'
 import { inputClass } from '../ui/field'
 import ShownOnceLink from './ShownOnceLink.vue'
@@ -93,6 +92,5 @@ describe('shown-once link panel', () => {
     expect(wrapper.get('button[data-action="dismiss"]').classes().join(' ')).toBe(
       buttonVariants({ variant: 'ghost' }),
     )
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

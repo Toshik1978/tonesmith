@@ -279,7 +279,7 @@ describe('detail dialog', () => {
   })
 
   describe('look', () => {
-    it('is that of the design system, without a class of DaisyUI or a shadow', () => {
+    it('is that of the design system, without a shadow', () => {
       const wrapper = dialog()
 
       const element = wrapper.get('dialog')

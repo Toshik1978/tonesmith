@@ -12,7 +12,6 @@ import { meResponse, problem, stubApi, type Me } from '../../testing/apiStub'
 import { installDialogPolyfill } from '../../testing/dialogPolyfill'
 import { alertVariants } from '../../components/ui/alert'
 import { buttonVariants } from '../../components/ui/button'
-import { daisyClassesIn } from '../../testing/recipeClasses'
 
 // The identities of identity providers that are linked to an account: one for each provider, listed, linked and
 // unlinked (001/FR-027).
@@ -374,7 +373,6 @@ describe('the look of the linked identities', () => {
       buttonVariants({ variant: 'outline' }).split(' '),
     )
     expect(wrapper.get('[role="status"]').classes()).toEqual(['sr-only'])
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it('draws what was linked as a success', async () => {
@@ -388,7 +386,6 @@ describe('the look of the linked identities', () => {
     expect(wrapper.get('[role="status"]').classes()).toEqual(
       alertVariants({ variant: 'success' }).split(' '),
     )
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 
   it.each([
@@ -407,6 +404,5 @@ describe('the look of the linked identities', () => {
     expect(wrapper.get('[role="alert"]:not(dialog)').classes()).toEqual(
       alertVariants({ variant: 'destructive' }).split(' '),
     )
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

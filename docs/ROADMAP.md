@@ -8,6 +8,10 @@ The items carry no dates; the numbers give the order. An item that is picked up 
 intent, its size and its open questions are settled; [CONTRIBUTING](../CONTRIBUTING.md#starting-a-feature) says what
 follows from it. Every record of these items belongs to a user of the accounts that there are.
 
+The navigation's sections are, in this order, Songs (the start page), Library, Rigs and To sort; each link appears when
+its section is built. [DESIGN](DESIGN.md#rules-for-later-features-no-page-uses-them-yet) says how their pages show the
+kinds of material, what is missing, knobs and files to sort.
+
 ## Direction
 
 A player owns more material than they can keep in their head: tab files, books, backing tracks, courses they paid for,
@@ -24,41 +28,12 @@ the tab, where is the lesson, and how do I set my rig for it?"**
   configuration.
 - **The app files, the user corrects.** An import identifies what it can by itself and asks only about the rest.
 
-## 1. Design system and navigation
-
-The look and the frame that the features below are built in. [DESIGN](DESIGN.md) describes the app as it is and changes
-together with the code.
-
-- **Navigation**: one bar on every page with Songs, Library, Rigs and To sort (with the number of files that wait), and
-  the account menu. Songs is the start page.
-
-  | Section | What it is for |
-  |---|---|
-  | Songs | Type a title. A song has two pages: "What you have" and "Rig settings". |
-  | Library | Search and filter everything, for when there is no song in mind: a technique, a key, a tempo. |
-  | Rigs | The user's rigs, and "+ Add a rig". |
-  | To sort | The files that an import could not place. |
-
-- **Look**: a white page, near-black text and the blue there is for actions; large, heavy titles; flat blocks without
-  shadows. The dark theme covers the same pages.
-- **One colour for each kind of material**, the same on every page and always next to the word. The starting point for
-  the light theme: tab `#1f3fb8`, lesson `#6b2f8f`, rig `#0f5740`, track `#b8351a`, book `#f0be2c` with dark text, note
-  `#dfe3ea` with dark text. This replaces the rule of a single accent. Blue is also the colour of actions, and red and
-  yellow are close to those of errors and warnings, so the pairs need a check side by side.
-- **What exists is a filled block, what is missing is a dashed outline** in the same colour.
-- **Knobs are drawn** as dials with their value written below.
-- The pages of the accounts take over the new look; what they do stays as it is.
-- **Components** come from shadcn-vue, copied into the repository and restyled, on Tailwind CSS and Reka UI. They replace
-  DaisyUI, which has styles but no behaviour. The Content-Security-Policy stays as strict as it is: no component may need
-  an injected style or another site.
-- Open: the colours of the dark theme, the navigation at 360 px, and whether the app ships a font of its own (the
-  drafts used Libre Franklin) or stays with the fonts of the device.
-
-## 2. Songs
+## 1. Songs
 
 A song with its title and artist, and links attached to it.
 
 - Typing a title finds the song, or offers a new one, which is saved as soon as something is added or generated.
+- A song has two pages: "What you have" and "Rig settings".
 - A link can be a tab, a lesson, a track or a page about the song. A link to a tab counts as a tab.
 - **Courses** are catalogued, not copied: the course, its lessons, their links and topics, and whether a lesson was
   watched. The videos stay with the seller.
@@ -68,12 +43,12 @@ A song with its title and artist, and links attached to it.
 - Open: how two songs of the same title are told apart, and whether a course is entered lesson by lesson or from a
   pasted list.
 
-## 3. Rigs and generated settings
+## 2. Rigs and generated settings
 
 ### Rigs
 
 A rig is a chain of devices in order, and a device is a list of controls. That covers one amplifier that does
-everything as well as a board of pedals.
+everything as well as a board of pedals. The section Rigs holds the user's rigs, with "+ Add a rig".
 
 - A device can sit in the effects loop of another one.
 - A control is a knob (numbered, or read as an hour on a clock where the pedal has no numbers), a switch with named
@@ -105,7 +80,7 @@ everything as well as a board of pedals.
 - Open: which AI providers, the limit on what it may cost, whether the AI may search the web for controls, and whether
   known devices are shared between the users of an instance.
 
-## 4. Import and library
+## 3. Import and library
 
 The user adds a folder, and the app files what is in it.
 
@@ -116,18 +91,19 @@ The user adds a folder, and the app files what is in it.
 | Books | Title and author from the PDF; its text, which makes its pages searchable | Everything, when the pages are scanned pictures |
 
 - Songs are created from what the files say, without a question for each one.
-- **To sort** lists only what could not be placed with certainty: no artist, no tags, a scanned book, the same file
-  twice. Each entry says what is unclear and suggests an answer, and an answer can be undone.
+- **To sort**, a section with the number of files that wait beside its name, lists only what could not be placed with
+  certainty: no artist, no tags, a scanned book, the same file twice. Each entry says what is unclear and suggests an
+  answer, and an answer can be undone.
 - A guess is not stored as a fact: a file name that suggests a key leads to a question.
 - Files are kept byte for byte as they were uploaded (principle III), and a tab is downloaded again to open it in the
   tab program.
-- **Library** searches all kinds at once, filters by kind, key and tempo, and says why each result matched: a page
-  inside a book, a tag, the key in the file.
+- **Library**, a section for when there is no song in mind (a technique, a key, a tempo), searches all kinds at once,
+  filters by kind, key and tempo, and says why each result matched: a page inside a book, a tag, the key in the file.
 - Open: which versions of the Guitar Pro format can be read and with which library, how a browser hands over a large
   folder, limits on size and storage, and how versions of one tab are grouped.
 - Later: key and tempo from the sound of a track, and text recognition for scanned books.
 
-## 5. TONE3000
+## 4. TONE3000
 
 [TONE3000](https://www.tone3000.com) is a public catalogue of NAM captures and impulse responses, which some amplifiers
 load directly from the user's account there. Settings for a song could then name a capture and have it ready on the

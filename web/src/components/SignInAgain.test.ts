@@ -11,7 +11,6 @@ import { removeWebAuthn, stubWebAuthn } from '../testing/webauthn'
 import SignInAgain from './SignInAgain.vue'
 import { alertVariants } from './ui/alert'
 import { buttonVariants } from './ui/button'
-import { daisyClassesIn } from '../testing/recipeClasses'
 
 type Responder = (request: Request) => Response | Promise<Response>
 
@@ -413,6 +412,5 @@ describe('the look of the answer to an old sign-in', () => {
       button(wrapper).element,
     ])
     expect(button(wrapper).classes()).toEqual(buttonVariants({ variant: 'outline' }).split(' '))
-    expect(daisyClassesIn(wrapper.element)).toEqual([])
   })
 })

@@ -11,7 +11,7 @@ import LinkComplete from './LinkComplete.vue'
 import { alertVariants } from '../components/ui/alert'
 import { buttonVariants } from '../components/ui/button'
 import { inputClass } from '../components/ui/field'
-import { daisyClassesIn, setTwice } from '../testing/recipeClasses'
+import { setTwice } from '../testing/recipeClasses'
 
 const token = 'A'.repeat(43)
 const password = 'correct horse battery'
@@ -992,7 +992,6 @@ describe('the look of the page of a one-time link', () => {
     }
     expect(page.wrapper.get('[data-hint]').classes()).toEqual(['text-sm', 'text-muted-foreground'])
     expect(page.wrapper.get('button').classes()).toEqual(buttonVariants().split(' '))
-    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
   })
 
   it('draws the messages of refused fields in destructive', async () => {
@@ -1010,7 +1009,6 @@ describe('the look of the page of a one-time link', () => {
       const id = page.wrapper.get(`input[name="${name}"]`).attributes('aria-describedby')!
       expect(page.wrapper.get(`[id="${id.split(' ')[0]}"]`).classes()).toEqual(['text-destructive'])
     }
-    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
   })
 
   it('draws a failure of the form as a destructive alert', async () => {
@@ -1019,7 +1017,6 @@ describe('the look of the page of a one-time link', () => {
     await fillAndSubmit(page.wrapper)
 
     expect(page.wrapper.get('[role="alert"]').classes()).toEqual(alert('destructive'))
-    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
   })
 
   it.each([
@@ -1035,7 +1032,6 @@ describe('the look of the page of a one-time link', () => {
 
     expect(page.wrapper.get('[role="alert"]').classes()).toEqual(alert(variant))
     theLinks(page, 1)
-    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
   })
 
   it.each([
@@ -1056,7 +1052,6 @@ describe('the look of the page of a one-time link', () => {
 
     expect(page.wrapper.get('[role="alert"]').classes()).toEqual(alert('warning'))
     theLinks(page, 1)
-    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
   })
 
   it('draws what a reset has left as boxes, with the links and the main action', async () => {
@@ -1086,6 +1081,5 @@ describe('the look of the page of a one-time link', () => {
     }
     theLinks(page, 2)
     expect(page.wrapper.get('button').classes()).toEqual(buttonVariants().split(' '))
-    expect(daisyClassesIn(page.wrapper.element)).toEqual([])
   })
 })
