@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Smoke test of the production container image. It checks the image configuration
-# (a non-root user, entrypoint and default command), that the image holds no shell or package manager, and that a
+# (a non-root user, entrypoint and default command), that the image holds no shell or package manager, that it carries
+# the licences of what it ships, and that a
 # container started from it against the development database reports ready and healthy within 30 seconds,
 # running as a non-root user.
 #
@@ -96,6 +97,18 @@ for candidate in /bin/sh /bin/bash /bin/ash /bin/dash /usr/bin/sh /usr/bin/bash 
 	fi
 done
 ok "no shell or package manager in the image"
+
+# --- the licences of what the image ships ---
+# The container is created only to read its files; one Go module and one web package stand for the rest.
+licenses_container="$(docker create "$image")" || die "could not create a container to read the licences"
+licenses="$(docker cp "${licenses_container}:/licenses" - 2>/dev/null | tar -xO 2>/dev/null)" || licenses=""
+files="$(docker cp "${licenses_container}:/licenses" - 2>/dev/null | tar -t 2>/dev/null)" || files=""
+docker rm "$licenses_container" >/dev/null
+for file in LICENSE NOTICE web.md go/LICENSE go/github.com/jackc/pgx/v5/LICENSE; do
+	grep -qxF "licenses/${file}" <<<"$files" || die "the image has no /licenses/${file}"
+done
+grep -q 'vue-router' <<<"$licenses" || die "/licenses/web.md does not name the packages of the web app"
+ok "the licences of the Go modules and of the web app are in /licenses"
 
 # The image can run its own binary, which also proves the binary matches the platform of the image.
 docker run --rm "$image" version >/dev/null || die "the image cannot run its own binary: tonesmith version failed"

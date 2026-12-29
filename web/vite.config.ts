@@ -41,6 +41,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // The licences of the bundled packages, in dist/.vite/license.md, which the image carries (Dockerfile).
+    license: true,
     // The content security policy says font-src 'self', so a font is never inlined as a data: address, however small its
     // file. Every other file keeps the default of Vite.
     assetsInlineLimit: (filePath) => (/\.(woff2?|ttf|otf|eot)$/.test(filePath) ? false : undefined),

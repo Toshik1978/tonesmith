@@ -122,7 +122,8 @@ A finding is fixed in the code. Where a rule is wrong for this project, `sonar-p
 The `Dockerfile` builds: the `web` stage installs the web dependencies and builds the web app, the `build` stage compiles
 the binary with the web build embedded, and the final stage holds the binary on a distroless base. It runs no test and
 no check that the generated code is current, and it copies only what the build reads (`web/`, `cmd/`, `internal/`,
-`go.mod` and `go.sum`). CI ran `task check` and `task test:e2e` on the commit that is tagged, and the release workflow
+`go.mod` and `go.sum`), with `LICENSE` and `NOTICE`. The `build` stage also collects the licences of the Go modules and
+of the web app for `/licenses` in the image, so no list of them is committed. CI ran `task check` and `task test:e2e` on the commit that is tagged, and the release workflow
 smoke-tests the image it builds (`task smoke:image` does the same for `task build:image`; see
 [Releasing](RELEASING.md)). So a test may read any file of the checkout, and a comparison of the code with a document or a
 contract needs no home in the `Dockerfile`.

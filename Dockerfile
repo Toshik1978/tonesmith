@@ -50,6 +50,23 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 	-X github.com/Toshik1978/tonesmith/internal/buildinfo.BuildTime=${BUILD_TIME}" \
 	-o /out/tonesmith ./cmd/tonesmith
 
+# The licences ask that their texts go with every copy: those of Go and of the modules in the binary, each under the
+# path of its module, and the list that Vite writes for the web app. A module without such a file fails the build.
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+	set -eu; \
+	mkdir -p /out/licenses/go; \
+	cp web/dist/.vite/license.md /out/licenses/web.md; \
+	cp "$(go env GOROOT)/LICENSE" /out/licenses/go/; \
+	CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go list -deps \
+	-f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' ./cmd/tonesmith >/tmp/packages; \
+	sort -u /tmp/packages >/tmp/modules; \
+	while read -r module dir; do \
+	mkdir -p "/out/licenses/go/$module"; \
+	find "$dir" -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'patents*' \) \
+	-exec cp {} "/out/licenses/go/$module/" \;; \
+	[ -n "$(find "/out/licenses/go/$module" -maxdepth 1 \( -iname 'licen[cs]e*' -o -iname 'copying*' \))" ] || { echo "no licence file: $module" >&2; exit 1; }; \
+	done </tmp/modules
+
 # --- final: the binary on a base without a shell or a package manager ---
 FROM gcr.io/distroless/static-debian13:nonroot
 
@@ -64,6 +81,8 @@ LABEL org.opencontainers.image.title="ToneSmith" \
 	org.opencontainers.image.created="${BUILD_TIME}"
 
 COPY --from=build /out/tonesmith /tonesmith
+COPY LICENSE NOTICE /licenses/
+COPY --from=build /out/licenses/ /licenses/
 
 # The image has no shell and no curl, so the probe is the binary itself, in exec form: it asks /healthz/live on
 # TONESMITH_LISTEN_ADDR (:8080 by default) and loads the configuration of the service, from the same environment. The

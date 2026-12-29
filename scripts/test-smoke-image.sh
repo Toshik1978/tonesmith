@@ -18,6 +18,11 @@ fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
 
 mkdir "$work/bin"
 
+# What the docker stub hands out as the licences of a good image.
+mkdir -p "$work/files/licenses/go/github.com/jackc/pgx/v5"
+touch "$work/files/licenses/"{LICENSE,NOTICE,go/LICENSE,go/github.com/jackc/pgx/v5/LICENSE}
+echo '## vue-router' >"$work/files/licenses/web.md"
+
 # The docker stub answers from STUB_* variables and records every call in $STUB_CALLS.
 cat >"$work/bin/docker" <<'STUB'
 #!/usr/bin/env bash
@@ -52,6 +57,8 @@ top)
 	;;
 logs) echo "stub container log line"; exit 0 ;;
 rm) exit 0 ;;
+create) echo "licenses-container"; exit 0 ;;
+cp) [[ "${STUB_LICENSES:-1}" == 1 ]] && tar -c -C "$STUB_FILES" licenses; exit 0 ;;
 esac
 exit 0
 STUB
@@ -69,7 +76,7 @@ chmod +x "$work/bin/docker" "$work/bin/curl"
 run_smoke() {
 	: >"$work/calls"
 	set +e
-	out="$(PATH="$work/bin:$PATH" STUB_CALLS="$work/calls" SMOKE_READY_TIMEOUT=2 "$smoke" example/tonesmith:test 2>&1)"
+	out="$(PATH="$work/bin:$PATH" STUB_CALLS="$work/calls" STUB_FILES="$work/files" SMOKE_READY_TIMEOUT=2 "$smoke" example/tonesmith:test 2>&1)"
 	status=$?
 	set -e
 }
@@ -104,6 +111,7 @@ STUB_HEALTHCHECK='["CMD-SHELL","curl localhost"]' expect_fail "an image with ano
 STUB_HEALTHCHECK='null' expect_fail "an image without a HEALTHCHECK fails" 'HEALTHCHECK'
 STUB_HEALTH=unhealthy expect_fail "a container that is never reported healthy fails" 'not reported healthy within 2 seconds'
 STUB_SHELL=1 expect_fail "an image with a shell fails" 'shell'
+STUB_LICENSES=0 expect_fail "an image without the licences fails" 'no /licenses/LICENSE'
 STUB_READY=0 expect_fail "a service that never becomes ready fails" 'not ready within 2 seconds'
 if grep -q 'stub container log line' <<<"$out"; then pass "the container log is shown when it is not ready"; else fail "the container log is shown when it is not ready"; fi
 STUB_READY=0 STUB_EXITED=1 expect_fail "a container that exits fails at once" 'exited'

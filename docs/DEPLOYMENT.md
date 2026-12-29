@@ -23,7 +23,8 @@ manager. It runs as the non-root user `65532` and listens on 8080, and for metri
 the address `TONESMITH_METRICS_ADDR` when you set one. Its entrypoint is `/tonesmith` and the default command is
 `serve`, so `docker run <image>` starts the service, and any other command is given as the arguments. The image has a
 `HEALTHCHECK` (see [Observability](OBSERVABILITY.md#health)), so `docker ps` reports the container as `healthy`
-once the service is up.
+once the service is up. The licences of everything in it are in `/licenses`
+(`docker cp <container>:/licenses .`).
 
 > `compose.dev.yaml` is a PostgreSQL for local development and tests only. Its settings (`fsync=off`,
 > `full_page_writes=off`, public credentials) trade safety for speed. Do not deploy it.
