@@ -56,7 +56,7 @@ function isCutOff(element: Locator) {
 // reports that as incomplete, not as a violation, so it would pass without a word. axe does not notice a text behind an
 // empty box. covered names the part that an open menu lies over, whose text nobody can read until the menu is closed.
 //
-// DaisyUI gives the elements of daisyImages a background image, for an effect that the themes switch off and for the arrow
+// DaisyUI gives the elements of daisyImages a background image, for an effect that style.css switches off and for the arrow
 // of a list to choose from. axe measures nothing on an image, so the images are away while it looks.
 //
 // Two reasons are let through: an empty field has no text, and the columns of a table that scrolls by itself on a

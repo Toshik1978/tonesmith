@@ -6,14 +6,14 @@ the code, or correct the guide in the same commit. It also gives the rules for w
 tables, before a page has them.
 
 The app is Vue 3 with TypeScript, styled with Tailwind CSS 4 and the component classes of DaisyUI 5. It has no other UI
-library: no icon set, no web font, no component kit. [ARCHITECTURE.md](ARCHITECTURE.md#the-web-app) says how the app is
+library: no icon set, no component kit. [ARCHITECTURE.md](ARCHITECTURE.md#the-web-app) says how the app is
 built and served, and [DEVELOPMENT.md](DEVELOPMENT.md#end-to-end-tests) how its tests run.
 
 ## Principles
 
 | Principle | What it means in the code |
 |---|---|
-| Neutral look, one accent | Grey surfaces and text, one blue for the primary action, links, the focus ring and what is on or selected, with a pale tint of it behind what is active or marked. The status colours keep their usual meaning and are used for nothing else. No shadows, no gradients (`--depth: 0`, `--noise: 0`). |
+| Neutral look, one accent | White or near-black surfaces and text, one blue for the primary action, links, the focus ring and what is on or selected, with a pale form of it behind what is active or marked. The status colours keep their usual meaning and are used for nothing else. No shadows, no gradients (`--depth: 0`, `--noise: 0`). |
 | Plain language | Short sentences in sentence case that say what happened and what to do next. See [Writing UI text](#writing-ui-text). |
 | The server decides, the app shows | The app holds no business rule. It calls only the API of `api/openapi.yaml` through `web/src/api/client.ts`, shows the server's state, limits and reasons, and shows a refusal in the server's words. A table, limit or sentence of the server that the app repeats is pinned to its source by a test. |
 | Usable at 360 px | Every screen works at a width of 360 px without scrolling sideways, and every control of a form is at least 44 px high. |
@@ -24,34 +24,52 @@ built and served, and [DEVELOPMENT.md](DEVELOPMENT.md#end-to-end-tests) how its 
 
 ### Themes
 
-`web/src/style.css` defines the only two themes, with DaisyUI's theme plugin; the stock DaisyUI themes are switched off
-(`themes: false`). Each colour is a six-digit hex value, so that `web/src/themes.test.ts` can compute its contrast
-exactly.
+`web/src/style.css` declares each colour once, as `light-dark(<light>, <dark>)` in `@theme static`, from which Tailwind
+makes the utilities (`bg-background`, `text-muted-foreground`). Each value is a six-digit hex value, so that
+`web/src/themes.test.ts` can compute its contrast exactly. There are two themes, the light and the dark one.
 
-| Token | Light (`tonesmith-light`) | Dark (`tonesmith-dark`) | What it is for |
+| Token | Light | Dark | What it is for |
 |---|---|---|---|
-| `base-100` | `#ffffff` | `#171717` | The page, cards, menus, dialogs. |
-| `base-200` | `#f5f5f5` | `#1f1f1f` | Code and quoted blocks (`bg-base-200`). |
-| `base-300` | `#e5e5e5` | `#2b2b2b` | Every border and divider (`border-base-300`). |
-| `base-content` | `#171717` | `#e5e5e5` | All text. |
-| `primary` | `#1d4ed8` | `#60a5fa` | The accent: primary buttons, links, checkboxes, radios and toggles that are on, the focus ring, the selected tab, the box that invites a first step. |
-| `primary-content` | `#ffffff` | `#0a0a0a` | Text on `primary`. |
-| `secondary` | `#404040` | `#d4d4d4` | Grey, so that nothing brings a second hue. No class uses it today. |
-| `secondary-content` | `#fafafa` | `#171717` | Text on `secondary`. |
-| `accent` | `#1d4ed8` | `#60a5fa` | The same blue as `primary`. No class uses it today. |
-| `accent-content` | `#ffffff` | `#0a0a0a` | Text on `accent`. |
-| `tint` | `#dbeafe` | `#172f4f` | The pale accent, a colour of our own: behind the active item of a menu (`menu-active`), badges, and the box that invites a first step. |
-| `tint-content` | `#1e40af` | `#bfdbfe` | Text on `tint`. |
-| `neutral` | `#262626` | `#3a3a3a` | No class uses it today. |
-| `neutral-content` | `#fafafa` | `#fafafa` | Text on `neutral`. |
-| `info` | `#0369a1` | `#38bdf8` | Neutral news: `alert-info`, info toasts. |
-| `info-content` | `#ffffff` | `#082f49` | Text on `info`. |
-| `success` | `#15803d` | `#4ade80` | Something worked: success toasts, `alert-success` for the result of an action. |
-| `success-content` | `#ffffff` | `#052e16` | Text on `success`. |
-| `warning` | `#b45309` | `#fbbf24` | Something needs attention but nothing failed: notices, a counter near its limit. |
-| `warning-content` | `#ffffff` | `#451a03` | Text on `warning`. |
-| `error` | `#b91c1c` | `#f87171` | Something failed or is lost: errors, refused fields, a counter over its limit, the button that confirms a loss. |
-| `error-content` | `#ffffff` | `#450a0a` | Text on `error`. |
+| `background` | `#ffffff` | `#16181c` | The page, dialogs, menus. |
+| `foreground` | `#14171f` | `#eceef2` | All text. |
+| `muted` | `#eef1f6` | `#22262d` | Flat panels, code and quoted blocks. |
+| `muted-foreground` | `#4b5363` | `#b3bac6` | Secondary text. No class uses it today. |
+| `border` | `#d5d9e0` | `#363b45` | Every border and divider. |
+| `input` | `#6b7280` | `#8b93a3` | The border of fields and of outline buttons. No class uses it today. |
+| `primary` | `#1d4ed8` | `#8ab4ff` | The blue: primary buttons, links, checkboxes, radios and toggles that are on, the focus ring, the selected tab, the box that invites a first step. |
+| `primary-foreground` | `#ffffff` | `#0b1220` | Text on `primary`. |
+| `accent` | `#dbeafe` | `#1c3560` | The pale blue behind what is active or marked, and behind counts. |
+| `accent-foreground` | `#1e40af` | `#cfe0ff` | Text on `accent`. |
+| `ring` | `#1d4ed8` | `#8ab4ff` | Focus. No class uses it today. |
+
+Each status has a colour for text and border and a pale ground. `destructive` is also the fill of the button that
+confirms a loss, with `destructive-foreground` (`#ffffff`, dark `#2a0a0a`) on it. No class uses the grounds today.
+
+| Token | Light | Dark | Ground (`…-soft`), light | Ground, dark |
+|---|---|---|---|---|
+| `destructive` | `#b91c1c` | `#f87171` | `#fef2f2` | `#331a1c` |
+| `warning` | `#92400e` | `#fbbf24` | `#fffbeb` | `#2e2410` |
+| `success` | `#166534` | `#4ade80` | `#f0fdf4` | `#12291b` |
+| `info` | `#075985` | `#38bdf8` | `#f0f9ff` | `#10283a` |
+
+Each kind of material has a fill (`kind-tab`), the text on it (`kind-tab-foreground`) and the line of a dashed outline
+(`kind-tab-line`). A kind colour is used for nothing else and always stands with the name of the kind. No page uses them
+yet.
+
+| Kind | Fill, light | Fill, dark | Text on it, light | Text on it, dark | Line, light | Line, dark |
+|---|---|---|---|---|---|---|
+| `tab` | `#1f3fb8` | `#3f63e0` | `#ffffff` | `#ffffff` | `#1f3fb8` | `#8fa8ff` |
+| `lesson` | `#6b2f8f` | `#8b4bb3` | `#ffffff` | `#ffffff` | `#6b2f8f` | `#cf9bf0` |
+| `rig` | `#0f5740` | `#1a7356` | `#ffffff` | `#ffffff` | `#0f5740` | `#5cc7a0` |
+| `track` | `#b8351a` | `#c4461f` | `#ffffff` | `#ffffff` | `#b8351a` | `#f59a7a` |
+| `book` | `#f0be2c` | `#f0be2c` | `#14171f` | `#14171f` | `#8a6a00` | `#f0be2c` |
+| `note` | `#dfe3ea` | `#3a404b` | `#14171f` | `#ffffff` | `#5b6472` | `#aab2bf` |
+
+The pages still use the classes of DaisyUI, whose colour names refer to these tokens in one marked block of
+`style.css`: `base-100` is `background`, `base-200` is `muted`, `base-300` is `border`, `base-content` is `foreground`,
+`primary-content` is `primary-foreground`, `error` is `destructive`, and `tint` with `tint-content` is `accent` with
+`accent-foreground`. The text on a filled `info`, `success` or `warning` is `primary-foreground`. DaisyUI has no theme
+of its own (`themes: false`).
 
 Both themes share the shapes: `--radius-box: 0.5rem` (cards, menus, dialogs: `rounded-box`), `--radius-field: 0.375rem`
 (buttons and fields: `rounded-field`), `--radius-selector: 0.5rem` (checkboxes, radios, toggles), `--border: 1px`,
@@ -78,27 +96,29 @@ Both themes share the shapes: `--radius-box: 0.5rem` (cards, menus, dialogs: `ro
   ([Secrets shown once](#secrets-shown-once)).
 - Do not dim text with opacity (`text-base-content/70`): no text is dimmed, and dimmed text breaks the contrast rule.
   Secondary text is smaller (`text-sm`), not paler.
-- The pairs of text and background that the app renders are listed in `textPairs` of `web/src/themes.test.ts`: text on
-  the three surfaces and on `tint`, `primary` as text on them, `error` as text on the surfaces, `warning` as text on
-  `base-100`, and each `*-content` on its colour. A new pair, such as `info` as text, is added there first, and must
-  reach 4.5:1 in both themes.
+- `web/src/themes.test.ts` holds every pair of text and background in both themes at 4.5:1: the text colours and the
+  statuses on `background` and `muted`, the statuses on their grounds, each `…-foreground` on its fill and each
+  `…-content` of DaisyUI on its colour. A new pair is added there first. It also holds `input`, `ring` and the line of
+  each kind at 3:1 on `background`, and the fills of any two kinds apart from each other.
 - A colour never carries meaning alone: an error also has words, a selected tab also has `aria-selected`, a current
   menu item also has `aria-current="page"`.
 
 ### Light, dark and the user's choice
 
-Light is the default. With no choice stored, the CSS follows the device: `tonesmith-dark` has `prefersdark: true`. The
-user can override it per device in the menu of the top bar (`ThemePicker.vue`: System, Light, Dark).
-`composables/useTheme.ts` sets `data-theme` on `<html>` (`tonesmith-light` or `tonesmith-dark`) and keeps the choice
-in local storage under `tonesmith.theme`, the only thing the app keeps in local storage; System removes both. `main.ts`
-applies the stored choice before the app mounts, so the first paint is already right; there is no inline script, which
-the content security policy forbids. `web/index.html` sets `theme-color` to `#ffffff` and `#171717` for the browser's
-own frame.
+With no choice stored, the CSS follows the device: `color-scheme` is `light dark`. The user can override it per device
+in the menu of the top bar (`ThemePicker.vue`: System, Light, Dark). `composables/useTheme.ts` sets `data-theme` on
+`<html>` (`tonesmith-light` or `tonesmith-dark`), which fixes `color-scheme`, and keeps the choice in local storage under
+`tonesmith.theme`, the only thing the app keeps in local storage; System removes both. `main.ts` applies the stored
+choice before the app mounts, so the first paint is already right; there is no inline script, which the content security
+policy forbids. `web/index.html` sets `theme-color` to `background` (`#ffffff` and `#16181c`) for the browser's own
+frame.
 
 ## Typography
 
-The app loads no font. The text uses Tailwind's default stacks: sans for everything, mono for `<code>`, `<pre>` and
-`font-mono` (a tab in plain text is mono too, or its columns do not line up).
+All text but code is Libre Franklin (`font-sans` of `web/src/style.css`), with the fonts of the device behind it. The
+app serves the font itself, from `@fontsource-variable/libre-franklin`: the normal style only, one variable file for
+each character set, of which a browser loads those that a page needs. `<code>`, `<pre>` and `font-mono` use Tailwind's
+default mono stack (a tab in plain text is mono too, or its columns do not line up).
 
 | Element | Classes | Notes |
 |---|---|---|
@@ -472,7 +492,7 @@ How it is tested:
 | What | Where | How |
 |---|---|---|
 | Behaviour, texts, ARIA attributes, focus calls | `*.test.ts` next to the code, Vitest in jsdom | `task web:test`, or `npx vitest run <files>` from `web`. The API is answered by `stubApi` of `web/src/testing/apiStub.ts`. |
-| Contrast of the themes | `web/src/themes.test.ts` | Computes every pair of `textPairs`, 4.5:1. |
+| Colours of the themes | `web/src/themes.test.ts` | Computes contrast and distance from the values of the tokens, see [Rules](#rules). |
 | axe, both themes | `expectNoViolations(page, { within })` of `web/e2e/helpers.ts` | Also fails on text whose contrast axe could not measure. `within` checks an open dialog. |
 | 360 px and 44 px | `expectToFit(page, 360)` of `web/e2e/helpers.ts` | The page is no wider than the screen; every control of a form fits and is at least 44 px high. |
 | Every screen | `web/e2e/shell.spec.ts` | Opens each screen at 360 and 1280 px in both themes and runs axe. A new screen is added to its list of screens. |

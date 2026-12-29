@@ -1,41 +1,107 @@
 @import 'tailwindcss';
 
-/* The stock DaisyUI themes are switched off: the two themes below are the only ones. Both use six-digit hex colours
-   so that themes.test.ts can compute their text contrast exactly (4.5:1 minimum). A neutral grey base
-   carries one blue accent, and tint is its pale form, the background of what is active or marked; secondary and accent
-   are greys and blue, never a second hue, and the status colours keep their usual meaning. Light is the default; dark applies
-   when the device prefers it, and useTheme overrides either through the data-theme attribute. */
+/* The colours of the app, each declared once with its value for the light and for the dark theme. They are six-digit hex
+   colours so that themes.test.ts can compute their contrast exactly. The names are those of shadcn-vue. static keeps a
+   token that no class uses yet. */
+@theme static {
+  /* The font of all text but code: Libre Franklin, which main.ts imports, then the fonts of the device, which show the
+     text until it has loaded and the characters that it does not have. */
+  --font-sans:
+    'Libre Franklin Variable', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
+    'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+
+  /* Surfaces, text and actions */
+  --color-background: light-dark(#ffffff, #16181c);
+  --color-foreground: light-dark(#14171f, #eceef2);
+  --color-muted: light-dark(#eef1f6, #22262d);
+  --color-muted-foreground: light-dark(#4b5363, #b3bac6);
+  --color-border: light-dark(#d5d9e0, #363b45);
+  --color-input: light-dark(#6b7280, #8b93a3);
+  --color-primary: light-dark(#1d4ed8, #8ab4ff);
+  --color-primary-foreground: light-dark(#ffffff, #0b1220);
+  --color-accent: light-dark(#dbeafe, #1c3560);
+  --color-accent-foreground: light-dark(#1e40af, #cfe0ff);
+  --color-ring: light-dark(#1d4ed8, #8ab4ff);
+
+  /* Statuses: a colour for text and border and a pale ground. destructive also fills the button that confirms a loss. */
+  --color-destructive: light-dark(#b91c1c, #f87171);
+  --color-destructive-foreground: light-dark(#ffffff, #2a0a0a);
+  --color-destructive-soft: light-dark(#fef2f2, #331a1c);
+  --color-warning: light-dark(#92400e, #fbbf24);
+  --color-warning-soft: light-dark(#fffbeb, #2e2410);
+  --color-success: light-dark(#166534, #4ade80);
+  --color-success-soft: light-dark(#f0fdf4, #12291b);
+  --color-info: light-dark(#075985, #38bdf8);
+  --color-info-soft: light-dark(#f0f9ff, #10283a);
+
+  /* Kinds of material: the fill, the text on it and the line of a dashed outline. Used for nothing else. */
+  --color-kind-tab: light-dark(#1f3fb8, #3f63e0);
+  --color-kind-tab-foreground: light-dark(#ffffff, #ffffff);
+  --color-kind-tab-line: light-dark(#1f3fb8, #8fa8ff);
+  --color-kind-lesson: light-dark(#6b2f8f, #8b4bb3);
+  --color-kind-lesson-foreground: light-dark(#ffffff, #ffffff);
+  --color-kind-lesson-line: light-dark(#6b2f8f, #cf9bf0);
+  --color-kind-rig: light-dark(#0f5740, #1a7356);
+  --color-kind-rig-foreground: light-dark(#ffffff, #ffffff);
+  --color-kind-rig-line: light-dark(#0f5740, #5cc7a0);
+  --color-kind-track: light-dark(#b8351a, #c4461f);
+  --color-kind-track-foreground: light-dark(#ffffff, #ffffff);
+  --color-kind-track-line: light-dark(#b8351a, #f59a7a);
+  --color-kind-book: light-dark(#f0be2c, #f0be2c);
+  --color-kind-book-foreground: light-dark(#14171f, #14171f);
+  --color-kind-book-line: light-dark(#8a6a00, #f0be2c);
+  --color-kind-note: light-dark(#dfe3ea, #3a404b);
+  --color-kind-note-foreground: light-dark(#14171f, #ffffff);
+  --color-kind-note-line: light-dark(#5b6472, #aab2bf);
+}
+
+/* The device chooses the theme, unless useTheme fixes one through the data-theme attribute. */
+:root {
+  color-scheme: light dark;
+}
+
+[data-theme='tonesmith-light'] {
+  color-scheme: light;
+}
+
+[data-theme='tonesmith-dark'] {
+  color-scheme: dark;
+}
+
+@layer base {
+  :root {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+  }
+}
+
+/* DaisyUI: what it needs while the pages still use its classes. The stock themes are off and it has no theme of its
+   own: its colour names, and tint of the pages, refer to the tokens, and its shapes are set here. */
 @plugin 'daisyui' {
   themes: false;
 }
 
-@plugin 'daisyui/theme' {
-  name: 'tonesmith-light';
-  default: true;
-  prefersdark: false;
-  color-scheme: light;
-  --color-base-100: #ffffff;
-  --color-base-200: #f5f5f5;
-  --color-base-300: #e5e5e5;
-  --color-base-content: #171717;
-  --color-primary: #1d4ed8;
-  --color-primary-content: #ffffff;
-  --color-secondary: #404040;
-  --color-secondary-content: #fafafa;
-  --color-accent: #1d4ed8;
-  --color-accent-content: #ffffff;
-  --color-tint: #dbeafe;
-  --color-tint-content: #1e40af;
-  --color-neutral: #262626;
-  --color-neutral-content: #fafafa;
-  --color-info: #0369a1;
-  --color-info-content: #ffffff;
-  --color-success: #15803d;
-  --color-success-content: #ffffff;
-  --color-warning: #b45309;
-  --color-warning-content: #ffffff;
-  --color-error: #b91c1c;
-  --color-error-content: #ffffff;
+@theme static {
+  --color-base-100: var(--color-background);
+  --color-base-200: var(--color-muted);
+  --color-base-300: var(--color-border);
+  --color-base-content: var(--color-foreground);
+  --color-primary-content: var(--color-primary-foreground);
+  --color-secondary: var(--color-muted-foreground);
+  --color-secondary-content: var(--color-background);
+  --color-accent-content: var(--color-accent-foreground);
+  --color-neutral: var(--color-foreground);
+  --color-neutral-content: var(--color-background);
+  --color-info-content: var(--color-primary-foreground);
+  --color-success-content: var(--color-primary-foreground);
+  --color-warning-content: var(--color-primary-foreground);
+  --color-error: var(--color-destructive);
+  --color-error-content: var(--color-destructive-foreground);
+  --color-tint: var(--color-accent);
+  --color-tint-content: var(--color-accent-foreground);
+}
+
+:root {
   --radius-selector: 0.5rem;
   --radius-field: 0.375rem;
   --radius-box: 0.5rem;
@@ -45,49 +111,7 @@
   --depth: 0;
   --noise: 0;
 }
-
-@plugin 'daisyui/theme' {
-  name: 'tonesmith-dark';
-  default: false;
-  prefersdark: true;
-  color-scheme: dark;
-  --color-base-100: #171717;
-  --color-base-200: #1f1f1f;
-  --color-base-300: #2b2b2b;
-  --color-base-content: #e5e5e5;
-  --color-primary: #60a5fa;
-  --color-primary-content: #0a0a0a;
-  --color-secondary: #d4d4d4;
-  --color-secondary-content: #171717;
-  --color-accent: #60a5fa;
-  --color-accent-content: #0a0a0a;
-  --color-tint: #172f4f;
-  --color-tint-content: #bfdbfe;
-  --color-neutral: #3a3a3a;
-  --color-neutral-content: #fafafa;
-  --color-info: #38bdf8;
-  --color-info-content: #082f49;
-  --color-success: #4ade80;
-  --color-success-content: #052e16;
-  --color-warning: #fbbf24;
-  --color-warning-content: #451a03;
-  --color-error: #f87171;
-  --color-error-content: #450a0a;
-  --radius-selector: 0.5rem;
-  --radius-field: 0.375rem;
-  --radius-box: 0.5rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 0;
-  --noise: 0;
-}
-
-/* tint is a colour of ours, not of DaisyUI, so Tailwind is told of it here to make bg-tint and its like. */
-@theme inline reference {
-  --color-tint: var(--color-tint);
-  --color-tint-content: var(--color-tint-content);
-}
+/* End of what DaisyUI needs. */
 
 /* What is active, on or can be pressed is blue, whatever component draws it: the open item of a menu, a box, radio or
    toggle that is on, and a link. A link in an alert keeps the colour of the alert's text, on which blue cannot be read. */

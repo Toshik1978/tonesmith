@@ -41,6 +41,9 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // The content security policy says font-src 'self', so a font is never inlined as a data: address, however small its
+    // file. Every other file keeps the default of Vite.
+    assetsInlineLimit: (filePath) => (/\.(woff2?|ttf|otf|eot)$/.test(filePath) ? false : undefined),
     // The application is one bundle that is embedded in the service, so there is no gain in splitting it by page and
     // Vite's default limit of 500 kB would only warn as the pages grow.
     chunkSizeWarningLimit: 1000,
