@@ -2,19 +2,20 @@
 
 This is the design guide of the web app in `web/`: how it looks, how it behaves and how a new page is made to match the
 pages there are. It describes what the code does. Where this guide and the code disagree, one of them is a defect: fix
-the code, or correct the guide in the same commit. It also gives the rules for what the first features will need, such as forms and
-tables, before a page has them.
+the code, or correct the guide in the same commit. It also has rules for what no page has yet: they say so where they
+stand, and those for the coming features are in
+[Rules for later features](#rules-for-later-features-no-page-uses-them-yet).
 
 The app is Vue 3 with TypeScript, styled with Tailwind CSS 4 and its own class recipes in `web/src/components/ui/`.
-DaisyUI 5 is left for the dialog harness page of the component tests only. The icons are those of Lucide
-([Icons](#icons)); the app has no component kit. [ARCHITECTURE.md](ARCHITECTURE.md#the-web-app) says how the app is
-built and served, and [DEVELOPMENT.md](DEVELOPMENT.md#end-to-end-tests) how its tests run.
+It has no component kit. The icons are those of Lucide ([Icons](#icons)).
+[ARCHITECTURE.md](ARCHITECTURE.md#the-web-app) says how the app is built and served, and
+[DEVELOPMENT.md](DEVELOPMENT.md#end-to-end-tests) how its tests run.
 
 ## Principles
 
 | Principle | What it means in the code |
 |---|---|
-| Neutral look, one accent | White or near-black surfaces and text, one blue for the primary action, links, the focus ring and what is on or selected, with a pale form of it behind what is active or marked. The status colours keep their usual meaning and are used for nothing else. No shadows, no gradients (`--depth: 0`, `--noise: 0`). |
+| Neutral look, one accent | White or near-black surfaces and text, one blue for the primary action, links, the focus ring and what is on or selected, with a pale form of it behind what is active or marked. The status colours keep their usual meaning, and each kind of material has a colour of its own; neither is used for anything else. No shadows, no gradients (`--depth: 0`, `--noise: 0`). |
 | Plain language | Short sentences in sentence case that say what happened and what to do next. See [Writing UI text](#writing-ui-text). |
 | The server decides, the app shows | The app holds no business rule. It calls only the API of `api/openapi.yaml` through `web/src/api/client.ts`, shows the server's state, limits and reasons, and shows a refusal in the server's words. A table, limit or sentence of the server that the app repeats is pinned to its source by a test. |
 | Usable at 360 px | Every screen works at a width of 360 px without scrolling sideways, and every control of a form is at least 44 px high. |
@@ -33,15 +34,15 @@ makes the utilities (`bg-background`, `text-muted-foreground`). Each value is a 
 |---|---|---|---|
 | `background` | `#ffffff` | `#16181c` | The page, dialogs, menus. |
 | `foreground` | `#14171f` | `#eceef2` | All text. |
-| `muted` | `#eef1f6` | `#22262d` | Flat panels, code and quoted blocks. |
+| `muted` | `#eef1f6` | `#22262d` | The ground under the pointer (the navigation, `outline` and `ghost` buttons), of an unavailable button and of a read-only field; once a page has them, also the button of a file field and a `neutral` badge. |
 | `muted-foreground` | `#4b5363` | `#b3bac6` | Secondary text, such as a loading message and the text of an unavailable button. |
 | `border` | `#d5d9e0` | `#363b45` | Every border and divider. |
 | `input` | `#6b7280` | `#8b93a3` | The border of fields and of outline buttons. |
-| `primary` | `#1d4ed8` | `#8ab4ff` | The blue: primary buttons, links, checkboxes, radios and toggles that are on, the focus ring, the selected tab, the box that invites a first step. |
+| `primary` | `#1d4ed8` | `#8ab4ff` | The blue: primary buttons, links, checkboxes and radios that are on. |
 | `primary-foreground` | `#ffffff` | `#0b1220` | Text on `primary`. |
-| `accent` | `#dbeafe` | `#1c3560` | The pale blue behind what is active or marked, and behind counts. |
+| `accent` | `#dbeafe` | `#1c3560` | The pale blue behind what is current (the section, the page of Settings) and, once a page has one, an `accent` badge, such as a count. |
 | `accent-foreground` | `#1e40af` | `#cfe0ff` | Text on `accent`. |
-| `ring` | `#1d4ed8` | `#8ab4ff` | The focus outline of buttons, fields and links. |
+| `ring` | `#1d4ed8` | `#8ab4ff` | The focus outline of buttons, fields and links on the page. A link on a [filled block](#kinds-of-material) has its own. |
 
 Each status has a colour for text and border and a pale ground. `destructive` is also the fill of the button that
 confirms a loss, with `destructive-foreground` (`#ffffff`, dark `#2a0a0a`) on it. The grounds are those of the alerts.
@@ -54,8 +55,8 @@ confirms a loss, with `destructive-foreground` (`#ffffff`, dark `#2a0a0a`) on it
 | `info` | `#075985` | `#38bdf8` | `#f0f9ff` | `#10283a` |
 
 Each kind of material has a fill (`kind-tab`), the text on it (`kind-tab-foreground`) and the line of a dashed outline
-(`kind-tab-line`). A kind colour is used for nothing else and always stands with the name of the kind. No page uses them
-yet.
+(`kind-tab-line`). No page uses them yet; [Rules for later features](#rules-for-later-features-no-page-uses-them-yet)
+says how they are used.
 
 | Kind | Fill, light | Fill, dark | Text on it, light | Text on it, dark | Line, light | Line, dark |
 |---|---|---|---|---|---|---|
@@ -66,33 +67,20 @@ yet.
 | `book` | `#f0be2c` | `#f0be2c` | `#14171f` | `#14171f` | `#8a6a00` | `#f0be2c` |
 | `note` | `#dfe3ea` | `#3a404b` | `#14171f` | `#ffffff` | `#5b6472` | `#aab2bf` |
 
-The dialog harness page (`web/src/pages/dev/DialogHarness.vue`) still uses the classes of DaisyUI, whose colour names
-refer to these tokens in one marked block of `style.css`: `base-100` is `background`, `base-200` is `muted`, `base-300`
-is `border`, `base-content` is `foreground`, `primary-content` is `primary-foreground`, `error` is `destructive`, and
-`tint` with `tint-content` is `accent` with `accent-foreground`. The text on a filled `info`, `success` or `warning` is
-`primary-foreground`. DaisyUI has no theme of its own (`themes: false`), and its shapes are set in the same block.
-
 ### Where each status colour is used
 
-| Colour | Form | Used for |
+`alertVariants({ variant })` of `components/ui/alert.ts` gives the classes of a `<p>`, or of a `<div>` that holds a
+message and a button; `role` is set where the message is one to announce. No page has a counter yet.
+
+| Status | Form | Used for |
 |---|---|---|
-| Error | `alertVariants({ variant: 'destructive' })` with `role="alert"` | A failure of a form or an action. |
+| Error | `alertVariants({ variant: 'destructive' })` with `role="alert"` | A failure of a form or an action; the failure of a load (`LoadFailure`) and the end of the login in front of the service (`AccessNotice`). |
 | Error | `text-destructive` on a `<p>` | The message of a refused field, a counter over its limit. |
 | Error | `buttonVariants({ variant: 'destructive' })` (see [Buttons](#buttons)) | The button that confirms a loss. |
 | Warning | `alertVariants({ variant: 'warning' })` | A notice that something keeps a feature from working, or that something is missing. |
 | Warning | `text-warning` | A counter near its limit (from 90 % of it). |
-| Info | `alertVariants({ variant: 'info' })` | A note about the page that is no failure. |
 | Success | `alertVariants({ variant: 'success' })` | The result of an action that stays on the page. |
-
-`alertVariants({ variant })` of `components/ui/alert.ts` gives the classes of a `<p>`, or of a `<div>` that holds a
-message and a button; `role` is set where the message is one to announce.
-
-| `variant` | Used for |
-|---|---|
-| `destructive` | A failure of a form or an action; the failure of a load (`LoadFailure`) and the end of the login in front of the service (`AccessNotice`). |
-| `warning` | Something keeps a feature from working, or something is missing. |
-| `success` | The result of an action that stays on the page. |
-| `info` (default) | A note that is no failure. |
+| Info | `alertVariants({ variant: 'info' })`, the default | A note about the page that is no failure. |
 
 A status is never a filled block: it is a pale box (`…-soft`) with a border and text in the colour of the status. Only
 the button that confirms a loss is filled with red. The box is as wide as its place, holds a line of text or a text with
@@ -105,12 +93,13 @@ a button or a link beside it, which moves below where both do not fit, and break
   `text-muted-foreground`). Never a palette colour of Tailwind (`text-red-700`, `bg-gray-100`) or a hex value in a
   component: the dark theme would not change it. The one exception is the white around a QR code
   ([Secrets shown once](#secrets-shown-once)).
-- Do not dim text with opacity (`text-base-content/70`): no text is dimmed, and dimmed text breaks the contrast rule.
-  Secondary text is smaller (`text-sm`) and `muted-foreground`, a colour that keeps the contrast.
-- `web/src/themes.test.ts` holds every pair of text and background in both themes at 4.5:1: the text colours and the
-  statuses on `background` and `muted`, the statuses on their grounds, each `…-foreground` on its fill and each
-  `…-content` of DaisyUI on its colour. A new pair is added there first. It also holds `input`, `ring` and the line of
-  each kind at 3:1 on `background`, and the fills of any two kinds apart from each other.
+- Do not dim text with opacity (`text-foreground/70`): dimmed text breaks the contrast rule. Secondary text is
+  `muted-foreground`, a colour that keeps the contrast, and most of it is smaller (`text-sm`).
+- `web/src/themes.test.ts` holds every pair of text and background in both themes at 4.5:1: `foreground`,
+  `muted-foreground`, `primary` and each status on `background` and `muted`; `foreground` and each status on its pale
+  ground; `foreground` and `primary` on `accent`; each `…-foreground` on its fill. A new pair is added there first. It
+  also holds `input`, `ring` and the line of each kind at 3:1 on `background`, and the fills of any two kinds apart from
+  each other.
 - A colour never carries meaning alone: an error also has words, a selected tab also has `aria-selected`, a current
   menu item also has `aria-current="page"`.
 
@@ -118,13 +107,20 @@ a button or a link beside it, which moves below where both do not fit, and break
 
 With no choice stored, the CSS follows the device: `color-scheme` is `light dark`. The user can override it per device
 in the menu of the top bar (`ThemePicker.vue`: System, Light, Dark). `composables/useTheme.ts` sets `data-theme` on
-`<html>` (`tonesmith-light` or `tonesmith-dark`), which fixes `color-scheme`, and keeps the choice in local storage under
-`tonesmith.theme`, the only thing the app keeps in local storage; System removes both. `web/public/theme.js`, a classic
-script in the head of `web/index.html`, applies the stored choice before anything is painted: the app's own script is a
-module, which runs after the browser has begun to paint, so that a slow load would show a light page to a person who
-chose dark. It is a file, as the content security policy forbids inline script. `main.ts` hands the same choice to the
-app before it mounts. `web/index.html` sets `theme-color` to `background` (`#ffffff` and `#16181c`) for the browser's own
-frame.
+`<html>` (`tonesmith-light` or `tonesmith-dark`), which fixes `color-scheme`, and keeps the choice in local storage
+under `tonesmith.theme`, the only thing the app keeps in local storage; System removes both. `web/public/theme.js`, a
+classic script in the head of `web/index.html`, applies the stored choice before anything is painted: the app's own
+script is a module, which runs after the browser has begun to paint, so that a slow load would show a light page to a
+person who chose dark. It is a file, as the content security policy forbids inline script. `main.ts` hands the same
+choice to the app before it mounts. `web/index.html` sets `theme-color` to `background` (`#ffffff` and `#16181c`) for
+the browser's own frame.
+
+### What is left of DaisyUI
+
+The dialog harness page (`web/src/pages/dev/DialogHarness.vue`) still uses the classes of DaisyUI 5, and no other page
+does. One marked block of `style.css` makes its colour names refer to the tokens above and sets its shapes; it has no
+theme of its own (`themes: false`). `themes.test.ts` holds each `…-content` of DaisyUI on its colour, and
+`web/e2e/helpers.ts` takes the background images of DaisyUI away while axe measures.
 
 ## Typography
 
@@ -142,7 +138,7 @@ of the settings start one level lower), has no colour of its own and breaks a lo
 | Section title | `title-section` | 1.25rem; 800; 1.3 |
 | Sub-section title | `title-sub` | 1rem; 600; 1.4 |
 | Body | none | 1rem; 400 |
-| Label | `font-semibold` | 1rem; 600 |
+| Label, `<dt>`, the name of an entry, a fact that stands out | `font-semibold` | 1rem; 600 |
 | Secondary | `text-sm text-muted-foreground` | 0.875rem; 400 |
 
 Page and section titles also have a letter spacing of -0.02em. The product name in the top bar, the only `<h1>` of a
@@ -204,15 +200,16 @@ the service replaces that.
 ### Page structure
 
 A page is one `<section aria-labelledby="…-heading" class="flex flex-col gap-4">` that starts with its `<h2>` and an
-optional introduction (`<p>`). Below come, in this order where they apply: the load failure, the
-alerts, the content, the actions.
+optional introduction (`<p>`). Below come, in this order where they apply: the load failure, the alerts, the content,
+the actions.
 
 | Pattern | Classes |
 |---|---|
-| Page and section stack | `flex flex-col gap-4`; `gap-6` or `gap-8` between whole forms of one page. |
+| Page and section stack | `flex flex-col gap-4`; `gap-6` or `gap-8` between whole parts or forms of one page. |
+| Forms side by side | `grid grid-cols-1 items-start gap-x-6 gap-y-8 lg:grid-cols-2`, as on the Account page. |
 | Form | `<form class="flex flex-col gap-4" novalidate @submit.prevent="…">`. |
-| Fields of a wide form | `<div class="@container"><div class="fields">…`: the fields stand below each other, and from `lg` in two columns where the container is at least 48 rem wide. A field takes the whole width; a short one that belongs beside another short one has `class="half"`. Both classes are in `style.css`. The order in the document stays the reading order. |
-| Field | `flex flex-col gap-1` (label, hint, control, error, counter). |
+| Fields of a wide form | `<div class="@container"><div class="fields">…`: the fields stand below each other, and from `lg` in two columns where the container is at least 48 rem wide. A field takes the whole width; a short one that belongs beside another short one has `class="half"`. Both classes are in `style.css`. The order in the document stays the reading order. No page uses them yet. |
+| Field | `flex flex-col gap-1` (label, hint, control, error, counter below them). |
 | Row of buttons | `flex flex-wrap gap-2`; a single button in a `<div>` so it keeps its width. |
 | Card or entry | `flex flex-col gap-2 rounded-lg border border-border p-4`. |
 | Grid of cards | `grid grid-cols-1 items-start gap-3 lg:grid-cols-2`. |
@@ -229,9 +226,13 @@ Tailwind's defaults; the app is built for the phone first and adds columns upwar
 | Breakpoint | Width | Used for |
 |---|---|---|
 | (none) | from 0 | One column; dialogs fill the screen; menus collapse. |
-| `sm` | 40 rem (640 px) | A large dialog becomes a window; table columns that a dialog repeats appear (`hidden sm:table-cell`). |
-| `md` | 48 rem (768 px) | The sections move from the bar at the bottom into the top bar. |
-| `lg` | 64 rem (1024 px) | Side columns; two columns of cards and of the fields of a form. |
+| `sm` | 40 rem (640 px) | A large dialog becomes a window; recovery codes stand in two columns. |
+| `md` | 48 rem (768 px) | The sections move from the bar at the bottom into the top bar; two columns of the blocks of a [song](#the-page-of-a-song), which no page uses yet. |
+| `lg` | 64 rem (1024 px) | Side columns; two columns of cards, of forms and of the fields of a form. |
+| `xl` | 80 rem (1280 px) | Three columns of the blocks of a [song](#the-page-of-a-song); no page uses it yet. |
+
+`short` is a variant of this app for a low and wide window, such as a phone held sideways (see
+[The app shell](#the-app-shell)).
 
 ### The 360 px rule
 
@@ -248,17 +249,18 @@ rather than writing the markup again.
 | Component | What it is for | Props, slots, events |
 |---|---|---|
 | `AppShell` | The frame of every page. Mounted by `App.vue` only. | Default slot: the page. |
-| `TopBar` | Product name, and the account menu: whose account it is, Settings, the theme, Sign out and the version. | None. |
+| `TopBar` | Product name, the sections, and the account menu: whose account it is, Settings, the theme, Sign out and the version. | None. |
+| `SectionNav` | The navigation of the sections ([The app shell](#the-app-shell)). In `TopBar` only. | None. |
 | `AccessNotice` | Above every page: the login in front of the service (Cloudflare Access) ended or refuses the user; offers to reload. Mounted once in `App.vue`. | None. |
 | `AccountDeleted` | In place of every page once a user of such a login deleted their account. Mounted once in `App.vue`. | None. |
-| `ProviderLinks` | The identity providers as links that start a sign-in at one: a navigation of the browser, never a form post. | `providers`, `intent` (`signin`, `link` or `invite`), `action` (the words before the name); event `follow(slug)`. |
+| `ProviderLinks` | The identity providers as links that start a sign-in at one: a navigation of the browser, never a form post. | `providers`, `intent` (`signin`, `link` or `invite`), `action` (the words before the name); event `follow(slug, event)`. |
 | `AccountExport`, `AccountDeletion` | The parts of the Account page that download the user's data and delete the account. | None. |
 | `CodeStep` | The second step of a sign-in to an account with an authenticator app, on the sign-in and link pages. | `note` (what happened before); events `done`, `expired(reason, passwordOff)`. |
 | `RecentSignInHint` | Says before a change that it needs a recent sign-in, and to a user who could not sign in again not to sign out for it. | `action`. |
 | `security/AuthenticatorSection` | The part of the Security page for the authenticator app. | `authenticator`, `passwordSignIn`, `reload`. |
 | `security/PasskeysSection` | The part of the Security page for the passkeys. | `passkeys`, `available`, `reload`. |
 | `security/PasswordRemoval` | The part of the Security page that removes the password. | `removable`, `available`, `authenticator`, `passwordSignIn`, `reload`. |
-| `security/RecoveryCodes` | Recovery codes that the server has just made: see [Secrets shown once](#secrets-shown-once). | `codes`; event `saved`. |
+| `security/RecoveryCodes` | Recovery codes that the server has just made: see [Secrets shown once](#secrets-shown-once). | `codes`, `passwordSignIn`; event `saved`. |
 | `SignInAgain` | The answer to a change that was refused because the sign-in is too old: what to do, and for a user who could sign in again the button that signs out and returns. | `action`, `next`; event `signedOut`. |
 | `ThemePicker` | The System, Light and Dark radios, a `<fieldset>` whose label rows are 44 px high. In the menu only. | None. |
 | `ToastHost` | Shows the toasts of `useToasts()`. Mounted once in `App.vue`. | None. |
@@ -267,6 +269,7 @@ rather than writing the markup again.
 | `LoadFailure` | The content of a page or part could not be loaded; offers Try again. | `message`, `retry` (default true), `busy`, `told`; event `retry(button)`. |
 | `LoadingMessage` | Says that something loads, until the page takes it away. | `text`. |
 | `DetailDialog` | The large dialog for one thing and what can be done to it. | `title`; `v-model:open`; default slot: the content. |
+| `admin/UserDialog` | The dialog of one account: its facts and what an administrator can do with it. | `user`, `passwordSignIn`, `reload`; `v-model:open`. |
 | `admin/ProviderDialog` | The dialog that adds an identity provider or changes one. | `provider`, `knownAddress`, `reload`; `v-model:open`; event `gone` (the provider is no more, and with it what opened the dialog). |
 | `admin/RedirectAddress` | The address to register at an identity provider, with a button to copy it. | `url`, `describedBy`. |
 | `admin/PasswordSignIn` | The switch of password sign-in under Instance settings: a button and a question, not a toggle, as turning it off locks people out. | None. |
@@ -298,24 +301,25 @@ The first comment of each component says more; read it before using one.
 | `default` | The one main action of a form or a place. At most one per form. |
 | `outline` | Every other action, including one that starts a loss (Delete opens the question); its border is `input`. |
 | `destructive` | Only the button that confirms a loss. |
-| `ghost` | Cancel next to a primary or destructive action, Done on a link shown once, the menu button of the top bar, a close button. |
-| `link` | A button that looks like a link: blue and underlined. |
+| `ghost` | Cancel next to the primary or destructive action of a form, Done on a link shown once, the menu button of the top bar, a close button. |
+| `link` | A button that looks like a link: blue and underlined. No page uses it yet. |
 
-`size` is `default`, or `icon` for a button that holds only a sign and has an `aria-label`. Both are at least 44 px high,
-and long text wraps. Hover underlines the text of a filled button and puts `muted` behind `outline` and `ghost`. A
+`size` is `default`, or `icon` for a button that holds only a sign and has an `aria-label`. Both are at least 44 px
+high, and long text wraps. Hover underlines the text of a filled button and puts `muted` behind `outline` and `ghost`. A
 button that is `disabled` or `aria-disabled` (`v-unavailable`) looks the same: `muted-foreground` on `muted`.
 
 - A link that leads somewhere is a `RouterLink`, styled as a button when it is the action of a place. A button that does
   something is a `<button type="button">`, or `type="submit"` in a form.
-- The order in a row is the primary action first, then the others, then Cancel. `ConfirmDialog` is the exception: Cancel
-  comes first and the row is right-aligned.
+- The order in a row is the primary action first, then the others, then Cancel. There are two exceptions: in
+  `ConfirmDialog` Cancel comes first and the row is right-aligned; below recovery codes Copy and Download come before
+  the primary "I have saved the codes".
 - A button of a row in a list names its row for a screen reader: `aria-describedby` on the id of the row's title, or an
   `aria-label`.
 
 ### Links
 
-- In text: a link is underlined and `primary`, with `text-primary underline underline-offset-4`. Inside an alert made
-  with `alertVariants` it has only `underline underline-offset-4`, and so the colour of the alert's text.
+- In text: a link is underlined and `primary`, with `text-primary underline underline-offset-4`. A link inside an alert
+  has only `underline underline-offset-4`: it inherits the colour of the alert and is underlined.
 - A link that stands on its own has the classes of a link in text, is a 44 px target and shows the focus outline of a
   button: `linkClass` of `components/ui/link.ts`.
 - A link to another site has `target="_blank" rel="noopener noreferrer"`; where leaving the tab would lose text, its
@@ -351,8 +355,8 @@ button that is `disabled` or `aria-disabled` (`v-unavailable`) looks the same: `
 </form>
 ```
 
-- **Labels**: every control has a visible `<label :for>` with `font-semibold`, ids from `useId()`. A group of controls is
-  a `<fieldset>` with a `<legend>`, or a heading and `role="group"` with `aria-labelledby`.
+- **Labels**: every control has a visible `<label :for>` with `font-semibold`, ids from `useId()`. A group of controls
+  is a `<fieldset>` with a `<legend>`, or a heading and `role="group"` with `aria-labelledby`.
 - **Required**: the control has `required`, and the label ends with the mark above; a screen reader says it from the
   attribute. Fields without the mark are optional; there is no "(optional)".
 - **Hints**: a `<p data-hint class="text-sm text-muted-foreground">` between the label and the control, referenced by
@@ -364,8 +368,8 @@ button that is `disabled` or `aria-disabled` (`v-unavailable`) looks the same: `
   `api/problems.ts`. An error that is about no field is an `alertVariants({ variant: 'destructive' })` with
   `role="alert"` at the top of the form. After a refusal the focus goes to the first refused field.
 - **Inputs**: the constants of `components/ui/field.ts`, each for the native element: `inputClass`, `textareaClass`,
-  `selectClass`, `fileInputClass`, `checkboxClass` and `radioClass`.
-  `autocomplete` names what the browser may fill, `off` otherwise.
+  `selectClass`, `fileInputClass`, `checkboxClass` and `radioClass`. `autocomplete` names what the browser may fill,
+  `off` otherwise. No page has a textarea, a select or a file input yet.
 - **Checkboxes** are for a choice that is saved with the form; the label wraps the box and its text:
   `<label class="flex min-h-11 items-center gap-2"><input type="checkbox" :class="checkboxClass" />…</label>`.
 - **Toggles** are for a switch that takes effect at once. No page has one yet, and there is no recipe for it.
@@ -378,17 +382,15 @@ How the fields look:
   zooms in on a smaller field), the border `input` and, with `aria-invalid="true"`, `destructive`. A placeholder is
   `muted-foreground`. A `readonly` text field or textarea stands on `muted`.
 - The browser draws the checkbox, the radio and the arrow of a select. A checkbox and a radio take `primary` as their
-  `accent-color` and are smaller than 44 px, so the label around one is the target:
-  `<label class="flex min-h-11 items-center gap-2">`.
+  `accent-color` and are smaller than 44 px, so the label around one is the target.
 - The focus is the outline in `ring` that a button shows.
-- Around the field: the "(required)" of a label is `font-normal`.
 
 ### Tabs
 
-No page has tabs yet. The first ones follow the WAI-ARIA tabs pattern rather than DaisyUI's `tabs`: a `role="tablist"`
-with an `aria-label`, `<button role="tab">` with `aria-selected` and `aria-controls`, only the selected one in the Tab
-order, arrow keys, Home and End to move, and `role="tabpanel"` with `tabindex="0"`. Lists that are pages of their own are
-a navigation of links instead.
+No page has tabs yet. The first ones follow the WAI-ARIA tabs pattern: a `role="tablist"` with an `aria-label`,
+`<button role="tab">` with `aria-selected` and `aria-controls`, only the selected one in the Tab order, arrow keys, Home
+and End to move, and `role="tabpanel"` with `tabindex="0"`. Lists that are pages of their own are a navigation of links
+instead.
 
 ### Menus
 
@@ -408,33 +410,34 @@ into the dialog while it is open. The owner decides with `v-model:open`; the con
 confirm button is `destructive`, or `default` with `consent`, and Cancel is `outline`. Its box is at most 32 rem wide,
 and a long text scrolls inside it. A dialog that shows or edits one thing fills the screen on a phone and is a large
 window from `sm`, with a header that holds the title and Close (`ghost`, size `icon`), and a body that scrolls: that is
-`DetailDialog`.
+`DetailDialog`. What it holds has no more than the width it needs (`max-w-2xl` in the dialog of an account).
 
 The `<dialog>` fills the viewport, dims the page with its `::backdrop` and centres the box (`data-dialog-box`), so that
 a click beside the box lands on the dialog. The box is `bg-background` with a `border-border` border, `rounded-lg` and
-no shadow; while `DetailDialog` fills the screen, it has neither corners nor borders at its sides. Dialogs open and close
-without an animation. While one is open, a rule of `style.css` keeps the page behind from scrolling. The place of the
-page's scrollbar is always kept (`scrollbar-gutter: stable`), so that nothing moves sideways.
+no shadow; while `DetailDialog` fills the screen, it has neither corners nor borders at its sides. Dialogs open and
+close without an animation. While one is open, a rule of `style.css` keeps the page behind from scrolling. The place of
+the page's scrollbar is always kept (`scrollbar-gutter: stable`), so that nothing moves sideways.
 
-A loss that the user confirms by typing, such as the deletion of their account (`AccountDeletion.vue`), is not asked with
-`ConfirmDialog`, which closes with its answer: it is a form in a `DetailDialog`, so that a refusal shows at its field.
-The focus starts on Close, so Enter loses nothing, and closing the dialog forgets what was typed.
+A loss that the user confirms by typing, such as the deletion of their account (`AccountDeletion.vue`), is not asked
+with `ConfirmDialog`, which closes with its answer: it is a form in a `DetailDialog`, so that a refusal shows at its
+field. The focus starts on Close, so Enter loses nothing, and closing the dialog forgets what was typed.
 
-A `DetailDialog` of one thing, such as `admin/UserDialog.vue`, shows its facts in a description list and then its actions
-under a heading "Actions". An action that locks somebody out or cannot be undone asks first with a `ConfirmDialog` that
-stands beside the dialog in the template, not inside it, so that Escape and the backdrop answer the question only. A
-success is a toast; a refusal is an alert above the buttons, and a toast only when the dialog is gone by then. An action
-that the server would refuse for this thing is not offered, and a sentence says why. After every answer the list behind
-the dialog is loaded again, and the focus goes to the button that asked, or to the heading of the actions.
+A `DetailDialog` of one thing, such as `admin/UserDialog.vue`, shows its facts in a description list and then its
+actions under a heading "Actions". An action that locks somebody out or cannot be undone asks first with a
+`ConfirmDialog` that stands beside the dialog in the template, not inside it, so that Escape and the backdrop answer the
+question only. A success is a toast; a refusal is an alert above the buttons, and a toast only when the dialog is gone
+by then. An action that the server would refuse for this thing is not offered, and a sentence says why. After every
+answer the list behind the dialog is loaded again, and the focus goes to the button that asked, or to the heading of the
+actions.
 
 ### A link shown once
 
 The server shows a one-time link only in the answer that issues it, so `admin/ShownOnceLink.vue` shows it at once: the
 sentence says what it is for, until when it is valid and that it is not shown again, above a read-only field and Copy
-link, with the outcome of copying in a `role="status"`. The focus stays on the button that asked, so a success toast says
-that the link has appeared and where. The link lives in the memory of the component that asked for it,
-never in the address or storage: it is gone when the dialog closes, when the page is left, or with Done. One that arrives
-after its dialog was closed is not shown, and a toast says so.
+link, with the outcome of copying in a `role="status"`. The focus stays on the button that asked, so a success toast
+says that the link has appeared and where. The link lives in the memory of the component that asked for it, never in the
+address or storage: it is gone when the dialog closes, when the page is left, or with Done. One that arrives after its
+dialog was closed is not shown, and a toast says so.
 
 ### Secrets shown once
 
@@ -456,8 +459,9 @@ the focus is on it and gets its full time again after. Screen readers hear them 
 text only (polite for success and info, assertive for errors). Dismissing gives the focus back to where it came from.
 
 A toast looks like an alert: `alertVariants` with `success`, `info` or, for an error, `destructive`. Its dismiss button
-is `buttonVariants({ variant: 'ghost', size: 'icon' })`, with `aria-label` and `<span aria-hidden="true">&times;</span>`,
-and stays beside a long message. The toasts stand one below the other in the bottom right corner, 1 rem from the right
+is `buttonVariants({ variant: 'ghost', size: 'icon' })`, with `aria-label` and
+`<span aria-hidden="true">&times;</span>`, and stays beside a long message. The message starts with its kind
+("Success:", "Info:", "Error:"). The toasts stand one below the other in the bottom right corner, 1 rem from the right
 edge and 1 rem above the bottom edge or the bar of the sections, at most 24 rem wide, and appear without an animation.
 
 Use a toast to confirm an action whose result is not otherwise announced, above all one after which the control is
@@ -476,17 +480,19 @@ failure a toast.
   keyboard can reach and scroll. Headers are `<th scope="col">`. The table is `w-full text-left text-sm`, its cells
   `px-3 py-2 align-middle`, its rows `border-b border-border`, its column heads `font-semibold text-muted-foreground`
   on one line, without stripes.
-- **Badges** mark a state or a tag: `badgeVariants({ variant })` of `components/ui/badge.ts`, `neutral` (default, on
-  `muted`) or `accent` (on `accent`), in a `<ul role="list" class="flex flex-wrap gap-1">`. A badge is not a control, so
-  it is only as high as its text, and a long one wraps.
-- **Dates** are `<time :datetime>` with `Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })`.
+- **Badges** mark a state, a tag or a count (no page has one yet): `badgeVariants({ variant })` of
+  `components/ui/badge.ts`, `neutral` (default, on `muted`) or `accent` (on `accent`), in a
+  `<ul role="list" class="flex flex-wrap gap-1">`. A badge is not a control, so it is only as high as its text, and a
+  long one wraps.
+- **Dates** are `<time :datetime>` with `Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })`, and
+  where the time is shown also `timeStyle: 'short'` (the security events: `'medium'`).
 
 ### Icons
 
 The icon set is Lucide, through `@lucide/vue`: each icon is imported by its name, has `aria-hidden="true"` (the
 component sets it) and always stands next to words that say the same. Buttons have words, not icons. The product icon
-`/icon.svg` has `alt=""` because the name stands next to it. The files of `web/public` are pinned by
-`web/src/icons.test.ts`; [DEVELOPMENT.md](DEVELOPMENT.md#changing-the-logo-or-the-icons) says how they are made. The
+`/icon.svg` has `alt=""` because the name stands next to it. `web/src/icons.test.ts` pins the icons and the manifest of
+`web/public`; [DEVELOPMENT.md](DEVELOPMENT.md#changing-the-logo-or-the-icons) says how they are made. The
 close sign is `<span aria-hidden="true">&times;</span>` inside a button whose `aria-label` names it.
 
 ### Loading, empty and failure
@@ -502,10 +508,10 @@ close sign is `<span aria-hidden="true">&times;</span>` inside a button whose `a
 
 | Situation | What the app does |
 |---|---|
-| Something is lost: a delete, discarding text | Ask first with `ConfirmDialog`, which says what is lost. |
+| Something is lost, such as by a delete | Ask first with `ConfirmDialog`, which says what is lost. |
 | Somebody is locked out, or something cannot be undone: disabling an account, ending sessions, revoking a link | Ask first with `ConfirmDialog`, which says what will happen. |
-| Something is sent to another service (a wish or a note to an AI provider) | Only when the user starts it; ask for consent the first time with `ConfirmDialog` and `consent`, which says what is sent and to whom. |
-| Something was made by an AI | It is marked as generated wherever it is shown. |
+| Something is sent to another service (a wish or a note to an AI provider) | No page does this yet. Only when the user starts it; ask for consent the first time with `ConfirmDialog` and `consent`, which says what is sent and to whom. |
+| Something was made by an AI | No page shows such a thing yet. It is marked as generated wherever it is shown. |
 | Editing a document or an entry | Explicit save: the form is saved whole with Save. Typing is never sent by itself. |
 | What the screen shows after a change | What the server answered, never a guess: no optimistic update. |
 | A request runs | The button that started it gets `v-unavailable="busy"` and keeps the focus; text fields get `readonly`. A status says what runs where it takes time ("Saving…"). |
@@ -521,7 +527,7 @@ close sign is `<span aria-hidden="true">&times;</span>` inside a button whose `a
 | A field is refused on a page with more than one form | The focus goes to the field only from that form or when it is lost (`focusRefused`); a user who moved on is left there. |
 | The server refuses | The `detail` of the problem (`application/problem+json`) is shown as it is for a 4xx answer; the messages of `errors[]` go to their fields. A 5xx answer says "Something went wrong on the server. Try again.", no answer "The server did not answer. Try again." (`composables/pageRequest.ts`). |
 | After an action, whatever the answer | `focusAfterAction(() => button, () => heading)`: the focus stays on the control that started it, or goes to the heading of its section when that control is gone or disabled, unless the user moved it meanwhile. |
-| Unavailable controls | `v-unavailable` (`directives/unavailable.ts`) in place of `:disabled`: `aria-disabled="true"`, looks disabled (`style.css`), keeps the focus, ignores presses and Enter. Native `disabled` only for a control that stays unavailable for a reason the page explains. |
+| Unavailable controls | `v-unavailable` (`directives/unavailable.ts`) in place of `:disabled`: `aria-disabled="true"`, looks disabled (the button recipe), keeps the focus, ignores presses and Enter. Native `disabled` only for a control that stays unavailable for a reason the page explains. |
 | Something changes that the user did not do | It is announced: a `role="status"` that is always in the page, so that new text is read. A `role="alert"` holds only the message, never its buttons. |
 
 ## Writing UI text
@@ -567,9 +573,10 @@ How it is tested:
 | Colours of the themes | `web/src/themes.test.ts` | Computes contrast and distance from the values of the tokens, see [Rules](#rules). |
 | axe, both themes | `expectNoViolations(page, { within })` of `web/e2e/helpers.ts` | Also fails on text whose contrast axe could not measure. `within` checks an open dialog. |
 | 360 px and 44 px | `expectToFit(page, 360)` of `web/e2e/helpers.ts` | The page is no wider than the screen; every control of a form fits and is at least 44 px high. |
-| Every screen | `web/e2e/shell.spec.ts` | Opens each screen at 360 and 1280 px in both themes and runs axe. A new screen is added to its list of screens. |
+| Every screen | `web/e2e/shell.spec.ts` | Opens each screen at 360 and 1280 px in both themes and runs axe. A new screen is added to its `pages` list, or to that of the signed-out screens. |
+| What a user does from start to end | `web/e2e/accounts.spec.ts`, `providers.spec.ts`, `security.spec.ts` | Against the built service, signed up with `web/e2e/signUp.ts`. |
 | Focus after an action | `web/e2e/focus.spec.ts` | Presses the button of a main action, accepted and refused, with the API answered by the test. A new form is added to its tables. |
-| Dialogs, focus, the top layer, toasts, the bar of the sections | `web/e2e/components.spec.ts` on the harness pages of `web/src/pages/dev/` | For behaviour jsdom does not model and no feature test reaches; see [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-page-for-a-component-test). |
+| Dialogs, focus, the top layer, toasts, the bar of the sections, the rules for later features | `web/e2e/components.spec.ts` on the harness pages `/__harness/dialog`, `/__harness/navigation` and `/__harness/song` (`web/src/pages/dev/`) | For what jsdom does not model and no feature test reaches; see [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-page-for-a-component-test). |
 
 End-to-end tests run with `task test:e2e` against the built service.
 
@@ -577,7 +584,10 @@ End-to-end tests run with `task test:e2e` against the built service.
 
 1. Find the page in the spec and the API it calls in `api/openapi.yaml`; the app adds no rule of its own.
 2. Add the route to `web/src/router.ts`: no dot in the last segment. The component goes into `web/src/pages/`, in a
-   folder for its area.
+   folder for its area. A page that is a new section of the app has `meta.section: { label, icon }` in its route, with
+   an icon from `@lucide/vue` (`NOTICE` has the entry for them). The navigation lists the sections in the order of the
+   routes: Songs, Library, Rigs, To sort. With the second section, `pages/dev/NavigationHarness.vue` goes, and the
+   tests that expect one section and no bar change.
 3. Write the unit test first, next to the page, with `stubApi`.
 4. Build the page as a `<section aria-labelledby>` with its `<h2>`, load it with `usePageLoad` (or, where it needs
    more, with `latestLoad` and `useRetryLoad`, as `admin/Users.vue` does), and show loading, `LoadFailure` and
@@ -590,3 +600,75 @@ End-to-end tests run with `task test:e2e` against the built service.
    for what it does.
 8. Check it at 360 px and at 1280 px in both themes, by keyboard alone.
 9. Update the document in `docs/` that describes the page, and this guide if the page adds a pattern.
+
+## Rules for later features (no page uses them yet)
+
+The features of [ROADMAP.md](ROADMAP.md) show material of different kinds, what is missing, knobs and files to sort.
+`web/src/pages/dev/SampleSongPage.vue` shows these rules with made-up data, at `/__harness/song` of the development
+server. No component for them is shared yet: the feature that needs such a part builds the component, and its part of
+the sample page goes then.
+
+### Kinds of material
+
+- A kind is tab, lesson, rig, track, book or note. Its colour always stands with the name of the kind, and is used for
+  nothing else. A status beside it is told apart by its form and its words, not by its colour.
+- **What exists is a filled block**: `flex flex-col gap-1 rounded-lg p-4` with `bg-kind-tab text-kind-tab-foreground`
+  (for its kind), the name of the kind above (`text-sm font-semibold`) and the title below (`title-sub`). Where the
+  block leads somewhere, its title is the link: 44 px high, underlined, in the text colour of the block. It does not use
+  `linkClass`, whose colour is `primary`, and its focus outline has the text colour of the block too
+  (`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current`), as `ring` cannot be seen on
+  a fill.
+- **What is missing is a dashed outline**: `flex flex-col items-start gap-2 rounded-lg border-2 border-dashed p-4` with
+  `border-kind-lesson-line` (the `-line` colour of the kind) and `text-foreground`. It holds the name of the kind
+  (`text-sm font-semibold`), a sentence that says what is missing and exactly one action, an `outline` button.
+- **A status of a thing** is the pale box of an alert below its block (`flex min-w-0 flex-col gap-2` around both), never
+  a fill of the block.
+
+### Knobs
+
+A knob is a dial with its name (`font-semibold`) and its value written below, centred, `w-20`. The dials of one device
+stand in the order of its panel, in a row that wraps (`flex flex-wrap gap-4`).
+
+- The dial is an SVG with `aria-hidden="true"`, `viewBox="0 0 48 48"` and `size-16 fill-none`: a circle (`r="21"`,
+  `stroke-width="2"`, `stroke-input`) and a pointer from the middle to the top (`y2="7"`, `stroke-width="4"`, round
+  ends, `stroke-foreground`). It has no colour of a kind.
+- The pointer is turned with the `transform` attribute, `rotate(angle 24 24)`: the content security policy allows no
+  inline style. The text carries the value, so the drawing adds nothing for a screen reader.
+- A numbered knob goes from 0 at 7 o'clock to 10 at 5 o'clock (`angle = value * 30 - 150`) and reads "6 of 10". A knob
+  without numbers is read as the hour it points at (`angle = hour * 30`) and reads "2 o'clock".
+- The dials are a `<dl>`: the drawing stands inside the `<dt>`, before the name, and the value is the `<dd>`.
+
+### The list to sort
+
+The files that wait are a `<ul role="list" class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">`. An entry is a
+bordered box (`flex min-w-0 flex-col items-start gap-2 rounded-lg border border-border p-4`) with the file name
+(`font-semibold wrap-anywhere`, so that it breaks), a sentence that says what is unclear and one action, an `outline`
+button with `aria-describedby` on the file name. The number of files that wait stands beside "To sort" in the navigation
+as an `accent` badge. How it looks on the current section, whose link has the `accent` ground itself, is for the feature
+that adds it.
+
+### The page of a song
+
+A song has two pages, each with its own address: "What you have" and "Rig settings". Both are pages of the section
+Songs. The sample shows what they hold on one page. This layout is a starting point, as Songs and Rigs are not designed
+yet: the spec of the feature may change it, and the guide is corrected in the same commit. The rules for kinds, outlines
+and knobs are not a starting point: they hold.
+
+The marks and controls of generating (which rig, the hint, what was generated or changed, an unconfirmed tuning, what
+the settings are based on), adding a second thing of a kind, and a link without a kind belong to the specs of Songs and
+Rigs.
+
+- **Top**: the title of the song as the page title (`<h2 class="title-page">`), the artist below it in
+  `muted-foreground` (`flex flex-col gap-1` around both), then a `<nav aria-label="Song pages">` with the links to the
+  two pages. They look and are marked like those of the [Settings](#settings) navigation and stand in a row at every
+  width.
+- **Parts**: the page stacks its parts with `gap-8`. A part is a `<section aria-labelledby>` with `flex flex-col gap-3`
+  and a section title (`<h3 class="title-section">`).
+- **What you have**: a part "What you have" with the blocks, one for each thing, in
+  `grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3`; then a part "What is missing" with one dashed
+  outline for each kind that the song lacks, in the same grid.
+- **Rig settings**: one part for each device, in the order of the chain, headed by its name, with its dials. The tuning
+  comes first. It and every control that is not a knob (a switch, a choice, a preset) are facts in a description list
+  ([Page structure](#page-structure)). The result is marked with a `neutral` badge "Generated". The song's tab, lesson,
+  book page and last note are filled blocks in a column: beside the settings from `lg` (`lg:w-56`), below them on a
+  narrower screen.

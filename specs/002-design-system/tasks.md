@@ -133,10 +133,10 @@ px; in the app, Songs is marked on the start page and no bottom bar shows.
 **Independent Test**: Lay out the song page of the roadmap from the guide alone (SC-008); the sample page passes the
 checks of a real page.
 
-- [ ] T020 [US4] Sample song page `web/src/pages/dev/SampleSongPage.vue` at `/__harness/song` in `web/src/router.ts`, tested in `web/e2e/components.spec.ts`
+- [x] T020 [US4] Sample song page `web/src/pages/dev/SampleSongPage.vue` at `/__harness/song` in `web/src/router.ts`, tested in `web/e2e/components.spec.ts`
   - Made-up data only: a filled block of each of the six kinds with its name, a dashed outline with its one action, a row of dials with their values below, a list of files to sort with long names, and an error and a warning beside a track and a book (FR-011, FR-012, FR-019, FR-022).
   - At 360 and 1280 px in both themes: nothing sideways, long names break, controls 44 px high, focus visible, axe clean. The markup stays in this file; no shared component is made of it. Its comment says which later feature replaces which part.
-- [ ] T021 [US4] Rewrite `docs/DESIGN.md`
+- [x] T021 [US4] Rewrite `docs/DESIGN.md`
   - Colours of both themes, type, spacing, navigation, every shared component, icons, and the checklist for a new page (FR-018). The rules for later features, marked as not used yet and as the sample page of T020 shows them: filled block, dashed outline with its one action, knob as a dial with its value below, kind colour always with the name of the kind (FR-011, FR-019).
   - The end-to-end checklist names what exists after this feature. `.claude/rules/web.md` still fits. `scripts/test-docs.sh` passes.
 

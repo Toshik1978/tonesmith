@@ -191,8 +191,10 @@ service. `E2E_READY_TIMEOUT` changes the 30 seconds the service gets to become r
 Some behaviour jsdom does not model: the top layer of a dialog, the inertness of the page behind it, focus. A component
 is tested in the browser on a page that exists for the test when no end-to-end test of a feature page reaches the
 behaviour (the comment of each page under `web/src/pages/dev/` says what it keeps for), and the page goes when one does.
-There are two: the dialog at `/__harness/dialog`, and the navigation with four sections at `/__harness/navigation`,
-whose sections beyond Songs exist only when the application is opened at that address. To add one:
+The sample song page goes part by part, when a real page covers a part.
+There are three: the dialog at `/__harness/dialog`; the navigation with four sections at `/__harness/navigation`,
+whose sections beyond Songs exist only when the application is opened at that address; and a sample song page at
+`/__harness/song`, which tries the visual rules of later features with made-up data. To add one:
 
 1. Write the page under `web/src/pages/dev/`, as `DialogHarness.vue` is written.
 2. Add its route to the block of `web/src/router.ts` that is guarded by `import.meta.env.DEV`, with a path that starts

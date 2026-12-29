@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Locator, type Page } from '@playwright/test'
 
-import { expectNoViolations, expectToFit } from './helpers'
+import { expectNoViolations, expectToFit, themes, useTheme } from './helpers'
 
 // ConfirmDialog and ToastHost in a real browser, on the harness page (src/pages/dev/DialogHarness.vue) that the Vite
 // development server serves next to the service (see playwright.config.ts). jsdom does not model the top layer, the
@@ -559,4 +559,114 @@ test.describe('navigation', () => {
       await expectInWindow(page, page.locator('[data-menu]'))
     })
   }
+})
+
+// The sample song page (src/pages/dev/SampleSongPage.vue) tries the visual rules that later features will follow.
+const kinds = ['tab', 'lesson', 'rig', 'track', 'book', 'note']
+
+// colourOf is the computed value of a token of style.css in the theme of the page.
+function colourOf(page: Page, token: string) {
+  return page.evaluate((name) => {
+    const probe = document.body.appendChild(document.createElement('div'))
+    probe.style.color = `var(${name})`
+    const { color } = getComputedStyle(probe)
+    probe.remove()
+
+    return color
+  }, token)
+}
+
+test.describe('sample song page', () => {
+  for (const width of [360, 1280]) {
+    test(`fits ${width} px, breaks long names and has no accessibility violations`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await openSignedIn(page, '/__harness/song')
+      await expect(account(page)).toBeVisible()
+
+      await expectToFit(page, width)
+      const names = page.locator('main [data-name]')
+      expect(await names.count()).toBeGreaterThan(0)
+      for (const name of await names.all()) {
+        const { overflow, right, limit } = await name.evaluate((element) => ({
+          overflow: element.scrollWidth - element.clientWidth,
+          right: element.getBoundingClientRect().right,
+          limit: element.parentElement!.getBoundingClientRect().right,
+        }))
+        expect(overflow).toBeLessThanOrEqual(0)
+        expect(right).toBeLessThanOrEqual(limit)
+      }
+      const columns = new Set<number>()
+      for (const block of await page.locator('main [data-kind]').all()) {
+        columns.add((await boxOf(block)).x)
+      }
+      expect(columns.size > 1).toBe(width > 360)
+      await expectNoViolations(page)
+    })
+  }
+
+  test('shows a focus outline on every control that Tab reaches', async ({ page }) => {
+    await openSignedIn(page, '/__harness/song')
+    const buttons = page.locator('main').getByRole('button')
+    await expect(buttons.first()).toBeVisible()
+
+    // A press on the title sets where Tab goes on from.
+    await page.locator('main h2').click()
+    for (const button of await buttons.all()) {
+      await page.keyboard.press('Tab')
+      await expect(button).toBeFocused()
+      await expect(button).toHaveCSS('outline-style', 'solid')
+      await expect(button).toHaveCSS('outline-width', '2px')
+    }
+  })
+
+  test('fills the block of each kind with its colour, under its name', async ({ page }) => {
+    await openSignedIn(page, '/__harness/song')
+    await expect(page.locator('main [data-kind]')).toHaveCount(kinds.length)
+
+    for (const theme of themes) {
+      await useTheme(page, theme)
+      for (const kind of kinds) {
+        const block = page.locator(`main [data-kind="${kind}"]`)
+        const name = kind[0]!.toUpperCase() + kind.slice(1)
+        await expect(block.getByText(name, { exact: true })).toBeVisible()
+        await expect(block).toHaveCSS(
+          'background-color',
+          await colourOf(page, `--color-kind-${kind}`),
+        )
+      }
+    }
+  })
+
+  test('outlines what is missing with dashes and offers one action', async ({ page }) => {
+    await openSignedIn(page, '/__harness/song')
+    const missing = page.locator('main [data-missing]')
+    await expect(missing).toHaveCSS('border-top-style', 'dashed')
+
+    for (const theme of themes) {
+      await useTheme(page, theme)
+      await expect(missing).toHaveCSS(
+        'border-top-color',
+        await colourOf(page, '--color-kind-lesson-line'),
+      )
+    }
+    await expect(missing.getByText('Lesson', { exact: true })).toBeVisible()
+    await expect(missing.locator('a, button, input, select, textarea')).toHaveCount(1)
+  })
+
+  test('writes the name and the value of each dial below it', async ({ page }) => {
+    await openSignedIn(page, '/__harness/song')
+    const dials = page.locator('main [data-dial]')
+    await expect(dials.first()).toBeVisible()
+
+    for (const dial of await dials.all()) {
+      const drawing = await boxOf(dial.locator('svg[aria-hidden="true"]'))
+      // The name has an element of its own, as the term also holds the drawing.
+      for (const text of [dial.locator('dt span'), dial.locator('dd')]) {
+        await expect(text).toHaveText(/\S/)
+        expect((await boxOf(text)).y).toBeGreaterThanOrEqual(drawing.bottom)
+      }
+    }
+  })
 })

@@ -149,7 +149,8 @@ export function createAppRouter(
         ],
       },
       // The end-to-end tests of the shared components (web/e2e/components.spec.ts) run against the Vite development
-      // server and open these pages, for what the end-to-end tests of the feature pages do not reach. Nothing of it is in
+      // server and open these pages, for what the end-to-end tests of the feature pages do not reach, and for the sample
+      // of rules that no feature page follows yet. Nothing of it is in
       // the built application.
       ...(import.meta.env.DEV
         ? [
@@ -157,6 +158,13 @@ export function createAppRouter(
               path: '/__harness/dialog',
               name: 'dev-dialog-harness',
               component: () => import('./pages/dev/DialogHarness.vue'),
+              meta: { public: true },
+            },
+            // A sample of a song's page, which tries the visual rules of later features.
+            {
+              path: '/__harness/song',
+              name: 'dev-song-harness',
+              component: () => import('./pages/dev/SampleSongPage.vue'),
               meta: { public: true },
             },
             // The navigation with four sections: the three that are not built yet are pages of the harness, and exist
