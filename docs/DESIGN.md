@@ -78,7 +78,7 @@ message and a button; `role` is set where the message is one to announce. No pag
 | Error | `text-destructive` on a `<p>` | The message of a refused field, a counter over its limit. |
 | Error | `buttonVariants({ variant: 'destructive' })` (see [Buttons](#buttons)) | The button that confirms a loss. |
 | Warning | `alertVariants({ variant: 'warning' })` | A notice that something keeps a feature from working, or that something is missing. |
-| Warning | `text-warning` | A counter near its limit (from 90 % of it). |
+| Warning | `text-warning` | A counter near its limit (from 90 % of it), and the word "Missing" at a file. |
 | Success | `alertVariants({ variant: 'success' })` | The result of an action that stays on the page. |
 | Info | `alertVariants({ variant: 'info' })`, the default | A note about the page that is no failure. |
 
@@ -162,14 +162,15 @@ lists use `list-disc ps-6` or `list-decimal ps-6`.
   out, the button is Menu, with the theme and the version. The row is one line; only where less than 8 rem is left for
   the button, as with text at 200 % on a phone, does the button go to a line of its own.
 - **Sections** (`SectionNav.vue`): one `<nav aria-label="Main">` with a list, for a signed-in user. A section is a route
-  with `meta.section` (a label and an icon) in `router.ts`. A link has its icon and its name, never cut. The current
-  one, also on a page below it, has `aria-current="page"` and the mark of the Settings navigation. From `md` the links
-  stand in the row of the top bar; below it they are a bar fixed to the bottom, with a line on top, in columns without a
-  gap, equal where the names allow, the icon above the name (beside it in a window lower than 480 px and at least 480 px
-  wide, the variant `short`, in px so that a large browser font does not make an upright phone low). The names stay
-  whole in 360 px with text at 200 %. There the focus outline is drawn inside the link, and with one section there is no
-  bar. `--bottom-bar` of `style.css` is the space the bar takes (0, 3 or 4 rem, plus the safe area; the scroll padding
-  adds 0.5 rem): use it for whatever stands at the bottom of the window.
+  with `meta.section` (a label and an icon) in `router.ts`; one with several pages has them as children, and its link
+  leads to the first. A link has its icon and its name, never cut. The current one, also on a page below it, has
+  `aria-current="page"` and the mark of the Settings navigation. From `md` the links stand in the row of the top bar;
+  below it they are a bar fixed to the bottom, with a line on top, in columns without a gap, equal where the names
+  allow, the icon above the name (beside it in a window lower than 480 px and at least 480 px wide, the variant `short`,
+  in px so that a large browser font does not make an upright phone low). The names stay whole in 360 px with text at
+  200 %. There the focus outline is drawn inside the link, and with one section there is no bar. `--bottom-bar` of
+  `style.css` is the space the bar takes (0, 3 or 4 rem, plus the safe area; the scroll padding adds 0.5 rem): use it
+  for whatever stands at the bottom of the window.
 - **Main area**: `<main class="mx-auto max-w-[96rem] px-4 pt-4">`, with `--bottom-bar` plus 1 rem below. The page is at
   most 96 rem (1536 px) wide, and its content fills that width. What is read, not filled in, keeps short lines: a rule
   of `style.css` holds every `<p>` of `<main>` at 65 characters, except an alert (`alertVariants` lifts the limit) and
@@ -263,7 +264,11 @@ rather than writing the markup again.
 | `LoadFailure` | The content of a page or part could not be loaded; offers Try again. | `message`, `retry` (default true), `busy`, `told`; event `retry(button)`. |
 | `LoadingMessage` | Says that something loads, until the page takes it away. | `text`. |
 | `DetailDialog` | The large dialog for one thing and what can be done to it. | `title`; `v-model:open`; default slot: the content. |
-| `library/ResultRow` | One [result](#a-search-and-its-results) of the Library, an `<li>`. The names and colours of the kinds are in `library/kinds.ts`. | `result`. |
+| `library/ResultRow` | One [result](#a-search-and-its-results) of the Library, an `<li>`. | `result`. |
+| `library/KindLabel` | The name of a kind in its colour, of a result or an [entry](#the-page-of-an-entry). Both are in `library/kinds.ts`. | `kind`. |
+| `library/EntryFiles` | The files of an [entry](#the-page-of-an-entry) by folder, one folder open at a time. | `folders`, `libraries` (whether to name them), `labelledby`. |
+| `library/FileRow` | One file of an entry, an `<li>`: its name, its title where the name does not have it, its tuning and its size, and whether it is missing. | `file`, `place`. |
+| `library/PaperBookForm` | The dialog with the form that adds a paper book, or changes one that was added by hand. The focus starts on the title. | `book` (none: adds one), `reload`; `v-model:open`; event `gone` (the book is no more, and with it what opened the dialog). |
 | `admin/UserDialog` | The dialog of one account: its facts and what an administrator can do with it. | `user`, `passwordSignIn`, `reload`; `v-model:open`. |
 | `admin/ProviderDialog` | The dialog that adds an identity provider or changes one. | `provider`, `knownAddress`, `reload`; `v-model:open`; event `gone` (the provider is no more, and with it what opened the dialog). |
 | `admin/LibraryDialog` | The dialog that connects a folder of the server, first the folder and then its name and user, or renames a library. | `library`, `users`, `reload`; `v-model:open`; event `gone` (the library is no more, and with it what opened the dialog). |
@@ -366,10 +371,12 @@ button that is `disabled` or `aria-disabled` (`v-unavailable`) looks the same: `
   `role="alert"` at the top of the form. After a refusal the focus goes to the first refused field.
 - **Inputs**: the constants of `components/ui/field.ts`, each for the native element: `inputClass`, `textareaClass`,
   `selectClass`, `fileInputClass`, `checkboxClass` and `radioClass`. `autocomplete` names what the browser may fill,
-  `off` otherwise. No page has a textarea or a file input yet.
+  `off` otherwise. No page has a file input yet.
 - **Checkboxes** are for a choice that is saved with the form; the label wraps the box and its text:
   `<label class="flex min-h-11 items-center gap-2"><input type="checkbox" :class="checkboxClass" />…</label>`.
-- **Toggles** are for a switch that takes effect at once. No page has one yet, and there is no recipe for it.
+- **A choice that takes effect at once**, such as "I own a paper copy" in `pages/Entry.vue`, is such a checkbox too,
+  outside a form. It has `v-unavailable` while its request runs, shows what the server has after the answer, and keeps
+  the focus. A refusal is an alert above it. There is no toggle.
 - **Radios**: in a `<fieldset>` with a `<legend>`, each with its text in a label, as in `ThemePicker`.
 - **Selects**: a native `<select>`, with a first option that names "any" where nothing is chosen.
 
@@ -497,21 +504,50 @@ failure a toast.
 - **The address** has the words and the kind (`?q=&kind=`), and the page shows what its address says. Typing replaces
   the entry of the history, choosing a kind adds one.
 - **Until the answer comes** the results of the search before stay, below the line that says what they are. An answer
-  that a newer search has overtaken is dropped (`latestLoad`). A search that fails takes them away.
+  that a newer search has overtaken is dropped (`latestLoad`). A search that fails takes them away. Words
+  that the server refuses are an error at the field, without a move of the focus; the line above the results says it too.
 - **A line above the results** says what is listed ("The first 50 books for “care”"). It is a `role="status"` that is
   always in the page and changes only with an answer. Where nothing is listed, an `EmptyState` says the same to the
-  eye, names the kind and has a button back to all kinds, which gives the focus to the select.
+  eye, names the kind and has a button back to all kinds, which gives the focus to the select. Only without words and kind
+  is it about the Library as a whole: "No library yet" for a user who has neither a library nor a book, or that nothing
+  was found yet. It offers to add a paper book then, and to an administrator without a library also to connect a folder.
+- **"Add a paper book"** (`outline`) stands below the title, always, and opens `library/PaperBookForm`. Afterwards the
+  dialog closes, the search on the page runs again, a toast says that the book is added, and the focus is on this button
+  or, if that is still there, on the one that opened the dialog.
 - **Results** are the rows of one bordered list (`rounded-lg border border-border`, each row with `border-b` and `p-4`),
   not blocks: hundreds of filled blocks cannot be read. A row has the name of the kind in a small filled label
   (`rounded-md px-2 py-0.5 text-sm font-semibold` in the colour of the kind), above the text or from `sm` in a column
-  beside it, then the title (`font-semibold`) and the person. Below them `text-sm` says why it matched, where that
-  cannot be seen: the path of the file, which breaks and is never cut, or "Found in the description." Last, in
-  `muted-foreground`, come "Guessed from the name" and "Shared with everyone".
+  beside it, then the title (`font-semibold`) and the person. The title is the link to the [page of the
+  entry](#the-page-of-an-entry), a 44 px target (`linkClass`); that of a file without an entry is text. Below them
+  `text-sm` says why it matched, where that cannot be seen: the path of the file, which breaks and is never cut, or
+  "Found in the description." Last, in `muted-foreground`, come "Guessed from the name" and "Shared with everyone".
 - **The colours of the label**: `book` for a book, `lesson` for a course and a video, `tab` for a tab, `track` for a
   track, `note` for a document and any other file.
 - **More results** come with a button "Show more" (`outline`) below the list, never by scrolling. It keeps the focus; with
   the last results it goes, and the focus goes to the first new row (`tabindex="-1"`). A failure is an alert above the
   button, which is the other try.
+
+### The page of an entry
+
+`pages/Entry.vue` shows a book, a course or a single file of the Library, at an address of its own.
+
+- **Top**: the label of the kind, the title as the page title, the person, and in secondary text "Guessed from the name"
+  and "Shared with everyone". Below them the description, with its line breaks.
+- **Parts**, each with a section title: for a book "How to read it" ("On paper", and the files it is read with) and
+  "What came with it" (all others); for a course "Files"; for anything else "File". A part without files is left out.
+- **Files** are rows of a bordered list (`rounded-lg border border-border`, each row with `border-b px-4 py-2`): the
+  name, which breaks, and below it in secondary text what else there is to say. "Missing" stands first, in
+  `text-warning`.
+- **Folders** stand below the files that are in none, in one bordered box: native `<details>` with a common `name`, of
+  which the browser keeps one open. The only folder is open from the start. A `<summary>` is a 44 px target with a
+  chevron that turns, the path of the folder, which breaks, and the number of files; its focus outline is drawn inside.
+  A folder that is opened is scrolled back into the window when a long one above it closed. The library is named only
+  when the files come from more than one.
+- **Changes**: "I own a paper copy" stands below "How to read it" for a book with a file to read; without one it is a
+  paper book anyway. "Change" and "Delete" stand last, for a book that was added by hand. Neither is offered on a shared
+  entry to who is no administrator. After a deletion a toast says so on the Library page.
+- **No entry at the address**, or one of another user: an `EmptyState` "Entry not found" in place of the page, with a
+  link to the Library.
 
 ### Icons
 

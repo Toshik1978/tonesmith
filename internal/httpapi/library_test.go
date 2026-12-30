@@ -1,6 +1,8 @@
 package httpapi_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,7 +15,8 @@ import (
 )
 
 // The tests in this file prove what a user finds through the API, and that another user's library shows nothing of
-// itself: 003/FR-018, 003/FR-020, 003/FR-021, 003/FR-025, 003/FR-027, 003/SC-008.
+// itself, and the paper books that a user adds by hand: 003/FR-018, 003/FR-020, 003/FR-021, 003/FR-025, 003/FR-027,
+// 003/FR-030, 003/SC-008.
 
 const entriesPath = "/api/v1/library/entries"
 
@@ -280,5 +283,273 @@ func TestWhatAUserLooksForIsNotRecorded(t *testing.T) {
 		if strings.Contains(recorded, secret) {
 			t.Errorf("%q is in the log or the metrics:\n%s", secret, w.h.logs.String())
 		}
+	}
+}
+
+func TestAUserOpensAnEntryWithItsFiles(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, memberID := w.join(t, memberEmail)
+	mine := w.storedLibrary(t, &memberID)
+	book := w.storedEntry(t, mine, "book", "Jane Example", "Scales", "How to setup a guitar.")
+	tab := w.storedFile(t, mine, &book, "tab", "Books/Jane Example - Scales/Disc/1.gp")
+	pdf := w.storedFile(t, mine, &book, "document", "Books/Jane Example - Scales/Scales.pdf")
+	w.f.exec(t, `UPDATE files SET title = 'Warm-up', tuning = 'Drop D', size = 5000000000, missing_since = now()
+		WHERE id = $1`, tab)
+
+	// The whole answer, so that neither the owner nor the place on the server is in it.
+	resp := member.Get(entriesPath + "/" + book.String())
+	wantStatus(t, resp, http.StatusOK)
+
+	var got map[string]any
+	decodeBody(t, resp, &got)
+
+	want := map[string]any{
+		"id":          book.String(),
+		"kind":        "book",
+		"title":       "Scales",
+		"person":      "Jane Example",
+		"description": "How to setup a guitar.",
+		"guessed":     false,
+		"shared":      false,
+		"by_hand":     false,
+		"paper":       false,
+		"own_paper":   false,
+		"folders": []any{
+			map[string]any{"library": "Guitar", "path": "", "files": []any{map[string]any{
+				"id": pdf.String(), "name": "Scales.pdf", "kind": "document", "size": 1.0, "title": "", "tuning": "",
+				"missing": false, "reads_book": true,
+			}}},
+			map[string]any{"library": "Guitar", "path": "Disc", "files": []any{map[string]any{
+				"id": tab.String(), "name": "1.gp", "kind": "tab", "size": 5e9, "title": "Warm-up", "tuning": "Drop D",
+				"missing": true, "reads_book": false,
+			}}},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the entry is %v, want %v", got, want)
+	}
+}
+
+// Another user, an administrator like any other, gets the answer for an entry that does not exist.
+func TestNobodyOpensAnEntryOfAnotherUser(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, memberID := w.join(t, memberEmail)
+	membersEntry := w.storedEntry(t, w.storedLibrary(t, &memberID), "tab", "", "Blues", "")
+	adminsEntry := w.storedEntry(t, w.storedLibrary(t, &w.adminID), "tab", "", "Blues", "")
+	shared := w.storedEntry(t, w.storedLibrary(t, nil), "tab", "", "Blues", "")
+
+	for name, tc := range map[string]struct {
+		client *testutil.Contract
+		others uuid.UUID
+	}{
+		"a user": {member, adminsEntry}, "an administrator": {w.admin, membersEntry},
+	} {
+		others := wantProblem(t, tc.client.Get(entriesPath+"/"+tc.others.String()), http.StatusNotFound, "not_found")
+		none := wantProblem(t, tc.client.Get(entriesPath+"/"+uuid.NewV7().String()), http.StatusNotFound, "not_found")
+
+		if others.Detail != none.Detail {
+			t.Errorf(
+				"%s is told %q about an entry of another user, and %q about none",
+				name,
+				others.Detail,
+				none.Detail,
+			)
+		}
+
+		wantStatus(t, tc.client.Get(entriesPath+"/"+shared.String()), http.StatusOK)
+	}
+
+	wantProblem(t, browser(t, w.h).Get(entriesPath+"/"+shared.String()), http.StatusUnauthorized, "unauthenticated")
+}
+
+func TestTheNamesOfTheFilesOfAnEntryAreNotRecorded(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	mine := w.storedLibrary(t, &w.adminID)
+	entry := w.storedEntry(t, mine, "tab", "", "Quizzaciously", "")
+	w.storedFile(t, mine, &entry, "tab", "Songs/Quizzaciously.gp")
+	wantStatus(t, w.admin.Get(entriesPath+"/"+entry.String()), http.StatusOK)
+
+	// A failure of the database, which is logged.
+	w.f.exec(t, "ALTER TABLE files RENAME TO gone")
+	wantStatus(t, w.admin.Get(entriesPath+"/"+entry.String()), http.StatusInternalServerError)
+
+	if logs := w.h.logs.String(); !strings.Contains(logs, "operation failed") ||
+		strings.Contains(logs, "uizzaciously") {
+		t.Errorf("the log lacks the failure or has the name of a file:\n%s", logs)
+	}
+}
+
+func addBook(c *testutil.Contract, book map[string]any) *http.Response {
+	return c.JSON(http.MethodPost, entriesPath, book)
+}
+
+func changeEntry(c *testutil.Contract, id string, change map[string]any) *http.Response {
+	return c.JSON(http.MethodPatch, entriesPath+"/"+id, change)
+}
+
+func deleteEntry(c *testutil.Contract, id string) *http.Response {
+	return c.JSON(http.MethodDelete, entriesPath+"/"+id, nil)
+}
+
+// wantEntry checks the status of resp and returns the entry in it; a map, so that a test sees every member.
+func wantEntry(t *testing.T, resp *http.Response, status int) map[string]any {
+	t.Helper()
+	wantStatus(t, resp, status)
+
+	var entry map[string]any
+	decodeBody(t, resp, &entry)
+
+	return entry
+}
+
+func TestAUserAddsChangesAndDeletesAPaperBook(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, _ := w.join(t, memberEmail)
+
+	added := wantEntry(t, addBook(member, map[string]any{
+		"title": " Scales ", "person": "Jane Example", "description": "First line\nSecond line",
+	}), http.StatusCreated)
+	id := fmt.Sprint(added["id"])
+	want := map[string]any{
+		"id": id, "kind": "book", "title": "Scales", "person": "Jane Example",
+		"description": "First line\nSecond line", "guessed": false, "shared": false, "by_hand": true, "paper": true,
+		"own_paper": true, "folders": []any{},
+	}
+
+	if !reflect.DeepEqual(added, want) {
+		t.Errorf("added %v, want %v", added, want)
+	}
+
+	if page := entriesFound(t, member, url.Values{"q": {"second"}}); page.HasLibraries || len(page.Results) != 1 {
+		t.Errorf("found %+v, want the book and no library", page)
+	}
+
+	want["person"], want["own_paper"] = "", false
+	changed := wantEntry(t, changeEntry(member, id, map[string]any{"person": "", "own_paper": false}), http.StatusOK)
+
+	if !reflect.DeepEqual(changed, want) {
+		t.Errorf("changed to %v, want %v", changed, want)
+	}
+
+	if got := wantEntry(t, member.Get(entriesPath+"/"+id), http.StatusOK); !reflect.DeepEqual(got, want) {
+		t.Errorf("after the change it is %v, want %v", got, want)
+	}
+
+	wantStatus(t, deleteEntry(member, id), http.StatusNoContent)
+	wantProblem(t, member.Get(entriesPath+"/"+id), http.StatusNotFound, "not_found")
+
+	// The title is enough.
+	wantEntry(t, addBook(member, map[string]any{"title": "Scales"}), http.StatusCreated)
+}
+
+func TestAUserIsToldWhatIsWrongWithABook(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	id := fmt.Sprint(wantEntry(t, addBook(w.admin, map[string]any{"title": "Scales"}), http.StatusCreated)["id"])
+
+	for name, book := range map[string]map[string]any{
+		"title":       {"title": "  "},
+		"person":      {"title": "Scales", "person": "Jane\x1b"},
+		"description": {"title": "Scales", "description": "a\x00b"},
+	} {
+		for _, resp := range []*http.Response{addBook(w.admin, book), changeEntry(w.admin, id, book)} {
+			p := wantProblem(t, resp, http.StatusUnprocessableEntity, "invalid_entry")
+			wantFields(t, p, name)
+		}
+	}
+
+	// The limits of the document and those of the domain are the same.
+	for name, book := range map[string]map[string]any{
+		"title":       {"title": strings.Repeat("é", 301)},
+		"person":      {"title": "Scales", "person": strings.Repeat("é", 301)},
+		"description": {"title": "Scales", "description": strings.Repeat("é", 5001)},
+	} {
+		body, err := json.Marshal(book)
+		if err != nil {
+			t.Fatalf("encoding a book: %v", err)
+		}
+
+		for method, path := range map[string]string{
+			http.MethodPost: entriesPath, http.MethodPatch: entriesPath + "/" + id,
+		} {
+			req := w.admin.NewRequest(method, path, bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			wantFields(t, wantProblem(t, w.admin.DoInvalid(req), http.StatusBadRequest, "invalid_request"), name)
+		}
+	}
+
+	wantStatus(t, addBook(w.admin, map[string]any{
+		"title": strings.Repeat("é", 300), "person": strings.Repeat("é", 300), "description": strings.Repeat("é", 5000),
+	}), http.StatusCreated)
+}
+
+// Another user, an administrator like any other, gets the answer for an entry that does not exist, and a shared entry
+// is only for administrators to change. What was read from files is not changed like a book that was added by hand.
+func TestNobodyChangesAnEntryThatIsNotTheirs(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, memberID := w.join(t, memberEmail)
+	private := wantEntry(t, addBook(member, map[string]any{"title": "Scales"}), http.StatusCreated)
+	read := w.storedEntry(t, w.storedLibrary(t, &memberID), "book", "", "Chords", "")
+	shared := w.storedEntry(t, w.storedLibrary(t, nil), "book", "", "Blues", "")
+
+	for name, tc := range map[string]struct {
+		client *testutil.Contract
+		id     string
+		status int
+		code   string
+	}{
+		"another user's":           {w.admin, fmt.Sprint(private["id"]), http.StatusNotFound, "not_found"},
+		"none":                     {w.admin, uuid.NewV7().String(), http.StatusNotFound, "not_found"},
+		"shared":                   {member, shared.String(), http.StatusForbidden, "forbidden"},
+		"shared, an administrator": {w.admin, shared.String(), http.StatusConflict, "entry_not_changeable"},
+		"read from files":          {member, read.String(), http.StatusConflict, "entry_not_changeable"},
+		"signed out": {
+			browser(t, w.h), fmt.Sprint(private["id"]), http.StatusUnauthorized, "unauthenticated",
+		},
+	} {
+		t.Log(name)
+		wantProblem(t, changeEntry(tc.client, tc.id, map[string]any{"title": "Mine"}), tc.status, tc.code)
+		wantProblem(t, deleteEntry(tc.client, tc.id), tc.status, tc.code)
+	}
+
+	wantProblem(t, addBook(browser(t, w.h), map[string]any{"title": "Mine"}), http.StatusUnauthorized,
+		"unauthenticated")
+
+	got := wantEntry(t, member.Get(entriesPath+"/"+fmt.Sprint(private["id"])), http.StatusOK)
+	if !reflect.DeepEqual(got, private) {
+		t.Errorf("the book is now %v, want %v", got, private)
+	}
+
+	wantTitles(t, entriesFound(t, member, url.Values{}), "Blues", "Chords", "Scales")
+}
+
+func TestWhatAUserWritesAboutABookIsNotRecorded(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	book := map[string]any{
+		"title": "Quizzaciously", "person": "Quizzaciously", "description": "Quizzaciously",
+	}
+	id := fmt.Sprint(wantEntry(t, addBook(w.admin, book), http.StatusCreated)["id"])
+	wantStatus(t, changeEntry(w.admin, id, book), http.StatusOK)
+
+	// A failure of the database, which is logged.
+	w.f.exec(t, "ALTER TABLE entries RENAME TO gone")
+	wantStatus(t, addBook(w.admin, book), http.StatusInternalServerError)
+
+	if logs := w.h.logs.String(); !strings.Contains(logs, "operation failed") ||
+		strings.Contains(logs, "uizzaciously") {
+		t.Errorf("the log lacks the failure or has what the user wrote:\n%s", logs)
 	}
 }

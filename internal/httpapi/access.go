@@ -102,8 +102,13 @@ var operationAccess = map[string]access{
 	"AdminDeleteSetting":       accessAdmin,
 	"AdminGetPasswordSignIn":   accessAdmin,
 
-	// What the signed-in user finds in their own libraries and in the shared ones.
+	// What the signed-in user finds in their own libraries and in the shared ones, and the paper books that they add.
+	// The entry service lets only an administrator change a shared entry.
 	"ListLibraryEntries": accessUser,
+	"CreateLibraryEntry": accessUser,
+	"GetLibraryEntry":    accessUser,
+	"UpdateLibraryEntry": accessUser,
+	"DeleteLibraryEntry": accessUser,
 
 	// The libraries of all users, and the folders that can become one.
 	"AdminListLibraryFolders": accessAdmin,

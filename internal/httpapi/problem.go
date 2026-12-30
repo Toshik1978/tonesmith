@@ -49,6 +49,8 @@ const (
 	codeInvalidProvider      = "invalid_provider"
 	codeSlugTaken            = "slug_taken"
 	codeInvalidLibrary       = "invalid_library"
+	codeInvalidEntry         = "invalid_entry"
+	codeEntryNotChangeable   = "entry_not_changeable"
 	codeFolderUnreadable     = "folder_unreadable"
 	codeFolderTaken          = "folder_taken"
 	codeInvalidSetting       = "invalid_setting"

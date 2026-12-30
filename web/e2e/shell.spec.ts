@@ -66,6 +66,13 @@ test.afterEach(async ({ context }) => {
 
 const pages = [
   { path: '/', heading: 'Library', controls: fieldsAndButtons, current: true },
+  // An address of an entry that there is not.
+  {
+    path: '/library/entries/00000000-0000-4000-8000-000000000001',
+    heading: 'Entry not found',
+    controls: fieldsAndButtons,
+    current: true,
+  },
   { path: '/no/such/page', heading: 'Page not found' },
   { path: '/settings', heading: 'Account', controls: fieldsAndButtons },
   { path: '/settings/security', heading: 'Security', controls: fieldsAndButtons },
@@ -92,7 +99,7 @@ for (const { path, heading, controls = controlsOf, current = false } of pages) {
       await page.setViewportSize({ width, height: 800 })
       await page.goto(path)
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
-      // The Library is the one section so far: listed in a wide window, where it is current on its own page only, and
+      // The Library is the one section so far: listed in a wide window, where it is current on its own pages only, and
       // without a bar on a phone.
       const sections = page.getByRole('navigation', { name: 'Main', exact: true })
       if (width === 360) {

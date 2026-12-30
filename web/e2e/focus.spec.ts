@@ -70,7 +70,7 @@ const library = {
   unreadable_files: 0,
 }
 const renameLibrary = `PATCH /api/v1/admin/libraries/${library.id}`
-
+const addBook = 'POST /api/v1/library/entries'
 const saveProvider = `PUT /api/v1/admin/identity-providers/${provider.id}`
 
 // open answers the requests of the page at path, and opens it. A request that routes does not name is answered like a
@@ -131,6 +131,7 @@ const openLink = (purpose: 'invite' | 'reset') => ({
 const named = (name: string) => (page: Page) => page.getByRole('button', { name, exact: true })
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
 const editProvider = (page: Page) => named('Edit')(page).click()
+const startBook = (page: Page) => named('Add a paper book')(page).click()
 const startRename = (page: Page) => named('Rename')(page).click()
 
 interface Action {
@@ -195,6 +196,13 @@ const actions: Action[] = [
     prepare: startRename,
     button: 'Save name',
     request: renameLibrary,
+  },
+  {
+    name: 'adding a paper book',
+    path: '/library',
+    prepare: startBook,
+    button: 'Add book',
+    request: addBook,
   },
   {
     name: 'completing an invite link',
@@ -285,6 +293,14 @@ const refusedFields: RefusedField[] = [
     prepare: startRename,
     button: 'Save name',
     field: 'Name',
+  },
+  {
+    name: 'a refused title of a paper book',
+    path: '/library',
+    routes: { [addBook]: () => problem(422, 'invalid_entry', ['title', 'Enter a title.']) },
+    prepare: startBook,
+    button: 'Add book',
+    field: 'Title',
   },
   {
     name: 'a weak password on a link',

@@ -16,6 +16,10 @@ export const kindLabels: Record<ResultKind, { name: string; fill: string }> = {
   other: { name: 'File', fill: 'bg-kind-note text-kind-note-foreground' },
 }
 
+// notesOf says what is only guessed and what is shared, of an entry or a result; empty when neither.
+export const notesOf = ({ guessed, shared }: { guessed: boolean; shared: boolean }) =>
+  [guessed && 'Guessed from the name', shared && 'Shared with everyone'].filter(Boolean).join(' · ')
+
 // entryKinds are the kinds to choose from, in the order in which they are offered.
 export const entryKinds: EntryKind[] = ['book', 'course', 'tab', 'track', 'video', 'document']
 

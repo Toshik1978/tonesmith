@@ -222,6 +222,12 @@ func TestEntriesAreScopedToTheUser(t *testing.T) {
 		requireNoError(t, name+": SetEntryCorrections", err)
 		requireEqual(t, name+": entries changed", changed, want)
 
+		changed, err = queries.ChangeEntry(ctx, dbq.ChangeEntryParams{
+			ID: id, UserID: tc.userID, IsAdmin: tc.isAdmin, Title: new("Mine"),
+		})
+		requireNoError(t, name+": ChangeEntry", err)
+		requireEqual(t, name+": entries changed in place", changed, want)
+
 		deleted, err := queries.DeleteEntry(ctx, dbq.DeleteEntryParams{
 			ID: id, UserID: tc.userID, IsAdmin: tc.isAdmin,
 		})

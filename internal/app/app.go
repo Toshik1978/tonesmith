@@ -448,6 +448,7 @@ func (a *App) startPublic(ctx context.Context, svc *services, keyring *secrets.K
 	})
 
 	opts.Search = library.NewSearch(db)
+	opts.Entries = library.NewEntries(db)
 
 	handler, err := httpapi.NewHandler(opts)
 	if err != nil {

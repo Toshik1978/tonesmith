@@ -17,6 +17,7 @@ import InstanceSettings from './pages/admin/InstanceSettings.vue'
 import Libraries from './pages/admin/Libraries.vue'
 import SecurityEvents from './pages/admin/SecurityEvents.vue'
 import Users from './pages/admin/Users.vue'
+import Entry from './pages/Entry.vue'
 import Library from './pages/Library.vue'
 import LinkComplete from './pages/LinkComplete.vue'
 import NotFound from './pages/NotFound.vue'
@@ -75,15 +76,22 @@ export function createAppRouter(
       // The start page is the Library until the songs are built. The router leads on before its guards run: they see the
       // Library, redirected from home.
       { path: '/', name: 'home', redirect: { name: 'library' } },
+      // A section with more than one page: its first page is where the navigation leads.
       {
         path: '/library',
-        name: 'library',
-        component: Library,
-        props: ({ query: { q, kind } }) => ({
-          q: typeof q === 'string' ? q.trim() : '',
-          kind: isEntryKind(kind) ? kind : '',
-        }),
         meta: { section: { label: 'Library', icon: LibraryBig } },
+        children: [
+          {
+            path: '',
+            name: 'library',
+            component: Library,
+            props: ({ query: { q, kind } }) => ({
+              q: typeof q === 'string' ? q.trim() : '',
+              kind: isEntryKind(kind) ? kind : '',
+            }),
+          },
+          { path: 'entries/:id', name: 'library-entry', component: Entry, props: true },
+        ],
       },
       {
         path: '/sign-in',

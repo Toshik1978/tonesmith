@@ -1,5 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, RouterView } from 'vue-router'
 
@@ -9,9 +9,11 @@ import { createSession, sessionKey } from '../composables/useSession'
 import { createToasts, toastsKey } from '../composables/useToasts'
 import { createAppRouter } from '../router'
 import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiStub'
+import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { expectNewLook } from '../testing/newLook'
 
-// The search over everything that the user may see (US1 of specs/003-library/spec.md, FR-018 to FR-021).
+// The search over everything that the user may see (US1 of specs/003-library/spec.md, FR-018 to FR-021), and the paper
+// books that are added by hand (003/FR-030).
 
 type Result = components['schemas']['LibraryResult']
 type ResultPage = components['schemas']['LibraryResultPage']
@@ -36,6 +38,7 @@ const pageOf = (results: Result[], more: Partial<ResultPage> = {}): ResultPage =
   ...more,
 })
 
+type Written = components['schemas']['PaperBookWrite']
 type Answer = (asked: Record<string, string>) => Response | Promise<Response>
 
 // answerWith answers every request with the same page.
@@ -45,9 +48,16 @@ const answerWith =
     Response.json(pageOf(...page))
 
 // opened mounts the application's router view at path. asked holds the query of each search, in order.
+// added holds the paper books that were sent.
 async function opened(answer: Answer, { path = '/library', isAdmin = false } = {}) {
-  const server = { answer, signedIn: true }
+  const server = {
+    answer,
+    add: (): Response | Promise<Response> => Response.json({}, { status: 201 }),
+    signedIn: true,
+  }
   const asked: Record<string, string>[] = []
+  const added: Written[] = []
+  const toasts = createToasts()
   const { client } = stubApi({
     'GET /api/v1/me': () =>
       server.signedIn ? meResponse({ is_admin: isAdmin }) : problem(401, 'unauthenticated'),
@@ -58,6 +68,11 @@ async function opened(answer: Answer, { path = '/library', isAdmin = false } = {
       asked.push(query)
 
       return server.answer(query)
+    },
+    'POST /api/v1/library/entries': async (request) => {
+      added.push((await request.clone().json()) as Written)
+
+      return server.add()
     },
   })
   const session = createSession(client)
@@ -70,7 +85,7 @@ async function opened(answer: Answer, { path = '/library', isAdmin = false } = {
       provide: {
         [sessionKey as symbol]: session,
         [apiKey as symbol]: client,
-        [toastsKey as symbol]: createToasts(),
+        [toastsKey as symbol]: toasts,
       },
     },
   })
@@ -84,6 +99,8 @@ async function opened(answer: Answer, { path = '/library', isAdmin = false } = {
     router,
     server,
     asked,
+    added,
+    messages: () => toasts.items.value.map(({ kind, message }) => `${kind}: ${message}`),
     field,
     kinds,
     address: () => router.currentRoute.value.fullPath,
@@ -119,6 +136,12 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+let removePolyfill: () => void
+beforeAll(() => {
+  removePolyfill = installDialogPolyfill()
+})
+afterAll(() => removePolyfill())
+
 describe('Library page', () => {
   it('lists everything without words, with the kind, title and person of each', async () => {
     const page = await opened(
@@ -131,8 +154,6 @@ describe('Library page', () => {
     expect(page.rows()[0]).toMatch(/^Book\s*Guitar Care at Home\s*Jane Example$/)
     expect(page.rows()[1]).toMatch(/^Track\s*Slow Drill$/)
     expect(page.status()).toBe('2 entries')
-    // An entry has no page yet.
-    expect(page.wrapper.find('[data-results] a').exists()).toBe(false)
     expectNewLook(page.wrapper)
   })
 
@@ -153,6 +174,19 @@ describe('Library page', () => {
     expect(label.classes()).toContain(`text-${fill.slice(3)}-foreground`)
   })
 
+  it('leads from the title of an entry to its page, and nowhere from a file without one', async () => {
+    const { wrapper } = await opened(
+      answerWith([book, titled('no entry', { entry_id: null, kind: 'other' })]),
+    )
+
+    const titles = wrapper.findAll('[data-results] [data-title]')
+    const link = titles[0]!.get('a')
+    expect(link.text()).toBe('Guitar Care at Home')
+    expect(link.attributes('href')).toBe(`/library/entries/${book.entry_id}`)
+    expect(link.classes()).toContain('min-h-11')
+    expect(titles[1]!.find('a').exists()).toBe(false)
+  })
+
   it('says why a result matched where that cannot be seen, and what is guessed or shared', async () => {
     const path = 'Books/Jane Example - Guitar Care at Home/humidity chart.pdf'
     const { rows } = await opened(
@@ -163,7 +197,14 @@ describe('Library page', () => {
           file: { id: '00000000-0000-4000-8000-000000000002', path, kind: 'document' },
         }),
         titled('By description', { reason: 'description', guessed: true, shared: true }),
-        titled('no entry', { entry_id: null, kind: 'other', person: '', guessed: true }),
+        titled('no entry', {
+          entry_id: null,
+          kind: 'other',
+          person: '',
+          guessed: true,
+          reason: 'file',
+          file: { id: '00000000-0000-4000-8000-000000000003', path: 'no entry.zip', kind: 'other' },
+        }),
       ]),
       { path: '/library?q=something' },
     )
@@ -173,8 +214,10 @@ describe('Library page', () => {
     expect(rows()[2]).toContain('Found in the description.')
     expect(rows()[2]).toContain('Guessed from the name')
     expect(rows()[2]).toContain('Shared with everyone')
-    // A file without an entry is shown by its name, which is no guess.
-    expect(rows()[3]).toMatch(/^File\s*no entry$/)
+    // The title of a file without an entry is its name, unless the file says one.
+    expect(rows()[3]).toMatch(
+      /^File\s*no entry\s*Found in the file no entry.zip\s*Guessed from the name$/,
+    )
   })
 
   it('searches once the typing stops, and keeps the words in the address without a history', async () => {
@@ -343,11 +386,35 @@ describe('Library page without results', () => {
 
   it('shows why the server refuses the words, which no other try can help', async () => {
     const page = await opened(() =>
-      problemWithFields([{ field: 'q', message: 'Must be at most 200 characters.' }]),
+      problemWithFields([{ field: 'q', message: 'Use at most 200 characters.' }]),
     )
 
-    expect(page.wrapper.get('[role="alert"]').text()).toBe('Must be at most 200 characters.')
-    expect(page.wrapper.find('[data-action="retry"]').exists()).toBe(false)
+    // At the field, like every refused text, and read out.
+    const [error] = page.field.attributes('aria-describedby')!.split(' ')
+    expect(page.wrapper.get(`[id="${error}"]`).text()).toBe('Use at most 200 characters.')
+    expect(page.field.attributes('aria-invalid')).toBe('true')
+    expect(page.status()).toBe('Use at most 200 characters.')
+    expect(page.wrapper.find('[data-load-failure]').exists()).toBe(false)
+    expect(page.wrapper.text()).not.toContain('Loading')
+
+    page.server.answer = answerWith([book])
+    await page.typed('care')
+    await pause()
+    expect(page.field.attributes('aria-invalid')).toBeUndefined()
+    expect(page.wrapper.find(`[id="${error}"]`).exists()).toBe(false)
+    expect(titlesOf(page)).toEqual(['Guitar Care at Home'])
+  })
+
+  it('tells a second failure anew', async () => {
+    const page = await opened(() => problem(500, 'internal_error'))
+    const words = page.wrapper.get('[role="alert"] > *').element
+
+    await page.typed('care')
+    await pause()
+
+    const again = page.wrapper.get('[role="alert"] > *')
+    expect(again.text()).toBe('The Library could not be loaded.')
+    expect(again.element).not.toBe(words)
   })
 
   it('says to a user without a library that an administrator connects folders', async () => {
@@ -357,6 +424,18 @@ describe('Library page without results', () => {
     expect(page.wrapper.text()).toContain('An administrator connects folders')
     expect(page.wrapper.find('a').exists()).toBe(false)
     expect(page.status()).toBe('No library yet')
+    expect(page.wrapper.get('[data-empty-action]').text()).toBe('Add a paper book')
+  })
+
+  it.each([
+    ['/library?q=zither', 'Nothing found for “zither”'],
+    ['/library?kind=tab', 'No tabs in the Library'],
+    ['/library?q=zither&kind=tab', 'No tabs found for “zither”'],
+  ])('says on %s that nothing is found, also without a library', async (path, title) => {
+    const page = await opened(answerWith([], { has_libraries: false }), { path })
+
+    expect(page.wrapper.get('h3').text()).toBe(title)
+    expect(page.wrapper.text()).not.toContain('reading your folders')
   })
 
   it('leads an administrator without a library to where folders are connected', async () => {
@@ -372,6 +451,7 @@ describe('Library page without results', () => {
 
     expect(wrapper.get('h3').text()).toBe('Nothing in the Library yet')
     expect(wrapper.text()).toContain('may still be reading')
+    expect(wrapper.get('[data-empty-action]').text()).toBe('Add a paper book')
   })
 
   it('says that nothing was found for the words', async () => {
@@ -469,5 +549,139 @@ describe('further results', () => {
     await flushPromises()
 
     expect(titlesOf(page)).toEqual(['New'])
+  })
+})
+
+describe('adding a paper book', () => {
+  const none = answerWith([], { has_libraries: false })
+  const dialog = ({ wrapper }: Page) => wrapper.get('dialog[open]')
+  const isOpen = ({ wrapper }: Page) => wrapper.find('dialog[open]').exists()
+  const text = (page: Page, name: string) =>
+    dialog(page).get<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`)
+
+  // openedForm opens the dialog with the button named so that comes last: that of the empty page, if it has one.
+  async function openedForm(answer: Answer) {
+    const page = await opened(answer)
+    const opener = page.wrapper.findAll('button').filter((b) => b.text() === 'Add a paper book')
+    ;(opener.at(-1)!.element as HTMLElement).focus()
+    await opener.at(-1)!.trigger('click')
+    await flushPromises()
+
+    return page
+  }
+
+  const submit = async (page: Page) => {
+    await dialog(page).get('form').trigger('submit')
+    await flushPromises()
+  }
+
+  it('sends the texts, closes, lists the book and says so', async () => {
+    const page = await openedForm(none)
+    expect(dialog(page).get('h2').text()).toBe('Add a paper book')
+    expect(document.activeElement).toBe(text(page, 'title').element)
+    expectNewLook(page.wrapper)
+    await text(page, 'title').setValue('Kitchen Table Chords')
+    await text(page, 'person').setValue('Jane Example')
+    await text(page, 'description').setValue('First line\nSecond line')
+
+    page.server.answer = answerWith([titled('Kitchen Table Chords')], { has_libraries: false })
+    await submit(page)
+
+    expect(page.added).toEqual([
+      {
+        title: 'Kitchen Table Chords',
+        person: 'Jane Example',
+        description: 'First line\nSecond line',
+      },
+    ])
+    expect(isOpen(page)).toBe(false)
+    expect(titlesOf(page)).toEqual(['Kitchen Table Chords'])
+    expect(page.messages()).toEqual(['success: The book is added.'])
+    // The button of the empty page is gone; the one that stays has the focus.
+    expect(document.activeElement).toBe(button(page, 'Add a paper book')!.element)
+  })
+
+  it('sends one book for two presses', async () => {
+    const page = await openedForm(none)
+    let answer: (response: Response) => void = () => {}
+    page.server.add = () => new Promise((resolve) => (answer = resolve))
+    await text(page, 'title').setValue('Scales')
+
+    await submit(page)
+    await submit(page)
+    expect(page.added).toHaveLength(1)
+    expect(text(page, 'description').attributes('readonly')).toBeDefined()
+
+    answer(Response.json({}, { status: 201 }))
+    await flushPromises()
+    expect(isOpen(page)).toBe(false)
+  })
+
+  it('shows what is wrong at the fields, with the focus on the first, and keeps the texts', async () => {
+    const page = await openedForm(answerWith([book]))
+    page.server.add = () =>
+      problemWithFields(
+        [
+          { field: 'description', message: 'Use at most 5000 characters.' },
+          { field: 'person', message: 'Use at most 300 characters.' },
+        ],
+        422,
+        'invalid_entry',
+      )
+    await text(page, 'title').setValue('Scales')
+    await submit(page)
+
+    for (const [name, message] of [
+      ['person', 'Use at most 300 characters.'],
+      ['description', 'Use at most 5000 characters.'],
+    ] as const) {
+      const field = text(page, name)
+      expect(field.attributes('aria-invalid')).toBe('true')
+      const [error] = field.attributes('aria-describedby')!.split(' ')
+      expect(dialog(page).get(`[id="${error}"]`).text()).toBe(message)
+    }
+    expect(document.activeElement).toBe(text(page, 'person').element)
+    expect(text(page, 'title').element.value).toBe('Scales')
+    expect(text(page, 'title').attributes('aria-invalid')).toBeUndefined()
+  })
+
+  it('says why it failed above the form', async () => {
+    const page = await openedForm(answerWith([book]))
+    page.server.add = () => problem(500, 'internal_error')
+    await submit(page)
+
+    expect(dialog(page).get('[role="alert"]').text()).toBe(
+      'Something went wrong on the server. Try again.',
+    )
+    expect(page.messages()).toEqual([])
+  })
+
+  it('tells a refusal in a toast when the dialog was closed, and starts empty the next time', async () => {
+    const page = await openedForm(answerWith([book]))
+    let answer: (response: Response) => void = () => {}
+    page.server.add = () => new Promise((resolve) => (answer = resolve))
+    await text(page, 'title').setValue('Scales')
+    await submit(page)
+    await dialog(page).get('button[aria-label="Close"]').trigger('click')
+
+    answer(problem(500, 'internal_error'))
+    await flushPromises()
+    expect(page.messages()).toEqual([
+      'error: Adding the book failed. Something went wrong on the server. Try again.',
+    ])
+
+    await button(page, 'Add a paper book')!.trigger('click')
+    await flushPromises()
+    expect(text(page, 'title').element.value).toBe('')
+    expect(dialog(page).find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('leads to the sign-in page when the session has ended', async () => {
+    const page = await openedForm(answerWith([book]))
+    page.server.signedIn = false
+    page.server.add = () => problem(401, 'unauthenticated')
+    await submit(page)
+
+    expect(page.router.currentRoute.value.name).toBe('sign-in')
   })
 })

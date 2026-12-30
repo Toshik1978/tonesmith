@@ -82,6 +82,42 @@ func (q *Queries) BrowseEntries(ctx context.Context, arg BrowseEntriesParams) ([
 	return items, nil
 }
 
+const changeEntry = `-- name: ChangeEntry :execrows
+UPDATE entries
+SET title = coalesce($1, title), person = coalesce($2, person),
+    description = coalesce($3, description), paper = coalesce($4, paper)
+WHERE id = $5 AND (owner_id = $6::uuid OR (owner_id IS NULL AND $7::boolean))
+`
+
+type ChangeEntryParams struct {
+	Title       *string
+	Person      *string
+	Description *string
+	Paper       *bool
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	IsAdmin     bool
+}
+
+// ChangeEntry changes the given fields of an entry in place, and leaves those that are NULL. It changes an entry of the
+// given user, or a shared one for an administrator, and returns how many rows changed. The caller judges what may be
+// changed: what was read from files is corrected with SetEntryCorrections instead.
+func (q *Queries) ChangeEntry(ctx context.Context, arg ChangeEntryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, changeEntry,
+		arg.Title,
+		arg.Person,
+		arg.Description,
+		arg.Paper,
+		arg.ID,
+		arg.UserID,
+		arg.IsAdmin,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const completeLibraryReading = `-- name: CompleteLibraryReading :execrows
 UPDATE libraries SET state = 'ready', last_read_at = $1::timestamptz, fingerprint = $2,
     skipped_files = $3
@@ -112,9 +148,9 @@ func (q *Queries) CompleteLibraryReading(ctx context.Context, arg CompleteLibrar
 
 const createEntry = `-- name: CreateEntry :exec
 INSERT INTO entries (
-    id, owner_id, kind, title, person, description, guessed, by_hand, calibre_library_id, calibre_uuid
+    id, owner_id, kind, title, person, description, guessed, paper, by_hand, calibre_library_id, calibre_uuid
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type CreateEntryParams struct {
@@ -125,6 +161,7 @@ type CreateEntryParams struct {
 	Person           string
 	Description      string
 	Guessed          bool
+	Paper            bool
 	ByHand           bool
 	CalibreLibraryID *uuid.UUID
 	CalibreUuid      *string
@@ -141,6 +178,7 @@ func (q *Queries) CreateEntry(ctx context.Context, arg CreateEntryParams) error 
 		arg.Person,
 		arg.Description,
 		arg.Guessed,
+		arg.Paper,
 		arg.ByHand,
 		arg.CalibreLibraryID,
 		arg.CalibreUuid,
@@ -427,6 +465,64 @@ func (q *Queries) ListFilesForReading(ctx context.Context, libraryID uuid.UUID) 
 			&i.FactsVersion,
 			&i.MissingSince,
 			&i.EntryID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFilesOfEntry = `-- name: ListFilesOfEntry :many
+SELECT files.id, files.library_id, libraries.name AS library_name, files.path, files.kind, files.size, files.title,
+    files.tuning, (files.missing_since IS NOT NULL)::boolean AS missing
+FROM files
+    JOIN entries ON entries.id = files.entry_id
+    JOIN libraries ON libraries.id = files.library_id
+WHERE entries.id = $1 AND (entries.owner_id = $2::uuid OR entries.owner_id IS NULL)
+`
+
+type ListFilesOfEntryParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+type ListFilesOfEntryRow struct {
+	ID          uuid.UUID
+	LibraryID   uuid.UUID
+	LibraryName string
+	Path        string
+	Kind        string
+	Size        int64
+	Title       string
+	Tuning      string
+	Missing     bool
+}
+
+// ListFilesOfEntry returns the files of an entry of the given user or of a shared one, missing ones included, with
+// their libraries, in no order; no row for an entry of another user.
+func (q *Queries) ListFilesOfEntry(ctx context.Context, arg ListFilesOfEntryParams) ([]ListFilesOfEntryRow, error) {
+	rows, err := q.db.Query(ctx, listFilesOfEntry, arg.ID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilesOfEntryRow{}
+	for rows.Next() {
+		var i ListFilesOfEntryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LibraryID,
+			&i.LibraryName,
+			&i.Path,
+			&i.Kind,
+			&i.Size,
+			&i.Title,
+			&i.Tuning,
+			&i.Missing,
 		); err != nil {
 			return nil, err
 		}

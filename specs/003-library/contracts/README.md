@@ -8,10 +8,10 @@ cursor, but for those of administrators, which are short and come whole.
 | Operation | Class | Effect |
 |---|---|---|
 | `GET /api/v1/library/entries` | User | search (`q`), narrowed by `kind`; without `q` all entries by title; pages by `cursor` and `limit`. Each result has its entry (none for a file without one), kind, title, person, guessed, shared, why it matched and the matching file. `has_libraries` tells whether the user sees any library |
-| `POST /api/v1/library/entries` | User | adds a paper book by hand |
-| `GET /api/v1/library/entries/{id}` | User | the entry with its files, grouped by folder |
-| `PATCH /api/v1/library/entries/{id}` | User | corrects kind, title, person, description, paper; `null` takes a correction back |
-| `DELETE /api/v1/library/entries/{id}` | User | removes a book added by hand, or an entry whose files are all missing |
+| `POST /api/v1/library/entries` | User | adds a paper book by hand, with `title`, `person` and `description`; answers it as `GET` does |
+| `GET /api/v1/library/entries/{id}` | User | the entry as it is shown, corrections in place of what was read, with its [files by folder](#entry) |
+| `PATCH /api/v1/library/entries/{id}` | User | changes `title`, `person` and `description` of a book added by hand in place, and `own_paper` of any book; what is left out stays; answers the entry. Corrections of kind, title, person and description of other entries, which `null` takes back, are refused until they are built |
+| `DELETE /api/v1/library/entries/{id}` | User | removes a book added by hand; an entry whose files are all missing is refused until that is built |
 | `GET /api/v1/library/entries/{id}/cover` | User | the cover; JPEG, PNG, GIF or WebP only |
 | `GET /api/v1/library/files/{id}/content` | User | the file, with ranges; `download=true` always as an attachment |
 | `GET /api/v1/library/unsorted` | User | what waits in To sort, with the total |
@@ -24,6 +24,11 @@ cursor, but for those of administrators, which are short and come whole.
 
 - An entry or file that the user may not reach is `404`, as one that does not exist.
 - A user who is not an administrator and changes a shared entry gets `403`.
+- An entry that may be reached but not changed or deleted like this gets `409` `entry_not_changeable`, and nothing of the
+  request is done.
+- Texts are trimmed: a title of 1 to 300 characters, a person of at most 300, a description of at most 5,000 with line
+  breaks and tabs. Other control characters are refused with `422` `invalid_entry`, by field, as is a blank title; what
+  breaks the limits of the document gets the `400` of every operation.
 - Sharing without `confirm_right_to_share: true` is refused with a code of its own.
 - `GET /admin/library-folders` returns names of folders, never of files, and none below a connected folder.
 
@@ -42,6 +47,17 @@ cursor, but for those of administrators, which are short and come whole.
   `description`. For `file` the result names the file that has the most of the words.
 - The order: `name`, `file`, `description`; in each the results that have the words whole first; then by title without
   regard to case. A cursor is the position of the last result in that order; one that the server did not issue is refused.
+
+## Entry
+
+- `paper` tells that a book is shown as a paper book: it has no file to read it with
+  ([data model](../data-model.md#entries)), or the user owns a paper copy, which is `own_paper`. `reads_book` marks the
+  files it is read with. In an entry of another kind `paper` and `reads_book` are false.
+- `folders` has each folder that holds files directly, with the name of its library and its path below the
+  [folder of the entry](../data-model.md#entries) there, which itself has an empty path. A book whose files all lie in
+  `CD` shows the folder `CD`. The path on the server is not told.
+- Folders are ordered by library, then by path, and files by name: without regard to case, numbers as numbers. Missing
+  files are in the list and marked.
 
 ## Configuration
 
@@ -79,7 +95,7 @@ item, a file as itself.
 |---|---|
 | `/` | leads to `/library` until the songs are built |
 | `/library` | search, kinds, results, "Add a paper book" |
-| `/library/entries/:id` | the entry; for a book or course its files by folder, and the player |
+| `/library/entries/:id` | the entry; for a book how to read it and what came with it, for a book or course its files by folder, and the player; not found alike for no entry and for one of another user |
 | `/to-sort` | the folders that wait, with their number in the navigation |
 | `/settings/admin/libraries` | connecting, state, sharing |
 

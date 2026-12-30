@@ -55,16 +55,19 @@ running.
 |---|---|
 | `id`, `owner_id` | the owner of its libraries; empty for a shared one |
 | `kind` | `book`, `course`, `tab`, `track`, `video` or `document` |
-| `title`, `person`, `description` | what was read or taken from names |
+| `title`, `person`, `description` | what was read or taken from names; for a book added by hand what the user wrote |
 | `guessed` | whether title and person come from a name and not from a file |
-| `own_kind`, `own_title`, `own_person`, `own_description` | the corrections; empty: none. What is shown is the correction, or else what was read |
-| `paper` | the user says that they own a paper copy |
+| `own_kind`, `own_title`, `own_person`, `own_description` | the corrections; empty: none. What is shown is the correction, or else what was read. A book added by hand has none: it is changed in place, so that the search does not find it by its old texts |
+| `paper` | the user says that they own a paper copy; true from the start for a book added by hand, which so stays one on paper when files are joined to it |
 | `by_hand` | a paper book added without a file; always has an owner |
 | `calibre_library_id`, `calibre_uuid` | the book in Calibre, unique with its library; the library is emptied when it is disconnected |
 | `cover_file_id` | where the cover is read from |
 | `search` | generated from title, person and description, shown and read; names weigh A, descriptions C; words as in `files` |
 
-- A book without an e-book file is a paper book; `paper` matters only when there is one.
+- The folder of an entry in a library is the deepest one that holds all its files there, but never one below the folder
+  that the [layout](./contracts/README.md#layout-of-a-folder) gives a book or course.
+- A book is read with its e-book files and with the PDFs directly in its folder, not in a subfolder; missing ones count. A
+  book without any is a paper book; `paper` matters only when there is one.
 - An entry that has neither files nor corrections nor a paper copy is deleted by the reading, unless it was made by hand or
   is a book of Calibre. One with missing files stays until the user removes it.
 - Deleting an entry deletes its missing files with it, so that they do not wait in To sort; this is done by the code. The

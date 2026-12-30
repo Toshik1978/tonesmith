@@ -167,6 +167,7 @@ func (f *accountsFixture) harnessWith(t *testing.T, adjust func(*httpapi.Options
 		})
 
 		opts.Search = library.NewSearch(store.NewDB(f.pool))
+		opts.Entries = library.NewEntries(store.NewDB(f.pool))
 		opts.Libraries = library.NewLibraries(library.Config{
 			DB: store.NewDB(f.pool), Roots: []string{f.libraryRoot}, Clock: f.clock,
 			EnqueueReading: func(_ context.Context, _ store.Tx, id uuid.UUID) error {

@@ -22,6 +22,10 @@ type Querier interface {
 	// passes as whether password sign-in is on; a passkey; or an identity whose provider is enabled. It is the one
 	// definition of a way to sign in.
 	CanSignIn(ctx context.Context, arg CanSignInParams) (bool, error)
+	// ChangeEntry changes the given fields of an entry in place, and leaves those that are NULL. It changes an entry of the
+	// given user, or a shared one for an administrator, and returns how many rows changed. The caller judges what may be
+	// changed: what was read from files is corrected with SetEntryCorrections instead.
+	ChangeEntry(ctx context.Context, arg ChangeEntryParams) (int64, error)
 	// CompleteLibraryReading records a complete reading, after which the library is ready, and returns how many rows
 	// changed: 0 when the library was disconnected meanwhile.
 	CompleteLibraryReading(ctx context.Context, arg CompleteLibraryReadingParams) (int64, error)
@@ -234,6 +238,9 @@ type Querier interface {
 	ListExternalIdentitiesForUser(ctx context.Context, userID uuid.UUID) ([]ListExternalIdentitiesForUserRow, error)
 	// ListFilesForReading returns the files of a library, missing ones included, to compare them with the folder.
 	ListFilesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListFilesForReadingRow, error)
+	// ListFilesOfEntry returns the files of an entry of the given user or of a shared one, missing ones included, with
+	// their libraries, in no order; no row for an entry of another user.
+	ListFilesOfEntry(ctx context.Context, arg ListFilesOfEntryParams) ([]ListFilesOfEntryRow, error)
 	// ListFilesToReadFacts returns the files of a library that are there and whose facts wait to be read or were read by a
 	// reader older than the given version.
 	ListFilesToReadFacts(ctx context.Context, arg ListFilesToReadFactsParams) ([]ListFilesToReadFactsRow, error)

@@ -7,6 +7,7 @@ import { fieldErrors } from '../api/problems'
 import type { components } from '../api/schema'
 import EmptyState from '../components/EmptyState.vue'
 import { entryKinds, pluralOf, type EntryKind } from '../components/library/kinds'
+import PaperBookForm from '../components/library/PaperBookForm.vue'
 import ResultRow from '../components/library/ResultRow.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
@@ -15,7 +16,7 @@ import { buttonVariants } from '../components/ui/button'
 import { inputClass, selectClass } from '../components/ui/field'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { latestLoad } from '../composables/latestLoad'
-import { ask, reasonOf } from '../composables/pageRequest'
+import { ask } from '../composables/pageRequest'
 import { useRetryLoad } from '../composables/useRetryLoad'
 import { useSession } from '../composables/useSession'
 import { useSessionEnded } from '../composables/useSessionEnded'
@@ -46,13 +47,15 @@ const id = useId()
 const heading = ref<HTMLElement | null>(null)
 const kindField = ref<HTMLSelectElement | null>(null)
 const list = ref<HTMLElement | null>(null)
+const addButton = ref<HTMLElement | null>(null)
 const moreButton = ref<HTMLElement | null>(null)
 
 // null until the first answer, and after a failure.
 const found = shallowRef<Found | null>(null)
-const loadError = ref('')
-// Another try cannot help against a refusal of the words.
-const refused = ref(false)
+// A new object for each failure, so that a second one is told again.
+const failure = shallowRef<{ message: string } | null>(null)
+// Why the server refuses the words, which no other try can help.
+const wordsError = ref('')
 const loadingMore = ref(false)
 const moreError = ref('')
 
@@ -77,14 +80,9 @@ const load = latestLoad(async () => {
   return () => {
     const { data } = answer
     moreError.value = ''
-    refused.value = answer.response?.status === 400
-    if (data) {
-      loadError.value = ''
-    } else {
-      loadError.value = refused.value
-        ? (fieldErrors(answer.error).q ?? reasonOf(answer))
-        : 'The Library could not be loaded.'
-    }
+    wordsError.value = fieldErrors(answer.error).q ?? ''
+    failure.value =
+      data || wordsError.value ? null : { message: 'The Library could not be loaded.' }
     found.value = data
       ? {
           q,
@@ -182,6 +180,18 @@ async function showMore() {
   )
 }
 
+// The form for a book that the user has on paper.
+const adding = ref(false)
+
+// reload lists again after a book was added. The button of the empty page goes then, so the focus goes to the other.
+async function reload() {
+  await load()
+  await focusAfterAction(
+    () => addButton.value,
+    () => heading.value,
+  )
+}
+
 const number = new Intl.NumberFormat()
 
 // empty says why nothing is listed.
@@ -191,11 +201,11 @@ const empty = computed(() => {
   }
 
   const { q, kind, hasLibraries } = found.value
-  if (!hasLibraries) {
+  if (!q && !kind && !hasLibraries) {
     return {
       title: 'No library yet',
       description:
-        'An administrator connects folders of the server to your account. What is in them appears here.',
+        'Add the books that you have on paper. An administrator connects folders of the server to your account, and what is in them appears here as well.',
     }
   }
 
@@ -209,15 +219,16 @@ const empty = computed(() => {
 
   return {
     title: `${things ? `No ${things}` : 'Nothing'} in the Library${things ? '' : ' yet'}`,
-    description:
-      'ToneSmith may still be reading your folders. What it finds is here when you come back.',
+    description: hasLibraries
+      ? 'ToneSmith may still be reading your folders. What it finds is here when you come back.'
+      : 'What is in the folders that an administrator connects to your account appears here.',
   }
 })
 
 // summary says what is listed, for the page and for a screen reader.
 const summary = computed(() => {
   if (!found.value) {
-    return ''
+    return wordsError.value
   }
   if (empty.value) {
     return empty.value.title
@@ -236,11 +247,21 @@ const summary = computed(() => {
 <template>
   <section aria-labelledby="library-heading" class="flex flex-col gap-4">
     <h2 id="library-heading" ref="heading" tabindex="-1" class="title-page">Library</h2>
+    <div>
+      <button
+        ref="addButton"
+        type="button"
+        :class="buttonVariants({ variant: 'outline' })"
+        @click="adding = true"
+      >
+        Add a paper book
+      </button>
+    </div>
 
     <form
       role="search"
       aria-labelledby="library-heading"
-      class="flex flex-col gap-4 md:flex-row md:items-end"
+      class="flex flex-col gap-4 md:flex-row md:items-start"
       novalidate
       @submit.prevent="submit"
     >
@@ -255,11 +276,14 @@ const summary = computed(() => {
           type="search"
           autocomplete="off"
           :class="inputClass"
-          :aria-describedby="`${id}-hint`"
+          :aria-invalid="wordsError ? 'true' : undefined"
+          :aria-describedby="wordsError ? `${id}-error ${id}-hint` : `${id}-hint`"
           @input="typed"
         />
+        <p v-if="wordsError" :id="`${id}-error`" class="text-destructive">{{ wordsError }}</p>
       </div>
-      <div class="flex flex-col gap-1 md:w-48">
+      <!-- Beside the field, with the space that its hint takes above. -->
+      <div class="flex flex-col gap-1 md:w-48 md:pt-6">
         <label :for="`${id}-kind`" class="font-semibold">Kind</label>
         <select :id="`${id}-kind`" ref="kindField" v-model="chosenKind" :class="selectClass">
           <option value="">All kinds</option>
@@ -271,13 +295,13 @@ const summary = computed(() => {
     </form>
 
     <LoadFailure
-      v-if="loadError"
-      :message="loadError"
-      :retry="!refused"
+      v-if="failure"
+      :message="failure.message"
+      :told="failure"
       :busy="retrying"
       @retry="retry"
     />
-    <LoadingMessage v-else-if="!found" text="Loading the Library…" />
+    <LoadingMessage v-else-if="!found && !wordsError" text="Loading the Library…" />
 
     <!-- Always in the page, so that new words are read out. An empty list has them as its title. -->
     <p
@@ -289,12 +313,20 @@ const summary = computed(() => {
     </p>
 
     <EmptyState v-if="empty" :level="3" :title="empty.title" :description="empty.description">
-      <template v-if="!found!.hasLibraries && session.user.value?.is_admin" #action>
-        <RouterLink :to="{ name: 'admin-libraries' }" :class="buttonVariants()"
-          >Connect a folder</RouterLink
-        >
+      <template v-if="!found!.q && !found!.kind" #action>
+        <div class="flex flex-wrap justify-center gap-2">
+          <button type="button" :class="buttonVariants()" @click="adding = true">
+            Add a paper book
+          </button>
+          <RouterLink
+            v-if="!found!.hasLibraries && session.user.value?.is_admin"
+            :to="{ name: 'admin-libraries' }"
+            :class="buttonVariants({ variant: 'outline' })"
+            >Connect a folder</RouterLink
+          >
+        </div>
       </template>
-      <template v-else-if="found!.hasLibraries && found!.kind" #action>
+      <template v-else-if="found!.kind" #action>
         <button type="button" :class="buttonVariants({ variant: 'outline' })" @click="showAllKinds">
           {{ found!.q ? 'Search all kinds' : 'Show all kinds' }}
         </button>
@@ -327,5 +359,7 @@ const summary = computed(() => {
         </button>
       </div>
     </template>
+
+    <PaperBookForm v-model:open="adding" :reload="reload" />
   </section>
 </template>

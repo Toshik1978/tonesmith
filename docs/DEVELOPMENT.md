@@ -175,9 +175,9 @@ It is for tests only: the image build context leaves `internal/testutil` out, an
 release. Also after a failure, the spec leaves the instance with password sign-in on and no provider, as the specs after
 it expect.
 
-`web/e2e/library.spec.ts` connects a folder and searches it. The script opens an empty folder of its scratch directory
-to the service (`TONESMITH_LIBRARY_ROOTS`), and the spec fills it with made-up files. It disconnects the folder
-afterwards, so that the specs after it find the Library empty.
+`web/e2e/library.spec.ts` connects a folder, searches it and opens an entry. The script opens an empty folder of its
+scratch directory to the service (`TONESMITH_LIBRARY_ROOTS`), and the spec fills it with made-up files. It disconnects
+the folder afterwards, so that the specs after it find the Library empty.
 
 `web/e2e/shell.spec.ts` opens each page at the widths of a phone and a desktop and checks it there in both themes.
 `web/e2e/focus.spec.ts` follows the keyboard focus through the main actions, accepted and refused; it answers the API

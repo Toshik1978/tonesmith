@@ -147,10 +147,11 @@ the top bar shows whose account is signed in and signs out. It leads to the sett
 their account; the pages of administration the app opens to administrators only.
 
 The pages are in `web/src/pages`, and `web/src/router.ts` lists their routes. `/` leads to the Library, whose search is
-in the address of the page. A route that carries a `section` (a label and an icon) is a section of the app, and one
-navigation, `SectionNav.vue`, lists the sections that the routes declare: in the top bar, or in a narrow window at the
-bottom once there are two. The look is made of the colour, font and shape tokens of `web/src/style.css` and of class
-recipes in `web/src/components/ui`, which go on native elements; the shared components are in `web/src/components`.
+in the address of the page. `/library/entries/:id` is the page of one entry, which the results link to. A route that
+carries a `section` (a label and an icon) is a section of the app, together with its child routes, and one navigation,
+`SectionNav.vue`, lists the sections that the routes declare: in the top bar, or in a narrow window at the bottom once
+there are two. The look is made of the colour, font and shape tokens of `web/src/style.css` and of class recipes in
+`web/src/components/ui`, which go on native elements; the shared components are in `web/src/components`.
 [DESIGN](DESIGN.md) has the rules.
 
 The token of a link is in the fragment of its address, which a browser sends to no server. The page takes it out of the
@@ -202,7 +203,7 @@ may use another name for an icon or a script.
 | `internal/httpapi` | The handlers of the API, the middleware and the delivery of the web app. |
 | `internal/jobs` | The runner of background jobs, on the River queue in PostgreSQL, its jobs and its metrics. |
 | `internal/keyset` | The cursors of the lists that are read page by page. |
-| `internal/library` | The libraries: the folders of the server that administrators connect, the reading that files what is in them, and the search over what a user may see. Below it, `scan` walks a folder and identifies its files, `layout` tells from their paths what they belong to, and `facts` reads what a file says about itself. |
+| `internal/library` | The libraries: the folders of the server that administrators connect, the reading that files what is in them, the search over what a user may see, an entry with its files, and the paper books that users add by hand. Below it, `scan` walks a folder and identifies its files, `layout` tells from their paths what they belong to, and `facts` reads what a file says about itself. |
 | `internal/names` | The rule for a name that a person types, such as a display name or the name of a passkey. |
 | `internal/observability` | Logs, correlation IDs and metrics. |
 | `internal/oidc` | Sign-in through an OpenID Connect provider: discovery, the authorization URL, the exchange of a code and the check of the ID token. Also the providers that administrators manage, with their client secrets, and what keeps a provider that somebody needs to sign in from being disabled or deleted. Also the flows that sign a person in through a provider, link an identity to their account or let an invitee join, and the unlinking of identities. |

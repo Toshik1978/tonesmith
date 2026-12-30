@@ -125,9 +125,9 @@ WHERE library_id = @library_id AND id = ANY(@ids::uuid[]);
 -- CreateEntry stores an entry of the given owner, without one a shared entry. The caller takes the owner from the
 -- library that is read, or from the session for a book that is added by hand.
 INSERT INTO entries (
-    id, owner_id, kind, title, person, description, guessed, by_hand, calibre_library_id, calibre_uuid
+    id, owner_id, kind, title, person, description, guessed, paper, by_hand, calibre_library_id, calibre_uuid
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 
 -- name: GetEntry :one
 -- GetEntry returns an entry of the given user or a shared one; no row for one of another user.
@@ -135,6 +135,16 @@ SELECT id, owner_id, kind, title, person, description, guessed, own_kind, own_ti
     by_hand, cover_file_id
 FROM entries
 WHERE id = @id AND (owner_id = @user_id::uuid OR owner_id IS NULL);
+
+-- name: ListFilesOfEntry :many
+-- ListFilesOfEntry returns the files of an entry of the given user or of a shared one, missing ones included, with
+-- their libraries, in no order; no row for an entry of another user.
+SELECT files.id, files.library_id, libraries.name AS library_name, files.path, files.kind, files.size, files.title,
+    files.tuning, (files.missing_since IS NOT NULL)::boolean AS missing
+FROM files
+    JOIN entries ON entries.id = files.entry_id
+    JOIN libraries ON libraries.id = files.library_id
+WHERE entries.id = @id AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL);
 
 -- name: NameEntryOfFileForReading :exec
 -- NameEntryOfFileForReading names the tab or track that a file of a library is. An entry that has another file too, even
@@ -161,6 +171,15 @@ WHERE owner_id IS NOT DISTINCT FROM sqlc.narg(owner_id)::uuid
 UPDATE entries
 SET own_kind = sqlc.narg(own_kind), own_title = sqlc.narg(own_title), own_person = sqlc.narg(own_person),
     own_description = sqlc.narg(own_description), paper = @paper
+WHERE id = @id AND (owner_id = @user_id::uuid OR (owner_id IS NULL AND @is_admin::boolean));
+
+-- name: ChangeEntry :execrows
+-- ChangeEntry changes the given fields of an entry in place, and leaves those that are NULL. It changes an entry of the
+-- given user, or a shared one for an administrator, and returns how many rows changed. The caller judges what may be
+-- changed: what was read from files is corrected with SetEntryCorrections instead.
+UPDATE entries
+SET title = coalesce(sqlc.narg(title), title), person = coalesce(sqlc.narg(person), person),
+    description = coalesce(sqlc.narg(description), description), paper = coalesce(sqlc.narg(paper), paper)
 WHERE id = @id AND (owner_id = @user_id::uuid OR (owner_id IS NULL AND @is_admin::boolean));
 
 -- name: DeleteEntry :execrows

@@ -95,11 +95,11 @@ error; another user finds nothing.
 
 **Independent Test**: Open a paper book with companions in subfolders, and add one by hand.
 
-- [ ] T015 [US2] Entry with its files in `internal/library/entries.go`, `api/openapi.yaml` and `internal/httpapi/library.go`
+- [x] T015 [US2] Entry with its files in `internal/library/entries.go`, `api/openapi.yaml` and `internal/httpapi/library.go`
   - `GET /library/entries/{id}`: files by folder, numbers in names counted as numbers; paper as FR-017 says.
-- [ ] T016 [US2] Paper books by hand in the same files and `web/src/components/library/PaperBookForm.vue`
+- [x] T016 [US2] Paper books by hand in the same files and `web/src/components/library/PaperBookForm.vue`
   - Add, change and delete (FR-030), with data-model.md `entries.by_hand` and `entries.paper`.
-- [ ] T017 [US2] Page `web/src/pages/Entry.vue`
+- [x] T017 [US2] Page `web/src/pages/Entry.vue`
   - How to read it, what came with it, folders that open one at a time so that hundreds of tracks stay usable at 360 px.
 
 **Checkpoint**: Books in the layout and by hand are whole.

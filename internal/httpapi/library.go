@@ -58,6 +58,186 @@ func (a *libraryAPI) ListLibraryEntries(
 	return response, nil
 }
 
+// GetLibraryEntry shows an entry with its files. One that the signed-in user may not reach gets the same 404 problem as
+// an ID that names none.
+func (a *libraryAPI) GetLibraryEntry(
+	ctx context.Context,
+	request gen.GetLibraryEntryRequestObject,
+) (gen.GetLibraryEntryResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	entry, err := a.entries.Entry(ctx, p.User.ID, request.Id)
+	if errors.Is(err, library.ErrEntryNotFound) {
+		return gen.GetLibraryEntry404ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: entryNotFound(ctx),
+		}, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("showing an entry: %w", err)
+	}
+
+	return gen.GetLibraryEntry200JSONResponse(libraryEntryOf(&entry)), nil
+}
+
+// CreateLibraryEntry adds a paper book for the signed-in user. A text that cannot be stored gets a 422 invalid_entry
+// problem that names its field.
+func (a *libraryAPI) CreateLibraryEntry(
+	ctx context.Context,
+	request gen.CreateLibraryEntryRequestObject,
+) (gen.CreateLibraryEntryResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	book := library.PaperBook{Title: request.Body.Title}
+	if request.Body.Person != nil {
+		book.Person = *request.Body.Person
+	}
+
+	if request.Body.Description != nil {
+		book.Description = *request.Body.Description
+	}
+
+	entry, err := a.entries.AddPaperBook(ctx, p.User.ID, book)
+	if invalid, ok := errors.AsType[library.InvalidEntryError](err); ok {
+		return gen.CreateLibraryEntry422ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: gen.ProblemApplicationProblemPlusJSONResponse(
+				invalidEntry(ctx, invalid),
+			),
+		}, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("adding a paper book: %w", err)
+	}
+
+	return gen.CreateLibraryEntry201JSONResponse(libraryEntryOf(&entry)), nil
+}
+
+// UpdateLibraryEntry changes the given fields of an entry. One that the signed-in user may not reach gets a 404
+// problem, a shared one a 403 unless the user is an administrator, and one that cannot be changed like this a 409
+// entry_not_changeable.
+func (a *libraryAPI) UpdateLibraryEntry(
+	ctx context.Context,
+	request gen.UpdateLibraryEntryRequestObject,
+) (gen.UpdateLibraryEntryResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	entry, err := a.entries.Change(ctx, p.User.ID, p.IsAdmin, request.Id, library.EntryChange{
+		Title: request.Body.Title, Person: request.Body.Person, Description: request.Body.Description,
+		OwnPaper: request.Body.OwnPaper,
+	})
+
+	if invalid, ok := errors.AsType[library.InvalidEntryError](err); ok {
+		return gen.UpdateLibraryEntry422ApplicationProblemPlusJSONResponse(invalidEntry(ctx, invalid)), nil
+	}
+
+	switch {
+	case errors.Is(err, library.ErrEntryNotFound):
+		return gen.UpdateLibraryEntry404ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: entryNotFound(ctx),
+		}, nil
+	case errors.Is(err, library.ErrEntryShared):
+		return gen.UpdateLibraryEntry403ApplicationProblemPlusJSONResponse{
+			ForbiddenApplicationProblemPlusJSONResponse: entryShared(ctx),
+		}, nil
+	case errors.Is(err, library.ErrEntryNotChangeable):
+		return gen.UpdateLibraryEntry409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, codeEntryNotChangeable,
+				"Only a book that was added by hand can be changed, and only a book can be owned on paper."),
+		}, nil
+	case err != nil:
+		return nil, fmt.Errorf("changing an entry: %w", err)
+	}
+
+	return gen.UpdateLibraryEntry200JSONResponse(libraryEntryOf(&entry)), nil
+}
+
+// DeleteLibraryEntry deletes a book that was added by hand. The refusals are those of [libraryAPI.UpdateLibraryEntry].
+func (a *libraryAPI) DeleteLibraryEntry(
+	ctx context.Context,
+	request gen.DeleteLibraryEntryRequestObject,
+) (gen.DeleteLibraryEntryResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	err = a.entries.Delete(ctx, p.User.ID, p.IsAdmin, request.Id)
+
+	switch {
+	case errors.Is(err, library.ErrEntryNotFound):
+		return gen.DeleteLibraryEntry404ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: entryNotFound(ctx),
+		}, nil
+	case errors.Is(err, library.ErrEntryShared):
+		return gen.DeleteLibraryEntry403ApplicationProblemPlusJSONResponse{
+			ForbiddenApplicationProblemPlusJSONResponse: entryShared(ctx),
+		}, nil
+	case errors.Is(err, library.ErrEntryNotChangeable):
+		return gen.DeleteLibraryEntry409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, codeEntryNotChangeable,
+				"Only a book that was added by hand can be deleted."),
+		}, nil
+	case err != nil:
+		return nil, fmt.Errorf("deleting an entry: %w", err)
+	}
+
+	return gen.DeleteLibraryEntry204Response{}, nil
+}
+
+// entryNotFound is the problem for an ID that names no entry, or one that the user may not reach.
+func entryNotFound(ctx context.Context) gen.ProblemApplicationProblemPlusJSONResponse {
+	return notFoundProblem(ctx, "No entry has this ID.")
+}
+
+// entryShared is the problem for a user who is no administrator and asks to change what everyone sees.
+func entryShared(ctx context.Context) gen.ForbiddenApplicationProblemPlusJSONResponse {
+	return gen.ForbiddenApplicationProblemPlusJSONResponse(newProblem(ctx, http.StatusForbidden, codeForbidden,
+		"This entry is shared with everyone. Only an administrator can change it."))
+}
+
+// invalidEntry is the problem for texts of an entry that cannot be stored.
+func invalidEntry(ctx context.Context, invalid library.InvalidEntryError) gen.Problem {
+	errs := make([]fieldError, 0, len(invalid))
+	for _, field := range invalid.Fields() {
+		errs = append(errs, fieldError{Field: field, Message: invalid[field]})
+	}
+
+	return fieldProblem(ctx, http.StatusUnprocessableEntity, codeInvalidEntry, "Some fields are not valid.", errs)
+}
+
+// libraryEntryOf describes an entry as the contract does.
+func libraryEntryOf(entry *library.Entry) gen.LibraryEntry {
+	described := gen.LibraryEntry{
+		Id: entry.ID, Kind: gen.LibraryEntryKind(entry.Kind), Title: entry.Title, Person: entry.Person,
+		Description: entry.Description, Guessed: entry.Guessed, Shared: entry.Shared, ByHand: entry.ByHand,
+		Paper: entry.Paper, OwnPaper: entry.OwnPaper, Folders: make([]gen.LibraryEntryFolder, len(entry.Folders)),
+	}
+
+	for i, folder := range entry.Folders {
+		files := make([]gen.LibraryEntryFile, len(folder.Files))
+		for j, file := range folder.Files {
+			files[j] = gen.LibraryEntryFile{
+				Id: file.ID, Name: file.Name, Kind: gen.LibraryEntryFileKind(file.Kind), Size: file.Size,
+				Title: file.Title, Tuning: file.Tuning, Missing: file.Missing, ReadsBook: file.ReadsBook,
+			}
+		}
+
+		described.Folders[i] = gen.LibraryEntryFolder{Library: folder.Library, Path: folder.Path, Files: files}
+	}
+
+	return described
+}
+
 // libraryResultOf describes a result as the contract does.
 func libraryResultOf(result *library.SearchResult) gen.LibraryResult {
 	described := gen.LibraryResult{

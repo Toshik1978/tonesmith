@@ -154,6 +154,7 @@ describe('the sections of the application', () => {
   it.each([
     ['/', true],
     ['/library?q=setup', true],
+    ['/library/entries/7', true],
     ['/settings/account', false],
     ['/settings/admin/users', false],
     ['/no/such/page', false],

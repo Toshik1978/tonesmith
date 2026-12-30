@@ -18,6 +18,7 @@ function routerFor(user: 'signed-out' | 'signed-in') {
 describe('the routes of the application', () => {
   it.each([
     ['/library', 'library'],
+    ['/library/entries/7', 'library-entry'],
     ['/no/such/page', 'not-found'],
   ])('opens %s as %s for a signed-in user', async (path, name) => {
     const { router } = routerFor('signed-in')

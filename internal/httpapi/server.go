@@ -99,6 +99,8 @@ type Options struct {
 	Libraries *library.Libraries
 	// Search finds what the signed-in user may see in the libraries.
 	Search *library.Search
+	// Entries shows and changes what the signed-in user may see and change in the libraries.
+	Entries *library.Entries
 	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
 	SignInMetrics *observability.SignInMetrics
 	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
@@ -197,7 +199,8 @@ type adminAPI struct {
 
 // libraryAPI is what the signed-in user does with what is in their libraries and the shared ones.
 type libraryAPI struct {
-	search *library.Search
+	search  *library.Search
+	entries *library.Entries
 }
 
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
@@ -319,7 +322,7 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links, adminProviders: opts.Providers,
 		adminSettings: opts.Settings, events: opts.SecurityEvents, libraries: opts.Libraries,
 
-		search: opts.Search,
+		search: opts.Search, entries: opts.Entries,
 
 		providers: opts.Providers, inviteCookie: auth.NewInviteCookie(opts.Dev),
 
@@ -376,6 +379,7 @@ func missingDependency(opts Options) string {
 		{"linked sign-in service", opts.Flows == nil},
 		{"library service", opts.Libraries == nil},
 		{"library search service", opts.Search == nil},
+		{"library entry service", opts.Entries == nil},
 	}
 
 	for _, dependency := range dependencies {
