@@ -13,8 +13,8 @@ that belongs to them, play and download, and correct what was filed wrongly. Not
 **Language/Version**: Go 1.27 (server), TypeScript with Vue 3 (web app)
 
 **Primary Dependencies**: present: River, pgx, sqlc, oapi-codegen. New: `github.com/Toshik1978/ebook` v0.1 (e-books, PDF,
-Calibre), justified in [research.md](./research.md#5-facts-from-files); it brings `pdfcpu` and `modernc.org/sqlite`. Its
-interface is settled, its release is not out yet: the tasks that import it wait for it. The web app gets none.
+Calibre), justified in [research.md](./research.md#5-facts-from-files); it brings `pdfcpu` and `modernc.org/sqlite`.
+`golang.org/x/net/html` turns descriptions into plain text. The web app gets none.
 
 **Storage**: PostgreSQL only: migration `00004_library.sql` ([data-model.md](./data-model.md)). The users' files stay where
 they are.
@@ -47,7 +47,7 @@ security policy of the app stays as it is
 | IV. Multi-user | Owner on every library and entry; every query takes the user. Each path has a test that another user reaches nothing. Administrators see counts, not names. |
 | V. Secrets, trust | `os.Root`, limits of size, a fixed list of types shown in the browser, everything else an attachment. Errors are logged by kind, never by text. |
 | VI. API-first | The API document changes before each handler; `internal/library` knows no HTTP. |
-| VII. Replaceable integrations | No external service. The module `ebook` reads files in the process; its types stay inside `internal/library/facts`. |
+| VII. Replaceable integrations | No external service. The module `ebook` reads files in the process; its types stay inside `internal/library/facts`, and in `internal/library/calibre.go` for Calibre libraries. |
 | VIII. Simplicity | No search engine, no extension of PostgreSQL, no file watcher, no table of words, no player of our own. One new dependency. |
 | IX. Observable | One entry per reading with counts and duration; metrics of jobs exist; an unreachable library is shown and logged once per change of state. |
 

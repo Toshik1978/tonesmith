@@ -153,8 +153,8 @@ func TestAnEntryThatIsSetAsideIsInNoAnswer(t *testing.T) {
 
 	f, id := sorted(t, "Books/Zebra/1.pdf", "Books/Zebru/2.pdf", "Old/3.mp3")
 	aside := f.entryID(t, "Zebra")
-	f.exec(t, `UPDATE entries SET description = 'quizzical' WHERE id = $1`, aside)
-	f.exec(t, `UPDATE entries SET description = 'quizzer' WHERE title = 'Zebru'`)
+	f.exec(t, `UPDATE files SET description = 'quizzical' WHERE entry_id = $1`, aside)
+	f.exec(t, `UPDATE files SET description = 'quizzer' WHERE path = 'Books/Zebru/2.pdf'`)
 	f.decide(t, id, "Books/Zebra", library.ChoiceLeftOut)
 	f.read(t, id, "ready")
 

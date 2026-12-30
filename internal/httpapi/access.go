@@ -117,9 +117,11 @@ var operationAccess = map[string]access{
 	"DeleteLibraryPlacement": accessUser,
 	// The files of these libraries.
 	"GetLibraryFileContent": accessUser,
+	"GetLibraryEntryCover":  accessUser,
 
 	// The libraries of all users, and the folders that can become one.
 	"AdminListLibraryFolders": accessAdmin,
+	"AdminListLibraryTags":    accessAdmin,
 	"AdminListLibraries":      accessAdmin,
 	"AdminCreateLibrary":      accessAdmin,
 	"AdminUpdateLibrary":      accessAdmin,

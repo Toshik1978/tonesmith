@@ -66,12 +66,14 @@ type fileName struct {
 	Path      string    `json:"path"`
 }
 
-// placement is what the user decided about a folder or a file.
+// placement is what was decided about a folder or a file.
 type placement struct {
 	LibraryID uuid.UUID  `json:"library_id"`
 	Path      string     `json:"path"`
 	Choice    string     `json:"choice"`
 	EntryID   *uuid.UUID `json:"entry_id"`
+	// Automatic says that a reading joined it to an equal book, and not the user.
+	Automatic bool `json:"automatic"`
 }
 
 // readLibrary returns the user's own libraries, entries and decisions. The files are read once for all of them.
@@ -186,7 +188,7 @@ func readPlacements(ctx context.Context, queries *dbq.Queries, userID uuid.UUID)
 	for i := range rows {
 		row := &rows[i]
 
-		placements[i] = placement{LibraryID: row.Library, Path: row.Path, Choice: row.Choice}
+		placements[i] = placement{LibraryID: row.Library, Path: row.Path, Choice: row.Choice, Automatic: row.Automatic}
 		if row.Entry != nil {
 			placements[i].EntryID = &row.Entry.ID
 		}

@@ -49,6 +49,7 @@ const placed = (path: string, more: Partial<Placement> = {}): Placement => ({
   path,
   choice: 'left_out',
   entry: null,
+  automatic: false,
   ...more,
 })
 const joined = placed('Old/Disc', {
@@ -702,6 +703,14 @@ describe('what was decided', () => {
     )
     expect(page.button('Undo')!.attributes('aria-describedby')).toBeTruthy()
     expectNewLook(page.wrapper)
+  })
+
+  it('says which join a reading made by itself', async () => {
+    const page = await opened({ decisions: [{ ...joined, automatic: true }] })
+
+    expect(page.decided()).toEqual([
+      'Old/Disc | Belongs to: Kitchen Table Chords | Joined by itself, as title and author are equal | Undo',
+    ])
   })
 
   it('is taken back, and the folder waits again', async () => {

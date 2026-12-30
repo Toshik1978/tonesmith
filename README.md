@@ -15,16 +15,25 @@ generator of guitar rigs, and your own notes, in one place that you run yourself
 
 ## Status
 
-The project is at its start. What runs today is the platform the features are built on, a Go service with its database
-migrations, health probes, metrics and structured logs, an API described by OpenAPI and a web app with a light and a
-dark theme, and the accounts on it. The administrator that the configuration names sets up their account with a setup
-link and invites others; there is no open sign-up. People sign in with a password, a passkey or an identity provider they
-have linked, can protect the password with an authenticator app, and under Settings see their sessions, download their
-data and delete their account. Administrators manage accounts, invites and identity providers, can turn password sign-in
-off and read the security events. An instance behind Cloudflare Access can leave the login to it. The features above are
-not built yet; the [roadmap](docs/ROADMAP.md) lists them.
+The first of the features above is built: the [Library](docs/LIBRARY.md). An administrator connects folders of the
+server, or a Calibre library, and ToneSmith only reads them. One search finds the books, courses, tabs, tracks and
+videos in them by title, person, description or name of a file, and forgives a typing error in a title, a person or the
+name of a file or folder. A book or course has one page with everything that belongs to it, and books on paper can be
+added by hand. Tracks and videos play in the browser, PDFs open there, and every file can be downloaded. What could not
+be filed by itself waits to be sorted, and an administrator can share a folder with everyone on the instance.
 
-What holds for all of them is in the [constitution](.specify/memory/constitution.md). In short: your files stay private
+Songs, search inside books, the generator of guitar rigs and notes are not built yet; the [roadmap](docs/ROADMAP.md)
+lists what is still to come.
+
+The Library runs on a platform for all features: a Go service with its database migrations, health probes, metrics and
+structured logs, an API described by OpenAPI and a web app with a light and a dark theme, and the accounts on it. The
+administrator that the configuration names sets up their account with a setup link and invites others; there is no open
+sign-up. People sign in with a password, a passkey or an identity provider they have linked, can protect the password
+with an authenticator app, and under Settings see their sessions, download their data and delete their account.
+Administrators manage accounts, invites and identity providers, can turn password sign-in off and read the security
+events. An instance behind Cloudflare Access can leave the login to it.
+
+What holds for all features is in the [constitution](.specify/memory/constitution.md). In short: your files stay private
 to you, unless an administrator shares a [library](docs/LIBRARY.md#share-a-library) with everyone on the instance;
 external catalogues are linked to and not copied; and what an AI made is marked as such.
 

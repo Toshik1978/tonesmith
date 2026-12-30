@@ -151,7 +151,7 @@ func TestARenamedBookKeepsAllThatBelongsToIt(t *testing.T) {
 	f, id := shelved(t, "Books/Scales/Scales.pdf", "Books/Scales/CD/1.mp3", "Disc/2.mp3", "Books/Plain/Plain.pdf",
 		"Books/Said/Said.pdf", "Books/Alone.pdf")
 	f.decide(t, id, "Disc", library.ChoiceEntry, f.entryID(t, "Scales"))
-	f.exec(t, `UPDATE entries SET title = 'From the file', guessed = false WHERE title = 'Said'`)
+	f.exec(t, `UPDATE files SET title = 'From the file' WHERE path = 'Books/Said/Said.pdf'`)
 	before := f.corrected(t, "Scales")
 	files := f.ids(t)
 

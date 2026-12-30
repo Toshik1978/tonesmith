@@ -19,8 +19,9 @@ database. This document describes the protections that exist today.
 ### What an administrator can reach
 
 Of another user, an administrator is shown the data of the account, and of each [library](LIBRARY.md) its name, folder,
-state and number of files, but no name or content of a file. The app does not let them open or share that library. An
-administrator who wants to see what is in it can still get there:
+state and number of files, but no name or content of a file. Of a Calibre library they are also shown its tags, each with
+the number of its books. The app does not let them open or share that library. An administrator who wants to see what is
+in it can still get there:
 
 - They disconnect the library and connect its folder anew, for themselves or for everyone. The user loses the entries
   with their corrections; the files are the same.
@@ -119,13 +120,17 @@ Every page and file of the web app and every answer of the API carries these hea
 | `Cross-Origin-Opener-Policy` | A page of another site that opens the app, or is opened by it, gets no hold on its window. |
 | `Cross-Origin-Resource-Policy` | Other sites cannot embed files or answers of the instance. |
 | `Strict-Transport-Security` | The browser uses only HTTPS for this host for a year. It is sent only when `PUBLIC_URL` is HTTPS, `DEV` is off and `HSTS` is not `false`. |
-| `Cache-Control` | Answers of the API (`/api/`) and of the sign-in at a provider (`/auth/`) carry `no-store`, so a shared cache never keeps one user's data to give to another. The files of a library carry `private, no-cache`: only the browser of the user keeps them, and it asks again before each use. The files of the web app carry their own caching. |
+| `Cache-Control` | Answers of the API (`/api/`) and of the sign-in at a provider (`/auth/`) carry `no-store`, so a shared cache never keeps one user's data to give to another. The files of a library and the covers of its books carry `private, no-cache`: only the browser of the user keeps them, and it asks again before each use. The files of the web app carry their own caching. |
 
 A file of a library can hold anything, also a page with a script. PDF, and audio and video of the types that browsers
 commonly play, are shown in the browser; the type goes by the ending of the name, never by the content. Every other file
 is only downloaded, as `application/octet-stream`. Each is sent with the policy
 `default-src 'none'; media-src 'self'; frame-ancestors 'none'`, under which it runs no script in the origin of the app.
 It may load only audio and video of the instance, which a browser needs to play such a file at its own address.
+
+The cover of a book is an image from a file of a library, and is sent with the same policy. Its type goes by its first
+bytes, whatever its name or the book says: JPEG, PNG, GIF and WebP are shown, anything else, such as SVG or a page, is
+answered as no cover.
 
 ## Records
 
@@ -140,6 +145,14 @@ never shown. The tests fail when one of the secrets they use turns up in the log
 - Somebody on the same network as others, behind one client address, can use up what that address may fail or start, and
   so keep the others there from signing in with a password for a time. No account or data is reached.
 - Signed-in users are trusted not to load the service on purpose.
+- A PDF or e-book in a connected folder that was made to do harm can take a lot of memory, about 2.3 GB by estimate,
+  while the service reads its title or its cover. Only one is read at a time. After a minute no more of the file is read, but the work
+  on what was read by then can take longer. The service can still be stopped by a memory limit that is smaller. So
+  connect only folders into which nobody puts files that you would not trust.
+- The database of a connected Calibre library that was made to do harm can take many gigabytes of memory within seconds,
+  whatever its size, and so crash the service or slow the server down. Neither the limit of one minute nor its size
+  prevents that. So connect a Calibre library only when you trust everyone who can write to its folder. This holds from
+  the moment an administrator chooses the folder, as its tags are read then.
 - Changes that need a recent sign-in trust the identity provider for it. The service asks every provider to have the
   user sign in again when their sign-in there is older than a minute, and goes by the time that the provider reports
   (`auth_time`). A provider that ignores the request and reports no time makes every sign-in through it count as recent,

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"uuid"
@@ -81,8 +82,11 @@ func moveFiles(
 		moves.Ids, moves.Paths = append(moves.Ids, known[from].ID), append(moves.Paths, to)
 		moves.Sizes, moves.Modified = append(moves.Sizes, at[to].Size), append(moves.Modified, at[to].ModTime)
 		moves.Kinds = append(moves.Kinds, string(layout.KindOf(to)))
-		// With another ending it can be of a kind that has a reader now.
-		moves.Waits = append(moves.Waits, facts.ReaderOf(from) == nil && facts.ReaderOf(to) != nil)
+		// The ending tells which reader reads it.
+		moves.Waits = append(
+			moves.Waits,
+			!strings.EqualFold(filepath.Ext(from), filepath.Ext(to)) && facts.HasReader(to),
+		)
 
 		if _, movesToo := moved[to]; known[to] != nil && !movesToo {
 			replaced, replacedPaths = append(replaced, known[to].ID), append(replacedPaths, to)
@@ -329,17 +333,18 @@ func (m *moves) movePlacements(
 	return nil
 }
 
-// rename gives the entry id the kind and the names of the entry now, if it was made of the entry before.
+// rename gives the entry id the kind and the place of the entry now, if it was made of the entry before.
 func (m *moves) rename(ctx context.Context, id uuid.UUID, before, now layout.Entry) error {
 	if !isMadeOf(m.entries[id], before) {
 		return nil
 	}
 
 	err := m.queries.RenameEntryForReading(ctx, dbq.RenameEntryForReadingParams{
-		ID: id, Kind: string(now.Kind), Title: now.Title, Person: now.Person,
+		ID: id, Kind: string(now.Kind), PlaceTitle: now.Title, PlacePerson: now.Person,
+		PlaceLibraryID: m.library,
 	})
 	if err != nil {
-		return fmt.Errorf("naming an entry after its renamed folder: %w", err)
+		return fmt.Errorf("storing the renamed folder of an entry: %w", err)
 	}
 
 	return nil
@@ -348,7 +353,7 @@ func (m *moves) rename(ctx context.Context, id uuid.UUID, before, now layout.Ent
 // settle gives the files that moved the entries that the decisions before, by the paths that these have now, leave
 // them.
 func (m *moves) settle(ctx context.Context, before decisions) error {
-	entering, err := m.nameSingles(ctx)
+	entering, err := m.placeSingles(ctx)
 	if err != nil {
 		return err
 	}
@@ -361,10 +366,10 @@ func (m *moves) settle(ctx context.Context, before decisions) error {
 	return settle(ctx, m.queries, m.library, m.rows, now, entering)
 }
 
-// nameSingles names the entries anew that are one file that moved, when that still stands for itself. It returns the
-// files that came to a decision that lets each stand for itself, and whether they have to leave their entries for that.
-// What other decisions make of a file can be told at any time, but these name no entry.
-func (m *moves) nameSingles(ctx context.Context) (map[uuid.UUID]bool, error) {
+// placeSingles gives the entries that are one file that moved its new place, when that still stands for itself. It
+// returns the files that came to a decision that lets each stand for itself, and whether they have to leave their
+// entries for that. What other decisions make of a file can be told at any time, but these name no entry.
+func (m *moves) placeSingles(ctx context.Context) (map[uuid.UUID]bool, error) {
 	entering := make(map[uuid.UUID]bool)
 
 	for _, file := range m.files {
@@ -382,7 +387,7 @@ func (m *moves) nameSingles(ctx context.Context) (map[uuid.UUID]bool, error) {
 	return entering, nil
 }
 
-// staysSingle tells whether file was and is an entry by itself, and names that anew.
+// staysSingle tells whether file was and is an entry by itself, and gives that its new place.
 func (m *moves) staysSingle(ctx context.Context, file movedFile) (bool, error) {
 	_, wasSingle := singleOf(file.from, m.before)
 	entry, isSingle := singleOf(file.Path, m.after)
@@ -391,7 +396,7 @@ func (m *moves) staysSingle(ctx context.Context, file movedFile) (bool, error) {
 		return false, nil
 	}
 
-	return nameSingle(ctx, m.queries, file.ListFilesForReadingRow, m.library, entry)
+	return placeSingle(ctx, m.queries, file.ListFilesForReadingRow, m.library, entry)
 }
 
 // joinBooks makes files part of the book or course into whose folder they moved, when other files have it already

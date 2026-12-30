@@ -1253,6 +1253,36 @@ paths:
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/library-tags:
+    get:
+      tags: [admin]
+      operationId: adminListLibraryTags
+      summary: List the tags of a Calibre library
+      description: >
+        Those that at least one book has, by name, for a folder that can be connected or for a library of Calibre that is
+        connected, whoever it belongs to. Empty when no book has a tag. Any other path is 404 not_found, a folder that the
+        service has no right to read 422 folder_unreadable, and one without a Calibre library that can be read 422
+        calibre_unreadable.
+      parameters:
+        - name: path
+          in: query
+          required: true
+          description: The path of the folder, as LibraryFolder.path or AdminLibrary.path.
+          schema: { type: string, minLength: 1, maxLength: 4096 }
+      responses:
+        "200":
+          description: Tags
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LibraryTag" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/admin/libraries:
     get:
       tags: [admin]
@@ -1277,9 +1307,10 @@ paths:
       summary: Connect a folder as the library of a user or of everyone
       description: >
         Sharing it with everyone needs confirm_right_to_share, or it is 400 sharing_unconfirmed. Its first reading
-        starts by itself. A name, an owner or a folder that cannot be is 422 invalid_library naming the field, a folder
-        that the service has no right to read 422 folder_unreadable, and one that is connected, or is inside or around a
-        connected one, 409 folder_taken.
+        starts by itself. A folder that holds a Calibre library is connected as one and needs a tag; any other folder
+        takes none. A name, an owner, a tag or a folder that cannot be is 422 invalid_library naming the field, a folder
+        that the service has no right to read 422 folder_unreadable, a Calibre library that cannot be read 422
+        calibre_unreadable, and a folder that is connected, or is inside or around a connected one, 409 folder_taken.
       parameters:
         - { $ref: "#/components/parameters/ExpectedUser" }
       requestBody:
@@ -1304,14 +1335,16 @@ paths:
     patch:
       tags: [admin]
       operationId: adminUpdateLibrary
-      summary: Rename a library or change who sees it
+      summary: Rename a library, change who sees it or the tag of its books
       description: >
         Only the given fields change. Another owner_id files the library anew: its corrections and what was sorted by hand
         go, but an entry that also has files of another library, or was added by hand, stays with its owner, without the
         files of this one. Files that are missing are forgotten. The owner_id that it has already changes nothing and
         needs no confirmation. Sharing it with everyone needs confirm_right_to_share, or it is 400 sharing_unconfirmed.
         The audience of the library of another user is 403 library_of_other_user. A name or an owner that cannot be is
-        422 invalid_library naming the field. When something is refused, nothing changes.
+        422 invalid_library naming the field. Another tag, only for a library of Calibre, has it read anew: books without
+        that tag go with their corrections. A tag that no book has is 422 invalid_library, and a Calibre library that
+        cannot be read 422 calibre_unreadable. When something is refused, nothing changes.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -1497,9 +1530,9 @@ paths:
       description: >
         A book that was added by hand, or an entry whose files are all missing; what is known of its missing files goes
         with it. Files of such a book that are there are filed anew. Any other entry is 409 entry_not_changeable, as its
-        files would bring it back. A shared entry is 403
-        forbidden for a user who is no administrator, and an entry of another user 404 not_found, as one that does
-        not exist.
+        files would bring it back, and so is a book without files that a Calibre library has. A shared entry is 403
+        forbidden for a user who is no administrator, and an entry of another user 404 not_found, as one that does not
+        exist.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -1567,7 +1600,8 @@ paths:
         single. If something was corrected on it or a paper copy noted, that is 409 corrections_lost and nothing
         changes, unless lose_corrections is true. A library or path that does not exist or belongs to another user, a
         new book or course that would get no file, and an entry that is no book or course of the owner of the library
-        are 404 not_found alike. A shared library is 403 forbidden for a user who is no administrator. An entry_id that
+        are 404 not_found alike. A shared library is 403 forbidden for a user who is no administrator. Nothing is
+        decided about a library of Calibre, whose books are sorted there: 409 calibre_library. An entry_id that
         is missing for the choice entry, or comes with another one, is 400 invalid_request.
       parameters:
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -1623,6 +1657,38 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/library/entries/{id}/cover:
+    get:
+      tags: [library]
+      operationId: getLibraryEntryCover
+      summary: Show the cover of a book
+      description: >
+        The cover of a book: for one of Calibre the image that Calibre keeps beside its files, else the one in the first
+        e-book that it is read with, or in its PDF when it is read with exactly one. It is read from the file at each
+        request that does not already have it. A book without a cover, one whose file is damaged or cannot be opened, an
+        image that is no JPEG, PNG, GIF or WebP or is larger than 10 MiB, an entry that is no book, and one of another
+        user are all 404 not_found.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - name: If-None-Match
+          in: header
+          description: The ETag of the cover that the client has
+          schema: { type: string }
+      responses:
+        "200":
+          description: The image, with an ETag
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/png: {}
+            image/gif: {}
+            image/webp: {}
+        "304": { description: The cover is the one that the client has }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /api/v1/library/files/{id}/content:
     get:
       tags: [library]
@@ -1776,6 +1842,8 @@ components:
             - admin_identity_required
             - authenticator_exists
             - busy
+            - calibre_library
+            - calibre_unreadable
             - corrections_lost
             - cross_site_request
             - email_taken
@@ -2217,10 +2285,19 @@ components:
         next_cursor: { type: string, nullable: true }
     LibraryFolder:
       type: object
-      required: [name, path]
+      required: [name, path, calibre]
       properties:
         name: { type: string, description: The name of the folder; for one that the operator opened its path }
         path: { type: string, description: What names the folder in a request }
+        calibre:
+          type: boolean
+          description: It holds a library of the e-book program Calibre, so it is connected with a tag
+    LibraryTag:
+      type: object
+      required: [name, books]
+      properties:
+        name: { type: string, description: Exactly as Calibre has it }
+        books: { type: integer, description: How many books have it }
     LibraryWrite:
       type: object
       additionalProperties: false
@@ -2234,12 +2311,17 @@ components:
         confirm_right_to_share: { $ref: "#/components/schemas/ConfirmRightToShare" }
         name: { type: string, minLength: 1, maxLength: 80 }
         path: { type: string, minLength: 1, maxLength: 4096, description: As LibraryFolder.path }
+        tag:
+          type: string
+          minLength: 1
+          description: The tag of the books to take, as LibraryTag.name; for a Calibre library only, which needs it
     LibraryUpdate:
       type: object
       additionalProperties: false
       description: A field that is left out stays as it is.
       properties:
         name: { type: string, minLength: 1, maxLength: 80 }
+        tag: { type: string, minLength: 1, description: As in LibraryWrite }
         # The generated code has its JSON, to tell null from a field that is left out.
         owner_id:
           type: string
@@ -2257,7 +2339,7 @@ components:
     AdminLibrary:
       type: object
       description: A library as administrators see it, which holds no name of a file.
-      required: [id, owner_id, shared_by, shared_at, name, path, state, last_read_at, files, unreadable_files]
+      required: [id, owner_id, shared_by, shared_at, name, path, tag, state, last_read_at, files, unreadable_files]
       properties:
         id: { type: string, format: uuid }
         owner_id:
@@ -2277,12 +2359,18 @@ components:
           description: When they did; null for the library of a user
         name: { type: string }
         path: { type: string, description: The connected folder }
+        tag:
+          type: string
+          nullable: true
+          description: The tag of the books that are taken from a library of Calibre; null for any other folder
         state:
           type: string
           description: >
-            new before the first reading, reading during one, ready after a complete one, unreachable when the folder
-            could not be reached, and failed after another failure. The hourly reading tries again in any state.
-          enum: [new, reading, ready, unreachable, failed]
+            new before the first reading and after another tag or audience of a library of Calibre, reading during one, ready after a complete one, unreachable when the folder
+            could not be reached or the database of Calibre is in use, no_tagged_books when no book of a library of Calibre
+            has the tag, which changes nothing else, and failed after another failure. The hourly reading tries again
+            in any state.
+          enum: [new, reading, ready, unreachable, no_tagged_books, failed]
         last_read_at:
           type: string
           format: date-time
@@ -2540,7 +2628,7 @@ components:
         next_cursor: { type: string, nullable: true, description: Null on the last page }
     LibraryPlacement:
       type: object
-      required: [library_id, library, shared, path, choice, entry]
+      required: [library_id, library, shared, path, choice, entry, automatic]
       properties:
         library_id: { type: string, format: uuid }
         library: { type: string, description: The name of the library }
@@ -2548,6 +2636,11 @@ components:
         path: { type: string, description: Relative to the folder of the library }
         choice: { $ref: "#/components/schemas/LibraryPlacementChoice" }
         entry: { $ref: "#/components/schemas/LibraryPlacedEntry" }
+        automatic:
+          type: boolean
+          description: >
+            No user decided this: a reading joined the book to an equal one of another library. Taking it back makes it
+            a book of its own by a decision, so that it is not joined again.
     LibraryPlacedEntry:
       type: object
       nullable: true
@@ -2583,6 +2676,7 @@ components:
             What putLibraryPlacement can be asked about to sort these files differently without a word about other
             entries: this folder, or a file by itself where the folder can have files of other entries, too. The folder
             of a book or course, or one that was joined, is with the first folder below it when it has no files itself.
+            Empty for a folder of a Calibre library, about which nothing is decided.
           items: { $ref: "#/components/schemas/LibraryEntryPlace" }
     LibraryEntryPlace:
       type: object
@@ -2602,11 +2696,12 @@ components:
       type: object
       nullable: true
       description: The decision by which its files are in this entry; null when the layout has them so
-      required: [path]
+      required: [path, automatic]
       properties:
         path:
           type: string
           description: What deleteLibraryPlacement takes to take it back; it can be a folder further up
+        automatic: { type: boolean, description: As in LibraryPlacement }
     LibraryEntryFile:
       type: object
       required: [id, name, kind, size, title, tuning, missing, missing_since, reads_book, opens_as]

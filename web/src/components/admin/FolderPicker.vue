@@ -105,7 +105,7 @@ defineExpose({ resume })
           :class="buttonVariants({ variant: 'outline' })"
           @click="show(trail.slice(0, -1), buttonOf($event))"
         >
-          Back up
+          Up one level
         </button>
       </div>
 
@@ -123,9 +123,12 @@ defineExpose({ resume })
           :key="folder.path"
           class="flex flex-wrap items-center gap-2 border-b border-border py-2"
         >
-          <span :id="rowId(index)" class="min-w-0 flex-1 basis-32 font-semibold wrap-anywhere">{{
-            folder.name
-          }}</span>
+          <span class="min-w-0 flex-1 basis-32">
+            <span :id="rowId(index)" class="font-semibold wrap-anywhere">{{ folder.name }}</span>
+            <span v-if="folder.calibre" data-calibre class="block text-sm text-muted-foreground"
+              >Calibre library</span
+            >
+          </span>
           <div class="flex gap-2">
             <button
               v-unavailable="busy"

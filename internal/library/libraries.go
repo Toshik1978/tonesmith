@@ -29,14 +29,22 @@ import (
 // ownerKey is the foreign key by which a library names its owner.
 const ownerKey = "libraries_owner_id_fkey"
 
-// KindFolder is the kind of a library that is a folder with files.
-const KindFolder = "folder"
+// The kinds of a library.
+const (
+	// KindFolder is a folder with files.
+	KindFolder = "folder"
+	// KindCalibre is a library of the e-book program Calibre, of which the books with one tag are taken.
+	KindCalibre = "calibre"
+)
 
 var (
 	// ErrInvalidName is returned for a name that breaks the rule of [names.Normalize].
 	ErrInvalidName = errors.New("library: invalid name")
-	// ErrKindUnavailable is returned for a library of any kind but [KindFolder].
-	ErrKindUnavailable = errors.New("library: this kind of library cannot be connected")
+	// ErrInvalidTag is returned for a library of Calibre without a tag that one of its books has, and for a tag for any
+	// other folder.
+	ErrInvalidTag = errors.New("library: no such tag of books in Calibre")
+	// ErrCalibreUnreadable is returned when the database of Calibre is not there, in use, damaged or takes too long.
+	ErrCalibreUnreadable = errors.New("library: the Calibre library cannot be read")
 	// ErrSharingUnconfirmed is returned for a library that everyone would see while nobody has confirmed the right to
 	// share it.
 	ErrSharingUnconfirmed = errors.New("library: the right to share is not confirmed")
@@ -69,11 +77,13 @@ type Library struct {
 	SharedAt *time.Time
 	// Name is the name the administrator gave it.
 	Name string
-	// Kind is [KindFolder].
+	// Kind is [KindFolder] or [KindCalibre].
 	Kind string
+	// Tag is the tag of the books that are taken from a library of Calibre; empty for any other.
+	Tag string
 	// Path is the folder, with every symbolic link resolved.
 	Path string
-	// State is new, reading, ready, unreachable or failed.
+	// State is new, reading, ready, unreachable, no_tagged_books or failed.
 	State string
 	// LastReadAt is when the last complete reading ended, in UTC; nil before the first.
 	LastReadAt *time.Time
@@ -90,6 +100,8 @@ type Folder struct {
 	Name string
 	// Path is what [Libraries.Folders] and [Libraries.Connect] take.
 	Path string
+	// Calibre says that it holds a library of Calibre.
+	Calibre bool
 }
 
 // ConnectInput says what to connect, and for whom.
@@ -100,10 +112,10 @@ type ConnectInput struct {
 	ConfirmRight bool
 	// Name is trimmed and must then have 1 to 80 characters.
 	Name string
-	// Kind must be [KindFolder].
-	Kind string
-	// Path is the absolute path of the folder.
+	// Path is the absolute path of the folder. One that holds a library of Calibre is connected as that.
 	Path string
+	// Tag is the tag of the books to take, exactly as Calibre has it, for a library of Calibre and no other.
+	Tag string
 }
 
 // Config holds what a [Libraries] service needs.
@@ -164,13 +176,18 @@ func (l *Libraries) Folders(ctx context.Context, parent string) ([]Folder, error
 		}
 	}
 
-	return slices.DeleteFunc(candidates, func(candidate Folder) bool { return inLibrary(candidate.Path) }), nil
+	folders := slices.DeleteFunc(candidates, func(candidate Folder) bool { return inLibrary(candidate.Path) })
+	for i := range folders {
+		folders[i].Calibre = holdsCalibre(folders[i].Path)
+	}
+
+	return folders, nil
 }
 
 // Connect connects a folder on behalf of the administrator actor, who acts from client, and records library_connected.
 // For one of everyone it records library_shared as well, and who confirmed the right to share. The library is new until
-// its first reading, which is enqueued with it. It returns [ErrKindUnavailable], [ErrSharingUnconfirmed],
-// [ErrInvalidName], [ErrFolderNotFound], [ErrFolderUnreadable], [ErrFolderTaken] or
+// its first reading, which is enqueued with it. It returns [ErrSharingUnconfirmed], [ErrInvalidName],
+// [ErrFolderNotFound], [ErrFolderUnreadable], [ErrCalibreUnreadable], [ErrInvalidTag], [ErrFolderTaken] or
 // [ErrOwnerNotFound] for what it refuses.
 func (l *Libraries) Connect(
 	ctx context.Context,
@@ -183,7 +200,7 @@ func (l *Libraries) Connect(
 		return Library{}, err
 	}
 
-	path, err := resolveInRoots(l.roots, input.Path)
+	path, kind, err := l.folderToConnect(ctx, input)
 	if err != nil {
 		return Library{}, err
 	}
@@ -202,7 +219,7 @@ func (l *Libraries) Connect(
 		var txErr error
 
 		row, txErr = queries.CreateLibrary(ctx, dbq.CreateLibraryParams{
-			ID: uuid.NewV7(), CreatedAt: l.clock.Now(), Name: name, Kind: input.Kind, Path: path,
+			ID: uuid.NewV7(), CreatedAt: l.clock.Now(), Name: name, Kind: kind, Path: path, Tag: input.Tag,
 			OwnerID: to.OwnerID, SharedBy: to.SharedBy, SharedAt: to.SharedAt,
 		})
 		if store.IsForeignKeyViolation(txErr, ownerKey) {
@@ -229,6 +246,39 @@ func (l *Libraries) Connect(
 	}
 
 	return libraryOf(row), nil
+}
+
+// Tags returns the tags that books have in the library of Calibre in the folder at path, by name. The folder is one
+// that can be connected, or a library of Calibre that is, whoever it belongs to; any other is [ErrFolderNotFound]. It
+// returns [ErrFolderUnreadable], or [ErrCalibreUnreadable] also when there is no such library.
+func (l *Libraries) Tags(ctx context.Context, path string) ([]Tag, error) {
+	resolved, err := resolve(path)
+	if err != nil {
+		return nil, err
+	}
+
+	queries := dbq.New(l.db)
+
+	isConnected, err := queries.HasCalibreLibraryAt(ctx, resolved)
+	if err != nil {
+		return nil, fmt.Errorf("looking for the library: %w", err)
+	}
+
+	connected, err := queries.ListLibraryPathsOfAnyOwner(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing the connected folders: %w", err)
+	}
+
+	// Before anything else is said about the folder: what is in a library is its owner's.
+	if !isConnected && !isFree(resolved, connected) {
+		return nil, ErrFolderNotFound
+	}
+
+	if resolved, err = resolveInRoots(l.roots, path); err != nil {
+		return nil, err
+	}
+
+	return tagsIn(ctx, resolved)
 }
 
 // List returns every library, whoever owns it, by name.
@@ -273,8 +323,9 @@ func (l *Libraries) ReadNow(ctx context.Context, id uuid.UUID) error {
 
 // Disconnect removes the library id on behalf of the administrator actor, who acts from client, and records
 // library_disconnected. What is known of its files goes with it, and so does every entry of it, corrections included,
-// unless it was made by hand, has a file of another library, or files of another library can go back to it. The files
-// themselves stay. It returns [ErrLibraryNotFound] for an unknown library.
+// unless it was made by hand, has a file of another library, or files of another library can go back to it. A shared
+// entry that stays gets another place if its place was there. The files themselves stay. It returns
+// [ErrLibraryNotFound] for an unknown library.
 func (l *Libraries) Disconnect(ctx context.Context, actor, id uuid.UUID, client auth.ClientInfo) error {
 	err := l.db.InTx(ctx, func(tx store.Tx) error {
 		queries := dbq.New(tx)
@@ -284,12 +335,29 @@ func (l *Libraries) Disconnect(ctx context.Context, actor, id uuid.UUID, client 
 			return txErr
 		}
 
-		if txErr = queries.DeleteEntriesOnlyInLibrary(ctx, id); txErr != nil {
-			return fmt.Errorf("deleting the entries: %w", txErr)
+		// The books, before the library goes that tells which they are.
+		if row.Kind == KindCalibre {
+			txErr = letGoOfAll(ctx, queries, row)
+			if txErr != nil {
+				return txErr
+			}
 		}
 
-		if _, txErr = queries.DeleteLibraryOfAnyOwner(ctx, id); txErr != nil {
-			return fmt.Errorf("deleting the library: %w", txErr)
+		disconnect := func() error {
+			if err := queries.DeleteEntriesOnlyInLibrary(ctx, id); err != nil {
+				return fmt.Errorf("deleting the entries: %w", err)
+			}
+
+			if _, err := queries.DeleteLibraryOfAnyOwner(ctx, id); err != nil {
+				return fmt.Errorf("deleting the library: %w", err)
+			}
+
+			return nil
+		}
+
+		txErr = hidingPlaces(ctx, queries, row, func() error { return withNames(ctx, queries, id, disconnect) })
+		if txErr != nil {
+			return txErr
 		}
 
 		return l.record(ctx, tx, securitylog.LibraryDisconnected, actor, row, client)
@@ -437,22 +505,36 @@ func requireFree(ctx context.Context, queries *dbq.Queries, path string) error {
 		return fmt.Errorf("listing the connected folders: %w", err)
 	}
 
-	for _, folder := range connected {
-		if within(path, folder) || within(folder, path) {
-			return ErrFolderTaken
-		}
+	if !isFree(path, connected) {
+		return ErrFolderTaken
 	}
 
 	return nil
 }
 
-// nameToConnect returns the name for what input says, or an error when a library of that kind, audience or name cannot
-// be.
+// isFree reports whether the folder at path is none of the connected ones, and lies neither inside nor around one.
+func isFree(path string, connected []string) bool {
+	return !slices.ContainsFunc(connected, func(folder string) bool {
+		return within(path, folder) || within(folder, path)
+	})
+}
+
+// folderToConnect returns the path of the folder for what input says, with every link resolved, and the kind of library
+// that it is, or an error when it cannot be connected with that tag.
+func (l *Libraries) folderToConnect(ctx context.Context, input ConnectInput) (path, kind string, err error) {
+	path, err = resolveInRoots(l.roots, input.Path)
+	if err != nil {
+		return "", "", err
+	}
+
+	kind, err = kindToConnect(ctx, path, input.Tag)
+
+	return path, kind, err
+}
+
+// nameToConnect returns the name for what input says, or an error when a library of that audience or name cannot be.
 func nameToConnect(input ConnectInput) (string, error) {
-	switch {
-	case input.Kind != KindFolder:
-		return "", ErrKindUnavailable
-	case input.OwnerID == uuid.Nil() && !input.ConfirmRight:
+	if input.OwnerID == uuid.Nil() && !input.ConfirmRight {
 		return "", ErrSharingUnconfirmed
 	}
 
@@ -487,8 +569,9 @@ func normalizeName(name string) (string, error) {
 // libraryOf describes a stored library, without the counts of its files.
 func libraryOf(row dbq.Library) Library {
 	described := Library{
-		ID: row.ID, Name: row.Name, Kind: row.Kind, Path: row.Path, State: row.State, LastReadAt: inUTC(row.LastReadAt),
-		SharedAt: inUTC(row.SharedAt),
+		ID: row.ID, Name: row.Name, Kind: row.Kind, Tag: row.Tag, Path: row.Path, State: row.State,
+		LastReadAt: inUTC(row.LastReadAt),
+		SharedAt:   inUTC(row.SharedAt),
 	}
 
 	if row.OwnerID != nil {

@@ -891,6 +891,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/library-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the tags of a Calibre library
+         * @description Those that at least one book has, by name, for a folder that can be connected or for a library of Calibre that is connected, whoever it belongs to. Empty when no book has a tag. Any other path is 404 not_found, a folder that the service has no right to read 422 folder_unreadable, and one without a Calibre library that can be read 422 calibre_unreadable.
+         */
+        get: operations["adminListLibraryTags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/libraries": {
         parameters: {
             query?: never;
@@ -906,7 +926,7 @@ export interface paths {
         put?: never;
         /**
          * Connect a folder as the library of a user or of everyone
-         * @description Sharing it with everyone needs confirm_right_to_share, or it is 400 sharing_unconfirmed. Its first reading starts by itself. A name, an owner or a folder that cannot be is 422 invalid_library naming the field, a folder that the service has no right to read 422 folder_unreadable, and one that is connected, or is inside or around a connected one, 409 folder_taken.
+         * @description Sharing it with everyone needs confirm_right_to_share, or it is 400 sharing_unconfirmed. Its first reading starts by itself. A folder that holds a Calibre library is connected as one and needs a tag; any other folder takes none. A name, an owner, a tag or a folder that cannot be is 422 invalid_library naming the field, a folder that the service has no right to read 422 folder_unreadable, a Calibre library that cannot be read 422 calibre_unreadable, and a folder that is connected, or is inside or around a connected one, 409 folder_taken.
          */
         post: operations["adminCreateLibrary"];
         delete?: never;
@@ -933,8 +953,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename a library or change who sees it
-         * @description Only the given fields change. Another owner_id files the library anew: its corrections and what was sorted by hand go, but an entry that also has files of another library, or was added by hand, stays with its owner, without the files of this one. Files that are missing are forgotten. The owner_id that it has already changes nothing and needs no confirmation. Sharing it with everyone needs confirm_right_to_share, or it is 400 sharing_unconfirmed. The audience of the library of another user is 403 library_of_other_user. A name or an owner that cannot be is 422 invalid_library naming the field. When something is refused, nothing changes.
+         * Rename a library, change who sees it or the tag of its books
+         * @description Only the given fields change. Another owner_id files the library anew: its corrections and what was sorted by hand go, but an entry that also has files of another library, or was added by hand, stays with its owner, without the files of this one. Files that are missing are forgotten. The owner_id that it has already changes nothing and needs no confirmation. Sharing it with everyone needs confirm_right_to_share, or it is 400 sharing_unconfirmed. The audience of the library of another user is 403 library_of_other_user. A name or an owner that cannot be is 422 invalid_library naming the field. Another tag, only for a library of Calibre, has it read anew: books without that tag go with their corrections. A tag that no book has is 422 invalid_library, and a Calibre library that cannot be read 422 calibre_unreadable. When something is refused, nothing changes.
          */
         patch: operations["adminUpdateLibrary"];
         trace?: never;
@@ -999,7 +1019,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an entry
-         * @description A book that was added by hand, or an entry whose files are all missing; what is known of its missing files goes with it. Files of such a book that are there are filed anew. Any other entry is 409 entry_not_changeable, as its files would bring it back. A shared entry is 403 forbidden for a user who is no administrator, and an entry of another user 404 not_found, as one that does not exist.
+         * @description A book that was added by hand, or an entry whose files are all missing; what is known of its missing files goes with it. Files of such a book that are there are filed anew. Any other entry is 409 entry_not_changeable, as its files would bring it back, and so is a book without files that a Calibre library has. A shared entry is 403 forbidden for a user who is no administrator, and an entry of another user 404 not_found, as one that does not exist.
          */
         delete: operations["deleteLibraryEntry"];
         options?: never;
@@ -1045,7 +1065,7 @@ export interface paths {
         get: operations["listLibraryPlacements"];
         /**
          * Decide what a folder or file is
-         * @description Any folder or file with known files, also one that the layout has a place for. The decision replaces an earlier one about the same path and counts for everything below it, also for files that come later, but where a folder or file further down has a decision of its own. The files are filed anew at once; nothing in the folder on the server changes. An entry that so loses its files comes back with its corrections when the decisions about them are taken back; until then no answer has it. Only an entry that a decision made is deleted with its corrections when it is left without files: a new book or course, and the entry of a file that had none before the choice single. If something was corrected on it or a paper copy noted, that is 409 corrections_lost and nothing changes, unless lose_corrections is true. A library or path that does not exist or belongs to another user, a new book or course that would get no file, and an entry that is no book or course of the owner of the library are 404 not_found alike. A shared library is 403 forbidden for a user who is no administrator. An entry_id that is missing for the choice entry, or comes with another one, is 400 invalid_request.
+         * @description Any folder or file with known files, also one that the layout has a place for. The decision replaces an earlier one about the same path and counts for everything below it, also for files that come later, but where a folder or file further down has a decision of its own. The files are filed anew at once; nothing in the folder on the server changes. An entry that so loses its files comes back with its corrections when the decisions about them are taken back; until then no answer has it. Only an entry that a decision made is deleted with its corrections when it is left without files: a new book or course, and the entry of a file that had none before the choice single. If something was corrected on it or a paper copy noted, that is 409 corrections_lost and nothing changes, unless lose_corrections is true. A library or path that does not exist or belongs to another user, a new book or course that would get no file, and an entry that is no book or course of the owner of the library are 404 not_found alike. A shared library is 403 forbidden for a user who is no administrator. Nothing is decided about a library of Calibre, whose books are sorted there: 409 calibre_library. An entry_id that is missing for the choice entry, or comes with another one, is 400 invalid_request.
          */
         put: operations["putLibraryPlacement"];
         post?: never;
@@ -1054,6 +1074,26 @@ export interface paths {
          * @description Its files are filed anew by the decision about a folder further up. Without one they go back to the entry that they had before the first decision about them, with its corrections, or else are filed by the layout. An entry that the decision made is deleted with its corrections when it is left without files: a new book or course, and the entry of a file that had none before the choice single. The refusals are those of putLibraryPlacement; a path without a decision is 404 not_found.
          */
         delete: operations["deleteLibraryPlacement"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/entries/{id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the cover of a book
+         * @description The cover of a book: for one of Calibre the image that Calibre keeps beside its files, else the one in the first e-book that it is read with, or in its PDF when it is read with exactly one. It is read from the file at each request that does not already have it. A book without a cover, one whose file is damaged or cannot be opened, an image that is no JPEG, PNG, GIF or WebP or is larger than 10 MiB, an entry that is no book, and one of another user are all 404 not_found.
+         */
+        get: operations["getLibraryEntryCover"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1092,7 +1132,7 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "admin_identity_required" | "authenticator_exists" | "busy" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_library" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "library_of_other_user" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sharing_unconfirmed" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "admin_identity_required" | "authenticator_exists" | "busy" | "calibre_library" | "calibre_unreadable" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_library" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "library_of_other_user" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sharing_unconfirmed" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
             correlation_id: string;
             errors?: {
                 field: string;
@@ -1436,6 +1476,14 @@ export interface components {
             name: string;
             /** @description What names the folder in a request */
             path: string;
+            /** @description It holds a library of the e-book program Calibre, so it is connected with a tag */
+            calibre: boolean;
+        };
+        LibraryTag: {
+            /** @description Exactly as Calibre has it */
+            name: string;
+            /** @description How many books have it */
+            books: number;
         };
         LibraryWrite: {
             /**
@@ -1447,10 +1495,14 @@ export interface components {
             name: string;
             /** @description As LibraryFolder.path */
             path: string;
+            /** @description The tag of the books to take, as LibraryTag.name; for a Calibre library only, which needs it */
+            tag?: string;
         };
         /** @description A field that is left out stays as it is. */
         LibraryUpdate: {
             name?: string;
+            /** @description As in LibraryWrite */
+            tag?: string;
             /**
              * Format: uuid
              * @description As in LibraryWrite
@@ -1482,11 +1534,13 @@ export interface components {
             name: string;
             /** @description The connected folder */
             path: string;
+            /** @description The tag of the books that are taken from a library of Calibre; null for any other folder */
+            tag: string | null;
             /**
-             * @description new before the first reading, reading during one, ready after a complete one, unreachable when the folder could not be reached, and failed after another failure. The hourly reading tries again in any state.
+             * @description new before the first reading and after another tag or audience of a library of Calibre, reading during one, ready after a complete one, unreachable when the folder could not be reached or the database of Calibre is in use, no_tagged_books when no book of a library of Calibre has the tag, which changes nothing else, and failed after another failure. The hourly reading tries again in any state.
              * @enum {string}
              */
-            state: "new" | "reading" | "ready" | "unreachable" | "failed";
+            state: "new" | "reading" | "ready" | "unreachable" | "no_tagged_books" | "failed";
             /**
              * Format: date-time
              * @description When the last complete reading ended; null before the first
@@ -1696,6 +1750,8 @@ export interface components {
             path: string;
             choice: components["schemas"]["LibraryPlacementChoice"];
             entry: components["schemas"]["LibraryPlacedEntry"];
+            /** @description No user decided this: a reading joined the book to an equal one of another library. Taking it back makes it a book of its own by a decision, so that it is not joined again. */
+            automatic: boolean;
         };
         /** @description The entry that was made or joined, as it is shown; null for the other choices */
         LibraryPlacedEntry: {
@@ -1715,7 +1771,7 @@ export interface components {
             path: string;
             /** @description The files directly in the folder, by name, ordered as the folders are */
             files: components["schemas"]["LibraryEntryFile"][];
-            /** @description What putLibraryPlacement can be asked about to sort these files differently without a word about other entries: this folder, or a file by itself where the folder can have files of other entries, too. The folder of a book or course, or one that was joined, is with the first folder below it when it has no files itself. */
+            /** @description What putLibraryPlacement can be asked about to sort these files differently without a word about other entries: this folder, or a file by itself where the folder can have files of other entries, too. The folder of a book or course, or one that was joined, is with the first folder below it when it has no files itself. Empty for a folder of a Calibre library, about which nothing is decided. */
             places: components["schemas"]["LibraryEntryPlace"][];
         };
         LibraryEntryPlace: {
@@ -1734,6 +1790,8 @@ export interface components {
         LibraryEntryPlaceDecision: {
             /** @description What deleteLibraryPlacement takes to take it back; it can be a folder further up */
             path: string;
+            /** @description As in LibraryPlacement */
+            automatic: boolean;
         } | null;
         LibraryEntryFile: {
             /** Format: uuid */
@@ -3460,6 +3518,35 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    adminListLibraryTags: {
+        parameters: {
+            query: {
+                /** @description The path of the folder, as LibraryFolder.path or AdminLibrary.path. */
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tags */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryTag"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     adminListLibraries: {
         parameters: {
             query?: never;
@@ -3895,6 +3982,46 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLibraryEntryCover: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The ETag of the cover that the client has */
+                "If-None-Match"?: string;
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image, with an ETag */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": unknown;
+                    "image/gif": unknown;
+                    "image/webp": unknown;
+                };
+            };
+            /** @description The cover is the one that the client has */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Problem"];
             421: components["responses"]["MisdirectedRequest"];
             default: components["responses"]["Problem"];
         };

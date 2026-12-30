@@ -1,7 +1,6 @@
 package library
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -13,7 +12,7 @@ import (
 
 // The functions in this file give files their entries, by the decisions of the user and else by the layout. A reading
 // does it for new files, a decision for those that it is about, and a change of who sees a library for all of them. The
-// caller has locked the row of the library.
+// caller has locked the row of the library, and calls them within [withNames], which gives the entries their names.
 
 // decisions are what was decided about the folders and files of a library, by path.
 type decisions map[string]dbq.ListPlacementsForReadingRow
@@ -260,9 +259,9 @@ func (r *refiling) store(
 	return returnToEntries(ctx, queries, library, r.returned, choices)
 }
 
-// returnToEntries puts files, about which no choice is any more, back into the entries that are kept for them. For an
-// entry that is one file, what was read is said anew: it may have been changed meanwhile. A book or course does not
-// become the track that its last file is by itself.
+// returnToEntries puts files, about which no choice is any more, back into the entries that are kept for them. An entry
+// that is one file gets the place that this has now: it may have moved meanwhile. A book or course does not become the
+// track that its last file is by itself.
 func returnToEntries(
 	ctx context.Context,
 	queries *dbq.Queries,
@@ -296,7 +295,7 @@ func returnToEntries(
 			continue
 		}
 
-		if _, err := nameSingle(ctx, queries, file, library, entry); err != nil {
+		if _, err := placeSingle(ctx, queries, file, library, entry); err != nil {
 			return err
 		}
 	}
@@ -359,12 +358,8 @@ func fileEntry(
 
 	entryID := homes.of(entry, held)
 	if entryID == nil {
-		// Its first file is its only one, if it is of a kind that a file names.
-		first := files[entry.Files[0]]
-		named, guessed := namedByFile(entry, first.Title, first.Person)
-
 		var err error
-		if entryID, err = createEntry(ctx, queries, library.OwnerID, named, guessed); err != nil {
+		if entryID, err = createEntry(ctx, queries, library, entry); err != nil {
 			return err
 		}
 	}
@@ -420,10 +415,11 @@ func ownFolders(
 	return bookHomes{entries: entries, folders: folders}
 }
 
-// isMadeOf reports whether stored is a book or course with the names that the layout gives to entry, another one.
+// isMadeOf reports whether stored is a book or course whose place has the names that the layout gives to entry, another
+// one.
 func isMadeOf(stored dbq.ListEntriesForReadingRow, entry layout.Entry) bool {
 	return isNew(stored.Kind) && isNew(string(entry.Kind)) &&
-		stored.Title == entry.Title && stored.Person == entry.Person
+		stored.PlaceTitle == entry.Title && stored.PlacePerson == entry.Person
 }
 
 // of returns the stored entry of the book or course that the layout has as entry, or nil if there is none: that of one
@@ -495,18 +491,26 @@ func setEntry(ctx context.Context, queries *dbq.Queries, library, entry uuid.UUI
 	return nil
 }
 
-// createEntry stores entry, of whose title and person some are guessed or none, for owner and returns its ID.
+// createEntry stores entry, which the layout or a decision has in library, for the owner of that. It goes by the names
+// of its place until it is named. It returns the ID.
 func createEntry(
 	ctx context.Context,
 	queries *dbq.Queries,
-	owner *uuid.UUID,
+	library dbq.Library,
 	entry layout.Entry,
-	guessed bool,
 ) (*uuid.UUID, error) {
 	id := uuid.NewV7()
 
 	err := queries.CreateEntry(ctx, dbq.CreateEntryParams{
-		ID: id, OwnerID: owner, Kind: string(entry.Kind), Title: entry.Title, Person: entry.Person, Guessed: guessed,
+		ID:             id,
+		OwnerID:        library.OwnerID,
+		Kind:           string(entry.Kind),
+		Title:          entry.Title,
+		Person:         entry.Person,
+		Guessed:        true,
+		PlaceTitle:     entry.Title,
+		PlacePerson:    entry.Person,
+		PlaceLibraryID: &library.ID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("storing an entry: %w", err)
@@ -515,29 +519,16 @@ func createEntry(
 	return &id, nil
 }
 
-// namedByFile returns entry with the title and the person that its file says, each by itself, and else those that it
-// has. They count as guessed unless the file says all that is shown. An entry of a kind that is not named by its file
-// is returned as it is.
-func namedByFile(entry layout.Entry, title, person string) (layout.Entry, bool) {
-	if slices.Contains([]layout.Kind{layout.Book, layout.Course, layout.Video, layout.Document}, entry.Kind) {
-		return entry, true
-	}
-
-	entry.Title, entry.Person = cmp.Or(title, entry.Title), cmp.Or(person, entry.Person)
-
-	return entry, entry.Title != title || entry.Person != person
-}
-
-// refile files the files anew that the decision about path is or was about, when the decisions of the library changed
-// from before to after. Before the first decision about a file its entry is kept for it. Any other entry that is left
-// without files is deleted; it returns [ErrCorrectionsLost] at the end, with all of it done, when one had corrections.
-// Files that a nearer decision is about stay as they are.
+// refile files the files anew that the decisions about paths are or were about, when the decisions of the library
+// changed from before to after. Before the first decision about a file its entry is kept for it. Any other entry that
+// is left without files is deleted; it returns [ErrCorrectionsLost] at the end, with all of it done, when one had
+// corrections. Files that a nearer decision is about stay as they are.
 func refile(
 	ctx context.Context,
 	queries *dbq.Queries,
 	library dbq.Library,
 	rows []dbq.ListFilesForReadingRow,
-	path string,
+	paths []string,
 	before, after decisions,
 ) error {
 	old, now := choicesOf(before), choicesOf(after)
@@ -548,7 +539,7 @@ func refile(
 		left   []uuid.UUID
 	)
 
-	for _, file := range decidedAt(path, rows, old, now) {
+	for _, file := range decidedAt(paths, rows, old, now) {
 		if file.EntryID != nil {
 			stays, err := staysSingle(ctx, queries, file, library.ID, old, now)
 			if err != nil {
@@ -587,15 +578,20 @@ func refile(
 	return deleteLeftEmpty(ctx, queries, left)
 }
 
-// decidedAt returns those of the files rows that the decision about path is about, with the choices of before or of
+// decidedAt returns those of the files rows that the decisions about paths are about, with the choices of before or of
 // now.
 func decidedAt(
-	path string, rows []dbq.ListFilesForReadingRow, before, now map[string]layout.Choice,
+	paths []string, rows []dbq.ListFilesForReadingRow, before, now map[string]layout.Choice,
 ) []*dbq.ListFilesForReadingRow {
+	isAt := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		isAt[path] = true
+	}
+
 	var files []*dbq.ListFilesForReadingRow
 
 	for i := range rows {
-		if layout.DecidedBy(rows[i].Path, before) == path || layout.DecidedBy(rows[i].Path, now) == path {
+		if isAt[layout.DecidedBy(rows[i].Path, before)] || isAt[layout.DecidedBy(rows[i].Path, now)] {
 			files = append(files, &rows[i])
 		}
 	}
@@ -623,8 +619,8 @@ func deleteLeftEmpty(ctx context.Context, queries *dbq.Queries, entries []uuid.U
 }
 
 // staysSingle tells whether file keeps its entry when the choices change from before to after: it is an entry by itself
-// with both, and no other file has come to it. What was read is then said anew, as the name can depend on the choice,
-// and the corrections stay. A file that goes back to the entry that is kept for it does not stay.
+// with both, and no other file has come to it. It then gets the place that the choice gives it, and the corrections
+// stay. A file that goes back to the entry that is kept for it does not stay.
 func staysSingle(
 	ctx context.Context,
 	queries *dbq.Queries,
@@ -643,26 +639,25 @@ func staysSingle(
 		return true, nil
 	}
 
-	return nameSingle(ctx, queries, file, library, entry)
+	return placeSingle(ctx, queries, file, library, entry)
 }
 
-// nameSingle says anew what was read of the entry that file is by itself, which the layout or a decision has as entry.
-// It returns false, and changes nothing, when the stored entry has another file, too, or was made by hand.
-func nameSingle(
+// placeSingle notes the kind and the names of the place of the entry that file is by itself, which the layout or a
+// decision has as entry. It returns false, and changes nothing, when the stored entry has another file, too, or was
+// made by hand.
+func placeSingle(
 	ctx context.Context,
 	queries *dbq.Queries,
 	file *dbq.ListFilesForReadingRow,
 	library uuid.UUID,
 	entry layout.Entry,
 ) (bool, error) {
-	named, guessed := namedByFile(entry, file.Title, file.Person)
-
 	kept, err := queries.RefileSingleEntry(ctx, dbq.RefileSingleEntryParams{
 		FileID: file.ID, LibraryID: library,
-		Kind: string(named.Kind), Title: named.Title, Person: named.Person, Guessed: guessed,
+		Kind: string(entry.Kind), PlaceTitle: entry.Title, PlacePerson: entry.Person,
 	})
 	if err != nil {
-		return false, fmt.Errorf("naming the entry of a file anew: %w", err)
+		return false, fmt.Errorf("storing the place of the entry of a file: %w", err)
 	}
 
 	return kept > 0, nil

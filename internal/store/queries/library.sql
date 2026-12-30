@@ -36,6 +36,12 @@ WHERE id IN (
 ORDER BY id
 FOR UPDATE;
 
+-- name: LockLibrariesOfOwner :many
+-- LockLibrariesOfOwner returns the libraries of an owner, without one the shared ones, and locks their rows until the
+-- transaction ends, always in the same order, for a reading that joins books of several. Others can refer to them
+-- meanwhile, as a change of the audience of one does that gives an entry a place in another one.
+SELECT * FROM libraries WHERE owner_id IS NOT DISTINCT FROM sqlc.narg(owner_id)::uuid ORDER BY id FOR NO KEY UPDATE;
+
 -- name: LockLibraryPaths :exec
 -- LockLibraryPaths is taken by each transaction that connects a folder, so that of two that connect folders inside each
 -- other the later one sees what the earlier one stored.
@@ -44,6 +50,10 @@ SELECT pg_advisory_xact_lock(hashtextextended('library.paths', 0));
 -- name: ListLibraryPathsOfAnyOwner :many
 -- ListLibraryPathsOfAnyOwner returns the folders of all libraries, for the administration.
 SELECT path FROM libraries ORDER BY path;
+
+-- name: HasCalibreLibraryAt :one
+-- HasCalibreLibraryAt tells whether the folder at a path is connected as a library of Calibre, for the administration.
+SELECT EXISTS (SELECT 1 FROM libraries WHERE path = $1 AND kind = 'calibre');
 
 -- name: ListLibraryIDsForReading :many
 -- ListLibraryIDsForReading returns the ids of all libraries, whoever owns them, each of which is to be read.
@@ -62,9 +72,11 @@ ORDER BY libraries.name, libraries.id;
 
 -- name: UpdateLibraryOfAnyOwner :one
 -- UpdateLibraryOfAnyOwner changes the name and the tag of a library, for the administration; no row when it is gone.
--- Another tag empties the fingerprint, so that the next reading does not skip the library as unchanged.
+-- Another tag empties the fingerprint, so that the next reading does not skip the library as unchanged, and what the
+-- last reading said of the state no longer holds: no book had the tag of before, maybe.
 UPDATE libraries
-SET name = @name, tag = @tag, fingerprint = CASE WHEN tag = @tag THEN fingerprint ELSE '' END
+SET name = @name, tag = @tag, fingerprint = CASE WHEN tag = @tag THEN fingerprint ELSE '' END,
+    state = CASE WHEN tag = @tag THEN state ELSE 'new' END
 WHERE id = @id
 RETURNING *;
 
@@ -75,6 +87,11 @@ UPDATE libraries
 SET owner_id = sqlc.narg(owner_id), shared_by = sqlc.narg(shared_by), shared_at = sqlc.narg(shared_at)
 WHERE id = @id
 RETURNING *;
+
+-- name: ResetLibraryOfAnyOwner :exec
+-- ResetLibraryOfAnyOwner puts a library of Calibre back to before its first reading, for the administration. The caller
+-- deletes what is known of its books and files.
+UPDATE libraries SET state = 'new', last_read_at = NULL, fingerprint = '', skipped_files = 0 WHERE id = $1;
 
 -- name: ForgetFilingOfLibrary :exec
 -- ForgetFilingOfLibrary takes all files of a library out of their entries, forgets the entries that are kept for them and
@@ -97,19 +114,50 @@ DELETE FROM placements WHERE library_id = $1;
 DELETE FROM libraries WHERE id = $1;
 
 -- name: DeleteEntriesOnlyInLibrary :exec
--- DeleteEntriesOnlyInLibrary deletes the entries of a library that is about to be disconnected or to get another audience,
--- corrections included, except those that also have a file of another library or were made by hand. A file that can go
--- back to an entry counts like one that it has. It comes before the files go or are filed anew, as they tell which
--- entries are of the library.
+-- DeleteEntriesOnlyInLibrary deletes the entries of a folder that is about to be disconnected or to get another audience,
+-- corrections included, except those that also have a file of another library, were made by hand or are books of Calibre.
+-- A file that can go back to an entry counts like one that it has. It comes before the files go or are filed anew, as
+-- they tell which entries are of the library.
 DELETE FROM entries
-WHERE NOT by_hand
-    AND (calibre_library_id = @library_id::uuid
-        OR EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id AND files.library_id = @library_id::uuid)
+WHERE NOT by_hand AND calibre_library_id IS NULL
+    AND (EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id AND files.library_id = @library_id::uuid)
         OR EXISTS (SELECT 1 FROM files WHERE files.former_entry_id = entries.id AND files.library_id = @library_id::uuid))
     AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id AND files.library_id <> @library_id::uuid)
     AND NOT EXISTS (
         SELECT 1 FROM files WHERE files.former_entry_id = entries.id AND files.library_id <> @library_id::uuid
     );
+
+-- name: ListCalibreEntriesForReading :many
+-- ListCalibreEntriesForReading returns the books that are known of a library of Calibre, in the order in which they were
+-- found.
+SELECT id, calibre_uuid::text AS calibre_uuid FROM entries WHERE calibre_library_id = @library_id::uuid ORDER BY id;
+
+-- name: NameCalibreEntryForReading :exec
+-- NameCalibreEntryForReading stores what Calibre says about a book of the given library, whose ID can be another one than
+-- before. The corrections stay, and an entry that has all of it already is not written.
+UPDATE entries
+SET calibre_uuid = @calibre_uuid::text, title = @title, person = @person, description = @description
+WHERE id = @id AND calibre_library_id = @library_id::uuid
+    AND (calibre_uuid, title, person, description)
+        IS DISTINCT FROM (@calibre_uuid::text, @title::text, @person::text, @description::text);
+
+-- name: ReleaseCalibreEntries :exec
+-- ReleaseCalibreEntries takes entries out of a library of Calibre, with its description of them. The caller deletes those
+-- that have no file then, and names the others.
+UPDATE entries SET calibre_library_id = NULL, calibre_uuid = NULL, description = ''
+WHERE calibre_library_id = @library_id::uuid AND id = ANY(@ids::uuid[]);
+
+-- name: DeleteCalibreEntriesLeftEmpty :exec
+-- DeleteCalibreEntriesLeftEmpty deletes those of the given entries, books that a library of Calibre has no more, that
+-- have no file and to which none can go back, corrections included. The caller has locked their rows before.
+DELETE FROM entries
+WHERE calibre_library_id = @library_id::uuid AND id = ANY(@ids::uuid[])
+    AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE files.former_entry_id = entries.id);
+
+-- name: DeleteFilesOfEntriesInLibrary :exec
+-- DeleteFilesOfEntriesInLibrary forgets the files that entries have in a library of Calibre.
+DELETE FROM files WHERE library_id = @library_id AND entry_id = ANY(@ids::uuid[]);
 
 -- name: SetLibraryStateForReading :exec
 -- SetLibraryStateForReading records that a reading started or failed; CompleteLibraryReading records its success.
@@ -124,7 +172,7 @@ WHERE id = @id;
 
 -- name: ListFilesForReading :many
 -- ListFilesForReading returns the files of a library, missing ones included, to compare them with the folder.
-SELECT id, path, size, modified_at, identity, kind, title, person, facts_state, facts_version, missing_since, entry_id,
+SELECT id, path, size, modified_at, identity, kind, facts_state, facts_version, missing_since, entry_id,
     left_out, former_entry_id
 FROM files
 WHERE library_id = $1
@@ -194,7 +242,7 @@ WHERE placements.library_id = @library_id AND placements.path = '_moving/' || mo
 -- ListEntriesForReading returns the entries that files of a library have or can go back to, with the number of their
 -- files in all libraries, missing ones included. own says that there is more to one than its files tell: corrections, a
 -- paper copy, or that it was made by hand or is a book of Calibre. Those two need no file, as in DeleteEmptyEntries.
-SELECT id, kind, title, person,
+SELECT id, kind, place_title, place_person,
     (num_nonnulls(own_kind, own_title, own_person, own_description, calibre_library_id) > 0 OR paper OR by_hand
     )::boolean AS own,
     (by_hand OR calibre_library_id IS NOT NULL)::boolean AS needs_no_file,
@@ -207,11 +255,12 @@ WHERE id IN (
 );
 
 -- name: RenameEntryForReading :exec
--- RenameEntryForReading gives a book or course whose folder was renamed the kind and the names that the layout has for
--- the new one; the corrections stay. The caller took the ID from the files of the library that it reads, and judged that
--- the entry has the names of the old folder.
-UPDATE entries SET kind = @kind, title = @title, person = @person
-WHERE id = @id AND guessed AND NOT by_hand AND calibre_library_id IS NULL;
+-- RenameEntryForReading gives an entry whose folder was renamed, or whose place others may no longer know, the kind and,
+-- as those of its place, the names that the layout has for the new one, which is in the given library. The caller judged
+-- that the entry has the new place, and names it with NameEntriesForReading.
+UPDATE entries
+SET kind = @kind, place_title = @place_title, place_person = @place_person, place_library_id = @place_library_id::uuid
+WHERE id = @id AND NOT by_hand AND calibre_library_id IS NULL;
 
 -- name: SetEntryOfFilesForReading :exec
 -- SetEntryOfFilesForReading makes files of a library part of an entry. The caller has locked the row of the library, so
@@ -248,10 +297,10 @@ WHERE files.entry_id IS NULL AND NOT files.left_out AND files.missing_since IS N
     AND (libraries.owner_id = @user_id::uuid OR (libraries.owner_id IS NULL AND @is_admin::boolean));
 
 -- name: CountLibrariesToSort :one
--- CountLibrariesToSort counts the libraries that the given user decides about: their own, and for an administrator the
--- shared ones.
+-- CountLibrariesToSort counts the folders that the given user decides about: their own, and for an administrator the
+-- shared ones. Nobody sorts a library of Calibre.
 SELECT count(*) FROM libraries
-WHERE owner_id = @user_id::uuid OR (owner_id IS NULL AND @is_admin::boolean);
+WHERE kind = 'folder' AND (owner_id = @user_id::uuid OR (owner_id IS NULL AND @is_admin::boolean));
 
 -- name: ListFilesToReadFacts :many
 -- ListFilesToReadFacts returns the files of a library that are there and whose facts wait to be read or were read by a
@@ -260,33 +309,38 @@ SELECT id, path FROM files
 WHERE library_id = @library_id AND missing_since IS NULL AND (facts_state = 'waiting' OR facts_version < @version)
 ORDER BY path;
 
--- name: SetFactsOfFilesForReading :exec
+-- name: SetFactsOfFilesForReading :many
 -- SetFactsOfFilesForReading stores what files of a library say about themselves, which is nothing when they are
--- unreadable or of a kind without a reader, and the version of the reader.
+-- unreadable or of a kind without a reader, and the version of the reader. It returns the entry of each and the one that
+-- is kept for it, which can have other names now.
 UPDATE files
-SET title = @title, person = @person, tuning = @tuning, facts_state = @facts_state, facts_version = @version
-WHERE library_id = @library_id AND id = ANY(@ids::uuid[]);
+SET title = @title, person = @person, tuning = @tuning, description = @description, facts_state = @facts_state,
+    facts_version = @version
+WHERE library_id = @library_id AND id = ANY(@ids::uuid[])
+RETURNING entry_id, former_entry_id;
 
 -- name: CreateEntry :exec
 -- CreateEntry stores an entry of the given owner, without one a shared entry. The caller takes the owner from the
 -- library that is read, or from the session for a book that is added by hand.
 INSERT INTO entries (
-    id, owner_id, kind, title, person, description, guessed, paper, by_hand, calibre_library_id, calibre_uuid
+    id, owner_id, kind, title, person, description, guessed, place_title, place_person, place_library_id, paper,
+    by_hand, calibre_library_id, calibre_uuid
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);
 
 -- name: GetEntry :one
 -- GetEntry returns an entry of the given user or a shared one; no row for one of another user or that is set aside.
 SELECT id, owner_id, kind, title, person, description, guessed, own_kind, own_title, own_person, own_description, paper,
-    by_hand, cover_file_id
+    by_hand, calibre_library_id
 FROM entries
 WHERE entries.id = @id AND (owner_id = @user_id::uuid OR owner_id IS NULL)
     AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside);
 
 -- name: LockEntry :one
--- LockEntry is GetEntry for a change: it locks the row until the transaction ends.
+-- LockEntry is GetEntry for a change: it locks the row until the transaction ends. After waiting for the lock it does
+-- not see that the entry was set aside meanwhile, but a statement after it does.
 SELECT id, owner_id, kind, title, person, description, guessed, own_kind, own_title, own_person, own_description, paper,
-    by_hand, cover_file_id
+    by_hand, calibre_library_id
 FROM entries
 WHERE entries.id = @id AND (owner_id = @user_id::uuid OR owner_id IS NULL)
     AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
@@ -310,7 +364,8 @@ WHERE entry_id = @entry_id::uuid;
 -- name: ListFilesOfEntry :many
 -- ListFilesOfEntry returns the files of an entry of the given user or of a shared one, missing ones included, with
 -- their libraries, in no order; no row for an entry of another user.
-SELECT files.id, files.library_id, libraries.name AS library_name, files.path, files.kind, files.size, files.title,
+SELECT files.id, files.library_id, libraries.name AS library_name, libraries.kind AS library_kind,
+    files.path, files.kind, files.size, files.title,
     files.tuning, files.missing_since
 FROM files
     JOIN entries ON entries.id = files.entry_id
@@ -353,27 +408,86 @@ HAVING bool_and(files.missing_since IS NOT NULL);
 -- name: GetFile :one
 -- GetFile returns where a file of a library of the given user or of a shared one lies, with an entry or without; no row
 -- for a file of another user.
-SELECT libraries.path AS library_path, files.path
+SELECT libraries.path AS library_path, files.path, files.identity
 FROM files JOIN libraries ON libraries.id = files.library_id
 WHERE files.id = @id AND (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL);
 
--- name: NameEntryOfFileForReading :exec
--- NameEntryOfFileForReading names the tab or track that a file of a library is. An entry that has another file too, even
--- a missing one, or is of another kind keeps its names, and corrections always stay. The caller has locked the row of
--- the library, so that the file is not joined to another entry meanwhile.
-UPDATE entries SET title = @title, person = @person, guessed = @guessed
-FROM files
-WHERE files.id = @file_id AND files.library_id = @library_id AND entries.id = files.entry_id
-    AND entries.kind IN ('tab', 'track')
-    AND NOT EXISTS (SELECT 1 FROM files AS others WHERE others.entry_id = entries.id AND others.id <> files.id);
+-- name: ListEntriesToName :many
+-- ListEntriesToName returns those of the given entries whose names come from their files and their place. The caller took
+-- the IDs from files of a library that it changes.
+SELECT id, kind, place_title, place_person, place_library_id FROM entries
+WHERE id = ANY(@ids::uuid[]) AND NOT by_hand AND calibre_library_id IS NULL;
+
+-- name: ListBooksToCompare :many
+-- ListBooksToCompare returns the entries of an owner, without one the shared ones, that are shown as a book with a title
+-- and an author, by the names that are shown. It leaves out books that were added by hand and entries that are set aside.
+-- is_plain says that nobody corrected or decided anything about the entry itself, and that it is not of Calibre. What a
+-- reading joined to it does not count.
+SELECT id, calibre_library_id, coalesce(own_title, title)::text AS title, coalesce(own_person, person)::text AS person,
+    (num_nonnulls(own_kind, own_title, own_person, own_description, calibre_library_id) = 0 AND NOT paper
+        AND NOT EXISTS (SELECT 1 FROM placements WHERE placements.entry_id = entries.id AND NOT automatic)
+    )::boolean AS is_plain
+FROM entries
+WHERE owner_id IS NOT DISTINCT FROM sqlc.narg(owner_id)::uuid AND coalesce(own_kind, kind) = 'book' AND NOT by_hand
+    AND coalesce(own_title, title) <> '' AND coalesce(own_person, person) <> ''
+    AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
+ORDER BY id;
+
+-- name: ListAutomaticJoins :many
+-- ListAutomaticJoins returns what readings joined in the libraries of an owner, without one in the shared ones, with the
+-- entry that it was joined to. own says that this has corrections or a paper copy.
+SELECT placements.library_id, placements.path, entries.id AS entry_id, entries.calibre_library_id,
+    (num_nonnulls(own_kind, own_title, own_person, own_description) > 0 OR paper)::boolean AS own
+FROM placements JOIN libraries ON libraries.id = placements.library_id
+    JOIN entries ON entries.id = placements.entry_id
+WHERE placements.automatic AND libraries.owner_id IS NOT DISTINCT FROM sqlc.narg(owner_id)::uuid
+ORDER BY placements.library_id, placements.path;
+
+-- name: ListSharedEntriesPlacedIn :many
+-- ListSharedEntriesPlacedIn returns the entries that every user sees and whose place is in a library.
+SELECT id FROM entries WHERE place_library_id = @library_id::uuid AND owner_id IS NULL;
+
+-- name: ListFilesToName :many
+-- ListFilesToName returns what can name the given entries: their files of all libraries, or for one that is set aside
+-- those that can go back to it. They are in the order of library and path. The same files tell which books can be joined
+-- and where the cover of a book is.
+SELECT files.id, entries.id AS entry_id, false AS set_aside,
+    files.library_id, files.path, files.kind, files.title, files.person, files.missing_since, files.facts_state,
+    libraries.kind AS library_kind
+FROM entries JOIN files ON files.entry_id = entries.id JOIN libraries ON libraries.id = files.library_id
+WHERE entries.id = ANY(@ids::uuid[])
+UNION ALL
+SELECT files.id, entries.id, true, files.library_id, files.path, files.kind, files.title, files.person,
+    files.missing_since, files.facts_state, libraries.kind
+FROM entries JOIN files ON files.former_entry_id = entries.id JOIN libraries ON libraries.id = files.library_id
+WHERE entries.id = ANY(@ids::uuid[]) AND NOT EXISTS (SELECT 1 FROM files AS own WHERE own.entry_id = entries.id)
+ORDER BY library_id, path;
+
+-- name: NameEntriesForReading :exec
+-- NameEntriesForReading stores what was read of entries, each with the description of the file at the same place in
+-- describing, if there is one with that ID. The corrections stay, and an entry that has all of it already is not written.
+UPDATE entries
+SET title = names.title, person = names.person, guessed = names.guessed, description = names.description
+FROM (
+    SELECT said.id, said.title, said.person, said.guessed, coalesce(files.description, '') AS description
+    FROM (
+        SELECT unnest(@ids::uuid[]) AS id, unnest(@titles::text[]) AS title, unnest(@persons::text[]) AS person,
+            unnest(@guessed::boolean[]) AS guessed, unnest(@describing::uuid[]) AS file_id
+    ) AS said LEFT JOIN files ON files.id = said.file_id
+) AS names
+WHERE entries.id = names.id AND (entries.title, entries.person, entries.guessed, entries.description)
+    IS DISTINCT FROM (names.title, names.person, names.guessed, names.description);
 
 -- name: RefileSingleEntry :execrows
--- RefileSingleEntry says anew what was read of the entry that a file of a library is, and returns 1; the corrections
--- stay. It returns 0 for an entry that has another file, too, or was made by hand. The caller has locked the row of the
--- library.
-UPDATE entries SET kind = @kind, title = @title, person = @person, guessed = @guessed
+-- RefileSingleEntry gives the entry that a file of a library is the kind and the names of its place, and returns 1; the
+-- caller names it with NameEntriesForReading. It returns 0 for an entry that has another file, too, was made by hand or is
+-- a book of Calibre.
+-- The caller has locked the row of the library.
+UPDATE entries
+SET kind = @kind, place_title = @place_title, place_person = @place_person, place_library_id = files.library_id
 FROM files
 WHERE files.id = @file_id AND files.library_id = @library_id AND entries.id = files.entry_id AND NOT entries.by_hand
+    AND entries.calibre_library_id IS NULL
     AND NOT EXISTS (SELECT 1 FROM files AS others WHERE others.entry_id = entries.id AND others.id <> files.id);
 
 -- name: SetKindOfPlacedEntry :exec
@@ -439,8 +553,8 @@ WHERE id = @id AND (owner_id = @user_id::uuid OR (owner_id IS NULL AND @is_admin
 -- PutPlacement stores the decision about a folder or a file, in place of an earlier one, and returns how many rows it
 -- stored: 0 unless the library is the given user's, or shared and the user an administrator, and the entry, if there is
 -- one, has the same owner as the library.
-INSERT INTO placements (library_id, path, choice, entry_id)
-SELECT libraries.id, @path::text, @choice::text, sqlc.narg(entry_id)::uuid
+INSERT INTO placements (library_id, path, choice, entry_id, automatic)
+SELECT libraries.id, @path::text, @choice::text, sqlc.narg(entry_id)::uuid, @automatic::boolean
 FROM libraries
 WHERE libraries.id = @library_id
     AND (libraries.owner_id = @user_id::uuid OR (libraries.owner_id IS NULL AND @is_admin::boolean))
@@ -448,18 +562,20 @@ WHERE libraries.id = @library_id
         SELECT 1 FROM entries
         WHERE entries.id = sqlc.narg(entry_id)::uuid AND entries.owner_id IS NOT DISTINCT FROM libraries.owner_id
     ))
-ON CONFLICT (library_id, path) DO UPDATE SET choice = EXCLUDED.choice, entry_id = EXCLUDED.entry_id;
+ON CONFLICT (library_id, path) DO UPDATE
+SET choice = EXCLUDED.choice, entry_id = EXCLUDED.entry_id, automatic = EXCLUDED.automatic;
 
 -- name: ListPlacementsForReading :many
 -- ListPlacementsForReading returns what was decided about the folders and files of a library, by path.
-SELECT path, choice, entry_id FROM placements WHERE library_id = $1 ORDER BY path;
+SELECT path, choice, entry_id, automatic FROM placements WHERE library_id = $1 ORDER BY path;
 
 -- name: ListPlacements :many
 -- ListPlacements returns the decisions about the libraries that the given user decides about, their own and for an
 -- administrator the shared ones, in no order, with the entry that a decision names as it is shown. made_kind is what a
 -- new one was made as.
 SELECT placements.library_id, libraries.name AS library_name, (libraries.owner_id IS NULL)::boolean AS shared,
-    placements.path, placements.choice, placements.entry_id, coalesce(entries.kind, '')::text AS made_kind,
+    placements.path, placements.choice, placements.entry_id, placements.automatic,
+    coalesce(entries.kind, '')::text AS made_kind,
     coalesce(entries.own_kind, entries.kind, '')::text AS kind,
     coalesce(entries.own_title, entries.title, '')::text AS title
 FROM placements JOIN libraries ON libraries.id = placements.library_id
@@ -469,7 +585,7 @@ WHERE libraries.owner_id = @user_id::uuid OR (libraries.owner_id IS NULL AND @is
 -- name: ListPlacementsAroundEntry :many
 -- ListPlacementsAroundEntry returns what was decided in the libraries that have files of an entry of the given user or of
 -- a shared one; no row for an entry of another user.
-SELECT library_id, path, choice FROM placements
+SELECT library_id, path, choice, automatic FROM placements
 WHERE library_id IN (
     SELECT files.library_id FROM files JOIN entries ON entries.id = files.entry_id
     WHERE entries.id = @entry_id AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)

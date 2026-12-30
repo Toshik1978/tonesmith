@@ -106,6 +106,8 @@ type Options struct {
 	Placements *library.Placements
 	// Files opens the files that the signed-in user may see in the libraries.
 	Files *library.Files
+	// Covers finds and reads the covers of the books that the signed-in user may see.
+	Covers *library.Covers
 	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
 	SignInMetrics *observability.SignInMetrics
 	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
@@ -208,6 +210,7 @@ type libraryAPI struct {
 	entries    *library.Entries
 	placements *library.Placements
 	files      *library.Files
+	covers     *library.Covers
 }
 
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
@@ -329,6 +332,7 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 		adminSettings: opts.Settings, events: opts.SecurityEvents, libraries: opts.Libraries,
 
 		search: opts.Search, entries: opts.Entries, placements: opts.Placements, files: opts.Files,
+		covers: opts.Covers,
 
 		providers: opts.Providers, inviteCookie: auth.NewInviteCookie(opts.Dev),
 
@@ -388,6 +392,7 @@ func missingDependency(opts Options) string {
 		{"library entry service", opts.Entries == nil},
 		{"library placement service", opts.Placements == nil},
 		{"library file service", opts.Files == nil},
+		{"cover service", opts.Covers == nil},
 	}
 
 	for _, dependency := range dependencies {

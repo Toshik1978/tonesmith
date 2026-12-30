@@ -344,6 +344,9 @@ async function takeBack({ library_id, path }: Placement, event: Event) {
                 >{{ placement.entry.title }}</RouterLink
               >
             </p>
+            <p v-if="placement.automatic" class="text-sm text-muted-foreground">
+              Joined by itself, as title and author are equal
+            </p>
           </div>
           <button
             v-unavailable="busy"

@@ -48,8 +48,8 @@ type Querier interface {
 	// that waits for a worker or for its time is queued, and one whose last attempt failed is failed, whether it will be
 	// tried again or not. Completed and cancelled jobs are finished and not counted.
 	CountJobs(ctx context.Context) ([]CountJobsRow, error)
-	// CountLibrariesToSort counts the libraries that the given user decides about: their own, and for an administrator the
-	// shared ones.
+	// CountLibrariesToSort counts the folders that the given user decides about: their own, and for an administrator the
+	// shared ones. Nobody sorts a library of Calibre.
 	CountLibrariesToSort(ctx context.Context, arg CountLibrariesToSortParams) (int64, error)
 	// CountRecoveryCodesLeft returns how many recovery codes of a user are not used.
 	CountRecoveryCodesLeft(ctx context.Context, userID uuid.UUID) (int64, error)
@@ -100,6 +100,9 @@ type Querier interface {
 	// DeleteAuthenticator removes the authenticator of a user, a waiting setup included, and returns whether it was
 	// confirmed; no row when there was none.
 	DeleteAuthenticator(ctx context.Context, userID uuid.UUID) (bool, error)
+	// DeleteCalibreEntriesLeftEmpty deletes those of the given entries, books that a library of Calibre has no more, that
+	// have no file and to which none can go back, corrections included. The caller has locked their rows before.
+	DeleteCalibreEntriesLeftEmpty(ctx context.Context, arg DeleteCalibreEntriesLeftEmptyParams) error
 	// DeleteEmptyEntries deletes the entries of an owner, without one the shared entries, that have no file, not even
 	// a missing one, and to which none can go back, corrections included. A book made by hand or known from Calibre needs no
 	// file.
@@ -111,10 +114,10 @@ type Querier interface {
 	// unless a file can go back to them. A book made by hand or known from Calibre needs none. It returns of each whether
 	// the user had corrected something on it or noted a paper copy. The caller has locked their rows in a statement before.
 	DeleteEntriesLeftEmpty(ctx context.Context, ids []uuid.UUID) ([]bool, error)
-	// DeleteEntriesOnlyInLibrary deletes the entries of a library that is about to be disconnected or to get another audience,
-	// corrections included, except those that also have a file of another library or were made by hand. A file that can go
-	// back to an entry counts like one that it has. It comes before the files go or are filed anew, as they tell which
-	// entries are of the library.
+	// DeleteEntriesOnlyInLibrary deletes the entries of a folder that is about to be disconnected or to get another audience,
+	// corrections included, except those that also have a file of another library, were made by hand or are books of Calibre.
+	// A file that can go back to an entry counts like one that it has. It comes before the files go or are filed anew, as
+	// they tell which entries are of the library.
 	DeleteEntriesOnlyInLibrary(ctx context.Context, libraryID uuid.UUID) error
 	// DeleteEntry deletes an entry of the given user, or a shared one for an administrator, and returns how many rows were
 	// deleted. The caller judges whether it may go, and deletes its missing files first: files that are left stay without an
@@ -139,6 +142,8 @@ type Querier interface {
 	DeleteExternalIdentity(ctx context.Context, arg DeleteExternalIdentityParams) (string, error)
 	// DeleteFilesForReading forgets files of a library that are gone and whose names other files have taken.
 	DeleteFilesForReading(ctx context.Context, arg DeleteFilesForReadingParams) error
+	// DeleteFilesOfEntriesInLibrary forgets the files that entries have in a library of Calibre.
+	DeleteFilesOfEntriesInLibrary(ctx context.Context, arg DeleteFilesOfEntriesInLibraryParams) error
 	// DeleteIdentityProvider deletes a provider and, through the cascading references, the identities linked through it
 	// and its sign-ins in progress. The caller has locked the provider.
 	DeleteIdentityProvider(ctx context.Context, id uuid.UUID) error
@@ -250,6 +255,8 @@ type Querier interface {
 	// GetUserByEmail returns the account of an email, disabled or not, ignoring case.
 	GetUserByEmail(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
+	// HasCalibreLibraryAt tells whether the folder at a path is connected as a library of Calibre, for the administration.
+	HasCalibreLibraryAt(ctx context.Context, path string) (bool, error)
 	// HasLibraries tells whether there is a library that the given user may see.
 	HasLibraries(ctx context.Context, userID uuid.UUID) (bool, error)
 	// InsertKeyCheck stores the canary of a key unless that key already has one: when several instances start at once,
@@ -263,6 +270,17 @@ type Querier interface {
 	LeaveOutFiles(ctx context.Context, arg LeaveOutFilesParams) error
 	// ListActiveUserIDs returns the IDs of the users whose accounts are active.
 	ListActiveUserIDs(ctx context.Context) ([]uuid.UUID, error)
+	// ListAutomaticJoins returns what readings joined in the libraries of an owner, without one in the shared ones, with the
+	// entry that it was joined to. own says that this has corrections or a paper copy.
+	ListAutomaticJoins(ctx context.Context, ownerID *uuid.UUID) ([]ListAutomaticJoinsRow, error)
+	// ListBooksToCompare returns the entries of an owner, without one the shared ones, that are shown as a book with a title
+	// and an author, by the names that are shown. It leaves out books that were added by hand and entries that are set aside.
+	// is_plain says that nobody corrected or decided anything about the entry itself, and that it is not of Calibre. What a
+	// reading joined to it does not count.
+	ListBooksToCompare(ctx context.Context, ownerID *uuid.UUID) ([]ListBooksToCompareRow, error)
+	// ListCalibreEntriesForReading returns the books that are known of a library of Calibre, in the order in which they were
+	// found.
+	ListCalibreEntriesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListCalibreEntriesForReadingRow, error)
 	// ListEnabledIdentityProviders returns the slug and name of the enabled providers, by name.
 	ListEnabledIdentityProviders(ctx context.Context) ([]ListEnabledIdentityProvidersRow, error)
 	// ListEntriesForReading returns the entries that files of a library have or can go back to, with the number of their
@@ -272,6 +290,9 @@ type Querier interface {
 	// ListEntriesToExport returns the entries of the given user, no shared one, those that are set aside included, in the
 	// order in which they were made.
 	ListEntriesToExport(ctx context.Context, userID uuid.UUID) ([]ListEntriesToExportRow, error)
+	// ListEntriesToName returns those of the given entries whose names come from their files and their place. The caller took
+	// the IDs from files of a library that it changes.
+	ListEntriesToName(ctx context.Context, ids []uuid.UUID) ([]ListEntriesToNameRow, error)
 	// ListExternalIdentitiesForUser returns the identities of a user, with the slug and name of their provider, in the
 	// order they were linked.
 	ListExternalIdentitiesForUser(ctx context.Context, userID uuid.UUID) ([]ListExternalIdentitiesForUserRow, error)
@@ -283,6 +304,10 @@ type Querier interface {
 	// ListFilesToExport returns the files of the libraries of the given user, of no shared one, missing ones included, by
 	// library as ListLibrariesToExport has them and then by path, in the order of its bytes whatever the database sorts by.
 	ListFilesToExport(ctx context.Context, userID uuid.UUID) ([]ListFilesToExportRow, error)
+	// ListFilesToName returns what can name the given entries: their files of all libraries, or for one that is set aside
+	// those that can go back to it. They are in the order of library and path. The same files tell which books can be joined
+	// and where the cover of a book is.
+	ListFilesToName(ctx context.Context, ids []uuid.UUID) ([]ListFilesToNameRow, error)
 	// ListFilesToReadFacts returns the files of a library that are there and whose facts wait to be read or were read by a
 	// reader older than the given version.
 	ListFilesToReadFacts(ctx context.Context, arg ListFilesToReadFactsParams) ([]ListFilesToReadFactsRow, error)
@@ -349,6 +374,8 @@ type Querier interface {
 	// cannot be re-encrypted does not hold up the rows behind it. Start with an empty scope, the nil owner and an empty
 	// key. The order and the cursor are the identity index settings_identity_key (00003_accounts.sql).
 	ListSettingsToReencrypt(ctx context.Context, arg ListSettingsToReencryptParams) ([]Setting, error)
+	// ListSharedEntriesPlacedIn returns the entries that every user sees and whose place is in a library.
+	ListSharedEntriesPlacedIn(ctx context.Context, libraryID uuid.UUID) ([]uuid.UUID, error)
 	// ListSingleFiles returns, for those of the given entries of which exactly one file is there, that file. It looks only at
 	// entries of the given user and shared ones.
 	ListSingleFiles(ctx context.Context, arg ListSingleFilesParams) ([]ListSingleFilesRow, error)
@@ -390,7 +417,8 @@ type Querier interface {
 	// LockEntries locks the rows of entries until the transaction ends, so that a statement after it sees every file that
 	// another transaction gave them.
 	LockEntries(ctx context.Context, ids []uuid.UUID) error
-	// LockEntry is GetEntry for a change: it locks the row until the transaction ends.
+	// LockEntry is GetEntry for a change: it locks the row until the transaction ends. After waiting for the lock it does
+	// not see that the entry was set aside meanwhile, but a statement after it does.
 	LockEntry(ctx context.Context, arg LockEntryParams) (LockEntryRow, error)
 	// LockEntryToJoin returns the ID of an entry that files of a library with the given owner, none for a shared one, can be
 	// joined to, and locks its row until the transaction ends; no row unless it has the same owner, is shown as a book or
@@ -407,6 +435,10 @@ type Querier interface {
 	// until the transaction ends, always in the same order. The entry is one of the given user, or a shared one for an
 	// administrator; no row for another one.
 	LockLibrariesOfEntry(ctx context.Context, arg LockLibrariesOfEntryParams) ([]Library, error)
+	// LockLibrariesOfOwner returns the libraries of an owner, without one the shared ones, and locks their rows until the
+	// transaction ends, always in the same order, for a reading that joins books of several. Others can refer to them
+	// meanwhile, as a change of the audience of one does that gives an entry a place in another one.
+	LockLibrariesOfOwner(ctx context.Context, ownerID *uuid.UUID) ([]Library, error)
 	// LockLibraryOfAnyOwner returns a library, whoever owns it, and locks its row until the transaction ends, for a change
 	// by the administration and for the filing by a reading, so that neither happens during the other.
 	LockLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) (Library, error)
@@ -473,10 +505,12 @@ type Querier interface {
 	// MovePlacementsForReading makes decisions about folders and files of a library, whose paths were released, decisions
 	// about the paths that these have now.
 	MovePlacementsForReading(ctx context.Context, arg MovePlacementsForReadingParams) error
-	// NameEntryOfFileForReading names the tab or track that a file of a library is. An entry that has another file too, even
-	// a missing one, or is of another kind keeps its names, and corrections always stay. The caller has locked the row of
-	// the library, so that the file is not joined to another entry meanwhile.
-	NameEntryOfFileForReading(ctx context.Context, arg NameEntryOfFileForReadingParams) error
+	// NameCalibreEntryForReading stores what Calibre says about a book of the given library, whose ID can be another one than
+	// before. The corrections stay, and an entry that has all of it already is not written.
+	NameCalibreEntryForReading(ctx context.Context, arg NameCalibreEntryForReadingParams) error
+	// NameEntriesForReading stores what was read of entries, each with the description of the file at the same place in
+	// describing, if there is one with that ID. The corrections stay, and an entry that has all of it already is not written.
+	NameEntriesForReading(ctx context.Context, arg NameEntriesForReadingParams) error
 	// Ping runs the cheapest round trip to the database; the readiness check uses it.
 	Ping(ctx context.Context) (int32, error)
 	// PutPlacement stores the decision about a folder or a file, in place of an earlier one, and returns how many rows it
@@ -503,14 +537,18 @@ type Querier interface {
 	// left alone, and the statement reports 0 rows. It does not touch updated_at or updated_by: re-encrypting does not
 	// change the secret, so "last changed" keeps naming the last change a person made.
 	ReencryptSetting(ctx context.Context, arg ReencryptSettingParams) (int64, error)
-	// RefileSingleEntry says anew what was read of the entry that a file of a library is, and returns 1; the corrections
-	// stay. It returns 0 for an entry that has another file, too, or was made by hand. The caller has locked the row of the
-	// library.
+	// RefileSingleEntry gives the entry that a file of a library is the kind and the names of its place, and returns 1; the
+	// caller names it with NameEntriesForReading. It returns 0 for an entry that has another file, too, was made by hand or is
+	// a book of Calibre.
+	// The caller has locked the row of the library.
 	RefileSingleEntry(ctx context.Context, arg RefileSingleEntryParams) (int64, error)
 	// RehashPasswordCredential replaces a user's password hash with one of the same password under the current
 	// parameters, but only while the stored hash is still the one that was verified, so it never undoes a password change
 	// made meanwhile. It returns how many rows changed.
 	RehashPasswordCredential(ctx context.Context, arg RehashPasswordCredentialParams) (int64, error)
+	// ReleaseCalibreEntries takes entries out of a library of Calibre, with its description of them. The caller deletes those
+	// that have no file then, and names the others.
+	ReleaseCalibreEntries(ctx context.Context, arg ReleaseCalibreEntriesParams) error
 	// ReleasePathsOfFiles takes the paths from files of a library that are about to get new ones with MoveFilesForReading,
 	// as they can take them from each other and a path is unique at every moment. No reading finds a file at the path that
 	// they have meanwhile.
@@ -520,13 +558,16 @@ type Querier interface {
 	// RememberEntryOfFiles keeps for files of a library which entry they have, before a first decision about them. The caller
 	// has locked the row of the library.
 	RememberEntryOfFiles(ctx context.Context, arg RememberEntryOfFilesParams) error
-	// RenameEntryForReading gives a book or course whose folder was renamed the kind and the names that the layout has for
-	// the new one; the corrections stay. The caller took the ID from the files of the library that it reads, and judged that
-	// the entry has the names of the old folder.
+	// RenameEntryForReading gives an entry whose folder was renamed, or whose place others may no longer know, the kind and,
+	// as those of its place, the names that the layout has for the new one, which is in the given library. The caller judged
+	// that the entry has the new place, and names it with NameEntriesForReading.
 	RenameEntryForReading(ctx context.Context, arg RenameEntryForReadingParams) error
 	// RenamePasskey renames a passkey of the given user, and only theirs; no row when they have no such passkey. The caller
 	// has locked the user's row.
 	RenamePasskey(ctx context.Context, arg RenamePasskeyParams) (Passkey, error)
+	// ResetLibraryOfAnyOwner puts a library of Calibre back to before its first reading, for the administration. The caller
+	// deletes what is known of its books and files.
+	ResetLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) error
 	// ReturnFilesToEntry puts files of a library back into the entry that is kept for them, which is then forgotten. The
 	// caller has locked the row of the library.
 	ReturnFilesToEntry(ctx context.Context, arg ReturnFilesToEntryParams) error
@@ -566,8 +607,9 @@ type Querier interface {
 	// row.
 	SetExternalIdentityLastUsed(ctx context.Context, arg SetExternalIdentityLastUsedParams) error
 	// SetFactsOfFilesForReading stores what files of a library say about themselves, which is nothing when they are
-	// unreadable or of a kind without a reader, and the version of the reader.
-	SetFactsOfFilesForReading(ctx context.Context, arg SetFactsOfFilesForReadingParams) error
+	// unreadable or of a kind without a reader, and the version of the reader. It returns the entry of each and the one that
+	// is kept for it, which can have other names now.
+	SetFactsOfFilesForReading(ctx context.Context, arg SetFactsOfFilesForReadingParams) ([]SetFactsOfFilesForReadingRow, error)
 	// SetKindOfPlacedEntry says which of the two a book or course is that a user made of a folder, in place of what they
 	// said before. The caller took the ID from the decision.
 	SetKindOfPlacedEntry(ctx context.Context, arg SetKindOfPlacedEntryParams) error
@@ -618,7 +660,8 @@ type Querier interface {
 	// and returns it. The caller has locked the provider.
 	UpdateIdentityProvider(ctx context.Context, arg UpdateIdentityProviderParams) (IdentityProvider, error)
 	// UpdateLibraryOfAnyOwner changes the name and the tag of a library, for the administration; no row when it is gone.
-	// Another tag empties the fingerprint, so that the next reading does not skip the library as unchanged.
+	// Another tag empties the fingerprint, so that the next reading does not skip the library as unchanged, and what the
+	// last reading said of the state no longer holds: no book had the tag of before, maybe.
 	UpdateLibraryOfAnyOwner(ctx context.Context, arg UpdateLibraryOfAnyOwnerParams) (Library, error)
 	// UpsertFileForReading stores a file that is new, has changed or is there again, and returns its ID, which is the given
 	// one only for a new file. Its facts wait to be read; until then it keeps those of before, and it keeps its entry.

@@ -807,12 +807,26 @@ describe('an entry whose files are all missing', () => {
     expect(document.activeElement).toBe(page.wrapper.get('h2').element)
   })
 
-  const placedBy = (makes_entry: boolean) =>
+  const placedBy = (makes_entry: boolean, automatic = false) =>
     away.folders.map((one) => ({
       ...one,
-      places: [{ path: 'Books/Care', file_kind: null, makes_entry, decision: { path: 'Books' } }],
+      places: [
+        {
+          path: 'Books/Care',
+          file_kind: null,
+          makes_entry,
+          decision: { path: 'Books', automatic },
+        },
+      ],
     }))
   const placed = placedBy(false)
+
+  it('says of no join that a reading made that its user decided it', async () => {
+    const page = await opened(answerWith({ ...away, folders: placedBy(false, true) }))
+    await press(page, 'Remove from the Library')
+
+    expect(page.wrapper.get('dialog[open][role="alertdialog"]').text()).not.toContain('decided')
+  })
 
   it.each([
     ['a folder that was joined to a book', 'book', 'book', false, true],
@@ -1156,6 +1170,67 @@ describe('correcting an entry', () => {
   })
 })
 
+// The cover comes from the files of the book, and only the browser finds out whether there is one (003/FR-014).
+describe('the cover of a book', () => {
+  const cover = (page: Page) => page.wrapper.find('[data-cover]')
+  const readable: Entry = { ...book, folders: [folder('Books/Care', [pdf])] }
+
+  it('is shown when it has loaded, in room that it has from the start', async () => {
+    const page = await opened(answerWith(readable))
+    const image = cover(page).get('img')
+
+    expect(image.attributes('src')).toBe(`/api/v1/library/entries/${id}/cover`)
+    expect(image.attributes('alt')).toBe('')
+    expect(image.classes()).toContain('invisible')
+    const room = cover(page).attributes('class')
+
+    await image.trigger('load')
+    expect(image.classes()).not.toContain('invisible')
+    expect(cover(page).attributes('class')).toBe(room)
+    expectNewLook(page.wrapper)
+  })
+
+  it('shows no broken image when there is none', async () => {
+    const page = await opened(answerWith(readable))
+    await cover(page).get('img').trigger('error')
+
+    expect(cover(page).get('img').classes()).toContain('invisible')
+  })
+
+  it.each([
+    ['a course', { ...readable, kind: 'course' as const }],
+    ['a book without a file', byHand],
+    [
+      'a book whose files are missing',
+      {
+        ...book,
+        folders: [
+          folder('Books/Care', [lost('a.pdf', '2026-12-01T10:00:00Z', { reads_book: true })]),
+        ],
+      },
+    ],
+    [
+      'a book with nothing but tracks',
+      { ...book, paper: true, folders: [folder('Books/Care', [file('1.mp3')])] },
+    ],
+  ])('is not asked for with %s', async (_, entry) => {
+    const page = await opened(answerWith(entry))
+
+    expect(cover(page).exists()).toBe(false)
+  })
+
+  it('is hidden again until that of the next book has loaded', async () => {
+    const page = await opened(answerWith(readable))
+    await cover(page).get('img').trigger('load')
+    page.server.other = answerWith({ ...readable, id: otherId })
+    await page.router.push(`/library/entries/${otherId}`)
+    await flushPromises()
+
+    expect(cover(page).get('img').attributes('src')).toContain(otherId)
+    expect(cover(page).get('img').classes()).toContain('invisible')
+  })
+})
+
 // A folder of an entry can be separated from it again, or be something else (003/FR-016).
 describe('sorting the folders of an entry', () => {
   const place = (path: string, more: Partial<Place> = {}): Place => ({
@@ -1170,7 +1245,7 @@ describe('sorting the folders of an entry', () => {
     places: [place],
   })
   const own = place('Books/Care', { makes_entry: true })
-  const disc = place('Old/Disc 1', { decision: { path: 'Old' } })
+  const disc = place('Old/Disc 1', { decision: { path: 'Old', automatic: false } })
   const joined: Entry = { ...book, folders: [at(own), at(disc)] }
   const rows = (page: Page) => page.section('Where it comes from')!.findAll('li')
   const press = async (page: Page, index: number, name: string) => {
@@ -1209,6 +1284,20 @@ describe('sorting the folders of an entry', () => {
     expectNewLook(page.wrapper)
   })
 
+  it('tells what was joined by itself, and offers to separate it', async () => {
+    const byItself = place('Old/Disc 1', { decision: { path: 'Old', automatic: true } })
+    const whole = place('Old', { decision: { path: 'Old', automatic: true } })
+    const page = await opened(answerWith({ ...book, folders: [at(whole), at(byItself)] }))
+
+    expect(rows(page)[0]!.text()).toContain('Joined by itself, as title and author are equal')
+    expect(rows(page)[1]!.text()).toContain(
+      'Joined by itself with the folder Old, as title and author are equal',
+    )
+    expect(rows(page)[0]!.text()).not.toContain('by hand')
+    await press(page, 0, 'Separate')
+    expect(page.sent).toEqual([{ library_id: otherId, path: 'Old' }])
+  })
+
   it('names the library when there are several', async () => {
     const page = await opened(answerWith({ ...book, folders: [at(own), at(disc, 'Discs')] }))
 
@@ -1238,7 +1327,7 @@ describe('sorting the folders of an entry', () => {
   })
 
   it('leads to the Library when the entry went with the decision', async () => {
-    const made = place('Old', { makes_entry: true, decision: { path: 'Old' } })
+    const made = place('Old', { makes_entry: true, decision: { path: 'Old', automatic: false } })
     const page = await opened(answerWith({ ...book, folders: [at(made)] }))
     page.server.answer = gone
     await press(page, 0, 'Separate')

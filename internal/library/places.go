@@ -22,6 +22,8 @@ type EntryPlace struct {
 	// Decision is the path of the decision by which its files are here, which can be a folder further up. It is empty
 	// when the layout has them so.
 	Decision string
+	// Automatic says that no user made this decision, as in [Placement].
+	Automatic bool
 }
 
 // addPlaces adds to the last of folders what a decision about file, which lies in it, can be about, unless a folder
@@ -64,6 +66,16 @@ func addPlaces(
 		add(folder, "")
 	} else {
 		add(file.Path, file.Kind)
+	}
+}
+
+// markAutomatic says at the places of folders which decisions no user made; automatic has these.
+func markAutomatic(folders []EntryFolder, automatic map[libraryPlace]bool) {
+	for i := range folders {
+		for j := range folders[i].Places {
+			place := &folders[i].Places[j]
+			place.Automatic = automatic[libraryPlace{folders[i].LibraryID, place.Decision}]
+		}
 	}
 }
 

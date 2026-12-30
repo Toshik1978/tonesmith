@@ -127,11 +127,11 @@ error; another user finds nothing.
 
 **⚠️ DEPENDENCY**: `github.com/Toshik1978/ebook` v0.1 is released. Until then the phases 7 to 9 can go first
 
-- [ ] T020 [US1] Adapter in `internal/library/facts/ebook.go`, `go.mod` and `.golangci.yml`
+- [x] T020 [US1] Adapter in `internal/library/facts/ebook.go`, `go.mod` and `.golangci.yml`
   - Title, author, description and cover of e-books and PDFs. Kinds of errors as data-model.md `files.facts_state` needs them, never their text. Only this package may import the module (`depguard`).
-- [ ] T021 [US1] Calibre in `internal/library/calibre.go`, `internal/library/read.go`, `internal/httpapi/admin_libraries.go` and `web/src/pages/admin/Libraries.vue`
+- [x] T021 [US1] Calibre in `internal/library/calibre.go`, `internal/library/read.go`, `internal/httpapi/admin_libraries.go` and `web/src/pages/admin/Libraries.vue`
   - FR-004: connect with a tag chosen from those of the library (`libraries.tag`), books by data-model.md `entries.calibre_uuid`, skipped while `libraries.fingerprint` is the same. A database that is busy or gone keeps the last good state.
-- [ ] T022 [US2] Joining of equal books and covers in `internal/library/join.go`, `internal/httpapi/library.go` and `web/src/pages/Entry.vue`
+- [x] T022 [US2] Joining of equal books and covers in `internal/library/join.go`, `internal/httpapi/library.go` and `web/src/pages/Entry.vue`
   - Step 4 of data-model.md "Reading" (research.md, decision 8), only within one owner; `GET /library/entries/{id}/cover` checks the type of the image itself.
 
 **Checkpoint**: Both cases that lead the feature work: the e-book with its disc, and the paper book with its tracks.

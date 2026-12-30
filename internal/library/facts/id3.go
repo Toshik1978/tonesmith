@@ -255,7 +255,7 @@ func (t *id3) values(text string) string {
 
 	for value := range strings.SplitSeq(text, "\x00") {
 		// Each value of UTF-16 may start with its own byte order mark.
-		if value = clean(strings.TrimPrefix(value, "\ufeff")); value != "" {
+		if value = Clean(strings.TrimPrefix(value, "\ufeff")); value != "" {
 			values = append(values, value)
 		}
 
@@ -264,7 +264,7 @@ func (t *id3) values(text string) string {
 		}
 	}
 
-	return clean(strings.Join(values, ", "))
+	return Clean(strings.Join(values, ", "))
 }
 
 // decode turns the bytes of a text frame into a string by the number of their encoding.

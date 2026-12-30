@@ -129,18 +129,23 @@ func TestAdminChoosesAFolderLevelByLevelAndConnectsItForAUser(t *testing.T) {
 
 	for _, level := range []struct {
 		resp *http.Response
-		want []map[string]string
+		want []map[string]any
 	}{
-		{w.admin.Get(foldersPath), []map[string]string{{"name": w.f.libraryRoot, "path": w.f.libraryRoot}}},
-		{foldersIn(w.admin, w.f.libraryRoot), []map[string]string{
-			{"name": "Grace", "path": w.path("Grace")}, {"name": "Hidden", "path": w.path("Hidden")},
+		{w.admin.Get(foldersPath), []map[string]any{
+			{"name": w.f.libraryRoot, "path": w.f.libraryRoot, "calibre": false},
 		}},
-		{foldersIn(w.admin, w.path("Grace")), []map[string]string{{"name": "Books", "path": w.path("Grace/Books")}}},
-		{foldersIn(w.admin, w.path("Hidden")), []map[string]string{}},
+		{foldersIn(w.admin, w.f.libraryRoot), []map[string]any{
+			{"name": "Grace", "path": w.path("Grace"), "calibre": false},
+			{"name": "Hidden", "path": w.path("Hidden"), "calibre": false},
+		}},
+		{foldersIn(w.admin, w.path("Grace")), []map[string]any{
+			{"name": "Books", "path": w.path("Grace/Books"), "calibre": false},
+		}},
+		{foldersIn(w.admin, w.path("Hidden")), []map[string]any{}},
 	} {
 		wantStatus(t, level.resp, http.StatusOK)
 
-		var got []map[string]string
+		var got []map[string]any
 		decodeBody(t, level.resp, &got)
 
 		if !reflect.DeepEqual(got, level.want) {
@@ -150,7 +155,7 @@ func TestAdminChoosesAFolderLevelByLevelAndConnectsItForAUser(t *testing.T) {
 
 	id := w.connect(t, memberID, "  Guitar ", "Grace")
 	want := []map[string]any{{
-		"id": id, "owner_id": memberID.String(), "name": "Guitar", "path": w.path("Grace"), "state": "new",
+		"id": id, "owner_id": memberID.String(), "name": "Guitar", "path": w.path("Grace"), "tag": nil, "state": "new",
 		"last_read_at": nil, "files": 0.0, "unreadable_files": 0.0, "shared_by": nil, "shared_at": nil,
 	}}
 
@@ -393,6 +398,9 @@ func TestLibrariesAreAdministeredByAdministratorsOnly(t *testing.T) {
 		"listing the roots":            member.Get(foldersPath),
 		"listing a folder":             foldersIn(member, w.f.libraryRoot),
 		"listing a folder not there":   foldersIn(member, w.path("nothing")),
+		"listing tags":                 tagsOf(member, w.path("Grace")),
+		"listing tags of nothing":      tagsOf(member, w.path("nothing")),
+		"changing the tag":             retag(member, id, "Tab"),
 		"listing the libraries":        member.Get(librariesPath),
 		"connecting":                   connectLibrary(member, memberID, "Mine", w.path("Grace")),
 		"renaming":                     renameLibrary(member, id, "Mine"),

@@ -18,6 +18,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/auth"
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/library"
+	"github.com/Toshik1978/tonesmith/internal/library/facts"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
@@ -68,7 +69,7 @@ func newFixture(t *testing.T, folders ...string) *fixture {
 		},
 	})
 	f.readings = library.NewReadings(library.ReadingsConfig{
-		DB: db, Roots: roots, Clock: f.clock, Logger: f.capture.Logger(),
+		DB: db, Roots: roots, Clock: f.clock, Facts: facts.NewReaders(), Logger: f.capture.Logger(),
 	})
 	f.admin, f.owner = f.newUser(t), f.newUser(t)
 
@@ -101,7 +102,7 @@ func (f *fixture) newUser(t *testing.T) uuid.UUID {
 
 func (f *fixture) tryConnect(path string) (library.Library, error) {
 	connected, err := f.libraries.Connect(context.Background(), f.admin, library.ConnectInput{
-		OwnerID: f.owner, Name: "Guitar", Kind: library.KindFolder, Path: path,
+		OwnerID: f.owner, Name: "Guitar", Path: path,
 	}, adminClient())
 	if err != nil {
 		return library.Library{}, fmt.Errorf("Connect: %w", err)
@@ -216,7 +217,7 @@ func TestAFolderIsConnectedForAUserAndListed(t *testing.T) {
 
 	f := newFixture(t, "Ada")
 	connected, err := f.libraries.Connect(t.Context(), f.admin, library.ConnectInput{
-		OwnerID: f.owner, Name: "  Guitar ", Kind: library.KindFolder, Path: f.path("Ada"),
+		OwnerID: f.owner, Name: "  Guitar ", Path: f.path("Ada"),
 	}, adminClient())
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
@@ -254,8 +255,8 @@ func TestConnectRefusesWhatItCannotConnect(t *testing.T) {
 		"a library of everyone, unconfirmed": {
 			func(input *library.ConnectInput) { input.OwnerID = uuid.Nil() }, library.ErrSharingUnconfirmed,
 		},
-		"a library of Calibre": {
-			func(input *library.ConnectInput) { input.Kind = "calibre" }, library.ErrKindUnavailable,
+		"a plain folder with a tag": {
+			func(input *library.ConnectInput) { input.Tag = "Guitar" }, library.ErrInvalidTag,
 		},
 		"an empty name": {
 			func(input *library.ConnectInput) { input.Name = " " }, library.ErrInvalidName,
@@ -267,7 +268,7 @@ func TestConnectRefusesWhatItCannotConnect(t *testing.T) {
 			func(input *library.ConnectInput) { input.OwnerID = uuid.NewV7() }, library.ErrOwnerNotFound,
 		},
 	} {
-		input := library.ConnectInput{OwnerID: f.owner, Name: "Guitar", Kind: library.KindFolder, Path: f.path("Ada")}
+		input := library.ConnectInput{OwnerID: f.owner, Name: "Guitar", Path: f.path("Ada")}
 		tc.change(&input)
 
 		if _, err := f.libraries.Connect(t.Context(), f.admin, input, adminClient()); !errors.Is(err, tc.want) {

@@ -170,7 +170,7 @@ func (q *Queries) CountFilesOfEntry(ctx context.Context, entryID uuid.UUID) (Cou
 
 const countLibrariesToSort = `-- name: CountLibrariesToSort :one
 SELECT count(*) FROM libraries
-WHERE owner_id = $1::uuid OR (owner_id IS NULL AND $2::boolean)
+WHERE kind = 'folder' AND (owner_id = $1::uuid OR (owner_id IS NULL AND $2::boolean))
 `
 
 type CountLibrariesToSortParams struct {
@@ -178,8 +178,8 @@ type CountLibrariesToSortParams struct {
 	IsAdmin bool
 }
 
-// CountLibrariesToSort counts the libraries that the given user decides about: their own, and for an administrator the
-// shared ones.
+// CountLibrariesToSort counts the folders that the given user decides about: their own, and for an administrator the
+// shared ones. Nobody sorts a library of Calibre.
 func (q *Queries) CountLibrariesToSort(ctx context.Context, arg CountLibrariesToSortParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countLibrariesToSort, arg.UserID, arg.IsAdmin)
 	var count int64
@@ -189,9 +189,10 @@ func (q *Queries) CountLibrariesToSort(ctx context.Context, arg CountLibrariesTo
 
 const createEntry = `-- name: CreateEntry :exec
 INSERT INTO entries (
-    id, owner_id, kind, title, person, description, guessed, paper, by_hand, calibre_library_id, calibre_uuid
+    id, owner_id, kind, title, person, description, guessed, place_title, place_person, place_library_id, paper,
+    by_hand, calibre_library_id, calibre_uuid
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 `
 
 type CreateEntryParams struct {
@@ -202,6 +203,9 @@ type CreateEntryParams struct {
 	Person           string
 	Description      string
 	Guessed          bool
+	PlaceTitle       string
+	PlacePerson      string
+	PlaceLibraryID   *uuid.UUID
 	Paper            bool
 	ByHand           bool
 	CalibreLibraryID *uuid.UUID
@@ -219,6 +223,9 @@ func (q *Queries) CreateEntry(ctx context.Context, arg CreateEntryParams) error 
 		arg.Person,
 		arg.Description,
 		arg.Guessed,
+		arg.PlaceTitle,
+		arg.PlacePerson,
+		arg.PlaceLibraryID,
 		arg.Paper,
 		arg.ByHand,
 		arg.CalibreLibraryID,
@@ -278,6 +285,25 @@ func (q *Queries) CreateLibrary(ctx context.Context, arg CreateLibraryParams) (L
 	return i, err
 }
 
+const deleteCalibreEntriesLeftEmpty = `-- name: DeleteCalibreEntriesLeftEmpty :exec
+DELETE FROM entries
+WHERE calibre_library_id = $1::uuid AND id = ANY($2::uuid[])
+    AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE files.former_entry_id = entries.id)
+`
+
+type DeleteCalibreEntriesLeftEmptyParams struct {
+	LibraryID uuid.UUID
+	Ids       []uuid.UUID
+}
+
+// DeleteCalibreEntriesLeftEmpty deletes those of the given entries, books that a library of Calibre has no more, that
+// have no file and to which none can go back, corrections included. The caller has locked their rows before.
+func (q *Queries) DeleteCalibreEntriesLeftEmpty(ctx context.Context, arg DeleteCalibreEntriesLeftEmptyParams) error {
+	_, err := q.db.Exec(ctx, deleteCalibreEntriesLeftEmpty, arg.LibraryID, arg.Ids)
+	return err
+}
+
 const deleteEmptyEntries = `-- name: DeleteEmptyEntries :exec
 DELETE FROM entries
 WHERE owner_id IS NOT DISTINCT FROM $1::uuid
@@ -327,9 +353,8 @@ func (q *Queries) DeleteEntriesLeftEmpty(ctx context.Context, ids []uuid.UUID) (
 
 const deleteEntriesOnlyInLibrary = `-- name: DeleteEntriesOnlyInLibrary :exec
 DELETE FROM entries
-WHERE NOT by_hand
-    AND (calibre_library_id = $1::uuid
-        OR EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id AND files.library_id = $1::uuid)
+WHERE NOT by_hand AND calibre_library_id IS NULL
+    AND (EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id AND files.library_id = $1::uuid)
         OR EXISTS (SELECT 1 FROM files WHERE files.former_entry_id = entries.id AND files.library_id = $1::uuid))
     AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id AND files.library_id <> $1::uuid)
     AND NOT EXISTS (
@@ -337,10 +362,10 @@ WHERE NOT by_hand
     )
 `
 
-// DeleteEntriesOnlyInLibrary deletes the entries of a library that is about to be disconnected or to get another audience,
-// corrections included, except those that also have a file of another library or were made by hand. A file that can go
-// back to an entry counts like one that it has. It comes before the files go or are filed anew, as they tell which
-// entries are of the library.
+// DeleteEntriesOnlyInLibrary deletes the entries of a folder that is about to be disconnected or to get another audience,
+// corrections included, except those that also have a file of another library, were made by hand or are books of Calibre.
+// A file that can go back to an entry counts like one that it has. It comes before the files go or are filed anew, as
+// they tell which entries are of the library.
 func (q *Queries) DeleteEntriesOnlyInLibrary(ctx context.Context, libraryID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteEntriesOnlyInLibrary, libraryID)
 	return err
@@ -380,6 +405,21 @@ type DeleteFilesForReadingParams struct {
 // DeleteFilesForReading forgets files of a library that are gone and whose names other files have taken.
 func (q *Queries) DeleteFilesForReading(ctx context.Context, arg DeleteFilesForReadingParams) error {
 	_, err := q.db.Exec(ctx, deleteFilesForReading, arg.LibraryID, arg.Ids)
+	return err
+}
+
+const deleteFilesOfEntriesInLibrary = `-- name: DeleteFilesOfEntriesInLibrary :exec
+DELETE FROM files WHERE library_id = $1 AND entry_id = ANY($2::uuid[])
+`
+
+type DeleteFilesOfEntriesInLibraryParams struct {
+	LibraryID uuid.UUID
+	Ids       []uuid.UUID
+}
+
+// DeleteFilesOfEntriesInLibrary forgets the files that entries have in a library of Calibre.
+func (q *Queries) DeleteFilesOfEntriesInLibrary(ctx context.Context, arg DeleteFilesOfEntriesInLibraryParams) error {
+	_, err := q.db.Exec(ctx, deleteFilesOfEntriesInLibrary, arg.LibraryID, arg.Ids)
 	return err
 }
 
@@ -487,7 +527,7 @@ func (q *Queries) ForgetFilingOfLibrary(ctx context.Context, libraryID uuid.UUID
 
 const getEntry = `-- name: GetEntry :one
 SELECT id, owner_id, kind, title, person, description, guessed, own_kind, own_title, own_person, own_description, paper,
-    by_hand, cover_file_id
+    by_hand, calibre_library_id
 FROM entries
 WHERE entries.id = $1 AND (owner_id = $2::uuid OR owner_id IS NULL)
     AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
@@ -499,20 +539,20 @@ type GetEntryParams struct {
 }
 
 type GetEntryRow struct {
-	ID             uuid.UUID
-	OwnerID        *uuid.UUID
-	Kind           string
-	Title          string
-	Person         string
-	Description    string
-	Guessed        bool
-	OwnKind        *string
-	OwnTitle       *string
-	OwnPerson      *string
-	OwnDescription *string
-	Paper          bool
-	ByHand         bool
-	CoverFileID    *uuid.UUID
+	ID               uuid.UUID
+	OwnerID          *uuid.UUID
+	Kind             string
+	Title            string
+	Person           string
+	Description      string
+	Guessed          bool
+	OwnKind          *string
+	OwnTitle         *string
+	OwnPerson        *string
+	OwnDescription   *string
+	Paper            bool
+	ByHand           bool
+	CalibreLibraryID *uuid.UUID
 }
 
 // GetEntry returns an entry of the given user or a shared one; no row for one of another user or that is set aside.
@@ -533,13 +573,13 @@ func (q *Queries) GetEntry(ctx context.Context, arg GetEntryParams) (GetEntryRow
 		&i.OwnDescription,
 		&i.Paper,
 		&i.ByHand,
-		&i.CoverFileID,
+		&i.CalibreLibraryID,
 	)
 	return i, err
 }
 
 const getFile = `-- name: GetFile :one
-SELECT libraries.path AS library_path, files.path
+SELECT libraries.path AS library_path, files.path, files.identity
 FROM files JOIN libraries ON libraries.id = files.library_id
 WHERE files.id = $1 AND (libraries.owner_id = $2::uuid OR libraries.owner_id IS NULL)
 `
@@ -552,6 +592,7 @@ type GetFileParams struct {
 type GetFileRow struct {
 	LibraryPath string
 	Path        string
+	Identity    []byte
 }
 
 // GetFile returns where a file of a library of the given user or of a shared one lies, with an entry or without; no row
@@ -559,7 +600,7 @@ type GetFileRow struct {
 func (q *Queries) GetFile(ctx context.Context, arg GetFileParams) (GetFileRow, error) {
 	row := q.db.QueryRow(ctx, getFile, arg.ID, arg.UserID)
 	var i GetFileRow
-	err := row.Scan(&i.LibraryPath, &i.Path)
+	err := row.Scan(&i.LibraryPath, &i.Path, &i.Identity)
 	return i, err
 }
 
@@ -590,6 +631,18 @@ func (q *Queries) GetLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) (Libra
 	return i, err
 }
 
+const hasCalibreLibraryAt = `-- name: HasCalibreLibraryAt :one
+SELECT EXISTS (SELECT 1 FROM libraries WHERE path = $1 AND kind = 'calibre')
+`
+
+// HasCalibreLibraryAt tells whether the folder at a path is connected as a library of Calibre, for the administration.
+func (q *Queries) HasCalibreLibraryAt(ctx context.Context, path string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasCalibreLibraryAt, path)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasLibraries = `-- name: HasLibraries :one
 SELECT EXISTS (SELECT 1 FROM libraries WHERE owner_id = $1::uuid OR owner_id IS NULL)
 `
@@ -617,8 +670,134 @@ func (q *Queries) LeaveOutFiles(ctx context.Context, arg LeaveOutFilesParams) er
 	return err
 }
 
+const listAutomaticJoins = `-- name: ListAutomaticJoins :many
+SELECT placements.library_id, placements.path, entries.id AS entry_id, entries.calibre_library_id,
+    (num_nonnulls(own_kind, own_title, own_person, own_description) > 0 OR paper)::boolean AS own
+FROM placements JOIN libraries ON libraries.id = placements.library_id
+    JOIN entries ON entries.id = placements.entry_id
+WHERE placements.automatic AND libraries.owner_id IS NOT DISTINCT FROM $1::uuid
+ORDER BY placements.library_id, placements.path
+`
+
+type ListAutomaticJoinsRow struct {
+	LibraryID        uuid.UUID
+	Path             string
+	EntryID          uuid.UUID
+	CalibreLibraryID *uuid.UUID
+	Own              bool
+}
+
+// ListAutomaticJoins returns what readings joined in the libraries of an owner, without one in the shared ones, with the
+// entry that it was joined to. own says that this has corrections or a paper copy.
+func (q *Queries) ListAutomaticJoins(ctx context.Context, ownerID *uuid.UUID) ([]ListAutomaticJoinsRow, error) {
+	rows, err := q.db.Query(ctx, listAutomaticJoins, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAutomaticJoinsRow{}
+	for rows.Next() {
+		var i ListAutomaticJoinsRow
+		if err := rows.Scan(
+			&i.LibraryID,
+			&i.Path,
+			&i.EntryID,
+			&i.CalibreLibraryID,
+			&i.Own,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBooksToCompare = `-- name: ListBooksToCompare :many
+SELECT id, calibre_library_id, coalesce(own_title, title)::text AS title, coalesce(own_person, person)::text AS person,
+    (num_nonnulls(own_kind, own_title, own_person, own_description, calibre_library_id) = 0 AND NOT paper
+        AND NOT EXISTS (SELECT 1 FROM placements WHERE placements.entry_id = entries.id AND NOT automatic)
+    )::boolean AS is_plain
+FROM entries
+WHERE owner_id IS NOT DISTINCT FROM $1::uuid AND coalesce(own_kind, kind) = 'book' AND NOT by_hand
+    AND coalesce(own_title, title) <> '' AND coalesce(own_person, person) <> ''
+    AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
+ORDER BY id
+`
+
+type ListBooksToCompareRow struct {
+	ID               uuid.UUID
+	CalibreLibraryID *uuid.UUID
+	Title            string
+	Person           string
+	IsPlain          bool
+}
+
+// ListBooksToCompare returns the entries of an owner, without one the shared ones, that are shown as a book with a title
+// and an author, by the names that are shown. It leaves out books that were added by hand and entries that are set aside.
+// is_plain says that nobody corrected or decided anything about the entry itself, and that it is not of Calibre. What a
+// reading joined to it does not count.
+func (q *Queries) ListBooksToCompare(ctx context.Context, ownerID *uuid.UUID) ([]ListBooksToCompareRow, error) {
+	rows, err := q.db.Query(ctx, listBooksToCompare, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBooksToCompareRow{}
+	for rows.Next() {
+		var i ListBooksToCompareRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CalibreLibraryID,
+			&i.Title,
+			&i.Person,
+			&i.IsPlain,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCalibreEntriesForReading = `-- name: ListCalibreEntriesForReading :many
+SELECT id, calibre_uuid::text AS calibre_uuid FROM entries WHERE calibre_library_id = $1::uuid ORDER BY id
+`
+
+type ListCalibreEntriesForReadingRow struct {
+	ID          uuid.UUID
+	CalibreUuid string
+}
+
+// ListCalibreEntriesForReading returns the books that are known of a library of Calibre, in the order in which they were
+// found.
+func (q *Queries) ListCalibreEntriesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListCalibreEntriesForReadingRow, error) {
+	rows, err := q.db.Query(ctx, listCalibreEntriesForReading, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCalibreEntriesForReadingRow{}
+	for rows.Next() {
+		var i ListCalibreEntriesForReadingRow
+		if err := rows.Scan(&i.ID, &i.CalibreUuid); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEntriesForReading = `-- name: ListEntriesForReading :many
-SELECT id, kind, title, person,
+SELECT id, kind, place_title, place_person,
     (num_nonnulls(own_kind, own_title, own_person, own_description, calibre_library_id) > 0 OR paper OR by_hand
     )::boolean AS own,
     (by_hand OR calibre_library_id IS NOT NULL)::boolean AS needs_no_file,
@@ -634,8 +813,8 @@ WHERE id IN (
 type ListEntriesForReadingRow struct {
 	ID          uuid.UUID
 	Kind        string
-	Title       string
-	Person      string
+	PlaceTitle  string
+	PlacePerson string
 	Own         bool
 	NeedsNoFile bool
 	Files       int64
@@ -656,8 +835,8 @@ func (q *Queries) ListEntriesForReading(ctx context.Context, libraryID uuid.UUID
 		if err := rows.Scan(
 			&i.ID,
 			&i.Kind,
-			&i.Title,
-			&i.Person,
+			&i.PlaceTitle,
+			&i.PlacePerson,
 			&i.Own,
 			&i.NeedsNoFile,
 			&i.Files,
@@ -727,8 +906,49 @@ func (q *Queries) ListEntriesToExport(ctx context.Context, userID uuid.UUID) ([]
 	return items, nil
 }
 
+const listEntriesToName = `-- name: ListEntriesToName :many
+SELECT id, kind, place_title, place_person, place_library_id FROM entries
+WHERE id = ANY($1::uuid[]) AND NOT by_hand AND calibre_library_id IS NULL
+`
+
+type ListEntriesToNameRow struct {
+	ID             uuid.UUID
+	Kind           string
+	PlaceTitle     string
+	PlacePerson    string
+	PlaceLibraryID *uuid.UUID
+}
+
+// ListEntriesToName returns those of the given entries whose names come from their files and their place. The caller took
+// the IDs from files of a library that it changes.
+func (q *Queries) ListEntriesToName(ctx context.Context, ids []uuid.UUID) ([]ListEntriesToNameRow, error) {
+	rows, err := q.db.Query(ctx, listEntriesToName, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEntriesToNameRow{}
+	for rows.Next() {
+		var i ListEntriesToNameRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.PlaceTitle,
+			&i.PlacePerson,
+			&i.PlaceLibraryID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilesForReading = `-- name: ListFilesForReading :many
-SELECT id, path, size, modified_at, identity, kind, title, person, facts_state, facts_version, missing_since, entry_id,
+SELECT id, path, size, modified_at, identity, kind, facts_state, facts_version, missing_since, entry_id,
     left_out, former_entry_id
 FROM files
 WHERE library_id = $1
@@ -742,8 +962,6 @@ type ListFilesForReadingRow struct {
 	ModifiedAt    time.Time
 	Identity      []byte
 	Kind          string
-	Title         string
-	Person        string
 	FactsState    string
 	FactsVersion  int32
 	MissingSince  *time.Time
@@ -769,8 +987,6 @@ func (q *Queries) ListFilesForReading(ctx context.Context, libraryID uuid.UUID) 
 			&i.ModifiedAt,
 			&i.Identity,
 			&i.Kind,
-			&i.Title,
-			&i.Person,
 			&i.FactsState,
 			&i.FactsVersion,
 			&i.MissingSince,
@@ -789,7 +1005,8 @@ func (q *Queries) ListFilesForReading(ctx context.Context, libraryID uuid.UUID) 
 }
 
 const listFilesOfEntry = `-- name: ListFilesOfEntry :many
-SELECT files.id, files.library_id, libraries.name AS library_name, files.path, files.kind, files.size, files.title,
+SELECT files.id, files.library_id, libraries.name AS library_name, libraries.kind AS library_kind,
+    files.path, files.kind, files.size, files.title,
     files.tuning, files.missing_since
 FROM files
     JOIN entries ON entries.id = files.entry_id
@@ -806,6 +1023,7 @@ type ListFilesOfEntryRow struct {
 	ID           uuid.UUID
 	LibraryID    uuid.UUID
 	LibraryName  string
+	LibraryKind  string
 	Path         string
 	Kind         string
 	Size         int64
@@ -829,6 +1047,7 @@ func (q *Queries) ListFilesOfEntry(ctx context.Context, arg ListFilesOfEntryPara
 			&i.ID,
 			&i.LibraryID,
 			&i.LibraryName,
+			&i.LibraryKind,
 			&i.Path,
 			&i.Kind,
 			&i.Size,
@@ -883,6 +1102,69 @@ func (q *Queries) ListFilesToExport(ctx context.Context, userID uuid.UUID) ([]Li
 			&i.EntryID,
 			&i.FormerEntryID,
 			&i.LeftOut,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFilesToName = `-- name: ListFilesToName :many
+SELECT files.id, entries.id AS entry_id, false AS set_aside,
+    files.library_id, files.path, files.kind, files.title, files.person, files.missing_since, files.facts_state,
+    libraries.kind AS library_kind
+FROM entries JOIN files ON files.entry_id = entries.id JOIN libraries ON libraries.id = files.library_id
+WHERE entries.id = ANY($1::uuid[])
+UNION ALL
+SELECT files.id, entries.id, true, files.library_id, files.path, files.kind, files.title, files.person,
+    files.missing_since, files.facts_state, libraries.kind
+FROM entries JOIN files ON files.former_entry_id = entries.id JOIN libraries ON libraries.id = files.library_id
+WHERE entries.id = ANY($1::uuid[]) AND NOT EXISTS (SELECT 1 FROM files AS own WHERE own.entry_id = entries.id)
+ORDER BY library_id, path
+`
+
+type ListFilesToNameRow struct {
+	ID           uuid.UUID
+	EntryID      uuid.UUID
+	SetAside     bool
+	LibraryID    uuid.UUID
+	Path         string
+	Kind         string
+	Title        string
+	Person       string
+	MissingSince *time.Time
+	FactsState   string
+	LibraryKind  string
+}
+
+// ListFilesToName returns what can name the given entries: their files of all libraries, or for one that is set aside
+// those that can go back to it. They are in the order of library and path. The same files tell which books can be joined
+// and where the cover of a book is.
+func (q *Queries) ListFilesToName(ctx context.Context, ids []uuid.UUID) ([]ListFilesToNameRow, error) {
+	rows, err := q.db.Query(ctx, listFilesToName, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilesToNameRow{}
+	for rows.Next() {
+		var i ListFilesToNameRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EntryID,
+			&i.SetAside,
+			&i.LibraryID,
+			&i.Path,
+			&i.Kind,
+			&i.Title,
+			&i.Person,
+			&i.MissingSince,
+			&i.FactsState,
+			&i.LibraryKind,
 		); err != nil {
 			return nil, err
 		}
@@ -1164,7 +1446,8 @@ func (q *Queries) ListOtherFilesBelow(ctx context.Context, arg ListOtherFilesBel
 
 const listPlacements = `-- name: ListPlacements :many
 SELECT placements.library_id, libraries.name AS library_name, (libraries.owner_id IS NULL)::boolean AS shared,
-    placements.path, placements.choice, placements.entry_id, coalesce(entries.kind, '')::text AS made_kind,
+    placements.path, placements.choice, placements.entry_id, placements.automatic,
+    coalesce(entries.kind, '')::text AS made_kind,
     coalesce(entries.own_kind, entries.kind, '')::text AS kind,
     coalesce(entries.own_title, entries.title, '')::text AS title
 FROM placements JOIN libraries ON libraries.id = placements.library_id
@@ -1184,6 +1467,7 @@ type ListPlacementsRow struct {
 	Path        string
 	Choice      string
 	EntryID     *uuid.UUID
+	Automatic   bool
 	MadeKind    string
 	Kind        string
 	Title       string
@@ -1208,6 +1492,7 @@ func (q *Queries) ListPlacements(ctx context.Context, arg ListPlacementsParams) 
 			&i.Path,
 			&i.Choice,
 			&i.EntryID,
+			&i.Automatic,
 			&i.MadeKind,
 			&i.Kind,
 			&i.Title,
@@ -1223,7 +1508,7 @@ func (q *Queries) ListPlacements(ctx context.Context, arg ListPlacementsParams) 
 }
 
 const listPlacementsAroundEntry = `-- name: ListPlacementsAroundEntry :many
-SELECT library_id, path, choice FROM placements
+SELECT library_id, path, choice, automatic FROM placements
 WHERE library_id IN (
     SELECT files.library_id FROM files JOIN entries ON entries.id = files.entry_id
     WHERE entries.id = $1 AND (entries.owner_id = $2::uuid OR entries.owner_id IS NULL)
@@ -1239,6 +1524,7 @@ type ListPlacementsAroundEntryRow struct {
 	LibraryID uuid.UUID
 	Path      string
 	Choice    string
+	Automatic bool
 }
 
 // ListPlacementsAroundEntry returns what was decided in the libraries that have files of an entry of the given user or of
@@ -1252,7 +1538,12 @@ func (q *Queries) ListPlacementsAroundEntry(ctx context.Context, arg ListPlaceme
 	items := []ListPlacementsAroundEntryRow{}
 	for rows.Next() {
 		var i ListPlacementsAroundEntryRow
-		if err := rows.Scan(&i.LibraryID, &i.Path, &i.Choice); err != nil {
+		if err := rows.Scan(
+			&i.LibraryID,
+			&i.Path,
+			&i.Choice,
+			&i.Automatic,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1264,13 +1555,14 @@ func (q *Queries) ListPlacementsAroundEntry(ctx context.Context, arg ListPlaceme
 }
 
 const listPlacementsForReading = `-- name: ListPlacementsForReading :many
-SELECT path, choice, entry_id FROM placements WHERE library_id = $1 ORDER BY path
+SELECT path, choice, entry_id, automatic FROM placements WHERE library_id = $1 ORDER BY path
 `
 
 type ListPlacementsForReadingRow struct {
-	Path    string
-	Choice  string
-	EntryID *uuid.UUID
+	Path      string
+	Choice    string
+	EntryID   *uuid.UUID
+	Automatic bool
 }
 
 // ListPlacementsForReading returns what was decided about the folders and files of a library, by path.
@@ -1283,7 +1575,12 @@ func (q *Queries) ListPlacementsForReading(ctx context.Context, libraryID uuid.U
 	items := []ListPlacementsForReadingRow{}
 	for rows.Next() {
 		var i ListPlacementsForReadingRow
-		if err := rows.Scan(&i.Path, &i.Choice, &i.EntryID); err != nil {
+		if err := rows.Scan(
+			&i.Path,
+			&i.Choice,
+			&i.EntryID,
+			&i.Automatic,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1319,6 +1616,31 @@ func (q *Queries) ListSearchVocabulary(ctx context.Context, userID uuid.UUID) ([
 			return nil, err
 		}
 		items = append(items, words_lexeme)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSharedEntriesPlacedIn = `-- name: ListSharedEntriesPlacedIn :many
+SELECT id FROM entries WHERE place_library_id = $1::uuid AND owner_id IS NULL
+`
+
+// ListSharedEntriesPlacedIn returns the entries that every user sees and whose place is in a library.
+func (q *Queries) ListSharedEntriesPlacedIn(ctx context.Context, libraryID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listSharedEntriesPlacedIn, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1514,7 +1836,7 @@ func (q *Queries) LockEntries(ctx context.Context, ids []uuid.UUID) error {
 
 const lockEntry = `-- name: LockEntry :one
 SELECT id, owner_id, kind, title, person, description, guessed, own_kind, own_title, own_person, own_description, paper,
-    by_hand, cover_file_id
+    by_hand, calibre_library_id
 FROM entries
 WHERE entries.id = $1 AND (owner_id = $2::uuid OR owner_id IS NULL)
     AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
@@ -1527,23 +1849,24 @@ type LockEntryParams struct {
 }
 
 type LockEntryRow struct {
-	ID             uuid.UUID
-	OwnerID        *uuid.UUID
-	Kind           string
-	Title          string
-	Person         string
-	Description    string
-	Guessed        bool
-	OwnKind        *string
-	OwnTitle       *string
-	OwnPerson      *string
-	OwnDescription *string
-	Paper          bool
-	ByHand         bool
-	CoverFileID    *uuid.UUID
+	ID               uuid.UUID
+	OwnerID          *uuid.UUID
+	Kind             string
+	Title            string
+	Person           string
+	Description      string
+	Guessed          bool
+	OwnKind          *string
+	OwnTitle         *string
+	OwnPerson        *string
+	OwnDescription   *string
+	Paper            bool
+	ByHand           bool
+	CalibreLibraryID *uuid.UUID
 }
 
-// LockEntry is GetEntry for a change: it locks the row until the transaction ends.
+// LockEntry is GetEntry for a change: it locks the row until the transaction ends. After waiting for the lock it does
+// not see that the entry was set aside meanwhile, but a statement after it does.
 func (q *Queries) LockEntry(ctx context.Context, arg LockEntryParams) (LockEntryRow, error) {
 	row := q.db.QueryRow(ctx, lockEntry, arg.ID, arg.UserID)
 	var i LockEntryRow
@@ -1561,7 +1884,7 @@ func (q *Queries) LockEntry(ctx context.Context, arg LockEntryParams) (LockEntry
 		&i.OwnDescription,
 		&i.Paper,
 		&i.ByHand,
-		&i.CoverFileID,
+		&i.CalibreLibraryID,
 	)
 	return i, err
 }
@@ -1614,6 +1937,47 @@ type LockLibrariesOfEntryParams struct {
 // administrator; no row for another one.
 func (q *Queries) LockLibrariesOfEntry(ctx context.Context, arg LockLibrariesOfEntryParams) ([]Library, error) {
 	rows, err := q.db.Query(ctx, lockLibrariesOfEntry, arg.EntryID, arg.UserID, arg.IsAdmin)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Library{}
+	for rows.Next() {
+		var i Library
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.OwnerID,
+			&i.Name,
+			&i.Kind,
+			&i.Path,
+			&i.Tag,
+			&i.State,
+			&i.LastReadAt,
+			&i.Fingerprint,
+			&i.SkippedFiles,
+			&i.SharedBy,
+			&i.SharedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockLibrariesOfOwner = `-- name: LockLibrariesOfOwner :many
+SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at FROM libraries WHERE owner_id IS NOT DISTINCT FROM $1::uuid ORDER BY id FOR NO KEY UPDATE
+`
+
+// LockLibrariesOfOwner returns the libraries of an owner, without one the shared ones, and locks their rows until the
+// transaction ends, always in the same order, for a reading that joins books of several. Others can refer to them
+// meanwhile, as a change of the audience of one does that gives an entry a place in another one.
+func (q *Queries) LockLibrariesOfOwner(ctx context.Context, ownerID *uuid.UUID) ([]Library, error) {
+	rows, err := q.db.Query(ctx, lockLibrariesOfOwner, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -1810,53 +2174,91 @@ func (q *Queries) MovePlacementsForReading(ctx context.Context, arg MovePlacemen
 	return err
 }
 
-const nameEntryOfFileForReading = `-- name: NameEntryOfFileForReading :exec
-UPDATE entries SET title = $1, person = $2, guessed = $3
-FROM files
-WHERE files.id = $4 AND files.library_id = $5 AND entries.id = files.entry_id
-    AND entries.kind IN ('tab', 'track')
-    AND NOT EXISTS (SELECT 1 FROM files AS others WHERE others.entry_id = entries.id AND others.id <> files.id)
+const nameCalibreEntryForReading = `-- name: NameCalibreEntryForReading :exec
+UPDATE entries
+SET calibre_uuid = $1::text, title = $2, person = $3, description = $4
+WHERE id = $5 AND calibre_library_id = $6::uuid
+    AND (calibre_uuid, title, person, description)
+        IS DISTINCT FROM ($1::text, $2::text, $3::text, $4::text)
 `
 
-type NameEntryOfFileForReadingParams struct {
-	Title     string
-	Person    string
-	Guessed   bool
-	FileID    uuid.UUID
-	LibraryID uuid.UUID
+type NameCalibreEntryForReadingParams struct {
+	CalibreUuid string
+	Title       string
+	Person      string
+	Description string
+	ID          uuid.UUID
+	LibraryID   uuid.UUID
 }
 
-// NameEntryOfFileForReading names the tab or track that a file of a library is. An entry that has another file too, even
-// a missing one, or is of another kind keeps its names, and corrections always stay. The caller has locked the row of
-// the library, so that the file is not joined to another entry meanwhile.
-func (q *Queries) NameEntryOfFileForReading(ctx context.Context, arg NameEntryOfFileForReadingParams) error {
-	_, err := q.db.Exec(ctx, nameEntryOfFileForReading,
+// NameCalibreEntryForReading stores what Calibre says about a book of the given library, whose ID can be another one than
+// before. The corrections stay, and an entry that has all of it already is not written.
+func (q *Queries) NameCalibreEntryForReading(ctx context.Context, arg NameCalibreEntryForReadingParams) error {
+	_, err := q.db.Exec(ctx, nameCalibreEntryForReading,
+		arg.CalibreUuid,
 		arg.Title,
 		arg.Person,
-		arg.Guessed,
-		arg.FileID,
+		arg.Description,
+		arg.ID,
 		arg.LibraryID,
 	)
 	return err
 }
 
+const nameEntriesForReading = `-- name: NameEntriesForReading :exec
+UPDATE entries
+SET title = names.title, person = names.person, guessed = names.guessed, description = names.description
+FROM (
+    SELECT said.id, said.title, said.person, said.guessed, coalesce(files.description, '') AS description
+    FROM (
+        SELECT unnest($1::uuid[]) AS id, unnest($2::text[]) AS title, unnest($3::text[]) AS person,
+            unnest($4::boolean[]) AS guessed, unnest($5::uuid[]) AS file_id
+    ) AS said LEFT JOIN files ON files.id = said.file_id
+) AS names
+WHERE entries.id = names.id AND (entries.title, entries.person, entries.guessed, entries.description)
+    IS DISTINCT FROM (names.title, names.person, names.guessed, names.description)
+`
+
+type NameEntriesForReadingParams struct {
+	Ids        []uuid.UUID
+	Titles     []string
+	Persons    []string
+	Guessed    []bool
+	Describing []uuid.UUID
+}
+
+// NameEntriesForReading stores what was read of entries, each with the description of the file at the same place in
+// describing, if there is one with that ID. The corrections stay, and an entry that has all of it already is not written.
+func (q *Queries) NameEntriesForReading(ctx context.Context, arg NameEntriesForReadingParams) error {
+	_, err := q.db.Exec(ctx, nameEntriesForReading,
+		arg.Ids,
+		arg.Titles,
+		arg.Persons,
+		arg.Guessed,
+		arg.Describing,
+	)
+	return err
+}
+
 const putPlacement = `-- name: PutPlacement :execrows
-INSERT INTO placements (library_id, path, choice, entry_id)
-SELECT libraries.id, $1::text, $2::text, $3::uuid
+INSERT INTO placements (library_id, path, choice, entry_id, automatic)
+SELECT libraries.id, $1::text, $2::text, $3::uuid, $4::boolean
 FROM libraries
-WHERE libraries.id = $4
-    AND (libraries.owner_id = $5::uuid OR (libraries.owner_id IS NULL AND $6::boolean))
+WHERE libraries.id = $5
+    AND (libraries.owner_id = $6::uuid OR (libraries.owner_id IS NULL AND $7::boolean))
     AND ($3::uuid IS NULL OR EXISTS (
         SELECT 1 FROM entries
         WHERE entries.id = $3::uuid AND entries.owner_id IS NOT DISTINCT FROM libraries.owner_id
     ))
-ON CONFLICT (library_id, path) DO UPDATE SET choice = EXCLUDED.choice, entry_id = EXCLUDED.entry_id
+ON CONFLICT (library_id, path) DO UPDATE
+SET choice = EXCLUDED.choice, entry_id = EXCLUDED.entry_id, automatic = EXCLUDED.automatic
 `
 
 type PutPlacementParams struct {
 	Path      string
 	Choice    string
 	EntryID   *uuid.UUID
+	Automatic bool
 	LibraryID uuid.UUID
 	UserID    uuid.UUID
 	IsAdmin   bool
@@ -1870,6 +2272,7 @@ func (q *Queries) PutPlacement(ctx context.Context, arg PutPlacementParams) (int
 		arg.Path,
 		arg.Choice,
 		arg.EntryID,
+		arg.Automatic,
 		arg.LibraryID,
 		arg.UserID,
 		arg.IsAdmin,
@@ -1881,30 +2284,31 @@ func (q *Queries) PutPlacement(ctx context.Context, arg PutPlacementParams) (int
 }
 
 const refileSingleEntry = `-- name: RefileSingleEntry :execrows
-UPDATE entries SET kind = $1, title = $2, person = $3, guessed = $4
+UPDATE entries
+SET kind = $1, place_title = $2, place_person = $3, place_library_id = files.library_id
 FROM files
-WHERE files.id = $5 AND files.library_id = $6 AND entries.id = files.entry_id AND NOT entries.by_hand
+WHERE files.id = $4 AND files.library_id = $5 AND entries.id = files.entry_id AND NOT entries.by_hand
+    AND entries.calibre_library_id IS NULL
     AND NOT EXISTS (SELECT 1 FROM files AS others WHERE others.entry_id = entries.id AND others.id <> files.id)
 `
 
 type RefileSingleEntryParams struct {
-	Kind      string
-	Title     string
-	Person    string
-	Guessed   bool
-	FileID    uuid.UUID
-	LibraryID uuid.UUID
+	Kind        string
+	PlaceTitle  string
+	PlacePerson string
+	FileID      uuid.UUID
+	LibraryID   uuid.UUID
 }
 
-// RefileSingleEntry says anew what was read of the entry that a file of a library is, and returns 1; the corrections
-// stay. It returns 0 for an entry that has another file, too, or was made by hand. The caller has locked the row of the
-// library.
+// RefileSingleEntry gives the entry that a file of a library is the kind and the names of its place, and returns 1; the
+// caller names it with NameEntriesForReading. It returns 0 for an entry that has another file, too, was made by hand or is
+// a book of Calibre.
+// The caller has locked the row of the library.
 func (q *Queries) RefileSingleEntry(ctx context.Context, arg RefileSingleEntryParams) (int64, error) {
 	result, err := q.db.Exec(ctx, refileSingleEntry,
 		arg.Kind,
-		arg.Title,
-		arg.Person,
-		arg.Guessed,
+		arg.PlaceTitle,
+		arg.PlacePerson,
 		arg.FileID,
 		arg.LibraryID,
 	)
@@ -1912,6 +2316,23 @@ func (q *Queries) RefileSingleEntry(ctx context.Context, arg RefileSingleEntryPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const releaseCalibreEntries = `-- name: ReleaseCalibreEntries :exec
+UPDATE entries SET calibre_library_id = NULL, calibre_uuid = NULL, description = ''
+WHERE calibre_library_id = $1::uuid AND id = ANY($2::uuid[])
+`
+
+type ReleaseCalibreEntriesParams struct {
+	LibraryID uuid.UUID
+	Ids       []uuid.UUID
+}
+
+// ReleaseCalibreEntries takes entries out of a library of Calibre, with its description of them. The caller deletes those
+// that have no file then, and names the others.
+func (q *Queries) ReleaseCalibreEntries(ctx context.Context, arg ReleaseCalibreEntriesParams) error {
+	_, err := q.db.Exec(ctx, releaseCalibreEntries, arg.LibraryID, arg.Ids)
+	return err
 }
 
 const releasePathsOfFiles = `-- name: ReleasePathsOfFiles :exec
@@ -1963,27 +2384,41 @@ func (q *Queries) RememberEntryOfFiles(ctx context.Context, arg RememberEntryOfF
 }
 
 const renameEntryForReading = `-- name: RenameEntryForReading :exec
-UPDATE entries SET kind = $1, title = $2, person = $3
-WHERE id = $4 AND guessed AND NOT by_hand AND calibre_library_id IS NULL
+UPDATE entries
+SET kind = $1, place_title = $2, place_person = $3, place_library_id = $4::uuid
+WHERE id = $5 AND NOT by_hand AND calibre_library_id IS NULL
 `
 
 type RenameEntryForReadingParams struct {
-	Kind   string
-	Title  string
-	Person string
-	ID     uuid.UUID
+	Kind           string
+	PlaceTitle     string
+	PlacePerson    string
+	PlaceLibraryID uuid.UUID
+	ID             uuid.UUID
 }
 
-// RenameEntryForReading gives a book or course whose folder was renamed the kind and the names that the layout has for
-// the new one; the corrections stay. The caller took the ID from the files of the library that it reads, and judged that
-// the entry has the names of the old folder.
+// RenameEntryForReading gives an entry whose folder was renamed, or whose place others may no longer know, the kind and,
+// as those of its place, the names that the layout has for the new one, which is in the given library. The caller judged
+// that the entry has the new place, and names it with NameEntriesForReading.
 func (q *Queries) RenameEntryForReading(ctx context.Context, arg RenameEntryForReadingParams) error {
 	_, err := q.db.Exec(ctx, renameEntryForReading,
 		arg.Kind,
-		arg.Title,
-		arg.Person,
+		arg.PlaceTitle,
+		arg.PlacePerson,
+		arg.PlaceLibraryID,
 		arg.ID,
 	)
+	return err
+}
+
+const resetLibraryOfAnyOwner = `-- name: ResetLibraryOfAnyOwner :exec
+UPDATE libraries SET state = 'new', last_read_at = NULL, fingerprint = '', skipped_files = 0 WHERE id = $1
+`
+
+// ResetLibraryOfAnyOwner puts a library of Calibre back to before its first reading, for the administration. The caller
+// deletes what is known of its books and files.
+func (q *Queries) ResetLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, resetLibraryOfAnyOwner, id)
 	return err
 }
 
@@ -2212,35 +2647,60 @@ func (q *Queries) SetEntryOfFilesForReading(ctx context.Context, arg SetEntryOfF
 	return err
 }
 
-const setFactsOfFilesForReading = `-- name: SetFactsOfFilesForReading :exec
+const setFactsOfFilesForReading = `-- name: SetFactsOfFilesForReading :many
 UPDATE files
-SET title = $1, person = $2, tuning = $3, facts_state = $4, facts_version = $5
-WHERE library_id = $6 AND id = ANY($7::uuid[])
+SET title = $1, person = $2, tuning = $3, description = $4, facts_state = $5,
+    facts_version = $6
+WHERE library_id = $7 AND id = ANY($8::uuid[])
+RETURNING entry_id, former_entry_id
 `
 
 type SetFactsOfFilesForReadingParams struct {
-	Title      string
-	Person     string
-	Tuning     string
-	FactsState string
-	Version    int32
-	LibraryID  uuid.UUID
-	Ids        []uuid.UUID
+	Title       string
+	Person      string
+	Tuning      string
+	Description string
+	FactsState  string
+	Version     int32
+	LibraryID   uuid.UUID
+	Ids         []uuid.UUID
+}
+
+type SetFactsOfFilesForReadingRow struct {
+	EntryID       *uuid.UUID
+	FormerEntryID *uuid.UUID
 }
 
 // SetFactsOfFilesForReading stores what files of a library say about themselves, which is nothing when they are
-// unreadable or of a kind without a reader, and the version of the reader.
-func (q *Queries) SetFactsOfFilesForReading(ctx context.Context, arg SetFactsOfFilesForReadingParams) error {
-	_, err := q.db.Exec(ctx, setFactsOfFilesForReading,
+// unreadable or of a kind without a reader, and the version of the reader. It returns the entry of each and the one that
+// is kept for it, which can have other names now.
+func (q *Queries) SetFactsOfFilesForReading(ctx context.Context, arg SetFactsOfFilesForReadingParams) ([]SetFactsOfFilesForReadingRow, error) {
+	rows, err := q.db.Query(ctx, setFactsOfFilesForReading,
 		arg.Title,
 		arg.Person,
 		arg.Tuning,
+		arg.Description,
 		arg.FactsState,
 		arg.Version,
 		arg.LibraryID,
 		arg.Ids,
 	)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SetFactsOfFilesForReadingRow{}
+	for rows.Next() {
+		var i SetFactsOfFilesForReadingRow
+		if err := rows.Scan(&i.EntryID, &i.FormerEntryID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setKindOfPlacedEntry = `-- name: SetKindOfPlacedEntry :exec
@@ -2367,7 +2827,8 @@ func (q *Queries) UnfileFiles(ctx context.Context, arg UnfileFilesParams) error 
 
 const updateLibraryOfAnyOwner = `-- name: UpdateLibraryOfAnyOwner :one
 UPDATE libraries
-SET name = $1, tag = $2, fingerprint = CASE WHEN tag = $2 THEN fingerprint ELSE '' END
+SET name = $1, tag = $2, fingerprint = CASE WHEN tag = $2 THEN fingerprint ELSE '' END,
+    state = CASE WHEN tag = $2 THEN state ELSE 'new' END
 WHERE id = $3
 RETURNING id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at
 `
@@ -2379,7 +2840,8 @@ type UpdateLibraryOfAnyOwnerParams struct {
 }
 
 // UpdateLibraryOfAnyOwner changes the name and the tag of a library, for the administration; no row when it is gone.
-// Another tag empties the fingerprint, so that the next reading does not skip the library as unchanged.
+// Another tag empties the fingerprint, so that the next reading does not skip the library as unchanged, and what the
+// last reading said of the state no longer holds: no book had the tag of before, maybe.
 func (q *Queries) UpdateLibraryOfAnyOwner(ctx context.Context, arg UpdateLibraryOfAnyOwnerParams) (Library, error) {
 	row := q.db.QueryRow(ctx, updateLibraryOfAnyOwner, arg.Name, arg.Tag, arg.ID)
 	var i Library

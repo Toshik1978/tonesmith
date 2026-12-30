@@ -1,5 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { crc32 } from 'node:zlib'
 
 import { type Browser, expect, type Locator, test, type Page } from '@playwright/test'
 
@@ -926,7 +928,7 @@ test('says that a folder cannot be reached, of which nothing becomes missing', a
   await expect(note).toHaveCount(0)
 })
 
-// 003/US6 as a whole. It files the library anew, so it comes last.
+// 003/US6 as a whole. It files the library anew, so it comes after all that sort and correct.
 test('everybody finds a shared library, and nobody any more once it is not', async ({
   page,
   browser,
@@ -1030,5 +1032,268 @@ test('everybody finds a shared library, and nobody any more once it is not', asy
       return (await fetch(`/api/v1/admin/users/${id}`, { method: 'DELETE' })).status
     }, 'nora@example.com')
     expect.soft(deleted).toBe(204)
+  }
+})
+
+// The folder that holds a Calibre library, in the one that the service has open. It is there only for this test.
+const calibre = join(root, 'calibre')
+
+// A made-up database of Calibre with the tables that ToneSmith reads. "Warm Hands" has the tag Guitar and a file, "Cold
+// Soups" another tag, and "Quiet Chords" the tag Guitar and no file.
+const database = `
+  CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, sort TEXT, author_sort TEXT, uuid TEXT, timestamp TIMESTAMP,
+    pubdate TIMESTAMP, last_modified TIMESTAMP, series_index REAL DEFAULT 1, path TEXT, has_cover BOOL DEFAULT 0);
+  CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT, sort TEXT);
+  CREATE TABLE books_authors_link (id INTEGER PRIMARY KEY, book INTEGER, author INTEGER);
+  CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT);
+  CREATE TABLE books_tags_link (id INTEGER PRIMARY KEY, book INTEGER, tag INTEGER);
+  CREATE TABLE series (id INTEGER PRIMARY KEY, name TEXT);
+  CREATE TABLE books_series_link (id INTEGER PRIMARY KEY, book INTEGER, series INTEGER);
+  CREATE TABLE publishers (id INTEGER PRIMARY KEY, name TEXT);
+  CREATE TABLE books_publishers_link (id INTEGER PRIMARY KEY, book INTEGER, publisher INTEGER);
+  CREATE TABLE ratings (id INTEGER PRIMARY KEY, rating INTEGER);
+  CREATE TABLE books_ratings_link (id INTEGER PRIMARY KEY, book INTEGER, rating INTEGER);
+  CREATE TABLE languages (id INTEGER PRIMARY KEY, lang_code TEXT);
+  CREATE TABLE books_languages_link (id INTEGER PRIMARY KEY, book INTEGER, lang_code INTEGER, item_order INTEGER);
+  CREATE TABLE comments (id INTEGER PRIMARY KEY, book INTEGER, text TEXT);
+  CREATE TABLE identifiers (id INTEGER PRIMARY KEY, book INTEGER, type TEXT, val TEXT);
+  CREATE TABLE data (id INTEGER PRIMARY KEY, book INTEGER, format TEXT, uncompressed_size INTEGER, name TEXT);
+  CREATE TABLE custom_columns (id INTEGER PRIMARY KEY, label TEXT, name TEXT, datatype TEXT, is_multiple BOOL,
+    normalized BOOL, mark_for_delete BOOL);
+  INSERT INTO books (id, title, uuid, path, last_modified) VALUES
+    (1, 'Warm Hands', 'made-up-1', 'Iris Sample/Warm Hands (1)', ''),
+    (2, 'Cold Soups', 'made-up-2', 'Iris Sample/Cold Soups (2)', ''),
+    (3, 'Quiet Chords', 'made-up-3', 'Iris Sample/Quiet Chords (3)', '');
+  INSERT INTO authors (id, name) VALUES (1, 'Iris Sample');
+  INSERT INTO books_authors_link (book, author) VALUES (1, 1), (2, 1), (3, 1);
+  INSERT INTO tags (id, name) VALUES (1, 'Guitar'), (2, 'Kitchen');
+  INSERT INTO books_tags_link (book, tag) VALUES (1, 1), (2, 2), (3, 1);
+  INSERT INTO comments (book, text) VALUES (1, '<p>Warm-ups for <b>cold mornings</b></p>');
+  INSERT INTO data (book, format, uncompressed_size, name) VALUES (1, 'PDF', 1, 'Warm Hands');
+`
+
+test('connects a Calibre library by a tag, changes it and disconnects', async ({ page }) => {
+  mkdirSync(join(calibre, 'Iris Sample/Warm Hands (1)'), { recursive: true })
+  writeFileSync(join(calibre, 'Iris Sample/Warm Hands (1)/Warm Hands.pdf'), '%PDF-1.4\n%%EOF\n')
+  const db = new DatabaseSync(join(calibre, 'metadata.db'))
+  db.exec(database)
+  db.close()
+
+  const card = page.getByRole('listitem').filter({ hasText: calibre })
+  // finds waits until the search for Iris has these books and no others.
+  const finds = async (...titles: string[]) => {
+    await expect(async () => {
+      await page.goto('/library?q=iris')
+      await expect(status(page)).not.toBeEmpty()
+      await expect(results(page)).toHaveCount(titles.length, { timeout: 1000 })
+      for (const title of titles) {
+        await expect(results(page).filter({ hasText: title })).toHaveCount(1, { timeout: 1000 })
+      }
+    }).toPass()
+  }
+  try {
+    await page.goto('/settings/admin/libraries')
+    await page.getByRole('button', { name: 'Connect a folder' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Connect a folder' })
+    await dialog.getByRole('button', { name: 'Open' }).click()
+    const row = dialog.getByRole('listitem').filter({ hasText: 'Calibre library' })
+    await expect(row).toHaveCount(1)
+    await row.getByRole('button', { name: 'Choose' }).click()
+    const tag = dialog.getByRole('combobox', { name: 'Tag of the books' })
+    await dialog.getByRole('button', { name: 'Connect folder' }).click()
+    await expect(tag).toBeFocused()
+    await tag.selectOption('Guitar (2 books)')
+    await dialog.getByRole('button', { name: 'Connect folder' }).click()
+    await expect(dialog).toBeHidden()
+
+    await finds('Quiet Chords', 'Warm Hands')
+    await openBook(page, 'Warm Hands')
+    await expect(page.locator('[data-description]')).toHaveText('Warm-ups for cold mornings')
+    await expect(page.getByRole('link', { name: 'Open Warm Hands.pdf' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Where it comes from' })).toHaveCount(0)
+    await openBook(page, 'Quiet Chords')
+    await expect(page.getByText('On paper')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0)
+
+    await page.goto('/settings/admin/libraries')
+    await card.getByRole('button', { name: 'Change tag' }).click()
+    const question = page.getByRole('alertdialog', { name: /^Change the tag/ })
+    await question.getByRole('combobox').selectOption('Kitchen (1 book)')
+    await question.getByRole('button', { name: 'Change tag' }).click()
+    await expect(card.getByText('Kitchen')).toBeVisible()
+    await finds('Cold Soups')
+  } finally {
+    await page.goto('/settings/admin/libraries')
+    await expect(page.getByRole('button', { name: 'Connect a folder' })).toBeVisible()
+    if ((await card.count()) > 0) {
+      await card.getByRole('button', { name: 'Disconnect' }).click()
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
+      await expect(card).toHaveCount(0)
+    }
+    rmSync(calibre, { recursive: true, force: true })
+  }
+  await finds()
+})
+
+// archive makes a ZIP archive of files, which are not compressed.
+function archive(files: Record<string, string | Buffer>) {
+  const parts: Buffer[] = []
+  const directory: Buffer[] = []
+  let at = 0
+  for (const [name, content] of Object.entries(files)) {
+    const data = Buffer.from(content)
+    const common = Buffer.alloc(26)
+    common.writeUInt16LE(20, 0)
+    common.writeUInt32LE(crc32(data), 10)
+    common.writeUInt32LE(data.length, 14)
+    common.writeUInt32LE(data.length, 18)
+    common.writeUInt16LE(name.length, 22)
+    const place = Buffer.alloc(14)
+    place.writeUInt32LE(at, 10)
+    const part = [Buffer.from('PK\x03\x04'), common, Buffer.from(name), data]
+    directory.push(Buffer.from('PK\x01\x02\x14\x00'), common, place, Buffer.from(name))
+    parts.push(...part)
+    at += Buffer.concat(part).length
+  }
+  const listed = Buffer.concat(directory)
+  const end = Buffer.alloc(18)
+  end.writeUInt16LE(Object.keys(files).length, 4)
+  end.writeUInt16LE(Object.keys(files).length, 6)
+  end.writeUInt32LE(listed.length, 8)
+  end.writeUInt32LE(at, 12)
+
+  return Buffer.concat([...parts, listed, Buffer.from('PK\x05\x06'), end])
+}
+
+// epub makes an e-book with that cover.
+const epub = (title: string, author: string, cover: Buffer) =>
+  archive({
+    mimetype: 'application/epub+zip',
+    'META-INF/container.xml':
+      '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles>' +
+      '<rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    'book.opf':
+      '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">' +
+      '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">' +
+      `<dc:title>${title}</dc:title><dc:creator>${author}</dc:creator></metadata><manifest>` +
+      '<item id="cover" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/>' +
+      '</manifest></package>',
+    'cover.jpg': cover,
+  })
+
+// drawnCover has the browser draw the cover of a book.
+async function drawnCover(page: Page) {
+  const image = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 400, height: 600 })
+    const context = canvas.getContext('2d')!
+    context.fillStyle = 'teal'
+    context.fillRect(0, 0, 400, 600)
+    context.fillStyle = 'white'
+    for (let string = 0; string < 6; string++) {
+      context.fillRect(90 + 44 * string, 120, 2 + string, 360)
+    }
+
+    return canvas.toDataURL('image/jpeg').split(',')[1]!
+  })
+
+  return Buffer.from(image, 'base64')
+}
+
+// connectFolder connects the folder of that name in the one that the service has open.
+async function connectFolder(page: Page, name: string) {
+  await page.goto('/settings/admin/libraries')
+  await page.getByRole('button', { name: 'Connect a folder' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Connect a folder' })
+  await dialog.getByRole('button', { name: 'Open' }).click()
+  const row = dialog.getByRole('listitem').filter({ hasText: name })
+  await row.getByRole('button', { name: 'Choose' }).click()
+  await dialog.getByRole('button', { name: 'Connect folder' }).click()
+  await expect(dialog).toBeHidden()
+}
+
+// 003/US2, scenario 2.
+test('an e-book and its discs in another library are one book, until they are separated', async ({
+  page,
+}) => {
+  const discs = join(root, 'discs')
+  const ebooks = join(root, 'ebooks')
+  mkdirSync(join(discs, 'Books/Olga Example - Slow Mornings/CD'), { recursive: true })
+  writeFileSync(join(discs, 'Books/Olga Example - Slow Mornings/CD/01 Dew.mp3'), 'made up')
+  mkdirSync(join(ebooks, 'Books'), { recursive: true })
+
+  const heading = page.getByRole('heading', { name: 'Slow mornings', exact: true })
+  const cover = page.locator('[data-cover] img')
+  const isShown = () =>
+    cover.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)
+  // finds waits until so many entries have this title, in any case.
+  const finds = async (count: number) => {
+    await expect(async () => {
+      await page.goto('/library?q=slow+mornings')
+      await expect(status(page)).not.toBeEmpty()
+      await expect(results(page)).toHaveCount(count, { timeout: 1000 })
+    }).toPass()
+  }
+  try {
+    await page.goto('/library')
+    writeFileSync(
+      join(ebooks, 'Books/mornings.epub'),
+      epub('Slow mornings', 'Olga Example', await drawnCover(page)),
+    )
+    await connectFolder(page, 'discs')
+    await finds(1)
+    await connectFolder(page, 'ebooks')
+
+    // Two entries meanwhile, and then one with both, by the names in the e-book.
+    await expect(async () => {
+      await finds(1)
+      await openBook(page, 'Slow mornings')
+      await expect(page.getByText('01 Dew.mp3')).toBeAttached({ timeout: 1000 })
+    }).toPass()
+    await expect(page.getByRole('link', { name: 'Download mornings.epub' })).toBeVisible()
+    await expect(page.getByText('Joined by itself, as title and author are equal')).toBeVisible()
+
+    // Nothing moves when the cover comes.
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/cover', async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.reload()
+    await expect(heading).toBeVisible()
+    await expect(cover).toBeHidden()
+    const places = () =>
+      controls(page)
+        .or(page.getByRole('heading'))
+        .evaluateAll((all) => all.map((one) => JSON.stringify(one.getBoundingClientRect())))
+    const before = await places()
+    release()
+    await expect(cover).toBeVisible()
+    expect(await isShown()).toBe(true)
+    expect(await places()).toEqual(before)
+    await page.unroute('**/cover')
+
+    for (const width of [360, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expectToFit(page, width, seen(page))
+      await expectNoViolations(page)
+    }
+
+    await page.getByRole('button', { name: 'Separate' }).first().press('Enter')
+    await expect(page.getByRole('button', { name: 'Separate' })).toHaveCount(0)
+    await expect(page.getByText('01 Dew.mp3')).toHaveCount(0)
+    await finds(2)
+  } finally {
+    for (const path of [discs, ebooks]) {
+      await page.goto('/settings/admin/libraries')
+      await expect(page.getByRole('button', { name: 'Connect a folder' })).toBeVisible()
+      const card = page.getByRole('listitem').filter({ hasText: path })
+      if ((await card.count()) > 0) {
+        await card.getByRole('button', { name: 'Disconnect' }).click()
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
+        await expect(card).toHaveCount(0)
+      }
+      rmSync(path, { recursive: true, force: true })
+    }
   }
 })

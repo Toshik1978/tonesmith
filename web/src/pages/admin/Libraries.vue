@@ -5,6 +5,7 @@ import { useApi } from '../../api/client'
 import type { components } from '../../api/schema'
 import LibraryDialog from '../../components/admin/LibraryDialog.vue'
 import ShareDialog from '../../components/admin/ShareDialog.vue'
+import TagSelect from '../../components/admin/TagSelect.vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import LoadFailure from '../../components/LoadFailure.vue'
@@ -48,10 +49,11 @@ const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeS
 const count = new Intl.NumberFormat()
 
 const states: Record<Library['state'], string> = {
-  new: 'Waiting for its first reading',
+  new: 'Waiting to be read',
   reading: 'Being read',
   ready: 'Ready',
   unreachable: 'Not reachable',
+  no_tagged_books: 'No book has the tag',
   failed: 'The last reading failed',
 }
 
@@ -124,13 +126,15 @@ const busy = ref(false)
 // What the server refused to do with a library, said at that library.
 const failure = ref<{ id: string; reason: string } | null>(null)
 
-// The question before a library is disconnected, shared or no longer shared, and the button that put it.
-const question = ref<'disconnect' | 'share' | 'unshare' | null>(null)
+// The question before a library is disconnected, shared or no longer shared, or before the tag of its books changes, and
+// the button that put it.
+type Question = 'disconnect' | 'share' | 'unshare' | 'retag'
+const question = ref<Question | null>(null)
 const asked = ref<Library | null>(null)
 let trigger: HTMLElement | null = null
 
 // isAsking is whether that question is open, for its dialog.
-const isAsking = (which: 'disconnect' | 'share' | 'unshare') =>
+const isAsking = (which: Question) =>
   computed({
     get: () => question.value === which,
     set: (isOpen) => {
@@ -140,8 +144,9 @@ const isAsking = (which: 'disconnect' | 'share' | 'unshare') =>
 const disconnecting = isAsking('disconnect')
 const sharing = isAsking('share')
 const unsharing = isAsking('unshare')
+const retagging = isAsking('retag')
 
-function put(which: 'disconnect' | 'share' | 'unshare', library: Library, event: Event) {
+function put(which: Question, library: Library, event: Event) {
   trigger = buttonOf(event)
   asked.value = library
   question.value = which
@@ -153,6 +158,14 @@ const heir = ref('')
 function askWhoSeesIt(library: Library, event: Event) {
   heir.value = session.user.value?.id ?? ''
   put(library.owner_id ? 'share' : 'unshare', library, event)
+}
+
+// The tag that the books of a Calibre library are to have.
+const newTag = ref('')
+
+function askForTheTag(library: Library, event: Event) {
+  newTag.value = library.tag ?? ''
+  put('retag', library, event)
 }
 
 // perform sends one change of a library and says how it went. The focus goes back to button, or to the heading when
@@ -229,6 +242,17 @@ function unshare(library: Library) {
     library,
     () => api.PATCH('/api/v1/admin/libraries/{id}', { ...path(library), body }),
     `${library.name} is no longer shared.`,
+    trigger,
+  )
+}
+
+function retag(library: Library) {
+  const body = { tag: newTag.value }
+
+  return perform(
+    library,
+    () => api.PATCH('/api/v1/admin/libraries/{id}', { ...path(library), body }),
+    `The tag of ${library.name} is changed. A reading starts in a moment; refresh the list to see how it goes.`,
     trigger,
   )
 }
@@ -314,6 +338,10 @@ function disconnect(library: Library) {
             </template>
             <dt class="font-semibold">Folder</dt>
             <dd class="break-all">{{ library.path }}</dd>
+            <template v-if="library.tag !== null">
+              <dt class="font-semibold">Tag</dt>
+              <dd class="wrap-anywhere">{{ library.tag }}</dd>
+            </template>
             <dt class="font-semibold">State</dt>
             <dd>{{ states[library.state] }}</dd>
             <dt class="font-semibold">Last good reading</dt>
@@ -329,11 +357,33 @@ function disconnect(library: Library) {
             <dd>{{ count.format(library.unreadable_files) }}</dd>
           </dl>
           <p v-if="library.unreadable_files > 0">
-            Some files or folders could not be read. ToneSmith may have no right to read them.
+            Some files or folders could not be read. ToneSmith may have no right to read them, or
+            they are damaged or locked.
           </p>
           <p v-if="library.state === 'unreachable'" :class="alertVariants({ variant: 'warning' })">
-            The folder cannot be reached, for example because its disk is not mounted. What was
-            found in it is kept.
+            <template v-if="library.tag !== null">
+              The Calibre library cannot be reached: its disk is not mounted, for example, or
+              Calibre is writing to it.
+            </template>
+            <template v-else>
+              The folder cannot be reached, for example because its disk is not mounted.
+            </template>
+            What was found in it is kept.
+          </p>
+          <p
+            v-if="library.state === 'failed' && library.tag !== null"
+            :class="alertVariants({ variant: 'warning' })"
+          >
+            The database of Calibre could not be read. What was found is kept. If it does not work
+            at the next reading either, open the library once in Calibre and close it.
+          </p>
+          <p
+            v-if="library.state === 'no_tagged_books'"
+            :class="alertVariants({ variant: 'warning' })"
+          >
+            No book in Calibre has the tag “{{ library.tag }}” any more. Everything that was found
+            is kept, with its corrections. If the tag was renamed in Calibre, choose the new name
+            with “Change tag”.
           </p>
           <p v-if="isOfAnother(library)" class="text-sm text-muted-foreground">
             It belongs to another user, so you cannot change who sees it. You can disconnect it.
@@ -355,6 +405,16 @@ function disconnect(library: Library) {
               @click="edit(library)"
             >
               Rename
+            </button>
+            <button
+              v-if="library.tag !== null"
+              v-unavailable="busy"
+              type="button"
+              :class="buttonVariants({ variant: 'outline' })"
+              :aria-describedby="titleId(library)"
+              @click="askForTheTag(library, $event)"
+            >
+              Change tag
             </button>
             <button
               v-if="!isOfAnother(library)"
@@ -417,6 +477,21 @@ function disconnect(library: Library) {
             </option>
           </select>
         </div>
+      </div>
+    </ConfirmDialog>
+    <ConfirmDialog
+      v-model:open="retagging"
+      :title="`Change the tag of ${asked?.name ?? ''}?`"
+      confirm="Change tag"
+      :ready="newTag !== '' && newTag !== asked?.tag"
+      @confirm="asked && retag(asked)"
+    >
+      <div class="flex flex-col gap-4">
+        <p>
+          The library is read anew. Books without the new tag are removed, with every correction
+          made to them. This cannot be undone. Nothing changes in Calibre.
+        </p>
+        <TagSelect v-if="asked" v-model="newTag" :path="asked.path" />
       </div>
     </ConfirmDialog>
     <LibraryDialog

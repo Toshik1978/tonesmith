@@ -12,6 +12,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/jobs"
 	"github.com/Toshik1978/tonesmith/internal/library"
+	"github.com/Toshik1978/tonesmith/internal/library/facts"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
@@ -39,7 +40,8 @@ func newLibrariesFixture(t *testing.T) *librariesFixture {
 	db, registry, roots := store.NewDB(pool), jobs.NewRegistry(), []string{root}
 
 	err = jobs.RegisterLibraries(registry, db, library.NewReadings(library.ReadingsConfig{
-		DB: db, Roots: roots, Clock: clock.RealClock{}, Logger: capture.Logger(),
+		DB: db, Roots: roots, Clock: clock.RealClock{}, Facts: facts.NewReaders(),
+		Logger: capture.Logger(),
 	}))
 	if err != nil {
 		t.Fatalf("RegisterLibraries: %v", err)
@@ -82,7 +84,7 @@ func (f *librariesFixture) connect(t *testing.T, name string) uuid.UUID {
 	}
 
 	connected, err := f.libraries.Connect(t.Context(), f.owner, library.ConnectInput{
-		OwnerID: f.owner, Name: name, Kind: library.KindFolder, Path: folder,
+		OwnerID: f.owner, Name: name, Path: folder,
 	}, auth.ClientInfo{})
 	if err != nil {
 		t.Fatalf("Connect: %v", err)

@@ -108,7 +108,7 @@ func (e *Entries) Entry(ctx context.Context, user, id uuid.UUID) (Entry, error) 
 		return Entry{}, err
 	}
 
-	choices, err := e.choicesAround(ctx, user, id)
+	choices, automatic, err := e.choicesAround(ctx, user, id)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -132,6 +132,7 @@ func (e *Entries) Entry(ctx context.Context, user, id uuid.UUID) (Entry, error) 
 
 	isBook := entry.Kind == string(layout.Book)
 	entry.Folders = foldersOf(files, choices, isBook, isAlone)
+	markAutomatic(entry.Folders, automatic)
 
 	readable := slices.ContainsFunc(entry.Folders, func(folder EntryFolder) bool {
 		return slices.ContainsFunc(folder.Files, func(file EntryFile) bool { return file.ReadsBook })
@@ -166,28 +167,30 @@ func (e *Entries) filesOf(
 	return files, unreachable, nil
 }
 
-// choicesAround returns, by library, what was chosen for folders and files in the libraries of the entry id.
+// choicesAround returns, by library, what was chosen for folders and files in the libraries of the entry id, and which
+// of that no user chose.
 func (e *Entries) choicesAround(
 	ctx context.Context, user, id uuid.UUID,
-) (map[uuid.UUID]map[string]layout.Choice, error) {
+) (map[uuid.UUID]map[string]layout.Choice, map[libraryPlace]bool, error) {
 	rows, err := e.queries.ListPlacementsAroundEntry(
 		ctx,
 		dbq.ListPlacementsAroundEntryParams{EntryID: id, UserID: user},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("listing the decisions around the entry: %w", err)
+		return nil, nil, fmt.Errorf("listing the decisions around the entry: %w", err)
 	}
 
-	choices := make(map[uuid.UUID]map[string]layout.Choice)
+	choices, automatic := make(map[uuid.UUID]map[string]layout.Choice), make(map[libraryPlace]bool)
 	for _, row := range rows {
 		if choices[row.LibraryID] == nil {
 			choices[row.LibraryID] = make(map[string]layout.Choice)
 		}
 
 		choices[row.LibraryID][row.Path] = layout.Choice(row.Choice)
+		automatic[libraryPlace{row.LibraryID, row.Path}] = row.Automatic
 	}
 
-	return choices, nil
+	return choices, automatic, nil
 }
 
 // lookUp returns the row of the entry id, or [ErrEntryNotFound] for one that is neither the user's nor shared.
@@ -241,7 +244,10 @@ func foldersOf(
 			ReadsBook: isBook && readsBook(file, choices[file.LibraryID], tops[file.LibraryID]),
 		})
 
-		addPlaces(folders, file, choices[file.LibraryID], direct, isAlone)
+		// Nothing is decided about a library of Calibre.
+		if file.LibraryKind != KindCalibre {
+			addPlaces(folders, file, choices[file.LibraryID], direct, isAlone)
+		}
 	}
 
 	return folders
@@ -249,14 +255,21 @@ func foldersOf(
 
 // readsBook reports whether a book can be read with one of its files: an e-book, or a PDF directly in the folder of the
 // book. That is the one that the layout or a decision made the book, or else top. A PDF that was joined to the book
-// came with it.
+// came with it. A book of Calibre is read with every e-book and PDF that it has there, as they are its formats.
 func readsBook(file *dbq.ListFilesOfEntryRow, choices map[string]layout.Choice, top string) bool {
 	if file.Kind == string(layout.Ebook) {
 		return true
 	}
 
-	if !strings.EqualFold(path.Ext(file.Path), ".pdf") ||
-		choices[layout.DecidedBy(file.Path, choices)] == layout.Joined {
+	if !strings.EqualFold(path.Ext(file.Path), ".pdf") {
+		return false
+	}
+
+	if file.LibraryKind == KindCalibre {
+		return true
+	}
+
+	if choices[layout.DecidedBy(file.Path, choices)] == layout.Joined {
 		return false
 	}
 

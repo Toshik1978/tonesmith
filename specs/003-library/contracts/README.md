@@ -12,13 +12,14 @@ cursor, but for those of administrators, which are short and come whole.
 | `GET /api/v1/library/entries/{id}` | User | the entry as it is shown, corrections in place of what was read, with its [files by folder](#entry) |
 | `PATCH /api/v1/library/entries/{id}` | User | corrects `kind`, `title`, `person` and `description`, and `null` takes a correction back; for a book added by hand it changes the texts in place, and `kind` and `null` are refused. Sets `own_paper` of a book. What is left out stays; answers the entry |
 | `DELETE /api/v1/library/entries/{id}` | User | removes a book added by hand, or an entry whose files are all missing, with its missing files |
-| `GET /api/v1/library/entries/{id}/cover` | User | the cover; JPEG, PNG, GIF or WebP only |
+| `GET /api/v1/library/entries/{id}/cover` | User | the [cover](#covers) of a book |
 | `GET /api/v1/library/files/{id}/content` | User | the [file](#files), also one without an entry, with ranges; `download=true` always as an attachment |
 | `GET /api/v1/library/unsorted` | User | what [waits in To sort](#sorting), with the total; pages by `cursor` and `limit` |
-| `GET /api/v1/library/placements` | User | the decisions, each with library, whether that is shared, path, choice and entry, to take them back; pages alike |
+| `GET /api/v1/library/placements` | User | the decisions, each with library, whether that is shared, path, choice, entry and whether it is `automatic`, to take them back; pages alike |
 | `PUT /api/v1/library/placements` | User | [decides](#sorting) about a folder or file by `library_id`, `path` and `choice`: `book`, `course`, `entry` with `entry_id`, `single` or `left_out`; answers the decision |
 | `DELETE /api/v1/library/placements` | User | takes the decision about `library_id` and `path`, both in the query, back |
 | `GET /api/v1/admin/library-folders` | Administrator | the folders that can be connected, one level at a time |
+| `GET /api/v1/admin/library-tags` | Administrator | the tags of the Calibre library in a folder (`path`), each with the number of its books |
 | `GET`, `POST /api/v1/admin/libraries` | Administrator | lists libraries with state and counts; connects one |
 | `PATCH`, `DELETE /api/v1/admin/libraries/{id}` | Administrator | changes name, tag or audience; disconnects |
 | `POST /api/v1/admin/libraries/{id}/read` | Administrator | starts a reading |
@@ -36,7 +37,14 @@ cursor, but for those of administrators, which are short and come whole.
 - An administrator changes the audience of their own libraries and of shared ones. That of another user's library is `403`
   `library_of_other_user`, whoever would get it. The audience that a library has already changes nothing and needs no
   confirmation. A change forgets the files that are missing; what else it does is in the [data model](../data-model.md#libraries).
-- `GET /admin/library-folders` returns names of folders, never of files, and none below a connected folder.
+- `GET /admin/library-folders` returns names of folders, never of files, and none below a connected folder. `calibre` tells
+  which of them hold a Calibre library: a file `metadata.db` that is no link.
+- `GET /admin/library-tags` is for a folder that can be connected or for the folder of a connected Calibre library,
+  whoever it belongs to; any other is `404`. A tag is compared exactly. Such a folder is connected as a Calibre library
+  and only with a tag that one of its books has, and any other folder only without one; else it is `422`
+  `invalid_library` at `tag`. So is `tag` in `PATCH`. The `state` of a library whose tag no book has any more is
+  `no_tagged_books`; everything in it is kept, and `PATCH` with another tag takes it on. A database that is in use,
+  damaged or not there is `422` `calibre_unreadable`. `tag` of a library is `null` for a plain folder.
 
 ## Search
 
@@ -70,6 +78,11 @@ cursor, but for those of administrators, which are short and come whole.
   `DELETE`, it is done. An entry without corrections is deleted unasked, as it can be made again.
 - A decision goes along when its folder or file is renamed on the disk, and is listed with the new path after the next
   reading ([data model](../data-model.md#renamed-and-moved-files)).
+- Taking back a join that a reading made leaves the decision `new` in its place, so that the next reading does not make it
+  again; the answer is the same. Taking that one back leaves none.
+- Nothing is decided about a Calibre library: `409` `calibre_library`, after the refusals for who may not decide about it.
+  Nothing of it waits, and the `places` of its folders are empty. Folders and files of other libraries can be joined to its
+  books.
 - The path is compared with the known files and never opened. What a decision does is in the
   [data model](../data-model.md#placements).
 
@@ -84,7 +97,8 @@ cursor, but for those of administrators, which are short and come whole.
   [folder of the entry](../data-model.md#entries), which itself has an empty path. A book whose files all lie in `CD`
   shows the folder `CD`. The path on the server is not told.
 - `places` of a folder has what a decision can be about without touching another entry: the folder itself, or each file
-  when the folder holds files of others, too, such as one that was moved there on the disk. `decision` is the one that put it there, `null` when the layout did. The
+  when the folder holds files of others, too, such as one that was moved there on the disk. `decision` is the one that put it there, `null` when the layout did; it is `automatic` when a
+  [reading joined](../data-model.md#equal-books) it. The
   folder of a book or course, or one that was joined, is there also when all its files lie in subfolders, unless files of
   others lie below it: it comes before them, with the first of them.
 - Folders are ordered by library, then by path, and files by name: without regard to case, numbers as numbers. Missing
@@ -115,6 +129,16 @@ cursor, but for those of administrators, which are short and come whole.
   `file_missing`. One that the last reading missed but that is there again is delivered.
 - `HEAD` is refused with `405`, as for every operation.
 
+## Covers
+
+- The [source](../data-model.md#covers) is chosen from the files of the entry before anything is read. If that has no
+  cover, no other file is asked.
+- The type goes by the first bytes: JPEG, PNG, GIF or WebP, of at most 10 MiB. Anything else is `404` `not_found`, and so
+  are a book without a cover, an entry that is no book or that the user may not reach, and a file that is damaged or cannot
+  be opened.
+- `ETag` stands for the state of the file, and `Cache-Control` is `private, no-cache`. `If-None-Match` with it is answered
+  with `304` before a file is read. The policy is that of a [file](#files).
+
 ## Configuration
 
 `TONESMITH_LIBRARY_ROOTS`: absolute paths, separated by commas; empty by default, and then no folder can be connected. The
@@ -133,9 +157,13 @@ Exercises/...                        tabs, sheets and tracks, each an entry
 _<anything>, .<anything>             ignored
 ```
 
+A Calibre library has no such layout: its books are those of Calibre with the tag
+([data model](../data-model.md#a-calibre-library)).
+
 The names of the top folders are matched without regard to case. Anything else at the top waits in To sort: a folder as one
 item, a file as itself.
 
+- These names count where the files do not say theirs ([data model](../data-model.md#names)).
 - The name of a book or course is split into person and title at its first " - ". Without one, all of it is the title. Any
   other entry has the name of its file as its title.
 - Files at any depth below `Songs/<artist>/<title>/` have that title and artist. A file directly in `Songs` is an entry
@@ -158,7 +186,8 @@ item, a file as itself.
 ## Jobs
 
 `read_libraries` (at start and hourly) enqueues one `read_library` for each library; at most one per library waits or runs.
-Connecting a library enqueues its first reading in the same transaction. A `read_library` may take 30 minutes.
+Connecting a library enqueues its first reading in the same transaction, and so does another tag or audience of a Calibre
+library. A `read_library` may take 30 minutes.
 
 ## Security events
 

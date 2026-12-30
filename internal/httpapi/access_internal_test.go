@@ -246,6 +246,7 @@ func getVersionWith(t *testing.T, logger *slog.Logger) *httptest.ResponseRecorde
 		Entries:         &library.Entries{},
 		Placements:      &library.Placements{},
 		Files:           &library.Files{},
+		Covers:          &library.Covers{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

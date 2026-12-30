@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -97,6 +98,21 @@ func (f *Folder) Walk(ctx context.Context) (Listing, error) {
 	return listing, nil
 }
 
+// Stat returns the file at path as a walk would list it. When no regular file is there, such as when it is a link, the
+// error is [fs.ErrNotExist].
+func (f *Folder) Stat(path string) (File, error) {
+	info, err := f.root.Lstat(path)
+
+	switch {
+	case errors.Is(err, syscall.ENOTDIR), err == nil && !info.Mode().IsRegular():
+		return File{}, fs.ErrNotExist
+	case err != nil:
+		return File{}, fmt.Errorf("stat file: %w", err)
+	}
+
+	return File{Path: path, Size: info.Size(), ModTime: info.ModTime().Truncate(time.Microsecond)}, nil
+}
+
 // OpenFile opens the file at path for reading and returns it with what is known about it. The caller closes it.
 // Like a walk, it takes only a regular file, no link to one.
 func (f *Folder) OpenFile(path string) (*os.File, fs.FileInfo, error) {
@@ -163,13 +179,11 @@ func (f *Folder) visit(listing *Listing, path string, entry fs.DirEntry) error {
 		listing.Skipped++
 	case entry.Type().IsRegular():
 		// Through the root, not by entry.Info, which would look the file up by the whole path of the folder.
-		info, err := f.root.Lstat(path)
+		file, err := f.Stat(path)
 		if err != nil {
 			listing.unread(path)
 		} else {
-			listing.Files = append(listing.Files, File{
-				Path: path, Size: info.Size(), ModTime: info.ModTime().Truncate(time.Microsecond),
-			})
+			listing.Files = append(listing.Files, file)
 		}
 
 		return nil

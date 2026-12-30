@@ -52,7 +52,7 @@ export async function focusAfterAction(
 // one form is used while an answer is awaited, so the focus stays where the user has moved it meanwhile.
 export async function focusRefused(
   form: () => HTMLElement | null,
-  field: () => HTMLElement | null,
+  field: () => { focus: () => void } | null,
 ): Promise<void> {
   await nextTick()
   const active = document.activeElement

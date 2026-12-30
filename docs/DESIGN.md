@@ -271,6 +271,7 @@ rather than writing the markup again.
 | `DetailDialog` | The large dialog for one thing and what can be done to it. | `title`; `v-model:open`; default slot: the content. |
 | `library/ResultRow` | One [result](#a-search-and-its-results) of the Library, an `<li>`. | `result`. |
 | `library/KindLabel` | The name of a kind in its colour, of a result or an [entry](#the-page-of-an-entry). Both are in `library/kinds.ts`. | `kind`. |
+| `library/BookCover` | The cover of a book on the page of its [entry](#the-page-of-an-entry), in room that it has from the start. | `id`. |
 | `library/SharedBadge` | "Shared", in a neutral badge: every user sees this result, entry, folder or decision. | None. |
 | `library/EntryFiles` | The files of an [entry](#the-page-of-an-entry) by folder, one folder open at a time. | `folders`, `libraries` (whether to name them), `labelledby`. |
 | `library/FileRow` | One file of an entry, an `<li>`: its name as its control, its title where the name does not have it, its tuning and its size, whether it is in the player, and of a missing one since when and its last place. | `file`, `folder` (in its library), `place`. |
@@ -288,8 +289,9 @@ rather than writing the markup again.
 | `admin/UserDialog` | The dialog of one account: its facts and what an administrator can do with it. | `user`, `passwordSignIn`, `reload`; `v-model:open`. |
 | `admin/ProviderDialog` | The dialog that adds an identity provider or changes one. | `provider`, `knownAddress`, `reload`; `v-model:open`; event `gone` (the provider is no more, and with it what opened the dialog). |
 | `admin/ShareDialog` | The question before a library is shared with everyone: what that means, and a box to tick for the right to do so. | `name`, `isPrivate` (it was that of a user, so corrections go); `v-model:open`; event `confirm`. |
-| `admin/LibraryDialog` | The dialog that connects a folder of the server, first the folder and then its name and who sees it, or renames a library. | `library`, `users`, `reload`; `v-model:open`; event `gone` (the library is no more, and with it what opened the dialog). |
-| `admin/FolderPicker` | The folders of the server, one level at a time, each to open or to choose. In `LibraryDialog` only. | Event `choose(folder)`; exposes `resume()`. |
+| `admin/LibraryDialog` | The dialog that connects a folder of the server, first the folder and then its name and who sees it, for a Calibre library the tag, too, or renames a library. | `library`, `users`, `reload`; `v-model:open`; event `gone` (the library is no more, and with it what opened the dialog). |
+| `admin/FolderPicker` | The folders of the server, one level at a time, each to open or to choose; one that holds a Calibre library says so below its name. In `LibraryDialog` only. | Event `choose(folder)`; exposes `resume()`. |
+| `admin/TagSelect` | The tags of a Calibre library, each with the number of its books, to choose one; with its own loading and failure, which also says that there is no tag. | `path`, `error`; `v-model`; exposes `focus()`. |
 | `admin/RedirectAddress` | The address to register at an identity provider, with a button to copy it. | `url`, `describedBy`. |
 | `admin/PasswordSignIn` | The switch of password sign-in under Instance settings: a button and a question, not a toggle, as turning it off locks people out. | None. |
 | `admin/ShownOnceLink` | A one-time link the server has just issued, with a button to copy it. | `kind`, `label`, `url`, `expiresAt`, `dismissible`; event `dismiss`; default slot: the start of the sentence that says what it is for. |
@@ -566,6 +568,10 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
 - **Top**: the label of the kind, beside it the badge "Shared" (`library/SharedBadge`) when every user sees the entry,
   the title as the page title, the person, and in secondary text "Guessed from the name". Below them the description,
   with its line breaks.
+- **The cover** (`library/BookCover`) stands to the right of these for a book with a file to read that is there. Its room
+  (`h-28 w-20`, from `sm` on `h-36 w-24`) is there from the start and the image shows once it has loaded, so nothing moves
+  then. A book without a cover has no frame, no stand-in and no broken image there. The image has an empty `alt`. Lists have no
+  covers.
 - **Parts**, each with a section title: for a book "How to read it" ("On paper", and the files it is read with) and
   "What came with it" (all others); for a course "Files"; for anything else "File". A part without files is left out.
 - **Files** are rows of a bordered list (`rounded-lg border border-border`, each row with `border-b px-4 py-1`): the
@@ -598,7 +604,8 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
   the form says once, as plain text, "Everyone sees this change."
 - **"Where it comes from"** lists the folders and files that the entry consists of, for who may change it, and says that
   files on the server are never moved or changed. One that is there by a decision says "Sorted by hand", with the folder
-  that was decided about when that is further up, and has "Separate", which takes the decision back. Each has "Sort
+  that was decided about when that is further up, and has "Separate", which takes the decision back. One that a reading
+  joined says "Joined by itself, as title and author are equal" in the same place, and has the same buttons. Each has "Sort
   differently" ([The list to sort](#the-list-to-sort)). Both ask before corrections are lost, as there. When the
   entry is gone then, the page leads to the Library, and a toast says why.
 - **No entry at the address**, one of another user, or one that is no longer shared: an `EmptyState` "Entry not found"
@@ -606,7 +613,7 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
 
 ### The list to sort
 
-`pages/ToSort.vue` lists what the layout has no place for, and what the user decided.
+`pages/ToSort.vue` lists what the layout has no place for, and what was decided.
 
 - **What waits** is a `<ul role="list" class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">`, one item for a
   folder with everything in it. An item is a bordered box (`flex min-w-0 flex-col items-start gap-2 rounded-lg border
@@ -629,7 +636,8 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
 - **After a decision** the item goes, a toast says what became of it with a link to the entry, and the focus is on the
   title of the page.
 - **"What was decided"** is a bordered list below: the path, the library and the badge "Shared" as above, what it became
-  with a link to the entry, and "Undo".
+  with a link to the entry, below that "Joined by itself, as title and author are equal" for what no user decided, and
+  "Undo".
 - Each list has its own `LoadFailure` and "Show more", as [a search](#a-search-and-its-results) has.
 
 ### Files and the player

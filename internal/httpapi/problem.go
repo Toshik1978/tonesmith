@@ -42,6 +42,8 @@ const (
 	codeInvalidCredentials   = "invalid_credentials" //nolint:gosec // A problem code, not a credential.
 	codeThrottled            = "throttled"
 	codeBusy                 = "busy"
+	codeCalibreLibrary       = "calibre_library"
+	codeCalibreUnreadable    = "calibre_unreadable"
 	codeSignedIn             = "signed_in"
 	codeLinkGone             = "link_gone"
 	codeWeakPassword         = "weak_password"

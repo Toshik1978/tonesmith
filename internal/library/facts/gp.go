@@ -173,7 +173,7 @@ func (s *scoreReader) song(start xml.StartElement) error {
 		return fmt.Errorf("decode song: %w", err)
 	}
 
-	s.found.Title, s.found.Person, s.hasSong = clean(song.Title), clean(song.Artist), true
+	s.found.Title, s.found.Person, s.hasSong = Clean(song.Title), Clean(song.Artist), true
 
 	return nil
 }

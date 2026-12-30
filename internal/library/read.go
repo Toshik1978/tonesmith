@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"slices"
 	"time"
@@ -20,13 +21,15 @@ import (
 
 // The states of a library that a reading sets, besides ready.
 const (
-	stateReading     = "reading"
-	stateUnreachable = "unreachable"
-	stateFailed      = "failed"
+	stateReading       = "reading"
+	stateUnreachable   = "unreachable"
+	stateNoTaggedBooks = "no_tagged_books"
+	stateFailed        = "failed"
 )
 
-// What became of the facts of a file that no longer waits.
+// What became of the facts of a file.
 const (
+	factsWaiting    = "waiting"
 	factsRead       = "read"
 	factsUnreadable = "unreadable"
 )
@@ -44,8 +47,15 @@ type ReadingsConfig struct {
 	Roots []string
 	// Clock times the readings.
 	Clock clock.Clock
+	// Facts reads what files say about themselves.
+	Facts FactsReader
 	// Logger receives one entry about each reading, without names of files.
 	Logger *slog.Logger
+}
+
+// FactsReader reads what a file says about itself, as [facts.Readers.Read] does.
+type FactsReader interface {
+	Read(ctx context.Context, name string, content io.ReaderAt, size int64) (facts.Facts, error)
 }
 
 // Readings reads connected folders and files what it finds there. It writes nothing into them.
@@ -53,12 +63,13 @@ type Readings struct {
 	db     *store.DB
 	roots  []string
 	clock  clock.Clock
+	facts  FactsReader
 	logger *slog.Logger
 }
 
 // NewReadings returns a Readings service built from cfg.
 func NewReadings(cfg ReadingsConfig) *Readings {
-	return &Readings{db: cfg.DB, roots: cfg.Roots, clock: cfg.Clock, logger: cfg.Logger}
+	return &Readings{db: cfg.DB, roots: cfg.Roots, clock: cfg.Clock, facts: cfg.Facts, logger: cfg.Logger}
 }
 
 // changes is how a folder differs from what is stored about it.
@@ -127,12 +138,17 @@ func (c *changes) count(
 // Read reads the library id: it compares the folder with what is stored, and stores and files the difference in one
 // transaction. Then it reads what new and changed files say about themselves, and stores that file by file. A reading
 // that is stopped or fails before the transaction ends leaves everything as it was; after that, the next reading goes
-// on with the files that still wait. At most one reading of a library may run at a time.
+// on with the files that still wait. At the end, equal books of the owner in different libraries are joined. At most
+// one reading of a library may run at a time.
+//
+// A library of Calibre is stored in one transaction with the time of the reading, and only if the database of Calibre
+// changed since the last one.
 //
 // A folder that cannot be reached is a result and no error: the library is then unreachable, which is logged when it
-// becomes so. A library that is disconnected, also during the reading, is nothing to report. For any other failure the
-// library is failed, and Read returns an error, which holds no name of a file; when ctx is cancelled, the state is put
-// back.
+// becomes so. So is a library of Calibre in which no book has the tag: it keeps everything, for the tag can have been
+// renamed there, and its state says so. A library that is disconnected, also during the reading, is nothing to report.
+// For any other failure the library is failed, and Read returns an error, which holds no name of a file; when ctx is
+// cancelled, the state is put back.
 func (r *Readings) Read(ctx context.Context, id uuid.UUID) error {
 	started := r.clock.Now()
 
@@ -151,9 +167,11 @@ func (r *Readings) Read(ctx context.Context, id uuid.UUID) error {
 	case errors.Is(err, ErrLibraryNotFound):
 		return nil
 	case errors.Is(err, scan.ErrUnreachable):
-		return r.unreachable(ctx, row)
+		return r.leave(ctx, row, stateUnreachable, "library unreachable")
+	case errors.Is(err, errNoTaggedBooks):
+		return r.leave(ctx, row, stateNoTaggedBooks, "library without tagged books")
 	case err != nil:
-		return fmt.Errorf("reading library %s: %w", id, errors.Join(err, r.giveUp(ctx, row)))
+		return fmt.Errorf("reading library %s: %w", id, errors.Join(err, r.giveUp(ctx, row, err)))
 	}
 
 	r.logger.InfoContext(ctx, "library read",
@@ -199,6 +217,15 @@ func (r *Readings) read(ctx context.Context, row dbq.Library) (changes, int, err
 	}
 	defer folder.Close()
 
+	if row.Kind == KindCalibre {
+		found, files, calibreErr := r.readCalibre(ctx, folder, row)
+		if calibreErr != nil {
+			return found, files, calibreErr
+		}
+
+		return found, files, r.joinEqual(ctx, row.OwnerID)
+	}
+
 	err = r.setState(ctx, row.ID, stateReading)
 	if err != nil {
 		return changes{}, 0, err
@@ -218,11 +245,14 @@ func (r *Readings) read(ctx context.Context, row dbq.Library) (changes, int, err
 		return changes{}, 0, err
 	}
 
-	return found, files, r.complete(ctx, row.ID, found.skipped)
+	if err := r.joinEqual(ctx, row.OwnerID); err != nil {
+		return changes{}, 0, err
+	}
+
+	return found, files, r.complete(ctx, dbq.New(r.db), row.ID, "", found.skipped)
 }
 
-// compare walks the folder of the library id and compares it with the files that are stored. It reads new and changed
-// files for their identity. A file that cannot be read now is neither stored nor gone.
+// compare walks the folder of the library id and compares it with the files that are stored.
 func (r *Readings) compare(ctx context.Context, folder *scan.Folder, id uuid.UUID) (changes, error) {
 	rows, err := dbq.New(r.db).ListFilesForReading(ctx, id)
 	if err != nil {
@@ -235,13 +265,21 @@ func (r *Readings) compare(ctx context.Context, folder *scan.Folder, id uuid.UUI
 		return changes{}, fmt.Errorf("walking the folder: %w", err)
 	}
 
-	known := byPath(rows)
-	found := changes{skipped: listing.Skipped, gone: gone(known, listing)}
-
 	// What an unmounted disk leaves behind is an empty folder.
 	if len(listing.Files) == 0 && slices.ContainsFunc(rows, isThere) {
 		return changes{}, scan.ErrUnreachable
 	}
+
+	return differences(ctx, folder, rows, listing)
+}
+
+// differences compares the files of listing, which are in folder, with those that are stored as rows. It reads new and
+// changed files for their identity. A file that cannot be read now is neither stored nor gone.
+func differences(
+	ctx context.Context, folder *scan.Folder, rows []dbq.ListFilesForReadingRow, listing scan.Listing,
+) (changes, error) {
+	known := byPath(rows)
+	found := changes{skipped: listing.Skipped, gone: gone(known, listing)}
 
 	for _, file := range listing.Files {
 		if ctx.Err() != nil {
@@ -276,25 +314,27 @@ func (r *Readings) store(ctx context.Context, id uuid.UUID, found *changes) (int
 			return fmt.Errorf("listing the files of before: %w", txErr)
 		}
 
-		moved, txErr := storeFiles(ctx, queries, id, before, found, r.clock.Now())
-		if txErr != nil {
-			return txErr
-		}
+		return withNames(ctx, queries, id, func() error {
+			moved, err := storeFiles(ctx, queries, id, before, found, r.clock.Now())
+			if err != nil {
+				return err
+			}
 
-		txErr = followMoves(ctx, queries, row, before, moved)
-		if txErr != nil {
-			return txErr
-		}
+			err = followMoves(ctx, queries, row, before, moved)
+			if err != nil {
+				return err
+			}
 
-		if files, txErr = fileUnfiled(ctx, queries, row); txErr != nil {
-			return txErr
-		}
+			if files, err = fileUnfiled(ctx, queries, row); err != nil {
+				return err
+			}
 
-		if txErr = queries.DeleteEmptyEntries(ctx, row.OwnerID); txErr != nil {
-			return fmt.Errorf("deleting the empty entries: %w", txErr)
-		}
+			if err = queries.DeleteEmptyEntries(ctx, row.OwnerID); err != nil {
+				return fmt.Errorf("deleting the empty entries: %w", err)
+			}
 
-		return nil
+			return nil
+		})
 	})
 	if err != nil {
 		return 0, fmt.Errorf("storing what was found: %w", err)
@@ -317,7 +357,7 @@ func (r *Readings) readFacts(ctx context.Context, folder *scan.Folder, id uuid.U
 			return fmt.Errorf("reading the facts of the files: %w", ctx.Err())
 		}
 
-		said, state := factsOf(folder, file.Path)
+		said, state := r.factsOf(ctx, folder, file.Path)
 
 		switch state {
 		case factsRead:
@@ -356,17 +396,19 @@ func (r *Readings) waitingForFacts(ctx context.Context, id uuid.UUID) ([]dbq.Lis
 	)
 
 	for _, file := range files {
-		if facts.ReaderOf(file.Path) == nil {
+		if !facts.HasReader(file.Path) {
 			silent = append(silent, file.ID)
 		} else {
 			waiting = append(waiting, file)
 		}
 	}
 
-	return waiting, setFacts(ctx, queries, id, silent, facts.Facts{}, factsRead)
+	_, err = setFacts(ctx, queries, id, silent, facts.Facts{}, factsRead)
+
+	return waiting, err
 }
 
-// storeFacts stores what a file of the library id says about itself, and names the entry that is this file by it.
+// storeFacts stores what a file of the library id says about itself, and names the entries anew that it can name.
 func (r *Readings) storeFacts(
 	ctx context.Context,
 	id uuid.UUID,
@@ -382,11 +424,12 @@ func (r *Readings) storeFacts(
 			return txErr
 		}
 
-		if txErr := setFacts(ctx, queries, id, []uuid.UUID{file.ID}, said, state); txErr != nil {
+		entries, txErr := setFacts(ctx, queries, id, []uuid.UUID{file.ID}, said, state)
+		if txErr != nil {
 			return txErr
 		}
 
-		return nameEntry(ctx, queries, id, file, said)
+		return nameEntries(ctx, queries, entries)
 	})
 	if err != nil {
 		return fmt.Errorf("storing the facts of a file: %w", err)
@@ -395,11 +438,13 @@ func (r *Readings) storeFacts(
 	return nil
 }
 
-// complete records that the library id was read, and how many files and folders were skipped. It returns
-// [ErrLibraryNotFound] when the library was disconnected meanwhile.
-func (r *Readings) complete(ctx context.Context, id uuid.UUID, skipped int) error {
-	completed, err := dbq.New(r.db).CompleteLibraryReading(ctx, dbq.CompleteLibraryReadingParams{
-		ID: id, LastReadAt: r.clock.Now(), SkippedFiles: int64(skipped),
+// complete records that the library id was read, with the fingerprint that Calibre had, and how many files and folders
+// were skipped. It returns [ErrLibraryNotFound] when the library was disconnected meanwhile.
+func (r *Readings) complete(
+	ctx context.Context, queries *dbq.Queries, id uuid.UUID, fingerprint string, skipped int,
+) error {
+	completed, err := queries.CompleteLibraryReading(ctx, dbq.CompleteLibraryReadingParams{
+		ID: id, LastReadAt: r.clock.Now(), SkippedFiles: int64(skipped), Fingerprint: fingerprint,
 	})
 	if err != nil {
 		return fmt.Errorf("completing the reading: %w", err)
@@ -412,24 +457,26 @@ func (r *Readings) complete(ctx context.Context, id uuid.UUID, skipped int) erro
 	return nil
 }
 
-// unreachable records that the folder of the library row cannot be reached, and logs it unless it was so before.
-func (r *Readings) unreachable(ctx context.Context, row dbq.Library) error {
-	if err := r.setState(ctx, row.ID, stateUnreachable); err != nil {
+// leave records that a reading of the library row ended in state and changed nothing else, and logs message unless it
+// was so before.
+func (r *Readings) leave(ctx context.Context, row dbq.Library, state, message string) error {
+	if err := r.setState(ctx, row.ID, state); err != nil {
 		return err
 	}
 
-	if row.State != stateUnreachable {
-		r.logger.WarnContext(ctx, "library unreachable", slog.String("library_id", row.ID.String()))
+	if row.State != state {
+		r.logger.WarnContext(ctx, message, slog.String("library_id", row.ID.String()))
 	}
 
 	return nil
 }
 
-// giveUp records that the reading of the library row failed. One that was stopped, as when the service stops, did not
-// fail: the library gets the state from before. It works after the end of ctx, too.
-func (r *Readings) giveUp(ctx context.Context, row dbq.Library) error {
+// giveUp records that the reading of the library row failed with cause. One that was stopped, as when the service
+// stops, or that is to start again, did not fail: the library gets the state from before. It works after the end of
+// ctx, too.
+func (r *Readings) giveUp(ctx context.Context, row dbq.Library, cause error) error {
 	state := stateFailed
-	if errors.Is(ctx.Err(), context.Canceled) {
+	if errors.Is(ctx.Err(), context.Canceled) || errors.Is(cause, errLibraryChanged) {
 		state = row.State
 	}
 
@@ -535,16 +582,21 @@ func storeFiles(
 	return moved, nil
 }
 
-// factsOf reads what the file at path, for which there is a reader, says about itself. It returns that with the state
-// of the facts, which is empty when the file could not be opened or read. The error is dropped: it can name the file.
-func factsOf(folder *scan.Folder, path string) (facts.Facts, string) {
+// factsOf reads what the file at path says about itself. It returns that with the state of the facts, which is empty
+// when the file could not be opened or read. The error is dropped: it can name the file. Only that a reader crashed is
+// logged, as that is a mistake of the reader.
+func (r *Readings) factsOf(ctx context.Context, folder *scan.Folder, path string) (facts.Facts, string) {
 	file, info, err := folder.OpenFile(path)
 	if err != nil {
 		return facts.Facts{}, ""
 	}
 	defer file.Close()
 
-	said, err := facts.ReaderOf(path)(file, info.Size())
+	said, err := r.facts.Read(ctx, path, file, info.Size())
+
+	if crash, isCrash := errors.AsType[*facts.CrashError](err); isCrash {
+		logCrash(ctx, r.logger, crash)
+	}
 
 	switch {
 	case errors.Is(err, facts.ErrUnreadable):
@@ -556,7 +608,14 @@ func factsOf(folder *scan.Folder, path string) (facts.Facts, string) {
 	return said, factsRead
 }
 
-// setFacts stores that files of the library id say this about themselves, with the state of their facts.
+// logCrash logs that a reader of books crashed.
+func logCrash(ctx context.Context, logger *slog.Logger, crash *facts.CrashError) {
+	logger.WarnContext(ctx, "reader of a book crashed",
+		slog.String("format", crash.Format), slog.String("operation", crash.Operation))
+}
+
+// setFacts stores that files of the library id say this about themselves, with the state of their facts. It returns the
+// entries that these files have or can go back to.
 func setFacts(
 	ctx context.Context,
 	queries *dbq.Queries,
@@ -564,50 +623,24 @@ func setFacts(
 	files []uuid.UUID,
 	said facts.Facts,
 	state string,
-) error {
-	err := queries.SetFactsOfFilesForReading(ctx, dbq.SetFactsOfFilesForReadingParams{
+) ([]uuid.UUID, error) {
+	rows, err := queries.SetFactsOfFilesForReading(ctx, dbq.SetFactsOfFilesForReadingParams{
 		LibraryID: id, Ids: files, Title: said.Title, Person: said.Person, Tuning: said.Tuning,
-		FactsState: state, Version: facts.Version,
+		Description: said.Description, FactsState: state, Version: facts.Version,
 	})
 	if err != nil {
-		return fmt.Errorf("storing facts: %w", err)
+		return nil, fmt.Errorf("storing facts: %w", err)
 	}
 
-	return nil
-}
+	var entries []uuid.UUID
 
-// nameEntry names the entry that is the file and nothing else by what the file says and else by its path, unless
-// that is in the folder of a book or course. What a decision made part of another entry names nothing.
-func nameEntry(
-	ctx context.Context,
-	queries *dbq.Queries,
-	library uuid.UUID,
-	file dbq.ListFilesToReadFactsRow,
-	said facts.Facts,
-) error {
-	decisions, err := decisionsAbout(ctx, queries, library)
-	if err != nil {
-		return err
+	for _, row := range rows {
+		for _, entry := range []*uuid.UUID{row.EntryID, row.FormerEntryID} {
+			if entry != nil {
+				entries = append(entries, *entry)
+			}
+		}
 	}
 
-	choices := choicesOf(decisions)
-	if len(layout.File([]string{file.Path}, choices).Placed) > 0 {
-		return nil
-	}
-
-	entry, _ := singleOf(file.Path, choices) // Without a name when it has no place of its own.
-
-	entry, guessed := namedByFile(entry, said.Title, said.Person)
-	if entry.Title == "" { // The file does not say, either.
-		return nil
-	}
-
-	err = queries.NameEntryOfFileForReading(ctx, dbq.NameEntryOfFileForReadingParams{
-		LibraryID: library, FileID: file.ID, Title: entry.Title, Person: entry.Person, Guessed: guessed,
-	})
-	if err != nil {
-		return fmt.Errorf("naming the entry of a file: %w", err)
-	}
-
-	return nil
+	return entries, nil
 }

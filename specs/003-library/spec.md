@@ -206,7 +206,8 @@ next to their own material.
   same. A file whose content changed in the same place MUST keep them too.
 - **FR-009**: A file that is gone MUST be shown as missing until the user removes the entry, or until the library gets
   another audience, which forgets it. A library that cannot be reached MUST NOT make its files missing.
-- **FR-010**: Files and folders whose names begin with an underscore or a dot MUST be ignored.
+- **FR-010**: Files and folders whose names begin with an underscore or a dot MUST be ignored in a plain folder. In a
+  Calibre library they count, as Calibre makes such names itself.
 
 **Filing**
 
@@ -216,7 +217,8 @@ next to their own material.
   by author and title, courses by teacher and title, tracks, and exercises. The recommended layout MUST be in the public
   documentation, with an example.
 - **FR-013**: Title, artist and tuning of a tab, title and artist of a track, and title and author of an e-book or PDF
-  MUST be taken from the file where it has them, and else from the folder and the name of the file.
+  MUST be taken from the file where it has them, and else from the folder and the name of the file. A PDF in the place of
+  a song keeps the title and artist of the song, as its author is not the artist.
 - **FR-014**: What is only guessed from a name MUST be told apart from what a file says.
 - **FR-015**: A folder that does not follow the layout MUST wait in the section To sort, whose number of waiting items
   stands beside its name. Its files MUST be found by the search meanwhile.

@@ -67,13 +67,15 @@ A signed-in user downloads the archive of their own data in the web app, under *
     - `own_paper`: whether the user said that they own a paper copy. `by_hand`: whether they added it as a paper book.
       What they wrote about such a book is no correction, so `corrected` is empty.
     - `files`: its files, by library and path. Each has `library_id`, `path`, `size` in bytes, and `missing_since`: when
-      a reading first did not find it any more, `null` while it is there.
+      a reading first did not find it any more, `null` while it is there. It is empty for a paper book, and for a book of
+      which Calibre has no file.
     - `returning_files`: the `library_id` and `path` of files that a decision took out of the entry, so that they are
       not in `files`, and that go back to it when no decision is about them any more. An entry with such files and no
       others is not shown in the app; it is kept with its corrections until they return.
-  - `placements`: what the user decided about folders and files, by library and path. Each has `library_id`, `path` and
+  - `placements`: what was decided about folders and files, by library and path. Each has `library_id`, `path` and
     `choice`: `book` or `course` (it is a new one), `entry` (it is part of another entry), `single` (each file is an
     entry of its own) or `left_out`. `entry_id` is the entry that was made or joined, `null` for the last two.
+    `automatic` is `true` for a book that ToneSmith joined to an equal one by itself.
 - `security-events.json`: a list, oldest first. Events that named the user by email address before they had an
   account, such as their invite, are among them. Each entry has:
   - `id` and `occurred_at`.

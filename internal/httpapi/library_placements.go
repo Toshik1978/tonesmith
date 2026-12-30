@@ -94,7 +94,8 @@ func (a *libraryAPI) ListLibraryPlacements(
 
 // PutLibraryPlacement stores a decision and files by it. A library, a path or an entry that is not there or belongs to
 // another user gets one 404 problem for all, and a shared library a 403 unless the user is an administrator. One
-// that would delete an entry with corrections gets a 409 corrections_lost, unless the request says that it is wanted.
+// that would delete an entry with corrections gets a 409 corrections_lost, unless the request says that it is wanted,
+// and one about a library of Calibre a 409 calibre_library.
 func (a *libraryAPI) PutLibraryPlacement(
 	ctx context.Context,
 	request gen.PutLibraryPlacementRequestObject,
@@ -134,6 +135,10 @@ func (a *libraryAPI) PutLibraryPlacement(
 		return gen.PutLibraryPlacement403ApplicationProblemPlusJSONResponse{
 			ForbiddenApplicationProblemPlusJSONResponse: libraryShared(ctx),
 		}, nil
+	case errors.Is(err, library.ErrLibraryOfCalibre):
+		return gen.PutLibraryPlacement409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: libraryOfCalibre(ctx),
+		}, nil
 	case errors.Is(err, library.ErrCorrectionsLost):
 		return gen.PutLibraryPlacement409ApplicationProblemPlusJSONResponse{
 			ConflictApplicationProblemPlusJSONResponse: correctionsLost(ctx),
@@ -169,6 +174,10 @@ func (a *libraryAPI) DeleteLibraryPlacement(
 		return gen.DeleteLibraryPlacement403ApplicationProblemPlusJSONResponse{
 			ForbiddenApplicationProblemPlusJSONResponse: libraryShared(ctx),
 		}, nil
+	case errors.Is(err, library.ErrLibraryOfCalibre):
+		return gen.DeleteLibraryPlacement409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: libraryOfCalibre(ctx),
+		}, nil
 	case errors.Is(err, library.ErrCorrectionsLost):
 		return gen.DeleteLibraryPlacement409ApplicationProblemPlusJSONResponse{
 			ConflictApplicationProblemPlusJSONResponse: correctionsLost(ctx),
@@ -190,6 +199,11 @@ func placeNotFound(ctx context.Context) gen.ProblemApplicationProblemPlusJSONRes
 func libraryShared(ctx context.Context) gen.ForbiddenApplicationProblemPlusJSONResponse {
 	return gen.ForbiddenApplicationProblemPlusJSONResponse(newProblem(ctx, http.StatusForbidden, codeForbidden,
 		"This library is shared with everyone. Only an administrator can sort it."))
+}
+
+// libraryOfCalibre is the problem for a decision about a library whose books are sorted in Calibre.
+func libraryOfCalibre(ctx context.Context) gen.ConflictApplicationProblemPlusJSONResponse {
+	return conflict(ctx, codeCalibreLibrary, "The books of a Calibre library are sorted in Calibre, not here.")
 }
 
 // correctionsLost is the problem for a decision that would delete an entry with corrections and does not say that this
@@ -231,7 +245,7 @@ func nextCursor(cursor string) *string {
 func libraryPlacementOf(placement library.Placement) gen.LibraryPlacement {
 	described := gen.LibraryPlacement{
 		LibraryId: placement.Library, Library: placement.LibraryName, Shared: placement.Shared, Path: placement.Path,
-		Choice: gen.LibraryPlacementChoice(placement.Choice),
+		Choice: gen.LibraryPlacementChoice(placement.Choice), Automatic: placement.Automatic,
 	}
 
 	if entry := placement.Entry; entry != nil {

@@ -8,10 +8,10 @@ The items carry no dates; the numbers give the order. An item that is picked up 
 intent, its size and its open questions are settled; [CONTRIBUTING](../CONTRIBUTING.md#starting-a-feature) says what
 follows from it. Every record of these items belongs to a user of the accounts that there are.
 
-The navigation's sections are, in this order, Songs (the start page), Library, Rigs and To sort; each link appears when
-its section is built. Until there are Songs, the app opens on the Library.
+The sections Library and To sort are built, and the app opens on the Library. Songs and Rigs join them in the navigation
+when they are built. The order is then Songs, which becomes the start page, Library, Rigs and To sort.
 [DESIGN](DESIGN.md#rules-for-later-features-no-page-uses-them-yet) says how their pages show the kinds of material, what
-is missing, knobs and files to sort.
+is missing and knobs.
 
 ## Direction
 
@@ -32,12 +32,7 @@ the tab, where is the lesson, and how do I set my rig for it?"**
   tracks, an e-book has a disc.
 - **The app files, the user corrects.** It identifies what it can by itself and asks only about the rest.
 
-## 1. Library
-
-Being specified. Folders on the server are read where they lie, books and courses hold everything that belongs to them,
-and one search finds any of it. With it comes the section To sort, for what could not be filed by itself.
-
-## 2. Songs
+## 1. Songs
 
 A song with its title and artist, what the library has for it, and links attached to it.
 
@@ -54,7 +49,7 @@ A song with its title and artist, what the library has for it, and links attache
 - Open: how two songs of the same title are told apart, how versions of one tab are grouped, and whether a course is
   entered lesson by lesson or from a pasted list.
 
-## 3. Search inside books
+## 2. Search inside books
 
 The search of the library also covers the text of e-books and PDFs, and says the book, the chapter or page, and the
 sentence around the match.
@@ -67,7 +62,7 @@ sentence around the match.
 - Open: how the search by words treats several languages, and whether a search by meaning, which needs an AI model, adds
   enough to it.
 
-## 4. Rigs and generated settings
+## 3. Rigs and generated settings
 
 ### Rigs
 
@@ -104,7 +99,7 @@ everything as well as a board of pedals. The section Rigs holds the user's rigs,
 - Open: which AI providers, the limit on what it may cost, whether the AI may search the web for controls, and whether
   known devices are shared between the users of an instance.
 
-## 5. TONE3000
+## 4. TONE3000
 
 [TONE3000](https://www.tone3000.com) is a public catalogue of NAM captures and impulse responses, which some amplifiers
 load directly from the user's account there. Settings for a song could then name a capture and have it ready on the

@@ -29,6 +29,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
 	"github.com/Toshik1978/tonesmith/internal/jobs"
 	"github.com/Toshik1978/tonesmith/internal/library"
+	"github.com/Toshik1978/tonesmith/internal/library/facts"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
@@ -185,13 +186,16 @@ func (a *App) start(ctx context.Context, pool *pgxpool.Pool, keyring *secrets.Ke
 		registry: observability.NewMetrics(a.deps.Clock),
 	}
 
-	err := a.startJobs(ctx, svc, keyring)
+	// One for the readings and the covers, as it reads one book at a time.
+	readers := facts.NewReaders()
+
+	err := a.startJobs(ctx, svc, keyring, readers)
 	if err == nil {
 		err = a.startMetrics(ctx, svc)
 	}
 
 	if err == nil {
-		err = a.startPublic(ctx, svc, keyring)
+		err = a.startPublic(ctx, svc, keyring, readers)
 	}
 
 	if err != nil {
@@ -205,7 +209,9 @@ func (a *App) start(ctx context.Context, pool *pgxpool.Pool, keyring *secrets.Ke
 
 // startJobs registers the jobs of the service, starts working them, and enqueues the re-encryption when stored secrets
 // are not under the primary key.
-func (a *App) startJobs(ctx context.Context, svc *services, keyring *secrets.Keyring) error {
+func (a *App) startJobs(
+	ctx context.Context, svc *services, keyring *secrets.Keyring, readers *facts.Readers,
+) error {
 	err := jobs.RegisterCleanup(a.deps.Jobs, store.NewDB(svc.pool), a.deps.Clock, a.deps.Logger)
 	if err != nil {
 		return fmt.Errorf("setting up the background jobs: %w", err)
@@ -221,7 +227,7 @@ func (a *App) startJobs(ctx context.Context, svc *services, keyring *secrets.Key
 	db := store.NewDB(svc.pool)
 
 	err = jobs.RegisterLibraries(a.deps.Jobs, db, library.NewReadings(library.ReadingsConfig{
-		DB: db, Roots: a.cfg.LibraryRoots, Clock: a.deps.Clock, Logger: a.deps.Logger,
+		DB: db, Roots: a.cfg.LibraryRoots, Clock: a.deps.Clock, Facts: readers, Logger: a.deps.Logger,
 	}))
 	if err != nil {
 		return fmt.Errorf("setting up the background jobs: %w", err)
@@ -418,7 +424,9 @@ func (a *App) setExternalAuth(opts *httpapi.Options, db *store.DB) error {
 }
 
 // startPublic binds the public listener and serves the HTTP API and the web app on it.
-func (a *App) startPublic(ctx context.Context, svc *services, keyring *secrets.Keyring) error {
+func (a *App) startPublic(
+	ctx context.Context, svc *services, keyring *secrets.Keyring, readers *facts.Readers,
+) error {
 	opts := httpapi.Options{
 		PublicURL:      a.cfg.PublicURL,
 		Dev:            a.cfg.Dev,
@@ -451,6 +459,7 @@ func (a *App) startPublic(ctx context.Context, svc *services, keyring *secrets.K
 	opts.Entries = library.NewEntries(db)
 	opts.Placements = library.NewPlacements(db)
 	opts.Files = library.NewFiles(db, a.cfg.LibraryRoots)
+	opts.Covers = library.NewCovers(db, a.cfg.LibraryRoots, readers, a.deps.Logger)
 
 	handler, err := httpapi.NewHandler(opts)
 	if err != nil {

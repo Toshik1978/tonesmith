@@ -25,6 +25,8 @@ var (
 	ErrCorrectionsLost = errors.New("library: an entry with corrections would be deleted")
 	// ErrLibraryShared is returned to a user who is no administrator for a decision about a library that everyone sees.
 	ErrLibraryShared = errors.New("library: only administrators decide about a shared library")
+	// ErrLibraryOfCalibre is returned for a decision about a library of Calibre, whose books are sorted there.
+	ErrLibraryOfCalibre = errors.New("library: nothing is decided about a library of Calibre")
 )
 
 // The choices of a user about a folder or a file.
@@ -51,6 +53,9 @@ type Decision struct {
 	Entry uuid.UUID
 	// LoseCorrections says that an entry with corrections may be deleted.
 	LoseCorrections bool
+
+	// isAutomatic says that a reading joins it, and no user.
+	isAutomatic bool
 }
 
 // Placement is a decision that is stored.
@@ -63,6 +68,8 @@ type Placement struct {
 	Choice string
 	// Entry is the entry that was made or joined; nil for the other choices.
 	Entry *PlacedEntry
+	// Automatic says that no user decided it: a reading joined the book to an equal one of another library.
+	Automatic bool
 }
 
 // PlacedEntry is the entry of a decision as it is shown.
@@ -110,8 +117,8 @@ func (p *Placements) List(
 // decision about it and goes back there when none is left; until then that entry is set aside if it has no other file,
 // and nobody sees it. Any other entry that is left without files is deleted with its corrections, unless it was added
 // by hand.
-// It returns [ErrPlaceNotFound], [ErrLibraryShared] or [ErrCorrectionsLost] for what it refuses, and changes nothing
-// then.
+// It returns [ErrPlaceNotFound], [ErrLibraryShared], [ErrLibraryOfCalibre] or [ErrCorrectionsLost] for what it refuses,
+// and changes nothing then.
 func (p *Placements) Decide(
 	ctx context.Context, user uuid.UUID, isAdmin bool, decision Decision,
 ) (Placement, error) {
@@ -123,7 +130,9 @@ func (p *Placements) Decide(
 			return txErr
 		}
 
-		return decide(ctx, queries, user, isAdmin, library, decision)
+		return decideWithin(ctx, queries, user, isAdmin, library, func(d *deciding) error {
+			return d.decide(ctx, decision)
+		})
 	})
 	if err != nil {
 		return Placement{}, fmt.Errorf("deciding about a folder or file: %w", err)
@@ -144,8 +153,10 @@ func (p *Placements) Decide(
 }
 
 // Undo takes the decision about path back for user, who may be an administrator, and files the files anew that it was
-// about. What becomes of entries is as with [Placements.Decide], and so is what it refuses; a path without a decision
-// is [ErrPlaceNotFound]. loseCorrections is as in [Decision].
+// about. In place of a join that a reading made it leaves the decision that the folder or file is a book of its own, so
+// that the next reading does not join it again, unless no file would be in that book. What becomes of entries is as
+// with [Placements.Decide], and so is what it refuses; a path without a decision is [ErrPlaceNotFound]. loseCorrections
+// is as in [Decision].
 func (p *Placements) Undo(
 	ctx context.Context, user uuid.UUID, isAdmin bool, id uuid.UUID, path string, loseCorrections bool,
 ) error {
@@ -157,26 +168,18 @@ func (p *Placements) Undo(
 			return txErr
 		}
 
-		rows, before, txErr := filesAndDecisions(ctx, queries, id)
-		if txErr != nil {
-			return txErr
-		}
+		return decideWithin(ctx, queries, user, isAdmin, library, func(d *deciding) error {
+			made, isDecided := d.made[path]
 
-		if _, decided := before[path]; !decided {
-			return ErrPlaceNotFound
-		}
-
-		_, txErr = queries.DeletePlacement(ctx, dbq.DeletePlacementParams{
-			LibraryID: id, Path: path, UserID: user, IsAdmin: isAdmin,
+			switch {
+			case !isDecided:
+				return ErrPlaceNotFound
+			case made.Automatic && d.hasFilesBy(path):
+				return d.decide(ctx, Decision{Path: path, Choice: ChoiceBook, LoseCorrections: loseCorrections})
+			default:
+				return unlessWanted(d.takeBack(ctx, []string{path}), loseCorrections)
+			}
 		})
-		if txErr != nil {
-			return fmt.Errorf("deleting the decision: %w", txErr)
-		}
-
-		after := maps.Clone(before)
-		delete(after, path)
-
-		return unlessWanted(refile(ctx, queries, library, rows, path, before, after), loseCorrections)
 	})
 	if err != nil {
 		return fmt.Errorf("taking a decision back: %w", err)
@@ -198,7 +201,7 @@ func ListPlacements(ctx context.Context, queries *dbq.Queries, user uuid.UUID, i
 		row := &rows[i]
 		placements[i] = Placement{
 			Library: row.LibraryID, LibraryName: row.LibraryName, Shared: row.Shared, Path: row.Path,
-			Choice: row.Choice,
+			Choice: row.Choice, Automatic: row.Automatic,
 		}
 
 		if row.EntryID != nil {
@@ -214,7 +217,8 @@ func ListPlacements(ctx context.Context, queries *dbq.Queries, user uuid.UUID, i
 }
 
 // lockToDecide returns the library id with its row locked until the transaction of queries ends, if user decides about
-// it: it is theirs, or shared and they are an administrator. Else it returns [ErrPlaceNotFound] or [ErrLibraryShared].
+// it: it is theirs, or shared and they are an administrator. Else it returns [ErrPlaceNotFound] or [ErrLibraryShared],
+// and for a library of Calibre [ErrLibraryOfCalibre].
 func lockToDecide(
 	ctx context.Context, queries *dbq.Queries, user uuid.UUID, isAdmin bool, id uuid.UUID,
 ) (dbq.Library, error) {
@@ -227,6 +231,8 @@ func lockToDecide(
 		return dbq.Library{}, fmt.Errorf("locking the library: %w", err)
 	case library.OwnerID == nil && !isAdmin:
 		return dbq.Library{}, ErrLibraryShared
+	case library.Kind == KindCalibre:
+		return dbq.Library{}, ErrLibraryOfCalibre
 	}
 
 	return library, nil
@@ -245,45 +251,110 @@ func filesAndDecisions(
 	return rows, made, err
 }
 
-// decide stores the decision about the library, whose row is locked, and files by it.
-func decide(
-	ctx context.Context, queries *dbq.Queries, user uuid.UUID, isAdmin bool, library dbq.Library, decision Decision,
+// deciding is what is known while something is decided about a library, or taken back, in the name of a user who may do
+// that. A decision that a reading makes itself is one in the name of the owner of the library.
+type deciding struct {
+	queries *dbq.Queries
+	user    uuid.UUID
+	isAdmin bool
+	library dbq.Library
+	// rows are the files of the library, and made is what was decided before.
+	rows []dbq.ListFilesForReadingRow
+	made decisions
+}
+
+// decideWithin does change to the decisions about the library, whose row is locked, and names the entries by what is so
+// afterwards.
+func decideWithin(
+	ctx context.Context,
+	queries *dbq.Queries,
+	user uuid.UUID,
+	isAdmin bool,
+	library dbq.Library,
+	change func(d *deciding) error,
 ) error {
-	rows, before, err := filesAndDecisions(ctx, queries, library.ID)
+	rows, made, err := filesAndDecisions(ctx, queries, library.ID)
 	if err != nil {
 		return err
 	}
 
-	if !isKnown(rows, decision.Path) {
+	return withNames(ctx, queries, library.ID, func() error {
+		return change(&deciding{
+			queries: queries, user: user, isAdmin: isAdmin, library: library, rows: rows, made: made,
+		})
+	})
+}
+
+// decide stores the decision and files by it.
+func (d *deciding) decide(ctx context.Context, decision Decision) error {
+	if !isKnown(d.rows, decision.Path) {
 		return ErrPlaceNotFound
 	}
 
-	if made := before[decision.Path]; isNew(decision.Choice) && made.Choice == string(layout.New) {
-		return sayKind(ctx, queries, *made.EntryID, decision.Choice)
+	if made := d.made[decision.Path]; isNew(decision.Choice) && made.Choice == string(layout.New) {
+		return sayKind(ctx, d.queries, *made.EntryID, decision.Choice)
 	}
 
-	placement, err := entryToPlace(ctx, queries, library, rows, decision)
-	if err != nil {
-		return err
-	}
+	after, err := d.store(ctx, []Decision{decision})
 
-	_, err = queries.PutPlacement(ctx, dbq.PutPlacementParams{
-		LibraryID: library.ID, Path: placement.Path, Choice: placement.Choice, EntryID: placement.EntryID,
-		UserID: user, IsAdmin: isAdmin,
-	})
-	if err != nil {
-		return fmt.Errorf("storing the decision: %w", err)
-	}
-
-	after := maps.Clone(before)
-	after[decision.Path] = placement
-
-	err = unlessWanted(refile(ctx, queries, library, rows, decision.Path, before, after), decision.LoseCorrections)
+	err = unlessWanted(err, decision.LoseCorrections)
 	if err != nil || !isNew(decision.Choice) {
 		return err
 	}
 
-	return requireFiles(ctx, queries, *placement.EntryID)
+	return requireFiles(ctx, d.queries, *after[decision.Path].EntryID)
+}
+
+// store stores decisions about different paths, files by all of them at once, and returns what is decided then. It
+// returns [ErrCorrectionsLost] as [refile] does.
+func (d *deciding) store(ctx context.Context, all []Decision) (decisions, error) {
+	after, paths := maps.Clone(d.made), make([]string, len(all))
+
+	for i, decision := range all {
+		placement, err := entryToPlace(ctx, d.queries, d.library, d.rows, decision)
+		if err != nil {
+			return nil, err
+		}
+
+		_, err = d.queries.PutPlacement(ctx, dbq.PutPlacementParams{
+			LibraryID: d.library.ID, Path: placement.Path, Choice: placement.Choice, EntryID: placement.EntryID,
+			Automatic: placement.Automatic, UserID: d.user, IsAdmin: d.isAdmin,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("storing the decision: %w", err)
+		}
+
+		paths[i], after[decision.Path] = decision.Path, placement
+	}
+
+	return after, refile(ctx, d.queries, d.library, d.rows, paths, d.made, after)
+}
+
+// takeBack deletes the decisions about paths and files without them. It returns [ErrCorrectionsLost] as [refile] does.
+func (d *deciding) takeBack(ctx context.Context, paths []string) error {
+	after := maps.Clone(d.made)
+
+	for _, path := range paths {
+		_, err := d.queries.DeletePlacement(ctx, dbq.DeletePlacementParams{
+			LibraryID: d.library.ID, Path: path, UserID: d.user, IsAdmin: d.isAdmin,
+		})
+		if err != nil {
+			return fmt.Errorf("deleting the decision: %w", err)
+		}
+
+		delete(after, path)
+	}
+
+	return refile(ctx, d.queries, d.library, d.rows, paths, d.made, after)
+}
+
+// hasFilesBy reports whether the decision about path counts for a file that has an entry or can get one.
+func (d *deciding) hasFilesBy(path string) bool {
+	choices := choicesOf(d.made)
+
+	return slices.ContainsFunc(d.rows, func(file dbq.ListFilesForReadingRow) bool {
+		return (file.EntryID != nil || isThere(file)) && layout.DecidedBy(file.Path, choices) == path
+	})
 }
 
 // unlessWanted returns err, but nil for [ErrCorrectionsLost] when the user wants that.
@@ -339,7 +410,9 @@ func entryToPlace(
 	rows []dbq.ListFilesForReadingRow,
 	decision Decision,
 ) (dbq.ListPlacementsForReadingRow, error) {
-	placement := dbq.ListPlacementsForReadingRow{Path: decision.Path, Choice: decision.Choice}
+	placement := dbq.ListPlacementsForReadingRow{
+		Path: decision.Path, Choice: decision.Choice, Automatic: decision.isAutomatic,
+	}
 
 	var err error
 
@@ -348,7 +421,7 @@ func entryToPlace(
 		isFile := byPath(rows)[decision.Path] != nil
 		entry := layout.Named(layout.Kind(decision.Choice), decision.Path, isFile)
 		placement.Choice = string(layout.New)
-		placement.EntryID, err = createEntry(ctx, queries, library.OwnerID, entry, true)
+		placement.EntryID, err = createEntry(ctx, queries, library, entry)
 	case decision.Choice == ChoiceEntry:
 		var id uuid.UUID
 

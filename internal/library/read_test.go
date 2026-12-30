@@ -18,6 +18,7 @@ import (
 
 	"github.com/Toshik1978/tonesmith/internal/library"
 	"github.com/Toshik1978/tonesmith/internal/store"
+	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
 // The tests in this file prove the reading of a connected folder: that it finds new, changed, gone and returned files
@@ -71,7 +72,8 @@ func newReadFixture(t *testing.T) (*fixture, uuid.UUID) {
 
 	f := newFixture(t, "Ada")
 	for file, content := range map[string]string{
-		songFile: gp(t, "", ""), looseFile: gp(t, "", ""), bookFile: bookFile, audioFile: audioFile,
+		songFile: gp(t, "", ""), looseFile: gp(t, "", ""), bookFile: testutil.PDF(testutil.Book{}),
+		audioFile: audioFile,
 	} {
 		f.write(t, file, content)
 	}
@@ -227,7 +229,7 @@ func TestTheFirstReadingFilesWhatItFinds(t *testing.T) {
 
 	for key, want := range map[string]any{
 		"library_id": id.String(), "files": 4.0, "new": 4.0, "changed": 0.0, "missing": 0.0, "returned": 0.0,
-		"skipped": 0.0, "facts_read": 3.0, "facts_unreadable": 0.0,
+		"skipped": 0.0, "facts_read": 4.0, "facts_unreadable": 0.0,
 	} {
 		if entries[0][key] != want {
 			t.Errorf("log %s = %v, want %v", key, entries[0][key], want)
@@ -371,8 +373,9 @@ func TestAReadingTouchesOnlyWhatIsItsOwn(t *testing.T) {
 	f.write(t, "Tracks/Three.mp3", "3")
 	f.read(t, id, "ready")
 
-	f.exec(t, `UPDATE entries SET own_title = 'Mine', description = 'Kept' WHERE title = 'One'`)
-	f.exec(t, `UPDATE entries SET title = 'From the file', guessed = false WHERE title = 'Two'`)
+	f.exec(t, `UPDATE entries SET own_title = 'Mine' WHERE title = 'One'`)
+	f.exec(t, `UPDATE files SET description = 'Kept' WHERE path = 'Tracks/One.mp3'`)
+	f.exec(t, `UPDATE files SET title = 'From the file' WHERE path = 'Tracks/Two.mp3'`)
 	f.exec(t, `UPDATE entries SET title = 'By hand', by_hand = true WHERE title = 'Three'`)
 
 	// A track that was joined to the book does not make a track of the book.
@@ -598,7 +601,7 @@ func TestALibraryWhoseReadingCannotBeEnqueuedIsNotConnected(t *testing.T) {
 	})
 
 	_, err := libraries.Connect(t.Context(), f.admin, library.ConnectInput{
-		OwnerID: f.owner, Name: "Guitar", Kind: library.KindFolder, Path: f.path("Ada"),
+		OwnerID: f.owner, Name: "Guitar", Path: f.path("Ada"),
 	}, adminClient())
 	if err == nil || len(f.list(t)) != 0 {
 		t.Errorf("Connect = %v with %d libraries, want an error and none", err, len(f.list(t)))
@@ -642,20 +645,20 @@ func TestWhatAFileSaysIsStrongerThanItsName(t *testing.T) {
 
 	requireNames(t, "facts of the files", f.rows(t, `SELECT concat_ws('|', path, title, person, tuning, facts_state,
 		facts_version) FROM files`),
-		audioFile+"|Said Audio|Said Artist||read|1",
-		bookFile+"||||read|1",
-		looseFile+"|Said Loose||"+tuning+"|read|1",
-		"Songs/Folder/Both.gp|Said Both|Said Artist|"+tuning+"|read|1",
-		"Songs/Folder/Damaged.gp||||unreadable|1",
-		"Songs/Folder/Half.gp|Said Half||"+tuning+"|read|1",
-		"Songs/Folder/Old.gp5||||read|1",
-		"Songs/Folder/Other half.mp3||Said Artist||read|1",
-		songFile+"|||"+tuning+"|read|1",
-		"Tracks/Alone.MP3|Said Alone|||read|1")
+		audioFile+"|Said Audio|Said Artist||read|2003",
+		bookFile+"||||read|2003",
+		looseFile+"|Said Loose||"+tuning+"|read|2003",
+		"Songs/Folder/Both.gp|Said Both|Said Artist|"+tuning+"|read|2003",
+		"Songs/Folder/Damaged.gp||||unreadable|2003",
+		"Songs/Folder/Half.gp|Said Half||"+tuning+"|read|2003",
+		"Songs/Folder/Old.gp5||||read|2003",
+		"Songs/Folder/Other half.mp3||Said Artist||read|2003",
+		songFile+"|||"+tuning+"|read|2003",
+		"Tracks/Alone.MP3|Said Alone|||read|2003")
 
 	log := f.logged("library read")[0]
-	if log["facts_read"] != 7.0 || log["facts_unreadable"] != 1.0 || log["skipped"] != 0.0 {
-		t.Errorf("log = %v, want the facts of 7 files read, 1 unreadable and none skipped", log)
+	if log["facts_read"] != 8.0 || log["facts_unreadable"] != 1.0 || log["skipped"] != 0.0 {
+		t.Errorf("log = %v, want the facts of 8 files read, 1 unreadable and none skipped", log)
 	}
 
 	if got := f.list(t)[0].UnreadableFiles; got != 1 {
@@ -695,7 +698,7 @@ func TestTheFactsOfAFileAreReadAgain(t *testing.T) {
 	f.exec(t, `UPDATE files SET facts_version = 0`)
 	f.read(t, id, "ready")
 
-	if log := f.logged("library read")[2]; log["facts_read"] != 3.0 || log["facts_unreadable"] != 1.0 {
+	if log := f.logged("library read")[2]; log["facts_read"] != 4.0 || log["facts_unreadable"] != 1.0 {
 		t.Errorf("log = %v, want all files read by the newer reader", log)
 	}
 }
@@ -731,8 +734,8 @@ func TestAFileThatCannotBeOpenedForItsFactsWaits(t *testing.T) {
 	waiting := `SELECT path FROM files WHERE facts_state = 'waiting'`
 	requireNames(t, "waiting", f.rows(t, waiting), songFile)
 
-	if log := f.logged("library read")[1]; log["skipped"] != 1.0 || log["facts_read"] != 2.0 {
-		t.Errorf("log = %v, want 1 skipped and the facts of 2 files read", log)
+	if log := f.logged("library read")[1]; log["skipped"] != 1.0 || log["facts_read"] != 3.0 {
+		t.Errorf("log = %v, want 1 skipped and the facts of 3 files read", log)
 	}
 
 	if got := f.list(t)[0].UnreadableFiles; got != 1 {

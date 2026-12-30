@@ -88,12 +88,29 @@ func TestAUserSortsWhatWaits(t *testing.T) {
 		map[string]any{"items": []any{riff}, "total": 2.0, "libraries": 1.0, "next_cursor": nil})
 
 	placed := map[string]any{
-		"library_id": mine.String(), "library": "Guitar", "shared": false, "path": "Old", "choice": "entry",
-		"entry": map[string]any{"id": book.String(), "kind": "book", "title": "Scales"},
+		"library_id": mine.String(),
+		"library":    "Guitar",
+		"shared":     false,
+		"path":       "Old",
+		"choice":     "entry",
+		"automatic":  false,
+		"entry":      map[string]any{"id": book.String(), "kind": "book", "title": "Scales"},
 	}
 	got := wantEntry(t, decide(member, mine, "Old", "entry", &book), http.StatusOK)
 	if !reflect.DeepEqual(got, placed) {
 		t.Errorf("decided %v, want %v", got, placed)
+	}
+
+	// As if a reading had joined it.
+	w.f.exec(t, `UPDATE placements SET automatic = true`)
+
+	placed["automatic"] = true
+
+	entry := wantEntry(t, member.Get(entriesPath+"/"+book.String()), http.StatusOK)
+	if places := fmt.Sprint(entry["folders"]); !strings.Contains(
+		places, "decision:map[automatic:true path:Old]",
+	) {
+		t.Errorf("the entry has %s, want a join that a reading made", places)
 	}
 
 	wantEntry(t, decide(member, mine, "riff.gp", "left_out", nil), http.StatusOK)
@@ -103,11 +120,20 @@ func TestAUserSortsWhatWaits(t *testing.T) {
 		unsortedPath,
 		map[string]any{"items": []any{}, "total": 0.0, "libraries": 1.0, "next_cursor": nil},
 	)
-	wantListed(t, member, placementsPath, map[string]any{"next_cursor": nil, "placements": []any{placed, map[string]any{
-		"library_id": mine.String(), "library": "Guitar", "shared": false, "path": "riff.gp", "choice": "left_out",
-		"entry": nil,
-	}}})
+	wantListed(t, member, placementsPath, map[string]any{"next_cursor": nil, "placements": []any{
+		placed,
+		map[string]any{
+			"library_id": mine.String(),
+			"library":    "Guitar",
+			"shared":     false,
+			"path":       "riff.gp",
+			"choice":     "left_out",
+			"automatic":  false,
+			"entry":      nil,
+		},
+	}})
 
+	w.f.exec(t, `UPDATE placements SET automatic = false`)
 	wantStatus(t, undo(member, mine, "riff.gp"), http.StatusNoContent)
 	wantStatus(t, undo(member, mine, "Old"), http.StatusNoContent)
 	wantListed(
@@ -177,6 +203,24 @@ func TestAUserIsAskedBeforeCorrectionsAreLost(t *testing.T) {
 
 	query := url.Values{"library_id": {mine.String()}, "path": {"Old"}, "lose_corrections": {"true"}}
 	wantStatus(t, w.admin.JSON(http.MethodDelete, placementsPath+"?"+query.Encode(), nil), http.StatusNoContent)
+}
+
+func TestNobodySortsTheBooksOfCalibre(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, _ := w.join(t, memberEmail)
+	mine := w.storedLibrary(t, &w.adminID)
+	w.f.exec(t, "UPDATE libraries SET kind = 'calibre' WHERE id = $1", mine)
+	w.storedFile(t, mine, nil, "ebook", "Chords/chords.epub")
+
+	for _, resp := range []*http.Response{
+		decide(w.admin, mine, "Chords", "left_out", nil), undo(w.admin, mine, "Chords"),
+	} {
+		wantProblem(t, resp, http.StatusConflict, "calibre_library")
+	}
+
+	wantProblem(t, decide(member, mine, "Chords", "left_out", nil), http.StatusNotFound, "not_found")
 }
 
 // What belongs to another user is as what does not exist, and a shared library is only for administrators to sort.

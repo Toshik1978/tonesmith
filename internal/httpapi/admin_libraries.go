@@ -45,7 +45,40 @@ func (a *adminAPI) AdminListLibraryFolders(
 
 	response := make(gen.AdminListLibraryFolders200JSONResponse, len(folders))
 	for i, folder := range folders {
-		response[i] = gen.LibraryFolder{Name: folder.Name, Path: folder.Path}
+		response[i] = gen.LibraryFolder{Name: folder.Name, Path: folder.Path, Calibre: folder.Calibre}
+	}
+
+	return response, nil
+}
+
+// AdminListLibraryTags lists the tags of the Calibre library in a folder that can be connected, or that is connected as
+// one. Any other path gets a 404 problem, and a Calibre library that cannot be read a 422 calibre_unreadable one.
+func (a *adminAPI) AdminListLibraryTags(
+	ctx context.Context,
+	request gen.AdminListLibraryTagsRequestObject,
+) (gen.AdminListLibraryTagsResponseObject, error) {
+	if _, err := administratorFrom(ctx); err != nil {
+		return nil, err
+	}
+
+	tags, err := a.libraries.Tags(ctx, request.Params.Path)
+
+	switch {
+	case errors.Is(err, library.ErrFolderNotFound):
+		return gen.AdminListLibraryTags404ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: notFoundProblem(ctx, folderNotFound),
+		}, nil
+	case errors.Is(err, library.ErrFolderUnreadable):
+		return gen.AdminListLibraryTags422ApplicationProblemPlusJSONResponse(folderUnreadable(ctx)), nil
+	case errors.Is(err, library.ErrCalibreUnreadable):
+		return gen.AdminListLibraryTags422ApplicationProblemPlusJSONResponse(calibreUnreadable(ctx)), nil
+	case err != nil:
+		return nil, fmt.Errorf("listing the tags: %w", err)
+	}
+
+	response := make(gen.AdminListLibraryTags200JSONResponse, len(tags))
+	for i, tag := range tags {
+		response[i] = gen.LibraryTag{Name: tag.Name, Books: tag.Books}
 	}
 
 	return response, nil
@@ -87,9 +120,13 @@ func (a *adminAPI) AdminCreateLibrary(
 	}
 
 	input := library.ConnectInput{
-		Name: request.Body.Name, Kind: library.KindFolder, Path: request.Body.Path,
+		Name: request.Body.Name, Path: request.Body.Path,
 		ConfirmRight: isConfirmed(request.Body.ConfirmRightToShare),
 	}
+	if request.Body.Tag != nil {
+		input.Tag = *request.Body.Tag
+	}
+
 	if request.Body.OwnerId != nil {
 		input.OwnerID = *request.Body.OwnerId
 	}
@@ -117,7 +154,7 @@ func (a *adminAPI) AdminCreateLibrary(
 	return gen.AdminCreateLibrary201JSONResponse(adminLibraryOf(connected)), nil
 }
 
-// AdminUpdateLibrary gives a library another name or audience. Sharing it without the confirmation gets a 400
+// AdminUpdateLibrary gives a library another name, tag or audience. Sharing it without the confirmation gets a 400
 // sharing_unconfirmed problem, the audience of the library of another user a 403 library_of_other_user one, and an
 // unknown ID a 404 one.
 func (a *adminAPI) AdminUpdateLibrary(
@@ -218,6 +255,10 @@ func adminLibraryOf(l library.Library) gen.AdminLibrary {
 		LastReadAt: l.LastReadAt, Files: l.Files, UnreadableFiles: l.UnreadableFiles,
 	}
 
+	if l.Kind == library.KindCalibre {
+		described.Tag = &l.Tag
+	}
+
 	if l.OwnerID != uuid.Nil() {
 		described.OwnerId = &l.OwnerID
 	}
@@ -240,7 +281,7 @@ func sharingUnconfirmed(ctx context.Context) gen.ProblemApplicationProblemPlusJS
 
 // libraryChangeOf returns what body asks to change. An owner of null is everyone.
 func libraryChangeOf(body *gen.LibraryUpdate) (library.ChangeInput, error) {
-	change := library.ChangeInput{Name: body.Name, ConfirmRight: isConfirmed(body.ConfirmRightToShare)}
+	change := library.ChangeInput{Name: body.Name, Tag: body.Tag, ConfirmRight: isConfirmed(body.ConfirmRightToShare)}
 
 	if body.OwnerId != nil {
 		// Null leaves the ID of no user, which is the domain's word for everyone. The contract was checked before.
@@ -266,6 +307,11 @@ func unprocessableLibrary(ctx context.Context, err error) *gen.Problem {
 		problem = invalidLibrary(ctx, "path", folderNotFound)
 	case errors.Is(err, library.ErrFolderUnreadable):
 		problem = folderUnreadable(ctx)
+	case errors.Is(err, library.ErrInvalidTag):
+		problem = invalidLibrary(ctx, "tag",
+			"Choose a tag that a book in this Calibre library has. A folder without one takes no tag.")
+	case errors.Is(err, library.ErrCalibreUnreadable):
+		problem = calibreUnreadable(ctx)
 	default:
 		return nil
 	}
@@ -288,6 +334,17 @@ func invalidLibraryName(ctx context.Context) gen.Problem {
 func folderUnreadable(ctx context.Context) gen.Problem {
 	return newProblem(ctx, http.StatusUnprocessableEntity, codeFolderUnreadable,
 		"ToneSmith has no right to read this folder. Whoever runs this instance can give it that right.")
+}
+
+// calibreUnreadable is the problem for a folder without a Calibre library that can be read now.
+func calibreUnreadable(ctx context.Context) gen.Problem {
+	return newProblem(
+		ctx,
+		http.StatusUnprocessableEntity,
+		codeCalibreUnreadable,
+		"The Calibre library cannot be read. Close Calibre and try again. If that does not help, open the library "+
+			"once in Calibre and close it.",
+	)
 }
 
 // libraryNotFound is the problem for an ID that names no library.

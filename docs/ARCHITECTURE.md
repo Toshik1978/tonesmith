@@ -6,7 +6,8 @@ is made this way. What the service protects and what it does not is in [SECURITY
 ## Overview
 
 ToneSmith is one process that serves the web app and the API. Everything it has to keep is in PostgreSQL, so several
-instances can share one database.
+instances can share one database. The files of the [Library](LIBRARY.md) stay in folders of the server, which it only
+reads; each instance needs the same folders under the same paths.
 
 ```mermaid
 flowchart LR
@@ -19,6 +20,7 @@ flowchart LR
         metrics["Metrics listener"]
     end
     db[("PostgreSQL")]
+    folders[("Folders of the Library")]
 
     access["Cloudflare Access, optional"]
 
@@ -28,6 +30,7 @@ flowchart LR
     public --> spa
     public --> api
     api --> db
+    process -->|"reads only"| folders
     scraper -->|"its own port"| metrics
 ```
 
@@ -59,7 +62,7 @@ a restart, a failed one is retried, and of several instances one does it.
 |---|---|---|
 | `cleanup_expired` | At start and every hour | Removes what has expired: sessions past their idle or absolute expiry, one-time links, sign-in flows, sign-ins that wait for a code and passkey ceremonies past theirs, sign-in throttle rows 15 minutes after both their window began and their block ended, marks of refusals whose period has ended, and security events older than 180 days. |
 | `read_libraries` | At start and every hour | Enqueues a `read_library` for each connected library that has none waiting or running. |
-| `read_library` | Enqueued by `read_libraries`, when a library is connected and when an administrator asks for it | Compares the folder with what is stored and files new, changed, gone and returned files; one that was renamed or moved is recognised by its content and keeps its entry, and a decision goes with its folder. It files by the decisions of the user and else by the layout, in one transaction. Then reads what tabs and tracks say about themselves, each stored by itself, so that the next reading goes on where one was stopped. A folder that cannot be reached is a result, not a failure. |
+| `read_library` | Enqueued by `read_libraries`, when a library is connected, when a Calibre library gets another tag or audience, and when an administrator asks for it | Compares the folder with what is stored and files new, changed, gone and returned files; one that was renamed or moved is recognised by its content and keeps its entry, and a decision goes with its folder. It files by the decisions of the user and else by the layout, in one transaction. Then reads what tabs, tracks, e-books and PDFs say about themselves, each stored by itself, so that the next reading goes on where one was stopped. A folder that cannot be reached is a result, not a failure. Of a Calibre library it takes the books with a tag from the database of Calibre instead, and only when that has changed. At the end it joins equal books in different libraries of the owner. |
 | `reencrypt_secrets` | At a start that finds secrets under a key other than the primary one | Encrypts them under the primary key ([Encryption keys](ENCRYPTION-KEYS.md#rotating-a-key)). |
 
 A run of the cleanup removes each kind by itself, so a failure for one does not keep the others. It then fails as a
@@ -96,7 +99,8 @@ A request to the public listener passes these steps in this order:
 
 A file of a library is the one answer that may take longer than the write timeout of a minute: each part that is read
 from the disk gives the client that minute again, so a long video arrives, and a client that stopped reading is dropped.
-It replaces the Content-Security-Policy and `Cache-Control` of step 2 with [its own](SECURITY.md#headers).
+It replaces the Content-Security-Policy and `Cache-Control` of step 2 with [its own](SECURITY.md#headers), and so does
+the cover of a book.
 
 Steps 1 to 8 apply to the web app as well as to the API. A refusal at a later step still has the correlation ID and the
 security headers.
@@ -154,7 +158,7 @@ The pages are in `web/src/pages`, and `web/src/router.ts` lists their routes. `/
 in the address of the page. `/library/entries/:id` is the page of one entry, which the results link to. Both play audio
 and video in one player (`composables/useFilePlayer.ts`) with the controls of the browser, which asks the server for the
 parts of a file that it needs; the server says of each file whether it plays, opens or is downloaded. `/library/to-sort`
-lists what could not be filed and what the user decided about it; the same dialog (`components/library/SortDialog.vue`)
+lists what could not be filed and what was decided about it; the same dialog (`components/library/SortDialog.vue`)
 decides on the page of an entry. A route that carries a `section` (a label and an icon) is a section of the app,
 together with its child routes, and one navigation, `SectionNav.vue`, lists the sections that the routes declare: in the
 top bar, or in a narrow window at the bottom. The look is made of the colour, font and shape tokens of
@@ -210,7 +214,7 @@ may use another name for an icon or a script.
 | `internal/httpapi` | The handlers of the API, the middleware and the delivery of the web app. |
 | `internal/jobs` | The runner of background jobs, on the River queue in PostgreSQL, its jobs and its metrics. |
 | `internal/keyset` | The cursors of the lists that are read page by page. |
-| `internal/library` | The libraries: the folders of the server that administrators connect, the reading that files what is in them, the search over what a user may see, an entry with its files, the opening of a file for those who may see it, the paper books that users add by hand, their corrections of entries, and what waits to be sorted with their decisions about folders and files. A decision, and a change of who sees a library, file the known files anew by the same rules as a reading, without the disk. Below it, `scan` walks a folder, identifies its files and recognises renamed ones, `layout` tells from their paths and the decisions what they belong to, and `facts` reads what a file says about itself. |
+| `internal/library` | The libraries: the folders of the server that administrators connect, the reading that files what is in them, the search over what a user may see, an entry with its files, the opening of a file for those who may see it, the cover of a book, which is read from its file each time, the paper books that users add by hand, their corrections of entries, and what waits to be sorted with their decisions about folders and files. A decision, and a change of who sees a library, file the known files anew by the same rules as a reading, without the disk. Below it, `scan` walks a folder, identifies its files and recognises renamed ones, `layout` tells from their paths and the decisions what they belong to, and `facts` reads what a file says about itself, e-books and PDFs one at a time in the process, with the module `ebook`. The database of a Calibre library is asked in `calibre.go` alone, with a package of the same module, and `shelving.go` makes the entries agree with it. What names an entry is decided in one place, `naming.go`, after every change of its files; a book of Calibre has the names that Calibre gives it. `join.go` joins equal books of two libraries by decisions like those of a user. |
 | `internal/names` | The rule for a name that a person types, such as a display name or the name of a passkey. |
 | `internal/observability` | Logs, correlation IDs and metrics. |
 | `internal/oidc` | Sign-in through an OpenID Connect provider: discovery, the authorization URL, the exchange of a code and the check of the ID token. Also the providers that administrators manage, with their client secrets, and what keeps a provider that somebody needs to sign in from being disabled or deleted. Also the flows that sign a person in through a provider, link an identity to their account or let an invitee join, and the unlinking of identities. |
@@ -219,7 +223,7 @@ may use another name for an icon or a script.
 | `internal/securitylog` | Records the security events, in the transaction of the change they describe, and lists them page by page for administrators. |
 | `internal/settings` | Declares the settings of the instance and of users, checks their values, and stores them. |
 | `internal/store` | Migrations, queries and transactions: the only place with SQL. |
-| `internal/testutil` | Helpers of the tests: databases, the contract check, captured logs, an OpenID provider, a team of Cloudflare Access. |
+| `internal/testutil` | Helpers of the tests: databases, made-up e-books and Calibre libraries, the contract check, captured logs, an OpenID provider, a team of Cloudflare Access. |
 | `web` | The web app, and the Go file that embeds its build. |
 
 A feature adds a domain package of its own under `internal/`, which knows neither HTTP nor the PostgreSQL driver, and

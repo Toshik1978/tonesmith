@@ -397,6 +397,7 @@ for (const width of [360, 1280]) {
         shared_at: null,
         name: folder,
         path: `${parent}/${folder}`,
+        tag: null,
         state: 'unreachable',
         last_read_at: '2026-01-02T03:04:05Z',
         files: 1234567,
@@ -407,15 +408,30 @@ for (const width of [360, 1280]) {
         json: [
           library,
           { ...library, id: shared, owner_id: null, shared_by: id, shared_at, name: 'Open tabs' },
-          { ...library, id: other, owner_id: other, name: 'Private tabs' },
+          {
+            ...library,
+            id: other,
+            owner_id: other,
+            name: 'Private tabs',
+            tag: 'Theory',
+            state: 'no_tagged_books',
+          },
         ],
       })
     })
     await page.route('**/api/v1/admin/library-folders*', (route) =>
       route.fulfill({
         json: new URL(route.request().url()).searchParams.has('parent')
-          ? [{ name: folder, path: `${parent}/${folder}` }]
-          : [{ name: parent, path: parent }],
+          ? [{ name: folder, path: `${parent}/${folder}`, calibre: true }]
+          : [{ name: parent, path: parent, calibre: false }],
+      }),
+    )
+    await page.route('**/api/v1/admin/library-tags*', (route) =>
+      route.fulfill({
+        json: [
+          { name: folder, books: 1234 },
+          { name: 'Theory', books: 1 },
+        ],
       }),
     )
     await page.setViewportSize({ width, height: 800 })
@@ -432,12 +448,13 @@ for (const width of [360, 1280]) {
     await expect(dialog.getByRole('heading', { name: `Folders in ${parent}` })).toBeFocused()
     await expectToFit(page, width, dialog.locator('button:visible'))
     await expectNoViolations(page, { within: 'dialog[open]' })
-    for (const button of ['Back up', 'Open', 'Choose']) {
+    for (const button of ['Up one level', 'Open', 'Choose']) {
       await page.keyboard.press('Tab')
       await expect(dialog.getByRole('button', { name: button })).toBeFocused()
     }
     await page.keyboard.press('Enter')
     await expect(dialog.getByRole('textbox', { name: 'Name' })).toBeFocused()
+    await expect(dialog.getByRole('combobox', { name: 'Tag of the books' })).toBeVisible()
     await expectToFit(page, width, dialog.locator('button:visible, input:visible, select:visible'))
     await expectNoViolations(page, { within: 'dialog[open]' })
     await dialog.getByRole('button', { name: 'Choose another folder' }).press('Enter')
@@ -479,6 +496,15 @@ for (const width of [360, 1280]) {
     await expectNoViolations(page, { within: 'dialog[open]' })
     await page.keyboard.press('Escape')
     await expect(unshare).toBeFocused()
+
+    const retag = page.getByRole('button', { name: 'Change tag' })
+    await expect(retag).toHaveCount(1) // only for the one of Calibre
+    await retag.press('Enter')
+    await expect(question.getByRole('combobox', { name: 'Tag of the books' })).toHaveValue('Theory')
+    await expectToFit(page, width, question.locator('button, select'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await page.keyboard.press('Escape')
+    await expect(retag).toBeFocused()
   })
 }
 

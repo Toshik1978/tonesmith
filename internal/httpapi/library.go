@@ -322,7 +322,7 @@ func libraryEntryPlaceOf(place library.EntryPlace) gen.LibraryEntryPlace {
 	}
 
 	if place.Decision != "" {
-		described.Decision = &gen.LibraryEntryPlaceDecision{Path: place.Decision}
+		described.Decision = &gen.LibraryEntryPlaceDecision{Path: place.Decision, Automatic: place.Automatic}
 	}
 
 	return described

@@ -23,6 +23,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/library"
+	"github.com/Toshik1978/tonesmith/internal/library/facts"
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
@@ -170,6 +171,9 @@ func (f *accountsFixture) harnessWith(t *testing.T, adjust func(*httpapi.Options
 		opts.Entries = library.NewEntries(store.NewDB(f.pool))
 		opts.Placements = library.NewPlacements(store.NewDB(f.pool))
 		opts.Files = library.NewFiles(store.NewDB(f.pool), []string{f.libraryRoot})
+		opts.Covers = library.NewCovers(
+			store.NewDB(f.pool), []string{f.libraryRoot}, facts.NewReaders(), opts.Logger,
+		)
 		opts.Libraries = library.NewLibraries(library.Config{
 			DB: store.NewDB(f.pool), Roots: []string{f.libraryRoot}, Clock: f.clock,
 			EnqueueReading: func(_ context.Context, _ store.Tx, id uuid.UUID) error {

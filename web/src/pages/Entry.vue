@@ -6,6 +6,7 @@ import { useApi } from '../api/client'
 import type { components } from '../api/schema'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
+import BookCover from '../components/library/BookCover.vue'
 import EntryFiles from '../components/library/EntryFiles.vue'
 import EntryForm from '../components/library/EntryForm.vue'
 import EntryPlaces from '../components/library/EntryPlaces.vue'
@@ -98,15 +99,28 @@ const reading = computed(() =>
       }),
   ),
 )
+// covered names the files that can have the cover of the book, so that it is loaded anew with others; empty for none.
+const covered = computed(() =>
+  isBook.value
+    ? reading.value
+        .filter(({ file }) => !file.missing)
+        .map(({ file }) => file.id)
+        .join()
+    : '',
+)
 // rest are the other files, by folder.
 const rest = computed(() =>
   folders.value
     .map((folder) => ({ ...folder, files: folder.files.filter((file) => !file.reads_book) }))
     .filter(({ files }) => files.length > 0),
 )
-const restTitle = computed(() =>
-  isBook.value ? 'What came with it' : entry.value?.kind === 'course' ? 'Files' : 'File',
-)
+const restTitle = computed(() => {
+  if (isBook.value) {
+    return 'What came with it'
+  }
+
+  return entry.value?.kind === 'course' ? 'Files' : 'File'
+})
 
 const { playing, play, close } = provideFilePlayer(() => heading.value)
 
@@ -145,12 +159,16 @@ const changes = computed(() => {
 })
 
 // isDecided says that a decision joined something to the entry or made it a book or course, and so goes with it. The one
-// that keeps files as single entries makes entries of other kinds. It is about their folder, and stays.
+// that keeps files as single entries makes entries of other kinds. It is about their folder, and stays. Nobody decided
+// what was joined by itself.
 const isDecided = computed(() => {
   const isMadeAsOne = ['book', 'course'].includes(entry.value?.read.kind ?? '')
 
   return folders.value.some(({ places }) =>
-    places.some(({ decision, makes_entry }) => decision && (!makes_entry || isMadeAsOne)),
+    places.some(
+      ({ decision, makes_entry }) =>
+        decision && !decision.automatic && (!makes_entry || isMadeAsOne),
+    ),
   )
 })
 
@@ -319,14 +337,19 @@ async function remove() {
       aria-labelledby="entry-heading"
       class="flex flex-col gap-6"
     >
-      <div class="flex flex-col items-start gap-2">
-        <div class="flex flex-wrap items-center gap-1">
-          <KindLabel :kind="entry.kind" />
-          <SharedBadge v-if="entry.shared" />
+      <div class="flex items-start gap-4">
+        <div class="flex min-w-0 flex-1 flex-col items-start gap-2">
+          <div class="flex flex-wrap items-center gap-1">
+            <KindLabel :kind="entry.kind" />
+            <SharedBadge v-if="entry.shared" />
+          </div>
+          <h2 id="entry-heading" ref="heading" tabindex="-1" class="title-page">
+            {{ entry.title }}
+          </h2>
+          <p v-if="entry.person" class="wrap-anywhere">{{ entry.person }}</p>
+          <p v-if="entry.guessed" class="text-sm text-muted-foreground">Guessed from the name</p>
         </div>
-        <h2 id="entry-heading" ref="heading" tabindex="-1" class="title-page">{{ entry.title }}</h2>
-        <p v-if="entry.person" class="wrap-anywhere">{{ entry.person }}</p>
-        <p v-if="entry.guessed" class="text-sm text-muted-foreground">Guessed from the name</p>
+        <BookCover v-if="covered" :id="entry.id" :key="covered" />
       </div>
       <MissingFiles v-if="isMissing" :folders="folders" :libraries="severalLibraries">
         <template v-if="mayChange">

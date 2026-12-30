@@ -89,6 +89,13 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
 - N17 An administrator gets at the data of a user by a documented operation: by connecting the folder of their library
   anew, with a reset link, or through an identity provider that the administrator runs. Reason: documented; users trust
   the administrators. Source: `docs/SECURITY.md`, What an administrator can reach, owner, 2026-12-30.
+- N18 The database of a Calibre library (`metadata.db`) that was made to do harm takes all memory or crashes the service.
+  This is about these databases only; for PDFs and e-books see N19. Reason: documented; a Calibre library is connected
+  only when everyone who can write to it is trusted. Source: `docs/SECURITY.md`, What is not covered, owner, 2026-12-30.
+- N19 A PDF or e-book that was made to do harm takes up to about 2.3 GB of memory while its title or cover is read, or
+  stops a service whose memory limit is smaller. One that takes clearly more, or of which several are read at once, is
+  wanted. Reason: documented; only trusted people put files into a connected folder. Source: `docs/SECURITY.md`, What
+  is not covered, owner, 2026-12-30.
 
 ## Validation
 - V1 A finding names the principal, the request or state that they control, and the path in the code to the result.
@@ -183,25 +190,32 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
 ### S10 Libraries
 - paths: `internal/library/**`, `internal/httpapi/library*.go`, `internal/httpapi/admin_libraries.go`
 - reached by: P4, P7
-- input: ids of entries, files and libraries, searches, texts and corrections of entries, paths of folders to sort, names and contents of the files in a library
+- input: ids of entries, files and libraries, searches, texts and corrections of entries, paths of folders to sort, names and contents of the files in a library, the database of a Calibre library
 - invariants:
   - I27 A user reaches only files of their own libraries and of shared ones; any other is as one that does not exist. Enforced: `internal/store/queries/library.sql` `GetFile`.
   - I28 Only regular files within a connected folder below `LIBRARY_ROOTS` are opened, for reading, also when a link
     changes meanwhile. Enforced: `internal/library/read.go` `openFolder`, `internal/library/scan/scan.go` `OpenFile`.
+    So are the files that the database of a Calibre library names. That database itself is opened by its path; one that is
+    a link is refused just before. Enforced: `internal/library/calibre.go` `hasDatabase`, `list`.
   - I29 A file runs no script in the origin of the app: its type comes from a short list by its ending, anything else is
     an attachment, and its policy allows only media of the instance. Enforced: `internal/httpapi/library_files.go`
-    `shownType`, `fileSecurityPolicy`.
-  - I30 Names and contents of files are not logged. Enforced: `internal/library/files.go` `Open`, `internal/httpapi/library_files.go` `sentContent`.
+    `shownType`, `fileSecurityPolicy`. A cover is shown only as an image of four types, by its first bytes. Enforced:
+    `internal/httpapi/library_covers.go` `shownImageType`.
+  - I30 Names and contents of files are not logged. Enforced: `internal/library/files.go` `Open`, `internal/library/covers.go` `Read`, `internal/httpapi/library_files.go` `sentContent`.
+    Nor are the names and tags in the database of Calibre, or the folder that an administrator asks about. Enforced:
+    `internal/library/calibre.go` `kindOfError`.
   - I31 A user sorts and changes only what is theirs, and only an administrator what is shared; files are joined only to an
     entry of the owner of their library. A path to sort is compared with the known files and never opened. Enforced:
     `internal/library/placements.go` `lockToDecide`, `isKnown`, `internal/library/changes.go` `changeable`,
-    `internal/store/queries/library.sql` `LockEntryToJoin`.
+    `internal/store/queries/library.sql` `LockEntryToJoin`. Equal books that a reading joins are of one owner, or both
+    shared. Enforced: `internal/store/queries/library.sql` `ListBooksToCompare`.
   - I32 A library is shared only after the administrator confirmed the right to; who did and when is stored, with a
     security event. Enforced: `internal/library/libraries.go` `Connect`, `internal/library/audience.go` `changeAudience`.
   - I33 An administrator is shown no name or content of a file in the library of another user, and cannot share it or
-    give it to somebody else. Enforced: `internal/library/audience.go` `changeAudience`, `internal/store/queries/library.sql` `GetFile`.
+    give it to somebody else. The tags in a Calibre library are shown to administrators, and to nobody else. Enforced: `internal/library/audience.go` `changeAudience`, `internal/store/queries/library.sql` `GetFile`.
   - I34 Nothing private goes along when the audience of a library changes: its entries, corrections, decisions and missing
     files are deleted, and files of other libraries stay with their owner. Enforced: `internal/library/filing.go` `fileAnew`.
+    An entry that stays shared has nothing more of what Calibre said. Enforced: `internal/library/shelving.go` `letGo`.
 - sinks: files of the server, answers in the origin of the app, logs
 
 ## Global invariants

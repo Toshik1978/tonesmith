@@ -24,6 +24,9 @@ const (
 	Other    Kind = "other"
 )
 
+// songs is the folder at the top that holds songs, by artist and title.
+const songs = "songs"
+
 // Choice is what a user decided about a folder or a file. For a file the decision about itself or about the nearest
 // folder above it counts, before what the layout has.
 type Choice string
@@ -143,6 +146,13 @@ func DecidedBy(file string, choices map[string]Choice) string {
 	return ""
 }
 
+// IsOfSong reports whether the layout has file as one of a song, so that its place names the song and the artist.
+func IsOfSong(file string, choices map[string]Choice) bool {
+	top, _, isIn := strings.Cut(file, "/")
+
+	return isIn && strings.EqualFold(top, songs) && DecidedBy(file, choices) == ""
+}
+
 // Named returns the new book or course that the folder or file at name becomes, still without its files.
 func Named(kind Kind, name string, isFile bool) Entry {
 	base := path.Base(name)
@@ -164,7 +174,7 @@ func place(file string) (entry Entry, waits string) {
 	}
 
 	switch strings.ToLower(parts[0]) {
-	case "songs":
+	case songs:
 		return song(file, parts), ""
 	case "tracks", "exercises":
 		return single(file), ""

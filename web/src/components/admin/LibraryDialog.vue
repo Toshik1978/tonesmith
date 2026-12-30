@@ -14,6 +14,7 @@ import { vUnavailable } from '../../directives/unavailable'
 import DetailDialog from '../DetailDialog.vue'
 import FolderPicker from './FolderPicker.vue'
 import ShareDialog from './ShareDialog.vue'
+import TagSelect from './TagSelect.vue'
 import { alertVariants } from '../ui/alert'
 import { buttonVariants } from '../ui/button'
 import { inputClass, selectClass } from '../ui/field'
@@ -22,8 +23,8 @@ type Library = components['schemas']['AdminLibrary']
 type Folder = components['schemas']['LibraryFolder']
 
 // LibraryDialog is where an administrator connects a folder of the server, or renames a library. To connect one, they
-// first choose the folder and then say how the library is called and who sees it. Everyone sees it only once ShareDialog
-// was answered.
+// first choose the folder and then say how the library is called and who sees it, and for a Calibre library which tag its
+// books have. Everyone sees it only once ShareDialog was answered.
 const { library, users, reload } = defineProps<{
   // library is the one to rename; without one the dialog connects a folder.
   library: Library | undefined
@@ -48,6 +49,7 @@ const everyone = 'everyone'
 
 const folder = ref<Folder | null>(null)
 const name = ref('')
+const tag = ref('')
 const owner = ref('')
 const errors = ref<Record<string, string>>({})
 const failure = ref('')
@@ -57,6 +59,7 @@ const asking = ref(false)
 const form = ref<HTMLFormElement | null>(null)
 const picker = ref<InstanceType<typeof FolderPicker> | null>(null)
 const nameInput = ref<HTMLInputElement | null>(null)
+const tagSelect = ref<InstanceType<typeof TagSelect> | null>(null)
 const ownerSelect = ref<HTMLSelectElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
 
@@ -91,6 +94,7 @@ watch(open, (isOpen) => {
 async function choose(chosen: Folder) {
   folder.value = chosen
   name.value = chosen.path.split('/').at(-1) ?? ''
+  tag.value = ''
   clearRefusal()
   await nextTick()
   nameInput.value?.focus()
@@ -100,6 +104,18 @@ async function chooseAnother() {
   folder.value = null
   await nextTick()
   picker.value?.resume()
+}
+
+// refusedField is the first field that was refused and that the page shows.
+function refusedField() {
+  if (errors.value.name) {
+    return nameInput.value
+  }
+  if (errors.value.tag && folder.value?.calibre) {
+    return tagSelect.value
+  }
+
+  return errors.value.owner_id ? ownerSelect.value : null
 }
 
 async function refuse(answer: PageAnswer<unknown>) {
@@ -114,13 +130,9 @@ async function refuse(answer: PageAnswer<unknown>) {
   }
 
   errors.value = fieldErrors(answer.error)
-  const refused = errors.value.name
-    ? nameInput.value
-    : errors.value.owner_id
-      ? ownerSelect.value
-      : null
+  const refused = refusedField()
   if (!refused) {
-    failure.value = errors.value.path ?? reasonOf(answer)
+    failure.value = errors.value.path ?? errors.value.tag ?? reasonOf(answer)
 
     return
   }
@@ -130,13 +142,17 @@ async function refuse(answer: PageAnswer<unknown>) {
   )
 }
 
-async function save({ isConfirmed = false } = {}) {
-  if (busy.value) {
-    return
+// isReady says whether the form can be sent. If not, it says what is missing or asks for the right to share.
+function isReady(needsConfirmation: boolean) {
+  if (folder.value?.calibre && !tag.value) {
+    clearRefusal()
+    errors.value = { tag: 'Choose a tag of the books to take.' }
+    tagSelect.value?.focus()
+
+    return false
   }
 
-  const isShared = !library && owner.value === everyone
-  if (isShared && !isConfirmed) {
+  if (needsConfirmation) {
     clearRefusal()
     // The question names the library.
     if (name.value.trim()) {
@@ -146,6 +162,15 @@ async function save({ isConfirmed = false } = {}) {
       nameInput.value?.focus()
     }
 
+    return false
+  }
+
+  return true
+}
+
+async function save({ isConfirmed = false } = {}) {
+  const isShared = !library && owner.value === everyone
+  if (busy.value || !isReady(isShared && !isConfirmed)) {
     return
   }
 
@@ -154,14 +179,17 @@ async function save({ isConfirmed = false } = {}) {
   const mine = showing
   const renamed = library
   const body = { name: name.value }
-  const path = folder.value?.path ?? ''
+  const chosen = {
+    path: folder.value?.path ?? '',
+    ...(folder.value?.calibre && { tag: tag.value }),
+  }
   const audience = isShared
     ? { owner_id: null, confirm_right_to_share: true }
     : { owner_id: owner.value }
   const answer: PageAnswer<unknown> = await ask<unknown>(() =>
     renamed
       ? api.PATCH('/api/v1/admin/libraries/{id}', { params: { path: { id: renamed.id } }, body })
-      : api.POST('/api/v1/admin/libraries', { body: { ...body, ...audience, path } }),
+      : api.POST('/api/v1/admin/libraries', { body: { ...body, ...audience, ...chosen } }),
   )
 
   if (answer.response?.ok) {
@@ -249,6 +277,15 @@ async function save({ isConfirmed = false } = {}) {
           />
           <p v-if="errors.name" :id="ids.nameError" class="text-destructive">{{ errors.name }}</p>
         </div>
+
+        <TagSelect
+          v-if="folder?.calibre"
+          :key="folder.path"
+          ref="tagSelect"
+          v-model="tag"
+          :path="folder.path"
+          :error="errors.tag"
+        />
 
         <div v-if="!library" class="flex flex-col gap-1">
           <label :for="ids.owner" class="font-semibold"

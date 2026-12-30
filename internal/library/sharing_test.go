@@ -85,7 +85,7 @@ func TestAFolderIsConnectedForEveryoneOnceTheRightIsConfirmed(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t, "Ada")
-	input := library.ConnectInput{Name: "Guitar", Kind: library.KindFolder, Path: f.path("Ada"), ConfirmRight: true}
+	input := library.ConnectInput{Name: "Guitar", Path: f.path("Ada"), ConfirmRight: true}
 
 	connected, err := f.libraries.Connect(t.Context(), f.admin, input, adminClient())
 	if err != nil {

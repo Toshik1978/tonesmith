@@ -18,7 +18,9 @@ to 12,500 entries for the search. No name or content of that collection is in th
 ## 2. Noticing changes
 
 - **Decision**: a job per library, once an hour, at start and on request. It walks the folder and compares path, size and
-  time of change with what is stored. A Calibre library is skipped while `calibre.Fingerprint` is the same.
+  time of change with what is stored. A Calibre library is skipped while `calibre.Fingerprint` is the same. The
+  fingerprint is not stored when a file that Calibre names was missing or could not be read, as nothing in the database
+  tells when it arrives.
 - **Rationale**: walking a few thousand files took about a second. Watching the file system does not work on network disks and
   needs the walk as well.
 
@@ -54,13 +56,27 @@ to 12,500 entries for the search. No name or content of that collection is in th
 - **Decision**:
   - E-books, PDFs and Calibre: `github.com/Toshik1978/ebook` v0.1 (`ReadMetadata`, `ReadCover`, `calibre.List`). Its error
     kinds are matched; the texts of its errors can hold names and are never logged.
+    - A failure of the disk is tried again by the next reading. Every other failure, a crash of the reader and a limit of
+      one minute for a file included, means that the file is damaged or locked.
+    - By estimate of the module a crafted file can take about 2.3 GB for one call. At most one is read at a time in the
+      process, which `docs/SECURITY.md` names under what is not covered. A process of its own for each reading would bound
+      it, and is more than an instance for a few trusted people needs.
+    - Descriptions can hold HTML. `golang.org/x/net/html`, whose module is in the module graph anyway, takes it apart as
+      a browser does; patterns of our own would let some of it through.
   - Tabs: `.gp` (Guitar Pro 7 and 8) is a ZIP with an XML file; title, artist and tuning come from there with the standard
     library, under a limit of size. The older `.gp3` to `.gpx` and files locked by their author are filed by name.
   - Tracks: title and artist from ID3v2 tags in MP3 files, with a small reader of our own. Other audio is filed by name.
 - **Rationale**: in the collection more than nine of ten tabs are `.gp`, and few of these are locked. Nearly all tagged audio is MP3.
 - **Alternatives considered**: `dhowden/tag` reads more formats but has no release and no change since April 2024.
   `go-taglib` carries a WebAssembly runtime for two text fields.
-- The version of the module is pinned; it needs no cgo, and its SQLite driver comes only with its package for Calibre.
+- The version of the readers is one number of our own version and that of the module, so that a new release of the module
+  that reads more has the files read again.
+- The version of the module is pinned; it needs no cgo, and its SQLite driver comes only with its package for Calibre. That
+  driver makes the program about 6 MB larger, by 15 percent.
+- The package for Calibre takes a path, not an open folder, and follows a link at `metadata.db`. So a link there counts as
+  no library, looked at through `os.Root` before each call. An exchange in the moment between is left to the rule that
+  everyone who can write to the folder is trusted; a crafted database could do worse
+  ([security](../../docs/SECURITY.md#what-is-not-covered)).
 
 ## 6. Delivering files
 
@@ -75,6 +91,9 @@ to 12,500 entries for the search. No name or content of that collection is in th
   app's origin. Firefox and Safari were not tried with a PDF; the quickstart has them.
 - **Alternatives considered**: a PDF viewer inside the app is a large dependency for what every browser has.
 
+- **Covers**: read from the file at each request, with an `ETag` of its stored identity. A stored copy would need room,
+  clearing and a rule for each change of the files; a cover is asked for only on the page of one book.
+
 ## 7. Playing
 
 - **Decision**: the `audio` and `video` elements of the browser with their own controls. One player in the app at a time.
@@ -86,6 +105,13 @@ to 12,500 entries for the search. No name or content of that collection is in th
 - **Decision**: rules in code, a pure function from paths to entries, for the layout in [contracts](./contracts/README.md).
   An e-book and its companions in different libraries of one owner become one entry when author and title are equal
   without regard to case, accents and punctuation.
+- Case and accents are taken away with `golang.org/x/text`, which was compiled in already through other modules. Marks are
+  dropped only on Latin, Greek and Cyrillic letters, as elsewhere they are vowels or make another letter. The sharp in
+  "C#" stays, and the flat in "B♭" counts as the letter in "Bb".
+- The join is a placement like one of the user, marked `automatic`. So filing, moving, the audience and the export need no
+  rules of their own, and separating is taking it back. An own table of joins would need all of them again.
+- Books are compared in memory after one query. With 2,000 books and 10,000 files in two libraries that takes about 15 ms
+  when none are equal, 80 ms when 1,000 pairs are joined already, and 3 s for the reading that joins these.
 - **Alternatives considered**: guessing the meaning of any folder tree gives wrong answers that must be found first. An AI
   that files is on the roadmap.
 

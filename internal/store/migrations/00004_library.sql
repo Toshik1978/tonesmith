@@ -28,7 +28,9 @@ CREATE TABLE libraries (
     shared_at timestamptz,
     CONSTRAINT libraries_path_key UNIQUE (path),
     CONSTRAINT libraries_kind_check CHECK (kind IN ('folder', 'calibre')),
-    CONSTRAINT libraries_state_check CHECK (state IN ('new', 'reading', 'ready', 'unreachable', 'failed')),
+    CONSTRAINT libraries_state_check CHECK (
+        state IN ('new', 'reading', 'ready', 'unreachable', 'no_tagged_books', 'failed')
+    ),
     -- After the first slash no part between slashes is empty, "." or "..".
     CONSTRAINT libraries_path_check CHECK (path LIKE '/%' AND substr(path, 2) !~ '(^|/)\.{0,2}(/|$)'),
     CONSTRAINT libraries_shared_at_check CHECK (owner_id IS NOT NULL OR shared_at IS NOT NULL)
@@ -40,7 +42,9 @@ CREATE INDEX libraries_shared_by_idx ON libraries (shared_by);
 
 -- What users find: a book or course with its files, or a single tab, track, video or document. title, person and
 -- description are what was read or, when guessed, taken from names. The own_ columns are the corrections: null is none,
--- and an empty text is a correction to nothing.
+-- and an empty text is a correction to nothing. place_title and place_person are the names of the folder or file that the
+-- entry was made of, and place_library_id is the library that this is in. They count where its files say nothing, and
+-- tell which folder a book is of. When others may no longer see that library, a shared entry gets another place.
 --
 -- A book of Calibre is known by its library and the ID that Calibre gave it. When that library is disconnected, an entry
 -- that has files of another one stays, without the library.
@@ -54,6 +58,9 @@ CREATE TABLE entries (
     person text NOT NULL DEFAULT '',
     description text NOT NULL DEFAULT '',
     guessed boolean NOT NULL,
+    place_title text NOT NULL DEFAULT '',
+    place_person text NOT NULL DEFAULT '',
+    place_library_id uuid REFERENCES libraries (id) ON DELETE SET NULL,
     own_kind text,
     own_title text,
     own_person text,
@@ -62,7 +69,6 @@ CREATE TABLE entries (
     by_hand boolean NOT NULL DEFAULT false,
     calibre_library_id uuid REFERENCES libraries (id) ON DELETE SET NULL,
     calibre_uuid text,
-    cover_file_id uuid,
     search tsvector NOT NULL GENERATED ALWAYS AS (
         setweight(to_tsvector('simple', translate(normalize(
             title || ' ' || person || ' ' || coalesce(own_title, '') || ' ' || coalesce(own_person, ''), NFC),
@@ -85,10 +91,11 @@ CREATE INDEX entries_search_idx ON entries USING gin (search);
 -- modified_at keeps microseconds, which is less than a file system gives. identity is a SHA-256 that recognises a file
 -- under another name; different files can have the same one.
 --
--- title, person and tuning are what the file itself says. facts_version is the version of the reader that read them, 0
--- until then. missing_since is null while the file is there. left_out is set by a decision of the user, for the search. A
--- file without an entry that is not left out waits to be sorted, unless it is nothing by itself. former_entry_id is the
--- entry that a file had when a decision about it was made first, to go back there when there is no decision any more.
+-- title, person, tuning and description, a plain text, are what the file itself says. facts_version is the version of
+-- the reader that read them, 0 until then. missing_since is null while the file is there. left_out is set by a decision
+-- of the user, for the search. A file without an entry that is not left out waits to be sorted, unless it is nothing by
+-- itself. former_entry_id is the entry that a file had when a decision about it was made first, to go back there when
+-- there is no decision any more.
 --
 -- The parser of the full-text search takes a path or a name with a dot for one word, so search puts blanks in place of
 -- the characters that separate words in them, and in place of angle brackets, between which it sees markup and drops it.
@@ -104,6 +111,7 @@ CREATE TABLE files (
     title text NOT NULL DEFAULT '',
     person text NOT NULL DEFAULT '',
     tuning text NOT NULL DEFAULT '',
+    description text NOT NULL DEFAULT '',
     facts_state text NOT NULL,
     facts_version integer NOT NULL DEFAULT 0,
     missing_since timestamptz,
@@ -137,24 +145,22 @@ FROM files AS former
 WHERE former.former_entry_id IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = former.former_entry_id);
 
--- The file that the cover of an entry is read from. Entries and files name each other, so this key comes last.
-ALTER TABLE entries ADD CONSTRAINT entries_cover_file_id_fkey
-    FOREIGN KEY (cover_file_id) REFERENCES files (id) ON DELETE SET NULL;
-
-CREATE INDEX entries_cover_file_id_idx ON entries (cover_file_id);
-
 -- What a user decided about a folder or a file: it is a new book or course, it is part of another entry, its files are
 -- single entries, or it is left out. Whether a new one is a book or a course is the kind of its entry. A decision goes
 -- with the entry that it names. The path has the form of the path of a file.
+--
+-- automatic says that no user decided: a reading joined the folder or file of a book to an equal one of another library.
 CREATE TABLE placements (
     library_id uuid NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
     path text NOT NULL,
     choice text NOT NULL,
     entry_id uuid REFERENCES entries (id) ON DELETE CASCADE,
+    automatic boolean NOT NULL DEFAULT false,
     PRIMARY KEY (library_id, path),
     CONSTRAINT placements_path_check CHECK (path !~ '(^|/)\.{0,2}(/|$)'),
     CONSTRAINT placements_choice_check CHECK (choice IN ('new', 'entry', 'single', 'left_out')),
-    CONSTRAINT placements_entry_id_check CHECK ((choice IN ('new', 'entry')) = (entry_id IS NOT NULL))
+    CONSTRAINT placements_entry_id_check CHECK ((choice IN ('new', 'entry')) = (entry_id IS NOT NULL)),
+    CONSTRAINT placements_automatic_check CHECK (NOT automatic OR choice = 'entry')
 );
 
 CREATE INDEX placements_entry_id_idx ON placements (entry_id);
@@ -187,7 +193,6 @@ ALTER TABLE security_events ADD CONSTRAINT security_events_kind_check CHECK (kin
 
 DROP TABLE placements;
 DROP VIEW entries_set_aside;
-ALTER TABLE entries DROP CONSTRAINT entries_cover_file_id_fkey;
 DROP TABLE files;
 DROP TABLE entries;
 DROP TABLE libraries;

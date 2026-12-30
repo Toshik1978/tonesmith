@@ -223,7 +223,12 @@ func (e *Entries) Delete(ctx context.Context, user uuid.UUID, isAdmin bool, id u
 		}
 
 		for i := range libraries {
-			if _, txErr = fileUnfiled(ctx, queries, libraries[i]); txErr != nil {
+			txErr = withNames(ctx, queries, libraries[i].ID, func() error {
+				_, err := fileUnfiled(ctx, queries, libraries[i])
+
+				return err
+			})
+			if txErr != nil {
 				return txErr
 			}
 
@@ -254,7 +259,8 @@ func deleteEntry(ctx context.Context, queries *dbq.Queries, user uuid.UUID, isAd
 		return fmt.Errorf("counting the files of the entry: %w", err)
 	}
 
-	if !row.ByHand && count.Present > 0 {
+	// Calibre still has a book without files, and would bring it back.
+	if !row.ByHand && count.Present > 0 || row.CalibreLibraryID != nil && count.Files == 0 {
 		return ErrEntryNotChangeable
 	}
 
@@ -276,7 +282,13 @@ func deleteEntry(ctx context.Context, queries *dbq.Queries, user uuid.UUID, isAd
 func changeable(
 	ctx context.Context, queries *dbq.Queries, user uuid.UUID, isAdmin bool, id uuid.UUID,
 ) (dbq.GetEntryRow, error) {
-	row, err := queries.LockEntry(ctx, dbq.LockEntryParams{ID: id, UserID: user})
+	_, err := queries.LockEntry(ctx, dbq.LockEntryParams{ID: id, UserID: user})
+
+	var row dbq.GetEntryRow
+	if err == nil {
+		// Once more, as a reading can have joined the entry to another one while this waited for the lock.
+		row, err = queries.GetEntry(ctx, dbq.GetEntryParams{ID: id, UserID: user})
+	}
 
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -287,7 +299,7 @@ func changeable(
 		return dbq.GetEntryRow{}, ErrEntryShared
 	}
 
-	return dbq.GetEntryRow(row), nil
+	return row, nil
 }
 
 // normalized returns change with its texts as they are stored, or an [InvalidEntryError] that names every one that

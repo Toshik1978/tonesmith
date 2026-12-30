@@ -14,7 +14,7 @@ import { expectNewLook } from '../../testing/newLook'
 
 // What an administrator does to libraries: choose a folder and connect it for a user, see the state, have it read,
 // rename and disconnect it (003/FR-001, 003/FR-002, 003/FR-005, 003/FR-006), and share
-// it with everyone once they confirm the right to (003/FR-026).
+// it with everyone once they confirm the right to (003/FR-026). A library of Calibre is connected with a tag (003/FR-004).
 
 type Library = components['schemas']['AdminLibrary']
 type Responder = (request: Request) => Response | Promise<Response>
@@ -45,6 +45,7 @@ const guitar: Library = {
   shared_at: null,
   name: 'Guitar',
   path: '/srv/music/grace',
+  tag: null,
   state: 'ready',
   last_read_at: '2026-12-01T10:00:00Z',
   files: 1234,
@@ -59,6 +60,13 @@ const shared: Library = {
   shared_by: ada,
   shared_at: '2026-12-02T10:00:00Z',
 }
+
+// The administrator's library of Calibre, and the tags of its books.
+const calibre: Library = { ...own, tag: 'Guitar' }
+const tags = [
+  { name: 'Guitar', books: 12 },
+  { name: 'Theory', books: 1 },
+]
 
 // The folders of the server, by the folder they are in; '' is the top.
 const tree: Record<string, string[]> = {
@@ -82,9 +90,14 @@ async function opened(options: { libraries?: Library[]; routes?: Record<string, 
       const parent = new URL(request.url).searchParams.get('parent') ?? ''
 
       return Response.json(
-        tree[parent]!.map((name) => ({ name, path: parent ? `${parent}/${name}` : name })),
+        tree[parent]!.map((name) => ({
+          name,
+          path: parent ? `${parent}/${name}` : name,
+          calibre: name === 'grace',
+        })),
       )
     },
+    'GET /api/v1/admin/library-tags': () => Response.json(tags),
     'POST /api/v1/admin/libraries': async (request) => {
       const body = (await request.clone().json()) as Partial<Library>
       const added: Library = {
@@ -149,7 +162,7 @@ const dialog = (wrapper: Wrapper) => wrapper.get('dialog[open]:not([role="alertd
 const question = (wrapper: Wrapper) => wrapper.get('dialog[open][role="alertdialog"]')
 const folders = (wrapper: Wrapper) =>
   dialog(wrapper)
-    .findAll('li span')
+    .findAll('li span[id]')
     .map((name) => name.text())
 const focused = () => document.activeElement?.textContent?.trim()
 
@@ -167,7 +180,7 @@ const pressAt = (wrapper: Wrapper, folder: string, label: string) =>
   press(
     dialog(wrapper)
       .findAll('li')
-      .find((row) => row.get('span').text() === folder)!,
+      .find((row) => row.get('span[id]').text() === folder)!,
     label,
   )
 
@@ -177,12 +190,12 @@ async function save(wrapper: Wrapper) {
   await flushPromises()
 }
 
-// chosen opens the dialog and chooses the folder /srv/music/ada.
-async function chosen(options: Parameters<typeof opened>[0] = {}) {
+// chosen opens the dialog and chooses the folder /srv/music/ada, or else grace, which holds a Calibre library.
+async function chosen(options: Parameters<typeof opened>[0] = {}, folder = 'ada') {
   const page = await opened(options)
   await press(page.wrapper, 'Connect a folder')
   await pressAt(page.wrapper, '/srv/music', 'Open')
-  await pressAt(page.wrapper, 'ada', 'Choose')
+  await pressAt(page.wrapper, folder, 'Choose')
 
   return page
 }
@@ -210,7 +223,9 @@ describe('the libraries page', () => {
       .findAll('dd')
       .map((fact) => fact.text())
     expect(facts.slice(-2)).toEqual([new Intl.NumberFormat().format(1234), '5'])
-    expect(card(wrapper, 'Guitar').text()).toContain('may have no right to read them')
+    expect(card(wrapper, 'Guitar').text()).toContain(
+      'may have no right to read them, or they are damaged or locked.',
+    )
     expectNewLook(wrapper)
 
     const whole = await opened({ libraries: [{ ...guitar, unreadable_files: 0 }] })
@@ -218,7 +233,7 @@ describe('the libraries page', () => {
   })
 
   it.each([
-    ['new', 'Waiting for its first reading'],
+    ['new', 'Waiting to be read'],
     ['reading', 'Being read'],
     ['failed', 'The last reading failed'],
   ] as const)('says of a library that is %s: %s', async (state, words) => {
@@ -300,7 +315,7 @@ describe('the libraries page', () => {
 })
 
 describe('the libraries page, connecting', () => {
-  it('goes through the folders level by level, and back up', async () => {
+  it('goes through the folders level by level, and up again', async () => {
     const { wrapper } = await opened()
     await press(wrapper, 'Connect a folder')
     expect(folders(wrapper)).toEqual(['/srv/music'])
@@ -313,10 +328,10 @@ describe('the libraries page, connecting', () => {
     await pressAt(wrapper, 'Books', 'Open')
     expect(dialog(wrapper).text()).toContain('There is no folder in here that can be connected.')
 
-    await press(dialog(wrapper), 'Back up')
-    await press(dialog(wrapper), 'Back up')
+    await press(dialog(wrapper), 'Up one level')
+    await press(dialog(wrapper), 'Up one level')
     expect(folders(wrapper)).toEqual(['ada', 'grace'])
-    await press(dialog(wrapper), 'Back up')
+    await press(dialog(wrapper), 'Up one level')
     expect(folders(wrapper)).toEqual(['/srv/music'])
     expect(focused()).toBe('Folders open to ToneSmith')
   })
@@ -337,7 +352,7 @@ describe('the libraries page, connecting', () => {
         'GET /api/v1/admin/library-folders': (request) =>
           new URL(request.url).searchParams.has('parent')
             ? problem(422, 'folder_unreadable', reason)
-            : Response.json([{ name: '/srv/music', path: '/srv/music' }]),
+            : Response.json([{ name: '/srv/music', path: '/srv/music', calibre: false }]),
       },
     })
     await press(wrapper, 'Connect a folder')
@@ -368,7 +383,7 @@ describe('the libraries page, connecting', () => {
       path: '/srv/music/ada',
     })
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
-    expect(card(wrapper, 'Lessons').text()).toContain('Waiting for its first reading')
+    expect(card(wrapper, 'Lessons').text()).toContain('Waiting to be read')
     expect(messages()[0]).toContain('success: The folder is connected.')
   })
 
@@ -392,7 +407,11 @@ describe('the libraries page, connecting', () => {
             : tree['']!
 
           return Response.json(
-            names.map((name) => ({ name, path: parent ? `${parent}/${name}` : name })),
+            names.map((name) => ({
+              name,
+              path: parent ? `${parent}/${name}` : name,
+              calibre: false,
+            })),
           )
         },
         'POST /api/v1/admin/libraries': () => {
@@ -642,5 +661,192 @@ describe('the libraries page, changing', () => {
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
     expect(messages()).toEqual(['error: No library has this ID.'])
     expect(document.activeElement).toBe(wrapper.get('h3').element)
+  })
+})
+
+describe('the libraries page, Calibre', () => {
+  const tag = (scope: ReturnType<typeof dialog>) =>
+    scope.get<HTMLSelectElement>('select[name="tag"]')
+  const tagsAsked = (fetch: Page['fetch']) =>
+    fetch.mock.calls
+      .map(([request]) => new URL(request.url))
+      .filter((url) => url.pathname.endsWith('/library-tags'))
+      .map((url) => url.searchParams.get('path'))
+
+  it('says which folder holds a Calibre library, and connects it with a tag', async () => {
+    const { wrapper, fetch } = await opened()
+    await press(wrapper, 'Connect a folder')
+    await pressAt(wrapper, '/srv/music', 'Open')
+    const rows = dialog(wrapper)
+      .findAll('li')
+      .map((row) => row.text().includes('Calibre library'))
+    expect(rows).toEqual([false, true])
+
+    await pressAt(wrapper, 'grace', 'Choose')
+    expect(tagsAsked(fetch)).toEqual(['/srv/music/grace'])
+    const offered = tag(dialog(wrapper)).findAll('option')
+    expect(offered.map((option) => option.text())).toEqual([
+      'Choose a tag',
+      'Guitar (12 books)',
+      'Theory (1 book)',
+    ])
+    expectNewLook(wrapper)
+
+    await save(wrapper)
+    expect(sent(fetch)).toEqual([])
+    expect(tag(dialog(wrapper)).attributes('aria-invalid')).toBe('true')
+    expect(dialog(wrapper).text()).toContain('Choose a tag of the books to take.')
+    expect(document.activeElement).toBe(tag(dialog(wrapper)).element)
+
+    await tag(dialog(wrapper)).setValue('Theory')
+    await save(wrapper)
+    expect(await sent(fetch)[0]!.json()).toEqual({
+      name: 'grace',
+      owner_id: ada,
+      path: '/srv/music/grace',
+      tag: 'Theory',
+    })
+    expect(card(wrapper, 'grace').text()).toContain('TagTheory')
+  })
+
+  it('asks for no tag of a plain folder', async () => {
+    const { wrapper, fetch } = await chosen()
+
+    expect(dialog(wrapper).find('select[name="tag"]').exists()).toBe(false)
+    expect(tagsAsked(fetch)).toEqual([])
+  })
+
+  it('asks for the tag before the question whether to share', async () => {
+    const { wrapper } = await chosen({}, 'grace')
+    await dialog(wrapper).get('select[name="owner"]').setValue('everyone')
+    await save(wrapper)
+
+    expect(wrapper.find('dialog[open][role="alertdialog"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(tag(dialog(wrapper)).element)
+  })
+
+  it('says why a library without a tag cannot be connected, and looks again', async () => {
+    let listed: typeof tags = []
+    const { wrapper, fetch } = await chosen(
+      { routes: { 'GET /api/v1/admin/library-tags': () => Response.json(listed) } },
+      'grace',
+    )
+    expect(dialog(wrapper).text()).toContain('No book in this Calibre library has a tag')
+    await save(wrapper)
+    expect(sent(fetch)).toEqual([])
+
+    listed = tags
+    await press(dialog(wrapper), 'Try again')
+    expect(tag(dialog(wrapper)).findAll('option')).toHaveLength(3)
+  })
+
+  it('says why the tags cannot be listed, and tries again', async () => {
+    const reason = 'The Calibre library cannot be read. Close Calibre and try again.'
+    let isFree = false
+    const { wrapper } = await chosen(
+      {
+        routes: {
+          'GET /api/v1/admin/library-tags': () =>
+            isFree ? Response.json(tags) : problem(422, 'calibre_unreadable', reason),
+        },
+      },
+      'grace',
+    )
+    expect(dialog(wrapper).get('[data-load-failure]').text()).toContain(reason)
+
+    isFree = true
+    await press(dialog(wrapper), 'Try again')
+    expect(tag(dialog(wrapper)).element.value).toBe('')
+  })
+
+  it('says that a tag is needed while the tags still load', async () => {
+    let answer: (response: Response) => void = () => {}
+    const { wrapper, fetch } = await chosen(
+      {
+        routes: {
+          'GET /api/v1/admin/library-tags': () =>
+            new Promise<Response>((resolve) => (answer = resolve)),
+        },
+      },
+      'grace',
+    )
+    expect(dialog(wrapper).find('[role="alert"]').exists()).toBe(false)
+
+    await save(wrapper)
+    expect(sent(fetch)).toEqual([])
+    expect(dialog(wrapper).get('[role="alert"]').text()).toBe('Choose a tag of the books to take.')
+
+    answer(Response.json(tags))
+    await flushPromises()
+    expect(tag(dialog(wrapper)).attributes('aria-invalid')).toBe('true')
+    expect(dialog(wrapper).text()).toContain('Choose a tag of the books to take.')
+  })
+
+  it('says at the tag why it is refused', async () => {
+    const { wrapper } = await chosen(
+      {
+        routes: {
+          'POST /api/v1/admin/libraries': () =>
+            problemWithFields(
+              [{ field: 'tag', message: 'Choose another.' }],
+              422,
+              'invalid_library',
+            ),
+        },
+      },
+      'grace',
+    )
+    await tag(dialog(wrapper)).setValue('Guitar')
+    await save(wrapper)
+
+    expect(dialog(wrapper).text()).toContain('Choose another.')
+    expect(document.activeElement).toBe(tag(dialog(wrapper)).element)
+  })
+
+  it('changes the tag, also of another user, once it is said what goes', async () => {
+    const { wrapper, fetch, messages } = await opened({
+      libraries: [{ ...calibre, owner_id: grace }],
+    })
+    expect(card(wrapper, 'Guitar').text()).toContain('TagGuitar')
+    await press(card(wrapper, 'Guitar'), 'Change tag')
+    expect(tagsAsked(fetch)).toEqual([guitar.path])
+    expect(question(wrapper).text()).toContain('without the new tag')
+    expect(question(wrapper).text()).toContain('every correction')
+    expect(tag(question(wrapper)).element.value).toBe('Guitar')
+
+    // The tag that it has is no change.
+    await press(question(wrapper), 'Change tag')
+    expect(sent(fetch)).toEqual([])
+
+    await tag(question(wrapper)).setValue('Theory')
+    await press(question(wrapper), 'Change tag')
+    expect(await sent(fetch)[0]!.json()).toEqual({ tag: 'Theory' })
+    expect(card(wrapper, 'Guitar').text()).toContain('TagTheory')
+    expect(messages()[0]).toContain('success: The tag of Guitar is changed.')
+    expect(focused()).toBe('Change tag')
+  })
+
+  it('offers no tag for a plain folder', async () => {
+    const { wrapper } = await opened()
+
+    expect(card(wrapper, 'Guitar').text()).not.toContain('Change tag')
+  })
+
+  it('says what helps when Calibre could not be read', async () => {
+    const { wrapper } = await opened({ libraries: [{ ...calibre, state: 'unreachable' }] })
+    expect(card(wrapper, 'Guitar').text()).toContain('Calibre is writing to it')
+
+    const failed = await opened({ libraries: [{ ...calibre, state: 'failed' }] })
+    expect(card(failed.wrapper, 'Guitar').text()).toContain('open the library once in Calibre')
+
+    const renamed = await opened({ libraries: [{ ...calibre, state: 'no_tagged_books' }] })
+    expect(card(renamed.wrapper, 'Guitar').text()).toContain('StateNo book has the tag')
+    expect(card(renamed.wrapper, 'Guitar').text()).toContain('Everything that was found is kept')
+    expect(card(renamed.wrapper, 'Guitar').text()).toContain(
+      'choose the new name with “Change tag”',
+    )
+
+    const plain = await opened({ libraries: [{ ...own, state: 'unreachable' }] })
+    expect(card(plain.wrapper, 'Guitar').text()).not.toContain('Calibre')
   })
 })

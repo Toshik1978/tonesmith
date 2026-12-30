@@ -101,9 +101,14 @@ func TestTheArchiveHoldsTheLibraryOfTheUser(t *testing.T) {
 	f.file(t, guitar, &course, "Lessons/1.mp4", 40)
 	f.file(t, guitar, nil, "waits.gp", 50)
 
+	// Calibre has this one without a file.
+	noFile := f.entry(t, &ada, "book", "Scales", "Bob Sample", "")
+	f.exec(t, `UPDATE entries SET calibre_library_id = $2, calibre_uuid = 'made-up' WHERE id = $1`, noFile, books)
+
 	f.place(t, guitar, "Left", "left_out", nil)
 	f.place(t, guitar, "Lessons", "new", &course)
 	f.place(t, guitar, "Old", "entry", &corrected)
+	f.exec(t, `UPDATE placements SET automatic = true WHERE path = 'Old'`)
 	f.place(t, books, "Single", "single", nil)
 
 	requireEqualJSON(t, "library.json", f.exportOf(t, ada)["library.json"], map[string]any{
@@ -156,12 +161,17 @@ func TestTheArchiveHoldsTheLibraryOfTheUser(t *testing.T) {
 				},
 				"returning_files": []any{},
 			},
+			{
+				"id": noFile, "kind": "book", "title": "Scales", "person": "Bob Sample", "description": "",
+				"corrected": []string{}, "own_paper": false, "by_hand": false, "files": []any{},
+				"returning_files": []any{},
+			},
 		},
 		"placements": []map[string]any{
-			{"library_id": guitar, "path": "Left", "choice": "left_out", "entry_id": nil},
-			{"library_id": guitar, "path": "Lessons", "choice": "course", "entry_id": course},
-			{"library_id": guitar, "path": "Old", "choice": "entry", "entry_id": corrected},
-			{"library_id": books, "path": "Single", "choice": "single", "entry_id": nil},
+			{"library_id": guitar, "path": "Left", "choice": "left_out", "entry_id": nil, "automatic": false},
+			{"library_id": guitar, "path": "Lessons", "choice": "course", "entry_id": course, "automatic": false},
+			{"library_id": guitar, "path": "Old", "choice": "entry", "entry_id": corrected, "automatic": true},
+			{"library_id": books, "path": "Single", "choice": "single", "entry_id": nil, "automatic": false},
 		},
 	})
 }
@@ -209,7 +219,7 @@ func TestAFileThatADecisionLeavesInItsEntryDoesNotReturnToIt(t *testing.T) {
 			},
 		},
 		"placements": []map[string]any{
-			{"library_id": guitar, "path": path, "choice": "single", "entry_id": nil},
+			{"library_id": guitar, "path": path, "choice": "single", "entry_id": nil, "automatic": false},
 		},
 	})
 }

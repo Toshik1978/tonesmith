@@ -84,9 +84,10 @@ function sort({ folder, path, file_kind, makes_entry }: Row) {
             Library {{ place.folder.library }}
           </p>
           <p v-if="place.decision" class="text-sm wrap-anywhere text-muted-foreground">
-            Sorted by hand{{
+            {{ place.decision.automatic ? 'Joined by itself' : 'Sorted by hand'
+            }}{{
               place.decision.path === place.path ? '' : ` with the folder ${place.decision.path}`
-            }}
+            }}{{ place.decision.automatic ? ', as title and author are equal' : '' }}
           </p>
         </div>
         <div class="flex flex-wrap gap-2">

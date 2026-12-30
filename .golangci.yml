@@ -113,6 +113,26 @@ linters:
           deny:
             - pkg: github.com/jackc/pgx
               desc: use the DB, Tx and error helpers of internal/store
+        # Only the adapter knows the module that reads books, whose errors can hold names and pieces of a file.
+        ebook-module:
+          list-mode: lax
+          files:
+            - $all
+            - "!**/internal/library/facts/*_test.go"
+            - "!**/internal/library/facts/ebook.go"
+            - "!**/internal/library/calibre.go"
+          deny:
+            - pkg: github.com/Toshik1978/ebook
+              desc: use internal/library/facts, or internal/library/calibre.go for a library of Calibre
+        # The databases of Calibre are read by that module alone: a second connection would drop its locks.
+        calibre-driver:
+          list-mode: lax
+          files:
+            - $all
+            - "!**/internal/testutil/calibre.go"
+          deny:
+            - pkg: modernc.org/sqlite
+              desc: make a database of Calibre for a test with testutil.CalibreDatabase
     dupl:
       threshold: 100
     forbidigo:

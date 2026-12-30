@@ -79,6 +79,7 @@ func TestLibrariesAcceptAndRefuse(t *testing.T) {
 		"one that is ready":              {"state": "ready", "last_read_at": schemaNow(), "fingerprint": "f1"},
 		"one that is unreachable":        {"state": "unreachable"},
 		"one that failed":                {"state": "failed"},
+		"one without tagged books":       {"state": "no_tagged_books"},
 		"a shared one":                   {"owner_id": nil, "shared_by": userID, "shared_at": schemaNow()},
 		"a folder with dots in its name": {"path": "/srv/..library/a..b/.c"},
 	})
@@ -180,8 +181,8 @@ func TestEntriesAcceptAndRefuse(t *testing.T) {
 			"entries_calibre_library_id_calibre_uuid_key",
 		},
 		"owner that is not there": {row{"owner_id": uuid.NewV7()}, foreignKeyError, "entries_owner_id_fkey"},
-		"cover that is not there": {
-			row{"cover_file_id": uuid.NewV7()}, foreignKeyError, "entries_cover_file_id_fkey",
+		"place in a library that is not there": {
+			row{"place_library_id": uuid.NewV7()}, foreignKeyError, "entries_place_library_id_fkey",
 		},
 	})
 }
@@ -222,13 +223,16 @@ func TestPlacementsAcceptAndRefuse(t *testing.T) {
 
 	requireAccepted(t, pool, "placements", placement, map[string]row{
 		"part of an entry": {"choice": "entry", "entry_id": entryID},
+		"joined itself":    {"choice": "entry", "entry_id": entryID, "automatic": true},
 		"a new book":       {"choice": "new", "entry_id": entryID},
 		"left out":         {"choice": "left_out"},
 	})
 	requireRefused(t, pool, "placements", placement, map[string]violation{
-		"an unknown choice":         check("placements_choice_check", row{"choice": "later"}),
-		"part of no entry":          check("placements_entry_id_check", row{"choice": "entry"}),
-		"a new book that is none":   check("placements_entry_id_check", row{"choice": "new"}),
+		"an unknown choice":       check("placements_choice_check", row{"choice": "later"}),
+		"part of no entry":        check("placements_entry_id_check", row{"choice": "entry"}),
+		"a new book that is none": check("placements_entry_id_check", row{"choice": "new"}),
+		"a new book by itself": check("placements_automatic_check",
+			row{"choice": "new", "entry_id": entryID, "automatic": true}),
 		"single, but with an entry": check("placements_entry_id_check", row{"entry_id": entryID}),
 		"left out, but with an entry": check("placements_entry_id_check",
 			row{"choice": "left_out", "entry_id": entryID}),
@@ -244,8 +248,7 @@ func TestPlacementsAcceptAndRefuse(t *testing.T) {
 	})
 }
 
-// filledLibrary stores the library with one entry that holds one file, which is its cover, and the placement that put
-// it there.
+// filledLibrary stores the library with one entry that holds one file, and the placement that put it there.
 func filledLibrary(t *testing.T, pool *pgxpool.Pool, library row) (libraryID, entryID, fileID uuid.UUID) {
 	t.Helper()
 
@@ -255,7 +258,6 @@ func filledLibrary(t *testing.T, pool *pgxpool.Pool, library row) (libraryID, en
 	}))
 	fileID = stored(t, pool, "files", fileRow(libraryID).with(row{"entry_id": entryID}))
 
-	mustExec(t, pool, `UPDATE entries SET cover_file_id = $1 WHERE id = $2`, fileID, entryID)
 	mustInsert(t, pool, "placements", row{
 		"library_id": libraryID, "path": "Old", "choice": "entry", "entry_id": entryID,
 	})
@@ -307,7 +309,7 @@ func TestDeletingALibraryDeletesItsFilesAndPlacements(t *testing.T) {
 	requireEqual(t, "the entry stays with the file of the other library", count(t, pool, `
 		SELECT count(*) FROM entries JOIN files ON files.entry_id = entries.id
 		WHERE entries.id = $1 AND files.id = $2
-			AND entries.cover_file_id IS NULL AND entries.calibre_library_id IS NULL`, entryID, keptFile), 1)
+			AND entries.calibre_library_id IS NULL`, entryID, keptFile), 1)
 }
 
 // Deleting an entry takes back the decision that put a folder there; the files stay and can be filed again.
