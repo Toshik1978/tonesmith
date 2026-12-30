@@ -64,7 +64,8 @@ git init --quiet
 sed -i.bak '/^## \[/,$d' CHANGELOG.md && rm CHANGELOG.md.bak
 printf '%s\n' "$(cat CHANGELOG.md)" >CHANGELOG.md
 cp CHANGELOG.md "$work/seed.md"
-today="$(date +%F)"
+# git-cliff dates a section in UTC.
+today="$(date -u +%F)"
 
 git add -A
 commit "chore: bootstrap repository"
