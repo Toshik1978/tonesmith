@@ -11,9 +11,10 @@ import EntryForm from '../components/library/EntryForm.vue'
 import EntryPlaces from '../components/library/EntryPlaces.vue'
 import FileRow from '../components/library/FileRow.vue'
 import KindLabel from '../components/library/KindLabel.vue'
-import { notesOf, persons } from '../components/library/kinds'
+import { persons } from '../components/library/kinds'
 import MediaPlayer from '../components/library/MediaPlayer.vue'
 import MissingFiles from '../components/library/MissingFiles.vue'
+import SharedBadge from '../components/library/SharedBadge.vue'
 import UnreachableLibrary from '../components/library/UnreachableLibrary.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
@@ -123,27 +124,34 @@ const next = computed(() => {
   return undefined
 })
 
-// isMissing says that the entry has files and none of them is there.
+// isMissing says that the entry has files and none of them is there. A book that its user has on paper is there.
 const isMissing = computed(() => {
   const files = folders.value.flatMap((folder) => folder.files)
+  const isOnPaper = entry.value?.by_hand || (isBook.value && entry.value?.own_paper)
 
-  return files.length > 0 && files.every((file) => file.missing)
+  return !isOnPaper && files.length > 0 && files.every((file) => file.missing)
 })
 
-// changes names what the user changed in the entry, for the question before it goes; empty when nothing.
+// changes names what was corrected in the entry, for the question before it goes; empty when nothing.
 const changes = computed(() => {
   if (!entry.value) {
     return ''
   }
-  const { corrected, kind, own_paper } = entry.value
-  const named = corrected.map(
-    (field) => `the ${field === 'person' ? persons[kind].toLowerCase() : field}`,
-  )
+  const { corrected, kind } = entry.value
 
-  return new Intl.ListFormat('en-GB').format([
-    ...named,
-    ...(own_paper ? ['that you own a paper copy'] : []),
-  ])
+  return new Intl.ListFormat('en-GB').format(
+    corrected.map((field) => `the ${field === 'person' ? persons[kind].toLowerCase() : field}`),
+  )
+})
+
+// isDecided says that a decision joined something to the entry or made it a book or course, and so goes with it. The one
+// that keeps files as single entries makes entries of other kinds. It is about their folder, and stays.
+const isDecided = computed(() => {
+  const isMadeAsOne = ['book', 'course'].includes(entry.value?.read.kind ?? '')
+
+  return folders.value.some(({ places }) =>
+    places.some(({ decision, makes_entry }) => decision && (!makes_entry || isMadeAsOne)),
+  )
 })
 
 const mayChange = computed(
@@ -198,6 +206,10 @@ async function perform<T>(
       await load()
     } else {
       failure.value = { at, reason: reasonOf(answer) }
+      if (answer.error?.code === 'entry_not_changeable') {
+        // It is not any more what the page shows: its files came back, for one.
+        await load()
+      }
     }
   }
   busy.value = false
@@ -278,6 +290,7 @@ async function remove() {
   await focusAfterAction(
     () => deleteButton.value,
     () => libraryLink.value?.$el,
+    () => heading.value,
     // On the page of the Library, after the deletion.
     () => document.getElementById('library-heading'),
   )
@@ -307,10 +320,13 @@ async function remove() {
       class="flex flex-col gap-6"
     >
       <div class="flex flex-col items-start gap-2">
-        <KindLabel :kind="entry.kind" />
+        <div class="flex flex-wrap items-center gap-1">
+          <KindLabel :kind="entry.kind" />
+          <SharedBadge v-if="entry.shared" />
+        </div>
         <h2 id="entry-heading" ref="heading" tabindex="-1" class="title-page">{{ entry.title }}</h2>
         <p v-if="entry.person" class="wrap-anywhere">{{ entry.person }}</p>
-        <p v-if="notesOf(entry)" class="text-sm text-muted-foreground">{{ notesOf(entry) }}</p>
+        <p v-if="entry.guessed" class="text-sm text-muted-foreground">Guessed from the name</p>
       </div>
       <MissingFiles v-if="isMissing" :folders="folders" :libraries="severalLibraries">
         <template v-if="mayChange">
@@ -366,16 +382,27 @@ async function remove() {
           >
             {{ failure.reason }}
           </p>
-          <label class="flex min-h-11 cursor-pointer items-center gap-2 self-start">
-            <input
-              v-unavailable="busy"
-              type="checkbox"
-              :class="checkboxClass"
-              :checked="entry.own_paper"
-              @change="ownPaper"
-            />
-            I own a paper copy
-          </label>
+          <div class="flex flex-col items-start">
+            <label class="flex min-h-11 cursor-pointer items-center gap-2">
+              <input
+                v-unavailable="busy"
+                type="checkbox"
+                :class="checkboxClass"
+                :checked="entry.own_paper"
+                :aria-describedby="entry.shared ? 'own-paper-hint' : undefined"
+                @change="ownPaper"
+              />
+              I own a paper copy
+            </label>
+            <p
+              v-if="entry.shared"
+              id="own-paper-hint"
+              data-hint
+              class="ps-7 text-sm text-muted-foreground"
+            >
+              Everyone sees this change.
+            </p>
+          </div>
         </template>
       </section>
 
@@ -408,7 +435,7 @@ async function remove() {
             Change
           </button>
           <button
-            v-if="entry.by_hand && !isMissing"
+            v-if="entry.by_hand"
             ref="deleteButton"
             v-unavailable="busy"
             type="button"
@@ -436,19 +463,30 @@ async function remove() {
       :confirm="isMissing ? 'Remove from the Library' : 'Delete this book'"
       @confirm="remove"
     >
-      <div v-if="!entry?.by_hand" class="flex flex-col gap-2">
-        <p>
-          The entry goes from the Library, and nothing changes in your folders. If its files come
-          back, they are read as new ones.
+      <div class="flex flex-col gap-2">
+        <p v-if="entry?.by_hand">
+          The book goes from the Library, with its title, author and description. This cannot be
+          undone. No files are deleted: those in your folders stay as they are.
+        </p>
+        <p v-else>
+          {{
+            entry?.shared
+              ? 'The entry goes from the Library for every user, and nothing changes in the folders on the server.'
+              : 'The entry goes from the Library, and nothing changes in your folders.'
+          }}
+          If its files come back, they are read as new ones.
         </p>
         <p v-if="changes">
-          What you changed goes with it, and cannot be brought back: {{ changes }}.
+          {{ entry?.shared ? 'What was changed in it' : 'What you changed' }} goes with it, and
+          cannot be brought back: {{ changes }}.
+        </p>
+        <p v-if="isDecided">
+          {{ entry?.shared ? 'What was decided' : 'What you decided' }} about its folders or files
+          goes with it{{
+            entry?.by_hand ? ', and what was joined to it is separated from it' : ''
+          }}.
         </p>
       </div>
-      <p v-else>
-        The book goes from the Library, with its title, author and description. This cannot be
-        undone. No files are deleted: those in your folders stay as they are.
-      </p>
     </ConfirmDialog>
   </div>
 </template>

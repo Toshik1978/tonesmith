@@ -113,6 +113,7 @@ describe('EntryForm for any other entry', () => {
     })
     const kind = wrapper.get<HTMLSelectElement>('[name="kind"]').element
     expect(kind.disabled).toBe(false)
+    expect(wrapper.text()).toContain('The files on the server are never changed.')
 
     await wrapper.get('[name="title"]').setValue('Scales')
     await wrapper.get('form').trigger('submit')

@@ -7,7 +7,7 @@ cursor, but for those of administrators, which are short and come whole.
 
 | Operation | Class | Effect |
 |---|---|---|
-| `GET /api/v1/library/entries` | User | search (`q`), narrowed by `kind`; without `q` all entries by title; pages by `cursor` and `limit`. Each result has its entry (none for a file without one), kind, title, person, guessed, shared, whether it is [missing](#missing-and-out-of-reach), why it matched, the matching file and, when it is one file, that [file](#files). `has_libraries` tells whether the user sees any library, and `unreachable_libraries` which of them are [out of reach](#missing-and-out-of-reach) |
+| `GET /api/v1/library/entries` | User | search (`q`), narrowed by `kind` and by `shared`: with `true` only shared entries, with `false` only those of the user, both without files that have no entry; without `q` all entries by title; pages by `cursor` and `limit`. Each result has its entry (none for a file without one), kind, title, person, guessed, shared, whether it is [missing](#missing-and-out-of-reach), why it matched, the matching file and, when it is one file, that [file](#files). `has_libraries` tells whether the user sees any library, and `unreachable_libraries` which of them are [out of reach](#missing-and-out-of-reach) |
 | `POST /api/v1/library/entries` | User | adds a paper book by hand, with `title`, `person` and `description`; answers it as `GET` does |
 | `GET /api/v1/library/entries/{id}` | User | the entry as it is shown, corrections in place of what was read, with its [files by folder](#entry) |
 | `PATCH /api/v1/library/entries/{id}` | User | corrects `kind`, `title`, `person` and `description`, and `null` takes a correction back; for a book added by hand it changes the texts in place, and `kind` and `null` are refused. Sets `own_paper` of a book. What is left out stays; answers the entry |
@@ -15,7 +15,7 @@ cursor, but for those of administrators, which are short and come whole.
 | `GET /api/v1/library/entries/{id}/cover` | User | the cover; JPEG, PNG, GIF or WebP only |
 | `GET /api/v1/library/files/{id}/content` | User | the [file](#files), also one without an entry, with ranges; `download=true` always as an attachment |
 | `GET /api/v1/library/unsorted` | User | what [waits in To sort](#sorting), with the total; pages by `cursor` and `limit` |
-| `GET /api/v1/library/placements` | User | the decisions, each with library, path, choice and entry, to take them back; pages alike |
+| `GET /api/v1/library/placements` | User | the decisions, each with library, whether that is shared, path, choice and entry, to take them back; pages alike |
 | `PUT /api/v1/library/placements` | User | [decides](#sorting) about a folder or file by `library_id`, `path` and `choice`: `book`, `course`, `entry` with `entry_id`, `single` or `left_out`; answers the decision |
 | `DELETE /api/v1/library/placements` | User | takes the decision about `library_id` and `path`, both in the query, back |
 | `GET /api/v1/admin/library-folders` | Administrator | the folders that can be connected, one level at a time |
@@ -30,7 +30,12 @@ cursor, but for those of administrators, which are short and come whole.
 - Texts are trimmed: a title of 1 to 300 characters, a person of at most 300, a description of at most 5,000 with line
   breaks and tabs. Other control characters are refused with `422` `invalid_entry`, by field, as is a blank title; what
   breaks the limits of the document gets the `400` of every operation.
-- Sharing without `confirm_right_to_share: true` is refused with a code of its own.
+- `owner_id` of a library is its user, and `null` shares it with everyone, in `POST` as in `PATCH`. Sharing without
+  `confirm_right_to_share: true` is `400` `sharing_unconfirmed`. Administrators see who confirmed it and when in
+  `shared_by`, `null` once that account is gone, and `shared_at`.
+- An administrator changes the audience of their own libraries and of shared ones. That of another user's library is `403`
+  `library_of_other_user`, whoever would get it. The audience that a library has already changes nothing and needs no
+  confirmation. A change forgets the files that are missing; what else it does is in the [data model](../data-model.md#libraries).
 - `GET /admin/library-folders` returns names of folders, never of files, and none below a connected folder.
 
 ## Search
@@ -60,7 +65,7 @@ cursor, but for those of administrators, which are short and come whole.
   by path.
 - Taking a decision back brings back the entry that its files had before, with its corrections. Until then an entry that has
   no other file is in no answer, and its address is `404`.
-- A decision, or taking one back, that would delete an entry on which the user corrected something or noted a paper copy
+- A decision, or taking one back, that would delete an entry on which something was corrected or a paper copy noted
   is `409` `corrections_lost`, and nothing changes. With `lose_corrections: true`, in the body of `PUT` or the query of
   `DELETE`, it is done. An entry without corrections is deleted unasked, as it can be made again.
 - A decision goes along when its folder or file is renamed on the disk, and is listed with the new path after the next
@@ -88,8 +93,9 @@ cursor, but for those of administrators, which are short and come whole.
 ## Missing and out of reach
 
 - A file of an entry has `missing` and `missing_since`, when a reading first did not find it; its last place is the folder
-  and name that are shown anyway. A result is `missing` when it is an entry with files of which none is there. It is
-  found like any other and has no `single_file`.
+  and name that are shown anyway. A result is `missing` when it is an entry with files of which none is there, but not
+  when it is a book that its user added by hand or owns on paper: the book is there. It is found like any other and has
+  no `single_file`.
 - `unreachable_libraries` has the name of each library that could not be reached at the last reading, and `last_read_at`,
   the end of the last complete one, `null` before the first. With the results these are all that the user sees, their own
   and the shared ones; with an entry those of them that hold files of it. The path on the server is not told, and nothing
@@ -157,4 +163,5 @@ Connecting a library enqueues its first reading in the same transaction. A `read
 ## Security events
 
 `library_connected`, `library_shared`, `library_unshared`, `library_disconnected`, with the actor and, for a user's
-library, the user; never the path.
+library, the user; never the path. Connecting a library as shared records `library_connected` and `library_shared`; one
+that goes from the administrator straight to another user records `library_disconnected` and `library_connected`.

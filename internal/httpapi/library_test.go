@@ -121,41 +121,39 @@ func TestAUserSearchesAndBrowsesTheirLibrary(t *testing.T) {
 	blues := w.storedFile(t, shared, &tab, "tab", "Songs/Blues.gp")
 	loose := w.storedFile(t, mine, nil, "ebook", "Old stuff/Zebra.epub")
 
-	result := func(
-		entry any, kind, title, person string, guessed, shared bool, reason, file, single any,
-	) map[string]any {
+	bookFound := func(reason, file any) map[string]any {
 		return map[string]any{
-			"entry_id": entry, "kind": kind, "title": title, "person": person, "guessed": guessed, "shared": shared,
-			"missing": false, "reason": reason, "file": file, "single_file": single,
+			"entry_id": book.String(), "kind": "book", "title": "Scales", "person": "Jane Example", "guessed": false,
+			"shared": false, "missing": false, "reason": reason, "file": file, "single_file": nil,
 		}
 	}
-	bookFound := func(reason, file any) map[string]any {
-		return result(book.String(), "book", "Scales", "Jane Example", false, false, reason, file, nil)
+	tabFound := map[string]any{
+		"entry_id": tab.String(), "kind": "tab", "title": "Blues", "person": "", "guessed": false,
+		"shared": true, "missing": false, "reason": nil, "file": nil,
+		"single_file": map[string]any{"id": blues.String(), "name": "Blues.gp", "opens_as": "download"},
+	}
+	looseFound := map[string]any{
+		"entry_id": nil, "kind": "book", "title": "Zebra", "person": "", "guessed": true,
+		"shared": false, "missing": false, "reason": "file",
+		"file":        map[string]any{"id": loose.String(), "path": "Old stuff/Zebra.epub", "kind": "ebook"},
+		"single_file": map[string]any{"id": loose.String(), "name": "Zebra.epub", "opens_as": "download"},
 	}
 
 	for name, tc := range map[string]struct {
 		query url.Values
 		want  []map[string]any
 	}{
-		"browsing": {url.Values{}, []map[string]any{
-			result(tab.String(), "tab", "Blues", "", false, true, nil, nil, map[string]any{
-				"id": blues.String(), "name": "Blues.gp", "opens_as": "download",
-			}), bookFound(nil, nil),
-		}},
+		"browsing":      {url.Values{}, []map[string]any{tabFound, bookFound(nil, nil)}},
 		"a blank query": {url.Values{"q": {""}, "kind": {"book"}}, []map[string]any{bookFound(nil, nil)}},
 		"a name":        {url.Values{"q": {"scales"}}, []map[string]any{bookFound("name", nil)}},
 		"a description": {url.Values{"q": {"setup"}}, []map[string]any{bookFound("description", nil)}},
 		"a file": {url.Values{"q": {"notes"}}, []map[string]any{bookFound("file", map[string]any{
 			"id": notes.String(), "path": "Books/Jane Example - Scales/Notes.pdf", "kind": "document",
 		})}},
-		"a file without an entry": {url.Values{"q": {"zebra"}}, []map[string]any{
-			result(nil, "book", "Zebra", "", true, false, "file", map[string]any{
-				"id": loose.String(), "path": "Old stuff/Zebra.epub", "kind": "ebook",
-			}, map[string]any{"id": loose.String(), "name": "Zebra.epub", "opens_as": "download"}),
-		}},
-		"another kind":   {url.Values{"q": {"scales"}, "kind": {"tab"}}, []map[string]any{}},
-		"nothing there":  {url.Values{"q": {"xylophone"}}, []map[string]any{}},
-		"nothing of one": {url.Values{"kind": {"course"}}, []map[string]any{}},
+		"a file without an entry": {url.Values{"q": {"zebra"}}, []map[string]any{looseFound}},
+		"another kind":            {url.Values{"q": {"scales"}, "kind": {"tab"}}, []map[string]any{}},
+		"nothing there":           {url.Values{"q": {"xylophone"}}, []map[string]any{}},
+		"nothing of one":          {url.Values{"kind": {"course"}}, []map[string]any{}},
 	} {
 		page := entriesFound(t, member, tc.query)
 		if !reflect.DeepEqual(page.Results, tc.want) || page.NextCursor != nil || !page.HasLibraries {
@@ -641,6 +639,8 @@ func TestNobodyChangesAnEntryThatIsNotTheirs(t *testing.T) {
 	}
 
 	wantTitles(t, entriesFound(t, member, url.Values{}), "Blues", "Chords", "Scales")
+	wantTitles(t, entriesFound(t, member, url.Values{"shared": {"true"}}), "Blues")
+	wantTitles(t, entriesFound(t, member, url.Values{"shared": {"false"}}), "Chords", "Scales")
 }
 
 // Null takes a correction back, a field that is left out stays, and an entry goes when its files are gone.

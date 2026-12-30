@@ -111,9 +111,10 @@ type Querier interface {
 	// unless a file can go back to them. A book made by hand or known from Calibre needs none. It returns of each whether
 	// the user had corrected something on it or noted a paper copy. The caller has locked their rows in a statement before.
 	DeleteEntriesLeftEmpty(ctx context.Context, ids []uuid.UUID) ([]bool, error)
-	// DeleteEntriesOnlyInLibrary deletes the entries of a library that is about to be disconnected, corrections included,
-	// except those that also have a file of another library or were made by hand. A file that can go back to an entry counts
-	// like one that it has. It comes before the deletion of the library, which would take away what tells its entries.
+	// DeleteEntriesOnlyInLibrary deletes the entries of a library that is about to be disconnected or to get another audience,
+	// corrections included, except those that also have a file of another library or were made by hand. A file that can go
+	// back to an entry counts like one that it has. It comes before the files go or are filed anew, as they tell which
+	// entries are of the library.
 	DeleteEntriesOnlyInLibrary(ctx context.Context, libraryID uuid.UUID) error
 	// DeleteEntry deletes an entry of the given user, or a shared one for an administrator, and returns how many rows were
 	// deleted. The caller judges whether it may go, and deletes its missing files first: files that are left stay without an
@@ -147,6 +148,9 @@ type Querier interface {
 	// DeleteMissingFilesOfEntry forgets the files of an entry that are gone, before the entry is deleted. The caller has
 	// judged that it may go.
 	DeleteMissingFilesOfEntry(ctx context.Context, entryID uuid.UUID) error
+	// DeleteMissingFilesOfLibrary forgets the files that are gone from a library whose audience changes. The entries that only
+	// they belong to are deleted before.
+	DeleteMissingFilesOfLibrary(ctx context.Context, libraryID uuid.UUID) error
 	// DeleteOneTimeLinksForEmail removes every setup link and invite for the address, whatever its state.
 	DeleteOneTimeLinksForEmail(ctx context.Context, email string) error
 	// DeleteOtherSessionsForUser ends every session of a user but the one given, and the sign-ins that wait for a code.
@@ -161,6 +165,8 @@ type Querier interface {
 	DeletePlacement(ctx context.Context, arg DeletePlacementParams) (int64, error)
 	// DeletePlacementsForReading forgets what was decided about files that DeleteFilesForReading forgets.
 	DeletePlacementsForReading(ctx context.Context, arg DeletePlacementsForReadingParams) error
+	// DeletePlacementsOfLibrary forgets everything that was decided about a library whose audience changes.
+	DeletePlacementsOfLibrary(ctx context.Context, libraryID uuid.UUID) error
 	// DeleteQuietAuthThrottles removes the buckets that no longer count: those whose window started, and whose last block
 	// (if any) ended, at or before window_cutoff (now minus the window length). A row inside a block, or within a window
 	// length after one, stays, as the next block is longer because of it.
@@ -193,6 +199,10 @@ type Querier interface {
 	// EndOidcSignIn removes the sign-in in progress that a callback's state names, whichever provider it is at. It touches
 	// no flow that links an identity or completes an invite, and no expired one.
 	EndOidcSignIn(ctx context.Context, arg EndOidcSignInParams) (int64, error)
+	// ForgetFilingOfLibrary takes all files of a library out of their entries, forgets the entries that are kept for them and
+	// takes back that they are left out. The caller has locked the row of the library, and files them anew in the same
+	// transaction.
+	ForgetFilingOfLibrary(ctx context.Context, libraryID uuid.UUID) error
 	// ForgetTargetEmail empties the address in every event that names a person by it, ignoring case and surrounding
 	// spaces; the caller gives it trimmed and lower-cased. The events stay.
 	ForgetTargetEmail(ctx context.Context, email string) error
@@ -282,8 +292,8 @@ type Querier interface {
 	ListLibraryIDsForReading(ctx context.Context) ([]uuid.UUID, error)
 	// ListLibraryPathsOfAnyOwner returns the folders of all libraries, for the administration.
 	ListLibraryPathsOfAnyOwner(ctx context.Context) ([]string, error)
-	// ListMissingEntries returns those of the given entries that have files of which none is there. It looks only at entries
-	// of the given user and shared ones.
+	// ListMissingEntries returns those of the given entries that have files of which none is there, but no book that its user
+	// added by hand or owns on paper, as that one is there. It looks only at entries of the given user and shared ones.
 	ListMissingEntries(ctx context.Context, arg ListMissingEntriesParams) ([]uuid.UUID, error)
 	// ListOpenInvites returns the invites that are open at the given time, oldest first.
 	ListOpenInvites(ctx context.Context, now time.Time) ([]ListOpenInvitesRow, error)
@@ -529,9 +539,10 @@ type Querier interface {
 	// RevokeUnusedResetLink revokes the reset link of a user that is still unused, to make room for a new one. An expired
 	// link counts too: it would otherwise still occupy the unique index.
 	RevokeUnusedResetLink(ctx context.Context, arg RevokeUnusedResetLinkParams) error
-	// SearchLibrary returns the entries, and the files without an entry that are not left out, that the given user may see and that have every
-	// searched word, itself or in one of their files; a word matches what begins with it. words are the words, quoted as a
-	// tsquery has them, and numbers says which of them stand for the same searched word, of which there are word_count.
+	// SearchLibrary returns the entries, and the files without an entry that are not left out, that the given user may see
+	// and that have every searched word, itself or in one of their files; a word matches what begins with it. words are the
+	// words, quoted as a tsquery has them, and numbers says which of them stand for the same searched word, of which there
+	// are word_count. With only_shared it returns entries alone.
 	//
 	// place is the last place that is needed to find all words: 1 the title and person, 2 the files, 3 the description.
 	// The results are ordered by it, then those that have the words as a whole there, then by title. They begin after a
@@ -552,6 +563,9 @@ type Querier interface {
 	// SetKindOfPlacedEntry says which of the two a book or course is that a user made of a folder, in place of what they
 	// said before. The caller took the ID from the decision.
 	SetKindOfPlacedEntry(ctx context.Context, arg SetKindOfPlacedEntryParams) error
+	// SetLibraryAudience makes a library that of another user or, without one, of everyone, for the administration, with who
+	// confirmed the right to share it and when.
+	SetLibraryAudience(ctx context.Context, arg SetLibraryAudienceParams) (Library, error)
 	// SetLibraryStateForReading records that a reading started or failed; CompleteLibraryReading records its success.
 	SetLibraryStateForReading(ctx context.Context, arg SetLibraryStateForReadingParams) error
 	// SetPasskeyUsed stores the record of the library, with the new counter, and the time of a sign-in with a passkey of the

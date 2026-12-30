@@ -15,7 +15,7 @@ import { installMediaStub } from '../testing/mediaStub'
 import { expectNewLook } from '../testing/newLook'
 
 // The page of an entry: how a book is read, what came with it, and what its user can change (003/US2, 003/FR-017 and
-// 003/FR-030), and what is missing of it or out of reach (003/US5, 003/FR-009).
+// 003/FR-030), what is missing of it or out of reach (003/US5, 003/FR-009), and an entry that everyone sees (003/US6).
 
 type Entry = components['schemas']['LibraryEntry']
 type File = components['schemas']['LibraryEntryFile']
@@ -211,7 +211,10 @@ describe('the page of an entry', () => {
     expect(page.wrapper.get('[data-kind]').text()).toBe('Book')
     expect(page.wrapper.get('[data-kind]').classes()).toContain('bg-kind-book')
     expect(page.text()).toContain('Jane Example')
-    expect(page.text()).toContain('Guessed from the name · Shared with everyone')
+    expect(page.text()).toContain('Guessed from the name')
+    const badge = page.wrapper.get('[data-shared]')
+    expect(badge.text()).toBe('Shared')
+    expect(badge.element.previousElementSibling).toBe(page.wrapper.get('[data-kind]').element)
     const description = page.wrapper.get('[data-description]')
     expect(description.element.textContent).toBe('First line\nSecond line')
     expect(description.classes()).toContain('whitespace-pre-line')
@@ -223,7 +226,7 @@ describe('the page of an entry', () => {
 
     expect(page.wrapper.find('[data-description]').exists()).toBe(false)
     expect(page.text()).not.toContain('Guessed')
-    expect(page.text()).not.toContain('Shared')
+    expect(page.wrapper.find('[data-shared]').exists()).toBe(false)
     expect(page.section('What came with it')).toBeUndefined()
   })
 
@@ -654,6 +657,19 @@ describe('owning a paper copy', () => {
 
     expect(page.paperCopy().exists()).toBe(isAdmin)
   })
+
+  it.each([true, false])(
+    'is described by who sees it when the book is shared: %s',
+    async (shared) => {
+      const page = await opened(answerWith({ ...withFile, shared }), { isAdmin: true })
+      const description = page.paperCopy().attributes('aria-describedby')
+
+      expect(description && document.getElementById(description)!.textContent!.trim()).toBe(
+        shared ? 'Everyone sees this change.' : undefined,
+      )
+      expect(page.text().includes('Everyone sees this change.')).toBe(shared)
+    },
+  )
 })
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -709,7 +725,7 @@ describe('an entry whose files are all missing', () => {
     const page = await opened(answerWith(away))
 
     const text = plain(box(page).text())
-    expect(text).toContain('None of its files was found at the last reading.')
+    expect(text).toContain('None of its files was found at the last good reading.')
     expect(text).toContain(`Missing since ${said(late)}`)
     expect(text).toContain('comes back by itself')
     expect(
@@ -724,7 +740,7 @@ describe('an entry whose files are all missing', () => {
     const one = await opened(
       answerWith({ ...book, kind: 'track', folders: [folder('Tracks', [lost('1.mp3', early)])] }),
     )
-    expect(plain(box(one).text())).toContain('Its file was not found at the last reading.')
+    expect(plain(box(one).text())).toContain('Its file was not found at the last good reading.')
     expect(box(one).get('li').text()).toBe('Tracks/1.mp3')
 
     const several = await opened(
@@ -744,13 +760,14 @@ describe('an entry whose files are all missing', () => {
   })
 
   it('is removed after a question that names the corrections, which leads to the Library', async () => {
-    const page = await opened(answerWith({ ...away, own_paper: true }))
+    const page = await opened(answerWith(away))
     await press(page, 'Remove from the Library')
     const question = page.wrapper.get('[role="alertdialog"]')
     expect(question.get('h2').text()).toBe('Remove Guitar Care at Home?')
     expect(plain(question.text())).toContain(
-      'What you changed goes with it, and cannot be brought back: the title, the author and that you own a paper copy.',
+      'What you changed goes with it, and cannot be brought back: the title and the author.',
     )
+    expect(question.text()).not.toContain('decided')
     expect(page.sent).toEqual([])
 
     await confirm(page)
@@ -778,14 +795,76 @@ describe('an entry whose files are all missing', () => {
     expect(document.activeElement).toBe(page.button('Remove from the Library')!.element)
   })
 
-  it('added by hand has one button that deletes it, and the question says what goes', async () => {
-    const page = await opened(answerWith({ ...byHand, folders: away.folders }))
-    expect(page.button('Delete')).toBeUndefined()
+  it('is shown as it is now when its files came back meanwhile, and says why it stays', async () => {
+    const page = await opened(answerWith(away))
+    page.server.remove = () => problem(409, 'entry_not_changeable', 'A file is there.')
+    await press(page, 'Remove from the Library')
+    page.server.answer = answerWith({ ...away, folders: [folder('Books/Care', [pdf])] })
+    await confirm(page)
+
+    expect(page.wrapper.find('[data-missing]').exists()).toBe(false)
+    expect(page.wrapper.get('[role="alert"]').text()).toBe('A file is there.')
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+  })
+
+  const placedBy = (makes_entry: boolean) =>
+    away.folders.map((one) => ({
+      ...one,
+      places: [{ path: 'Books/Care', file_kind: null, makes_entry, decision: { path: 'Books' } }],
+    }))
+  const placed = placedBy(false)
+
+  it.each([
+    ['a folder that was joined to a book', 'book', 'book', false, true],
+    ['a folder that was joined to a tab that was corrected to a book', 'tab', 'book', false, true],
+    ['a book that a decision made', 'book', 'book', true, true],
+    ['a book that a decision made, corrected to a document', 'book', 'document', true, true],
+    // The decision to keep files as single entries is about their folder, and stays.
+    ['a tab kept as a single entry', 'tab', 'tab', true, false],
+    ['a tab kept as a single entry, corrected to a book', 'tab', 'book', true, false],
+  ] as const)('says whether a decision goes with %s', async (_, read, kind, made, goes) => {
+    const page = await opened(
+      answerWith({ ...away, kind, read: { ...book.read, kind: read }, folders: placedBy(made) }),
+    )
     await press(page, 'Remove from the Library')
 
-    expect(page.wrapper.get('[role="alertdialog"]').text()).toContain(
-      'with its title, author and description',
-    )
+    expect(
+      page.wrapper
+        .get('dialog[open][role="alertdialog"]')
+        .text()
+        .includes('What you decided about its folders or files goes with it.'),
+    ).toBe(goes)
+  })
+
+  it('that is shared goes for every user, whoever changed it', async () => {
+    const page = await opened(answerWith({ ...away, shared: true, folders: placed }), {
+      isAdmin: true,
+    })
+    await press(page, 'Remove from the Library')
+
+    const question = plain(page.wrapper.get('dialog[open][role="alertdialog"]').text())
+    expect(question).toContain('goes from the Library for every user')
+    expect(question).toContain('What was changed in it goes with it')
+    expect(question).toContain('What was decided about its folders or files goes with it.')
+    expect(question).not.toMatch(/\byour?\b/i)
+  })
+
+  it.each([
+    ['owns on paper', { own_paper: true, paper: true }, false],
+    ['added by hand', { by_hand: true }, true],
+  ])('is not missing as a whole when it is a book that its user %s', async (_, more, deletes) => {
+    const page = await opened(answerWith({ ...away, ...more }))
+
+    expect(page.wrapper.find('[data-missing]').exists()).toBe(false)
+    expect(page.button('Remove from the Library')).toBeUndefined()
+    expect(page.button('Delete') !== undefined).toBe(deletes)
+    expect(plain(page.section('How to read it')!.text())).toContain(`Missing since ${said(early)}`)
+  })
+
+  it('is missing when it is no longer a book, whatever its user owned', async () => {
+    const page = await opened(answerWith({ ...away, kind: 'course', own_paper: true }))
+
+    expect(page.wrapper.find('[data-missing]').exists()).toBe(true)
   })
 
   it.each([
@@ -873,6 +952,7 @@ describe('a book that was added by hand', () => {
     expect(question.get('h2').text()).toBe('Delete Kitchen Table Chords?')
     expect(question.text()).toContain('cannot be undone')
     expect(question.text()).toContain('files')
+    expect(question.text()).not.toContain('decided')
     expect(page.sent).toEqual([])
 
     await confirm(page)
@@ -883,6 +963,31 @@ describe('a book that was added by hand', () => {
     // Files that were joined to it wait again.
     expect(page.unsorted.total.value).toBe(7)
     expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+  })
+
+  it.each([
+    [false, 'What you decided'],
+    [true, 'What was decided'],
+  ])('says what goes with what was joined to it, shared: %s', async (shared, decided) => {
+    const joined = {
+      ...folder('Discs/Kitchen', [file('1.mp3')]),
+      places: [
+        {
+          path: 'Discs/Kitchen',
+          file_kind: null,
+          makes_entry: false,
+          decision: { path: 'Discs/Kitchen', automatic: false },
+        },
+      ],
+    }
+    const page = await opened(answerWith({ ...byHand, shared, folders: [joined] }), {
+      isAdmin: true,
+    })
+    await press(page, 'Delete')
+
+    expect(plain(page.wrapper.get('dialog[open][role="alertdialog"]').text())).toContain(
+      `${decided} about its folders or files goes with it, and what was joined to it is separated from it.`,
+    )
   })
 
   it('stays when it could not be deleted, and the page says why', async () => {
@@ -946,6 +1051,22 @@ describe('correcting an entry', () => {
     form(page)
       .findAll('button')
       .filter((button) => button.text() === 'Use this')
+
+  it.each([true, false])('says who sees it when the entry is shared: %s', async (shared) => {
+    const page = await opened(answerWith({ ...plain, shared }), { isAdmin: true })
+    await press(page, 'Change')
+
+    expect(form(page).text().split('Everyone sees this change.')).toHaveLength(shared ? 2 : 1)
+  })
+
+  it('shows that the entry is gone when it is no longer shared', async () => {
+    const page = await opened(answerWith({ ...plain, shared: true }), { isAdmin: true })
+    page.server.change = page.server.answer = () => problem(404, 'not_found', 'No such entry.')
+    await tick(page, true)
+
+    expect(page.wrapper.get('h2').text()).toBe('Entry not found')
+    expect(document.activeElement).toBe(page.wrapper.get('a').element)
+  })
 
   it('sends only what was changed', async () => {
     const page = await opened(answerWith(plain))
@@ -1081,7 +1202,9 @@ describe('sorting the folders of an entry', () => {
     expect(rows(page)[0]!.text()).toContain('Books/Care')
     expect(rows(page)[0]!.text()).not.toContain('by hand')
     expect(rows(page)[1]!.text()).toContain('Sorted by hand with the folder Old')
-    expect(page.section('Where it comes from')!.text()).toContain('never moved or changed')
+    expect(page.section('Where it comes from')!.text()).toContain(
+      'the files on the server are never moved or changed',
+    )
     expect(rows(page)[1]!.text()).not.toContain('Library')
     expectNewLook(page.wrapper)
   })
@@ -1134,7 +1257,7 @@ describe('sorting the folders of an entry', () => {
     const question = () => page.wrapper.find('dialog[open][role="alertdialog"]')
     page.server.decide = () => problem(409, 'corrections_lost')
     await press(page, 1, 'Separate')
-    expect(question().text()).toContain('what you changed in it')
+    expect(question().text()).toContain('what was corrected in it')
     await question().get('[data-action="cancel"]').trigger('click')
     await flushPromises()
 

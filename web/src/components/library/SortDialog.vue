@@ -219,6 +219,7 @@ async function save() {
           server, and you can undo it.
         </p>
       </div>
+      <p v-if="place.shared">Everyone sees this change.</p>
 
       <fieldset
         ref="group"

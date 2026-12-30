@@ -64,6 +64,7 @@ expect "code among documents needs the tests" "$(scope_of docs/A.md internal/a/a
 expect "a Markdown file of the program is code" "$(scope_of internal/a/prompt.md)" "code=true"
 expect "a contract of a spec, which tests read, is code" "$(scope_of specs/a/contracts/api.md)" "code=true"
 expect "the document that a test compares with the export is code" "$(scope_of docs/DATA-EXPORT.md)" "code=true"
+expect "the guide whose example a test reads is code" "$(scope_of docs/LIBRARY.md)" "code=true"
 expect "the logo, which the icons are made from, is code" "$(scope_of docs/logo.svg)" "code=true"
 expect "another file at the top is code" "$(scope_of Taskfile.yml)" "code=true"
 
@@ -122,7 +123,7 @@ for job in lint secrets commits; do
 done
 
 # A test of the Go or web code that reads a document would not run when that document changes.
-read_by_tests="$(git -C "$repo" grep -nE '\.\./(docs|specs|\.beads)/' -- internal cmd web | grep -vE 'specs/[^/]+/contracts/|docs/assets/|docs/DATA-EXPORT\.md' || true)"
+read_by_tests="$(git -C "$repo" grep -nE '\.\./(docs|specs|\.beads)/' -- internal cmd web | grep -vE 'specs/[^/]+/contracts/|docs/assets/|docs/(DATA-EXPORT|LIBRARY)\.md' || true)"
 if [[ -z "$read_by_tests" ]]; then pass "no test reads a document"; else fail "a test reads a document that ci-scope.sh skips it for: $read_by_tests"; fi
 
 if ((failures > 0)); then printf '%d check(s) failed\n' "$failures"; exit 1; fi

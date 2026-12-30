@@ -49,9 +49,10 @@ a channel you trust. The same operations are in the [API](API.md) under `/api/v1
 An administrator cannot see or remove the passkeys or the linked identities of somebody else; **Disable** keeps them out
 as it keeps the password out.
 
-An administrator sees the data of an account only, never what the user owns. They cannot disable or delete their own
-account there, or issue themselves a reset link: they change their password under **Account**. The last administrator with
-an active account stays. They can also remove the authenticator app of a user who has lost it
+An administrator is shown the data of an account, not what the user owns, but can get at that too:
+[What an administrator can reach](SECURITY.md#what-an-administrator-can-reach) says how. They cannot disable or delete
+their own account there, or issue themselves a reset link: they change their password under **Account**. The last
+administrator with an active account stays. They can also remove the authenticator app of a user who has lost it
 ([Authenticator app](#authenticator-app)).
 
 ## Your own account
@@ -59,8 +60,8 @@ an active account stays. They can also remove the authenticator app of a user wh
 A signed-in user looks after their own account under **Settings**, in the account menu: under **Account**, **Security**,
 **Linked identities** and **Sessions**. The same operations are in the [API](API.md) under `/api/v1/me`. An
 administrator has other means for somebody else's account: they can end its sessions, delete it, issue a reset link for
-a new password and remove its authenticator app ([Managing accounts](#managing-accounts)). They cannot change its name,
-see its sessions or download its data.
+a new password and remove its authenticator app ([Managing accounts](#managing-accounts)). The app's pages
+for administrators do not let them change its name, see its sessions or download its data.
 
 - **Change the name** that others see.
 - **Change the password**, giving the current one. It ends the other sessions; the one the change comes from stays. An
@@ -449,6 +450,7 @@ can read the events.
 | `authenticator_added`, `authenticator_removed` | An authenticator app was set up or removed. |
 | `recovery_codes_created`, `recovery_code_used` | New recovery codes were made, or one was used to sign in. |
 | `passkey_added`, `passkey_removed` | A passkey was added or removed. |
-| `library_connected`, `library_disconnected` | An administrator connected a folder as the library of a user, or disconnected it. |
+| `library_connected`, `library_disconnected` | An administrator connected a folder as the library of a user or of everyone, or disconnected it. Both are recorded when an administrator gives their own library to another user. |
+| `library_shared`, `library_unshared` | An administrator shared a library with everyone, after confirming the right to, or made a shared one that of a single user. |
 
 What anybody can repeat without an account is recorded in bounded number, not one by one. Events are kept for 180 days.

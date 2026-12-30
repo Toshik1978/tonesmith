@@ -167,12 +167,13 @@ ALTER TABLE security_events ADD CONSTRAINT security_events_kind_check CHECK (kin
     'instance_setting_changed', 'provider_changed', 'account_deleted', 'data_exported',
     'authenticator_added', 'authenticator_removed', 'recovery_codes_created', 'recovery_code_used',
     'passkey_added', 'passkey_removed', 'password_removed',
-    'library_connected', 'library_disconnected'
+    'library_connected', 'library_shared', 'library_unshared', 'library_disconnected'
 ));
 
 -- +goose Down
 -- The kinds of before refuse the events about libraries, so those go.
-DELETE FROM security_events WHERE kind IN ('library_connected', 'library_disconnected');
+DELETE FROM security_events
+WHERE kind IN ('library_connected', 'library_shared', 'library_unshared', 'library_disconnected');
 ALTER TABLE security_events DROP CONSTRAINT security_events_kind_check;
 ALTER TABLE security_events ADD CONSTRAINT security_events_kind_check CHECK (kind IN (
     'sign_in_succeeded', 'sign_in_failed', 'signed_out', 'sessions_ended', 'invite_issued', 'invite_revoked',

@@ -68,15 +68,39 @@ SET name = @name, tag = @tag, fingerprint = CASE WHEN tag = @tag THEN fingerprin
 WHERE id = @id
 RETURNING *;
 
+-- name: SetLibraryAudience :one
+-- SetLibraryAudience makes a library that of another user or, without one, of everyone, for the administration, with who
+-- confirmed the right to share it and when.
+UPDATE libraries
+SET owner_id = sqlc.narg(owner_id), shared_by = sqlc.narg(shared_by), shared_at = sqlc.narg(shared_at)
+WHERE id = @id
+RETURNING *;
+
+-- name: ForgetFilingOfLibrary :exec
+-- ForgetFilingOfLibrary takes all files of a library out of their entries, forgets the entries that are kept for them and
+-- takes back that they are left out. The caller has locked the row of the library, and files them anew in the same
+-- transaction.
+UPDATE files SET entry_id = NULL, former_entry_id = NULL, left_out = false WHERE library_id = $1;
+
+-- name: DeleteMissingFilesOfLibrary :exec
+-- DeleteMissingFilesOfLibrary forgets the files that are gone from a library whose audience changes. The entries that only
+-- they belong to are deleted before.
+DELETE FROM files WHERE library_id = $1 AND missing_since IS NOT NULL;
+
+-- name: DeletePlacementsOfLibrary :exec
+-- DeletePlacementsOfLibrary forgets everything that was decided about a library whose audience changes.
+DELETE FROM placements WHERE library_id = $1;
+
 -- name: DeleteLibraryOfAnyOwner :execrows
 -- DeleteLibraryOfAnyOwner disconnects a library, for the administration. Its files and placements go with it, its
 -- entries stay: the caller deletes those that would have no file left before it, in the same transaction.
 DELETE FROM libraries WHERE id = $1;
 
 -- name: DeleteEntriesOnlyInLibrary :exec
--- DeleteEntriesOnlyInLibrary deletes the entries of a library that is about to be disconnected, corrections included,
--- except those that also have a file of another library or were made by hand. A file that can go back to an entry counts
--- like one that it has. It comes before the deletion of the library, which would take away what tells its entries.
+-- DeleteEntriesOnlyInLibrary deletes the entries of a library that is about to be disconnected or to get another audience,
+-- corrections included, except those that also have a file of another library or were made by hand. A file that can go
+-- back to an entry counts like one that it has. It comes before the files go or are filed anew, as they tell which
+-- entries are of the library.
 DELETE FROM entries
 WHERE NOT by_hand
     AND (calibre_library_id = @library_id::uuid
@@ -317,11 +341,12 @@ GROUP BY entries.id
 HAVING count(*) = 1;
 
 -- name: ListMissingEntries :many
--- ListMissingEntries returns those of the given entries that have files of which none is there. It looks only at entries
--- of the given user and shared ones.
+-- ListMissingEntries returns those of the given entries that have files of which none is there, but no book that its user
+-- added by hand or owns on paper, as that one is there. It looks only at entries of the given user and shared ones.
 SELECT entries.id
 FROM entries JOIN files ON files.entry_id = entries.id
 WHERE entries.id = ANY(@ids::uuid[]) AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+    AND NOT entries.by_hand AND NOT (entries.paper AND coalesce(entries.own_kind, entries.kind) = 'book')
 GROUP BY entries.id
 HAVING bool_and(files.missing_since IS NOT NULL);
 
@@ -433,8 +458,9 @@ SELECT path, choice, entry_id FROM placements WHERE library_id = $1 ORDER BY pat
 -- ListPlacements returns the decisions about the libraries that the given user decides about, their own and for an
 -- administrator the shared ones, in no order, with the entry that a decision names as it is shown. made_kind is what a
 -- new one was made as.
-SELECT placements.library_id, libraries.name AS library_name, placements.path, placements.choice, placements.entry_id,
-    coalesce(entries.kind, '')::text AS made_kind, coalesce(entries.own_kind, entries.kind, '')::text AS kind,
+SELECT placements.library_id, libraries.name AS library_name, (libraries.owner_id IS NULL)::boolean AS shared,
+    placements.path, placements.choice, placements.entry_id, coalesce(entries.kind, '')::text AS made_kind,
+    coalesce(entries.own_kind, entries.kind, '')::text AS kind,
     coalesce(entries.own_title, entries.title, '')::text AS title
 FROM placements JOIN libraries ON libraries.id = placements.library_id
     LEFT JOIN entries ON entries.id = placements.entry_id
@@ -518,14 +544,16 @@ FROM (
 WHERE (owner_id = @user_id::uuid OR owner_id IS NULL)
     AND shown.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
     AND (sqlc.narg(only_kind)::text IS NULL OR kind = sqlc.narg(only_kind)::text)
+    AND (sqlc.narg(only_shared)::boolean IS NULL OR (owner_id IS NULL) = sqlc.narg(only_shared)::boolean)
     AND (lower(title), id) > (@after_title::text, @after_id::uuid)
 ORDER BY lower(title), id
 LIMIT @page_size;
 
 -- name: SearchLibrary :many
--- SearchLibrary returns the entries, and the files without an entry that are not left out, that the given user may see and that have every
--- searched word, itself or in one of their files; a word matches what begins with it. words are the words, quoted as a
--- tsquery has them, and numbers says which of them stand for the same searched word, of which there are word_count.
+-- SearchLibrary returns the entries, and the files without an entry that are not left out, that the given user may see
+-- and that have every searched word, itself or in one of their files; a word matches what begins with it. words are the
+-- words, quoted as a tsquery has them, and numbers says which of them stand for the same searched word, of which there
+-- are word_count. With only_shared it returns entries alone.
 --
 -- place is the last place that is needed to find all words: 1 the title and person, 2 the files, 3 the description.
 -- The results are ordered by it, then those that have the words as a whole there, then by title. They begin after a
@@ -577,6 +605,8 @@ WITH words AS MATERIALIZED (
     SELECT *, coalesce(entry_id, file_id) AS id, lower(title) AS sort_title
     FROM results
     WHERE (sqlc.narg(only_kind)::text IS NULL OR kind = sqlc.narg(only_kind)::text)
+        AND (sqlc.narg(only_shared)::boolean IS NULL
+            OR (entry_id IS NOT NULL AND shared = sqlc.narg(only_shared)::boolean))
         AND (place, partial, lower(title), coalesce(entry_id, file_id))
             > (@after_place::integer, @after_partial::boolean, @after_title::text, @after_id::uuid)
     ORDER BY place, partial, lower(title), coalesce(entry_id, file_id)

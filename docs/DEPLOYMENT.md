@@ -76,9 +76,11 @@ services:
       TONESMITH_ENCRYPTION_KEYS_FILE: /run/secrets/encryption_keys
       TONESMITH_ADMIN_EMAILS: admin@example.com
       TONESMITH_TRUSTED_PROXIES: 10.80.80.1/32 # the gateway of the network web, below
+      # TONESMITH_LIBRARY_ROOTS: /library # see Folders for the Library
     volumes:
       - ./secrets/database_url:/run/secrets/database_url:ro
       - ./secrets/encryption_keys:/run/secrets/encryption_keys:ro
+      # - /srv/music:/library:ro # see Folders for the Library
     ports:
       - "127.0.0.1:8080:8080"
     networks: [web, internal]
@@ -191,6 +193,34 @@ person by their address, copy the link, which is shown only once, and pass it on
 give a new password with a reset link, end sessions, and disable or delete accounts
 ([Managing accounts](AUTHENTICATION.md#managing-accounts)).
 
+### Folders for the Library
+
+ToneSmith shows the tabs, books and tracks that lie in folders of your server ([Library](LIBRARY.md)). To open a folder
+to it, uncomment the two lines in `compose.yaml`: the mount, with your folder in place of `/srv/music`, and
+`TONESMITH_LIBRARY_ROOTS`, which names the folder as the container sees it. Then run
+`docker compose up --detach --wait`, and connect the folder, or folders below it, under **Settings**, **Libraries**.
+
+- **Mount it read-only**, with `:ro`. ToneSmith only reads your files, and the mount makes sure of it.
+- **The user `65532` must be able to read it**: the files need the right to read, the folders also the right to enter
+  (`r-x`), for that user, for one of its groups or for everybody. What it cannot read is counted under **Could not be
+  read** on the page **Libraries**.
+- **When only a group may read the files**, give the container that group instead of opening the files to everybody.
+  `stat -c %g /srv/music` prints its number; add it to the service `tonesmith`:
+
+  ```yaml
+      group_add: ["1000"] # the number that stat printed
+  ```
+
+- **Mount a separate disk on the host before the container starts.** Otherwise the container sees the empty folder
+  below it, and the library is "Not reachable". Mount the disk and run `docker compose restart tonesmith`.
+- **Give several instances the same folders under the same paths.** They share one database, so an instance without a
+  folder cannot open its files, and a reading that it does reports the library as "Not reachable".
+
+In Kubernetes, mount the volume with `readOnly: true` and put the number of the group into `supplementalGroups` of the
+pod's `securityContext`. Set `readOnly: true` on the `persistentVolumeClaim` of the pod's `volumes` as well: with the
+`fsGroup` that the [secrets](#secrets-from-files) need, Kubernetes may otherwise change the group and the rights of the
+files.
+
 ### A forgotten password
 
 An administrator issues, under **Settings**, **Users**, or the operator prints, a one-time link with which the holder of an account sets a new
@@ -213,8 +243,9 @@ missing or a setting is wrong, and 1 when no account has that address or the dat
 
 ### Back up
 
-The database holds everything. Write a dump under another name until it is complete, so that one that broke off is never
-taken for a good one:
+The database holds everything but the files of the [Library](#folders-for-the-library), which stay in your folders: back
+those up yourself. Write a dump under another name until it is complete, so that one that broke off is never taken for a
+good one:
 
 ```bash
 cd /opt/tonesmith

@@ -905,8 +905,8 @@ export interface paths {
         get: operations["adminListLibraries"];
         put?: never;
         /**
-         * Connect a folder as the library of a user
-         * @description Its first reading starts by itself. A name, an owner or a folder that cannot be is 422 invalid_library naming the field, a folder that the service has no right to read 422 folder_unreadable, and one that is connected, or is inside or around a connected one, 409 folder_taken.
+         * Connect a folder as the library of a user or of everyone
+         * @description Sharing it with everyone needs confirm_right_to_share, or it is 400 sharing_unconfirmed. Its first reading starts by itself. A name, an owner or a folder that cannot be is 422 invalid_library naming the field, a folder that the service has no right to read 422 folder_unreadable, and one that is connected, or is inside or around a connected one, 409 folder_taken.
          */
         post: operations["adminCreateLibrary"];
         delete?: never;
@@ -933,8 +933,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename a library
-         * @description A name that cannot be one is 422 invalid_library.
+         * Rename a library or change who sees it
+         * @description Only the given fields change. Another owner_id files the library anew: its corrections and what was sorted by hand go, but an entry that also has files of another library, or was added by hand, stays with its owner, without the files of this one. Files that are missing are forgotten. The owner_id that it has already changes nothing and needs no confirmation. Sharing it with everyone needs confirm_right_to_share, or it is 400 sharing_unconfirmed. The audience of the library of another user is 403 library_of_other_user. A name or an owner that cannot be is 422 invalid_library naming the field. When something is refused, nothing changes.
          */
         patch: operations["adminUpdateLibrary"];
         trace?: never;
@@ -1045,7 +1045,7 @@ export interface paths {
         get: operations["listLibraryPlacements"];
         /**
          * Decide what a folder or file is
-         * @description Any folder or file with known files, also one that the layout has a place for. The decision replaces an earlier one about the same path and counts for everything below it, also for files that come later, but where a folder or file further down has a decision of its own. The files are filed anew at once; nothing in the folder on the server changes. An entry that so loses its files comes back with its corrections when the decisions about them are taken back; until then no answer has it. Only an entry that a decision made is deleted with its corrections when it is left without files: a new book or course, and the entry of a file that had none before the choice single. If the user corrected something on it or noted a paper copy, that is 409 corrections_lost and nothing changes, unless lose_corrections is true. A library or path that does not exist or belongs to another user, a new book or course that would get no file, and an entry that is no book or course of the owner of the library are 404 not_found alike. A shared library is 403 forbidden for a user who is no administrator. An entry_id that is missing for the choice entry, or comes with another one, is 400 invalid_request.
+         * @description Any folder or file with known files, also one that the layout has a place for. The decision replaces an earlier one about the same path and counts for everything below it, also for files that come later, but where a folder or file further down has a decision of its own. The files are filed anew at once; nothing in the folder on the server changes. An entry that so loses its files comes back with its corrections when the decisions about them are taken back; until then no answer has it. Only an entry that a decision made is deleted with its corrections when it is left without files: a new book or course, and the entry of a file that had none before the choice single. If something was corrected on it or a paper copy noted, that is 409 corrections_lost and nothing changes, unless lose_corrections is true. A library or path that does not exist or belongs to another user, a new book or course that would get no file, and an entry that is no book or course of the owner of the library are 404 not_found alike. A shared library is 403 forbidden for a user who is no administrator. An entry_id that is missing for the choice entry, or comes with another one, is 400 invalid_request.
          */
         put: operations["putLibraryPlacement"];
         post?: never;
@@ -1092,7 +1092,7 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "admin_identity_required" | "authenticator_exists" | "busy" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_library" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "admin_identity_required" | "authenticator_exists" | "busy" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_library" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "library_of_other_user" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sharing_unconfirmed" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
             correlation_id: string;
             errors?: {
                 field: string;
@@ -1440,25 +1440,45 @@ export interface components {
         LibraryWrite: {
             /**
              * Format: uuid
-             * @description The user whose library it will be
+             * @description The user whose library it will be; null shares it with everyone on the instance
              */
-            owner_id: string;
+            owner_id: string | null;
+            confirm_right_to_share?: components["schemas"]["ConfirmRightToShare"];
             name: string;
             /** @description As LibraryFolder.path */
             path: string;
         };
+        /** @description A field that is left out stays as it is. */
         LibraryUpdate: {
-            name: string;
+            name?: string;
+            /**
+             * Format: uuid
+             * @description As in LibraryWrite
+             */
+            owner_id?: string | null;
+            confirm_right_to_share?: components["schemas"]["ConfirmRightToShare"];
         };
+        /** @description The administrator says that they have the right to share everything in the library. Who said so is recorded, and when; ToneSmith does not check it. */
+        ConfirmRightToShare: boolean;
         /** @description A library as administrators see it, which holds no name of a file. */
         AdminLibrary: {
             /** Format: uuid */
             id: string;
             /**
              * Format: uuid
-             * @description The user whose library it is
+             * @description The user whose library it is; null for one that is shared with everyone
              */
-            owner_id: string;
+            owner_id: string | null;
+            /**
+             * Format: uuid
+             * @description Who confirmed the right to share it; null once that account is gone, and for the library of a user
+             */
+            shared_by: string | null;
+            /**
+             * Format: date-time
+             * @description When they did; null for the library of a user
+             */
+            shared_at: string | null;
             name: string;
             /** @description The connected folder */
             path: string;
@@ -1522,7 +1542,7 @@ export interface components {
             guessed: boolean;
             /** @description Every user sees it */
             shared: boolean;
-            /** @description It is an entry with files, and the last reading found none of them any more */
+            /** @description It is an entry with files, and the last reading found none of them any more. A book that the user added by hand or owns on paper is not missing. */
             missing: boolean;
             /**
              * @description Where the last of the words was found: name when title and person have them all, else file, else description. Null when browsing.
@@ -1658,7 +1678,7 @@ export interface components {
             entry_id?: string;
             lose_corrections?: components["schemas"]["LoseCorrections"];
         };
-        /** @description That the user wants it also when it deletes an entry on which they corrected something or noted a paper copy. Without it that is 409 corrections_lost. */
+        /** @description That the user wants it also when it deletes an entry on which something was corrected or a paper copy noted. Without it that is 409 corrections_lost. */
         LoseCorrections: boolean;
         LibraryPlacementPage: {
             placements: components["schemas"]["LibraryPlacement"][];
@@ -1670,6 +1690,8 @@ export interface components {
             library_id: string;
             /** @description The name of the library */
             library: string;
+            /** @description Every user sees what is in the library */
+            shared: boolean;
             /** @description Relative to the folder of the library */
             path: string;
             choice: components["schemas"]["LibraryPlacementChoice"];
@@ -3487,6 +3509,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdminLibrary"];
                 };
             };
+            400: components["responses"]["Problem"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
@@ -3544,13 +3567,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Renamed */
+            /** @description Changed */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            400: components["responses"]["Problem"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["Problem"];
@@ -3597,7 +3621,9 @@ export interface operations {
                 q?: string;
                 /** @description Only results of this kind. */
                 kind?: components["schemas"]["LibraryEntryKind"];
-                /** @description The next_cursor of the page before, of a request with the same q and kind; without it, the first results. One that the server did not issue is 400 invalid_request. */
+                /** @description Only entries that every user sees, or with false only those of the user alone. A file without an entry is not among the results then. */
+                shared?: boolean;
+                /** @description The next_cursor of the page before, of a request with the same q, kind and shared; without it, the first results. One that the server did not issue is 400 invalid_request. */
                 cursor?: string;
                 /** @description How many results the page holds at most. */
                 limit?: number;

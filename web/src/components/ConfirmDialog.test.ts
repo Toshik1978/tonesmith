@@ -46,6 +46,20 @@ describe('confirm dialog', () => {
     )
   })
 
+  it('does not go on before it is ready to', async () => {
+    const wrapper = question()
+    await wrapper.setProps({ ready: false })
+    const confirm = wrapper.get('[data-action="confirm"]')
+    expect(confirm.attributes('aria-disabled')).toBe('true')
+    await confirm.trigger('click')
+    expect(wrapper.emitted('confirm')).toBeUndefined()
+    expect(wrapper.emitted('update:open')).toBeUndefined()
+
+    await wrapper.setProps({ ready: true })
+    await confirm.trigger('click')
+    expect(wrapper.emitted('confirm')).toHaveLength(1)
+  })
+
   it('starts on the safe answer, so that nobody is one Enter away from a loss', () => {
     const wrapper = question()
 

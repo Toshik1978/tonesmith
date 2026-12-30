@@ -367,6 +367,8 @@ func searchQueryOf(params gen.ListLibraryEntriesParams) library.SearchQuery {
 		query.Text = *params.Q
 	}
 
+	query.Shared = params.Shared
+
 	if params.Kind != nil {
 		query.Kind = string(*params.Kind)
 	}

@@ -174,10 +174,10 @@ error; another user finds nothing.
 
 **Independent Test**: Share, look at it as two other users, stop sharing.
 
-- [ ] T027 [US6] Sharing in `internal/library/libraries.go`, `api/openapi.yaml`, `internal/httpapi/admin_libraries.go` and `web/src/pages/admin/Libraries.vue`
+- [x] T027 [US6] Sharing in `internal/library/libraries.go`, `api/openapi.yaml`, `internal/httpapi/admin_libraries.go` and `web/src/pages/admin/Libraries.vue`
   - The warning, the confirmation and its record (FR-026) with data-model.md `libraries.shared_by` and `libraries.shared_at`; back to one user; security events.
   - A change of audience files the library anew (data-model.md "libraries"); a test joins a private file and a correction to a book of the library, shares it, and finds neither as another user.
-- [ ] T028 [US6] Shared entries in `internal/library/`, `web/src/pages/Library.vue`, `web/src/pages/Entry.vue` and `web/src/pages/ToSort.vue`
+- [x] T028 [US6] Shared entries in `internal/library/`, `web/src/pages/Library.vue`, `web/src/pages/Entry.vue` and `web/src/pages/ToSort.vue`
   - Marked as shared; only administrators correct and sort them (FR-016); gone for others at once when sharing ends.
 
 **Checkpoint**: All stories work.
@@ -187,7 +187,7 @@ error; another user finds nothing.
 ## Phase 10: Polish & Cross-Cutting Concerns
 
 - [ ] T029 [P] Export in `internal/export/export.go` and `docs/DATA-EXPORT.md`: `library.json` of data-model.md "Export" (FR-028); the deletion of an account leaves the folder as it was
-- [ ] T030 [P] `docs/LIBRARY.md`: the recommended layout with an example, connecting, Calibre, sharing and its responsibility; `docs/DEPLOYMENT.md` with the read-only mount; `docs/README.md` and `scripts/test-docs.sh` know the new document
+- [x] T030 [P] `docs/LIBRARY.md`: the recommended layout with an example, connecting, Calibre, sharing and its responsibility; `docs/DEPLOYMENT.md` with the read-only mount; `docs/README.md` and `scripts/test-docs.sh` know the new document
 - [ ] T031 End-to-end tests in `web/e2e/library.spec.ts` with a library that the run generates: find, open, play, sort, share; the checks of every page at 360 px and in both themes; the folder is byte for byte the same afterwards (SC-006)
 - [ ] T032 Measure SC-003 and SC-004 on 10,000 generated files, and note the figures in `specs/003-library/research.md`
 - [ ] T033 Close the feature: `quickstart.md` by hand, with the times of SC-001 and SC-002, the item out of `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `README.md`, then `task check` and `task test:e2e`

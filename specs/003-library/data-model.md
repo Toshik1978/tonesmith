@@ -17,7 +17,7 @@ empty owner means shared with everyone. The migration also adds the kinds of
 | `state` | `new`, `reading`, `ready`, `unreachable` or `failed` |
 | `last_read_at`, `fingerprint` | of the last complete reading; another tag empties the fingerprint |
 | `skipped_files` | files and folders that the last complete reading could not read; a folder counts as one. New ones are not in `files`. Administrators see it added to the files that are `unreadable` |
-| `shared_by`, `shared_at` | who confirmed the right to share, and when; a check asks for the time when there is no owner |
+| `shared_by`, `shared_at` | who confirmed the right to share, and when; empty for the library of a user; a check asks for the time when there is no owner |
 
 States: `new` → `reading` → `ready`; from any state a reading that cannot open the folder leads to `unreachable`, another
 failure to `failed`. A folder is unreachable, too, when its path no longer leads to itself below a root, or when it holds no
@@ -25,8 +25,13 @@ file although files of it were there, as an unmounted disk leaves it; a Calibre 
 Neither changes files or entries. A reading that is stopped puts the state back. No state keeps the next reading from
 running.
 
-- A change of audience files the library anew: its entries, corrections and placements are deleted, in the same transaction.
-  So nothing private that was joined to one of its books or written about it becomes visible to others.
+- A change of audience files the library anew: its entries, those that are set aside included, their corrections and its
+  placements are deleted, in the same transaction, with the row of the library locked. So nothing private that was joined
+  to one of its books or written about it becomes visible to others. An entry that stays when the library is disconnected
+  (next point) stays here, too, with its owner and without the files of this library. The rows of
+  missing files are deleted, whoever gets the library, so that nobody learns the names of what was removed before; one
+  that comes back is a new file. All others, also those of a library that cannot be reached, keep their rows and what
+  they say, and are filed for the new owner by the layout, without the disk.
 - Disconnecting deletes the files and placements of the library, and every entry that has files of it, or is a book of
   its Calibre, and has no file of another library, corrections included. An entry stays when it also has files of another
   library, when files of another library can go back to it once a decision about them is taken back, or when it was added
@@ -74,7 +79,8 @@ running.
 - An entry with more than one file, missing ones included, can only be corrected to a book or a course; one with a single
   file may be any kind.
 - An entry that has no files, and to which none can [go back](#placements), is deleted by the reading with its
-  corrections, unless it was made by hand or is a book of Calibre. One with missing files stays until the user removes it.
+  corrections, unless it was made by hand or is a book of Calibre. One with missing files stays until the user removes it,
+  or until the library gets another audience, which forgets its missing files.
 - A user deletes a book that they added by hand, or an entry of which no file is there. Deleting an entry deletes its
   missing files with it, so that they do not wait in To sort; this is done by the code. The database leaves its other files
   without an entry and deletes the placements that name it; the code files these files anew in the same transaction, with

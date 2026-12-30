@@ -63,7 +63,8 @@ func (p *Placements) Unsorted(
 	}
 
 	choices := make(map[uuid.UUID]map[string]layout.Choice)
-	for _, placement := range placements {
+	for i := range placements {
+		placement := &placements[i]
 		if choices[placement.LibraryID] == nil {
 			choices[placement.LibraryID] = make(map[string]layout.Choice)
 		}

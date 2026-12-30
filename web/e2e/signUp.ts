@@ -3,8 +3,10 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-// How the specs that run against the service get their users: with the setup link of the command line, as an operator
-// makes the first administrator.
+import { type Browser, expect } from '@playwright/test'
+
+// How the specs that run against the service get their users: an administrator with the setup link of the command line, as
+// an operator makes the first one, and anybody else with an invite.
 
 // environment is a setting of the run, which scripts/e2e.sh makes.
 export function environment(name: string): string {
@@ -52,4 +54,26 @@ export function operator(...command: string[]): string {
 // setupLink issues the setup link of an administrator, which the command prints alone.
 export function setupLink(email: string): string {
   return operator('admin', 'setup-link', '--email', email)
+}
+
+// joined makes the account of a person whom the administrator of the shared session invites, and returns a browser in
+// which they are signed in.
+export async function joined(
+  browser: Browser,
+  { email, name, password }: { email: string; name: string; password: string },
+) {
+  const admin = await browser.newContext({ storageState: environment('TONESMITH_E2E_SESSION') })
+  const invited = await admin.request.post('/api/v1/admin/invites', { data: { email } })
+  expect(invited.status()).toBe(201)
+  const { url } = (await invited.json()) as { url: string }
+  await admin.close()
+
+  // Without the session that a spec may start its own browsers with.
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  const answer = await context.request.post('/api/v1/links/complete', {
+    data: { token: new URL(url).hash.slice(1), display_name: name, password },
+  })
+  expect(answer.ok()).toBe(true)
+
+  return context
 }

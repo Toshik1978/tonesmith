@@ -25,7 +25,8 @@ off and read the security events. An instance behind Cloudflare Access can leave
 not built yet; the [roadmap](docs/ROADMAP.md) lists them.
 
 What holds for all of them is in the [constitution](.specify/memory/constitution.md). In short: your files stay private
-to you, external catalogues are linked to and not copied, and what an AI made is marked as such.
+to you, unless an administrator shares a [library](docs/LIBRARY.md#share-a-library) with everyone on the instance;
+external catalogues are linked to and not copied; and what an AI made is marked as such.
 
 ## Support
 
@@ -62,6 +63,7 @@ The documents of [docs/](docs/README.md), one per topic:
 | [Configuration](docs/CONFIGURATION.md) | Every setting with its default and limits, and secrets from files. |
 | [Deployment](docs/DEPLOYMENT.md) | Running, backing up, stopping and upgrading an instance. |
 | [Authentication](docs/AUTHENTICATION.md) | Accounts and how people sign in: passwords, passkeys, authenticator apps, identity providers, sessions, security events, and Cloudflare Access as the login. |
+| [Library](docs/LIBRARY.md) | How to lay out, connect, sort and share folders with tabs, books and tracks. |
 | [Encryption keys](docs/ENCRYPTION-KEYS.md) | The keys that protect stored secrets, how to rotate one and what to do when one is lost. |
 | [Data export](docs/DATA-EXPORT.md) | What the archive of a user's data holds, file by file. |
 | [Observability](docs/OBSERVABILITY.md) | Health endpoints, metrics, logs and correlation IDs. |

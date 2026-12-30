@@ -88,7 +88,7 @@ func TestAUserSortsWhatWaits(t *testing.T) {
 		map[string]any{"items": []any{riff}, "total": 2.0, "libraries": 1.0, "next_cursor": nil})
 
 	placed := map[string]any{
-		"library_id": mine.String(), "library": "Guitar", "path": "Old", "choice": "entry",
+		"library_id": mine.String(), "library": "Guitar", "shared": false, "path": "Old", "choice": "entry",
 		"entry": map[string]any{"id": book.String(), "kind": "book", "title": "Scales"},
 	}
 	got := wantEntry(t, decide(member, mine, "Old", "entry", &book), http.StatusOK)
@@ -104,7 +104,8 @@ func TestAUserSortsWhatWaits(t *testing.T) {
 		map[string]any{"items": []any{}, "total": 0.0, "libraries": 1.0, "next_cursor": nil},
 	)
 	wantListed(t, member, placementsPath, map[string]any{"next_cursor": nil, "placements": []any{placed, map[string]any{
-		"library_id": mine.String(), "library": "Guitar", "path": "riff.gp", "choice": "left_out", "entry": nil,
+		"library_id": mine.String(), "library": "Guitar", "shared": false, "path": "riff.gp", "choice": "left_out",
+		"entry": nil,
 	}}})
 
 	wantStatus(t, undo(member, mine, "riff.gp"), http.StatusNoContent)
@@ -160,7 +161,12 @@ func TestAUserIsAskedBeforeCorrectionsAreLost(t *testing.T) {
 	}
 
 	makeCourse()
-	wantProblem(t, decide(w.admin, mine, "Old/CD", "left_out", nil), http.StatusConflict, "corrections_lost")
+	lost := wantProblem(t, decide(w.admin, mine, "Old/CD", "left_out", nil), http.StatusConflict, "corrections_lost")
+	// In a shared library the corrections can be those of another administrator.
+	if want := "This leaves an entry without files. It would be deleted with what was corrected in it."; lost.Detail != want {
+		t.Errorf("the refusal says %q, want %q", lost.Detail, want)
+	}
+
 	wantStatus(t, w.admin.JSON(http.MethodPut, placementsPath, map[string]any{
 		"library_id": mine, "path": "Old/CD", "choice": "left_out", "lose_corrections": true,
 	}), http.StatusOK)

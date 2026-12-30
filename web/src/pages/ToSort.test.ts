@@ -45,6 +45,7 @@ const riff: Item = {
 const placed = (path: string, more: Partial<Placement> = {}): Placement => ({
   library_id: library,
   library: 'Guitar',
+  shared: false,
   path,
   choice: 'left_out',
   entry: null,
@@ -71,7 +72,7 @@ const found = (title: string, more: Partial<Result> = {}): Result => ({
 
 // unlessWanted is the answer of a server on which a decision would delete an entry with corrections: a refusal, unless
 // the request says that this is wanted.
-const lost = 'The entry would be deleted with your changes.'
+const lost = 'It would be deleted with what was corrected in it.'
 const unlessWanted = (request: object, answer: () => Response) =>
   'lose_corrections' in request ? answer() : problem(409, 'corrections_lost', lost)
 
@@ -169,7 +170,12 @@ async function opened({
       searched.push(query)
 
       return Response.json({
-        results: server.results.filter(({ kind }) => kind === query.kind),
+        // With shared the server leaves out what is no entry.
+        results: server.results.filter(
+          ({ kind, shared, entry_id }) =>
+            kind === query.kind &&
+            (!query.shared || (entry_id !== null && String(shared) === query.shared)),
+        ),
         next_cursor: null,
         has_libraries: true,
         unreachable_libraries: [],
@@ -285,7 +291,7 @@ describe('what waits to be sorted', () => {
     const described = sort.attributes('aria-describedby')!
     expect(document.getElementById(described)!.textContent).toBe('Discs of 2009')
     // 003/FR-016: in plain words.
-    expect(page.text()).toContain('never moved or changed')
+    expect(page.text()).toContain('the files on the server are never moved or changed')
     expectNewLook(page.wrapper)
   })
 
@@ -307,6 +313,26 @@ describe('what waits to be sorted', () => {
     expect(page.decided()[0]).toContain('Library Guitar')
     const one = await opened({ items: [discs], decisions: [joined] })
     expect(one.text()).not.toContain('Library Guitar')
+  })
+
+  it('is marked where everyone sees it, and so is what was decided there', async () => {
+    const page = await opened({
+      items: [discs, { ...riff, shared: true }],
+      decisions: [joined, { ...placed('Backup'), shared: true }],
+    })
+    const marked = (list: string) =>
+      page.wrapper.findAll(`${list} > li`).map((row) => row.find('[data-shared]').exists())
+
+    expect(marked('[data-items]')).toEqual([false, true])
+    expect(marked('[data-decisions]')).toEqual([false, true])
+    expect(page.wrapper.get('[data-shared]').text()).toBe('Shared')
+  })
+
+  it.each([true, false])('says in the dialog who sees it when it is shared: %s', async (shared) => {
+    const page = await opened({ items: [{ ...discs, shared }], isAdmin: true })
+    await press(page, 'Sort')
+
+    expect(page.dialog().text().split('Everyone sees this change.')).toHaveLength(shared ? 2 : 1)
   })
 
   it('comes with "Show more", which gives the focus to the first new item', async () => {
@@ -503,7 +529,10 @@ describe('sorting what has corrections', () => {
 
   it('asks before they are lost, and goes back to the choice when that is not wanted', async () => {
     const page = await asked()
-    expect(page.question().text()).toContain('what you changed in it')
+    expect(page.question().get('h2').text()).toBe('Lose corrections?')
+    expect(page.question().text()).toContain('what was corrected in it')
+    // They can be those of another administrator.
+    expect(page.question().text()).not.toMatch(/\byour?\b/i)
     await answer(page, 'cancel')
 
     expect(page.sent).toEqual([body])
@@ -569,14 +598,17 @@ describe('joining to a book or course', () => {
       found('Loose', { entry_id: null }),
     ])
 
-    expect(page.searched).toEqual([{ kind: 'book' }, { kind: 'course' }])
+    expect(page.searched).toEqual([
+      { kind: 'book', shared: 'false' },
+      { kind: 'course', shared: 'false' },
+    ])
     expect(titles(page)).toEqual(['Kitchen Table Chords', 'Slow Course'])
     page.server.results = [found('Dining Table Chords')]
     await type(page, 'dining')
 
     expect(page.searched.slice(2)).toEqual([
-      { q: 'dining', kind: 'book' },
-      { q: 'dining', kind: 'course' },
+      { q: 'dining', kind: 'book', shared: 'false' },
+      { q: 'dining', kind: 'course', shared: 'false' },
     ])
     expect(titles(page)).toEqual(['Dining Table Chords'])
   })
@@ -591,6 +623,7 @@ describe('joining to a book or course', () => {
     ])
 
     expect(titles(page)).toEqual(listed)
+    expect(page.searched.map((query) => query.shared)).toEqual([String(shared), String(shared)])
   })
 
   it('sends the one that was chosen', async () => {
@@ -623,6 +656,14 @@ describe('joining to a book or course', () => {
     expect(page.sent).toEqual([])
     expect(page.dialog().text()).toContain('Choose a book or a course.')
     expect(document.activeElement).toBe(page.dialog().get('input[type="search"]').element)
+  })
+
+  it('says when nothing is shared yet, whatever the user has', async () => {
+    const page = await pickedFrom({ ...discs, shared: true }, [found('Mine')])
+
+    expect(page.dialog().get('[role="status"]').text()).toBe(
+      'There is no shared book or course yet to join it to.',
+    )
   })
 
   it('says when there is none', async () => {
@@ -672,7 +713,7 @@ describe('what was decided', () => {
     expect(page.decided()).toHaveLength(1)
     expect(page.unsorted.total.value).toBe(1)
     expect(page.messages()).toEqual(['success: The decision about Old/Disc is taken back.'])
-    expect(document.activeElement?.textContent?.trim()).toBe('What you decided')
+    expect(document.activeElement?.textContent?.trim()).toBe('What was decided')
   })
 
   it('asks before corrections are lost, and changes nothing when that is not wanted', async () => {
@@ -681,7 +722,7 @@ describe('what was decided', () => {
     page.server.undo = (request) => unlessWanted(request, () => undo(request) as Response)
     await press(page, 'Undo')
 
-    expect(page.question().text()).toContain('what you changed in it')
+    expect(page.question().text()).toContain('what was corrected in it')
     expect(page.question().text()).toContain('The files on the server stay')
     await answer(page, 'cancel')
 

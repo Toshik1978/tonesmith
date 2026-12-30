@@ -291,6 +291,16 @@ describe('Security events page', () => {
     ])
   })
 
+  it('names nobody as the target of what was done to a shared library', async () => {
+    const kinds = ['library_connected', 'library_shared', 'library_disconnected']
+    const { wrapper } = await opened({
+      respond: () =>
+        Response.json({ events: kinds.map((kind) => event({ id: kind, kind, target: null })) }),
+    })
+
+    expect(rows(wrapper).map((row) => row[3])).toEqual(['None', 'None', 'None'])
+  })
+
   it('shows the key of an instance setting that an administrator changed', async () => {
     const changed = event({
       id: 'k',

@@ -13,7 +13,8 @@ import { installDialogPolyfill } from '../../testing/dialogPolyfill'
 import { expectNewLook } from '../../testing/newLook'
 
 // What an administrator does to libraries: choose a folder and connect it for a user, see the state, have it read,
-// rename and disconnect it (003/FR-001, 003/FR-002, 003/FR-005, 003/FR-006).
+// rename and disconnect it (003/FR-001, 003/FR-002, 003/FR-005, 003/FR-006), and share
+// it with everyone once they confirm the right to (003/FR-026).
 
 type Library = components['schemas']['AdminLibrary']
 type Responder = (request: Request) => Response | Promise<Response>
@@ -40,12 +41,23 @@ const users = [
 const guitar: Library = {
   id: '11111111-1111-4111-8111-111111111111',
   owner_id: grace,
+  shared_by: null,
+  shared_at: null,
   name: 'Guitar',
   path: '/srv/music/grace',
   state: 'ready',
   last_read_at: '2026-12-01T10:00:00Z',
   files: 1234,
   unreadable_files: 5,
+}
+
+// The administrator's own one, and the same shared by them.
+const own: Library = { ...guitar, owner_id: ada }
+const shared: Library = {
+  ...guitar,
+  owner_id: null,
+  shared_by: ada,
+  shared_at: '2026-12-02T10:00:00Z',
 }
 
 // The folders of the server, by the folder they are in; '' is the top.
@@ -222,6 +234,21 @@ describe('the libraries page', () => {
     expect(card(wrapper, 'Guitar').text()).toContain('Not reachable')
     expect(card(wrapper, 'Guitar').text()).toContain('What was found in it is kept.')
     expect(card(wrapper, 'Guitar').get('time').attributes('datetime')).toBe(guitar.last_read_at)
+  })
+
+  it('shows of a shared library who confirmed the right to share it and when', async () => {
+    const { wrapper } = await opened({ libraries: [shared] })
+    const text = card(wrapper, 'Guitar').text()
+
+    expect(text).toContain('Who sees itEveryone on this instance')
+    expect(text).toMatch(/Shared by\s*Ada Admin \(admin@example\.com\), who confirmed the right to/)
+    expect(card(wrapper, 'Guitar').get('time').attributes('datetime')).toBe(shared.shared_at)
+
+    const gone = await opened({ libraries: [{ ...shared, shared_by: null }] })
+    expect(card(gone.wrapper, 'Guitar').text()).toMatch(/Shared by\s*Deleted user, who confirmed/)
+
+    const ofOne = await opened()
+    expect(card(ofOne.wrapper, 'Guitar').text()).not.toContain('Shared by')
   })
 
   it('says so when there is none, and only once that is known', async () => {
@@ -410,6 +437,44 @@ describe('the libraries page, connecting', () => {
     expect(document.activeElement).toBe(input.element)
   })
 
+  it('connects a folder for everyone only once the right to share it is confirmed', async () => {
+    const { wrapper, fetch } = await chosen()
+    await dialog(wrapper).get('select[name="owner"]').setValue('everyone')
+    await save(wrapper)
+    expect(question(wrapper).text()).toContain('Share ada with everyone?')
+    expect(question(wrapper).text()).toContain('open and download everything in it')
+    expect(question(wrapper).text()).not.toContain('correction')
+    expect(question(wrapper).text()).not.toContain('Files you removed')
+    await press(question(wrapper), 'Cancel')
+    expect(sent(fetch)).toEqual([])
+    expect(wrapper.find('dialog[open]:not([role="alertdialog"])').exists()).toBe(true)
+
+    await save(wrapper)
+    await question(wrapper).get('input[type="checkbox"]').setValue(true)
+    await press(question(wrapper), 'Share with everyone')
+
+    expect(await sent(fetch)[0]!.json()).toEqual({
+      name: 'ada',
+      owner_id: null,
+      path: '/srv/music/ada',
+      confirm_right_to_share: true,
+    })
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(card(wrapper, 'ada').text()).toContain('Everyone on this instance')
+  })
+
+  it('asks for a name before the question whether to share', async () => {
+    const { wrapper, fetch } = await chosen()
+    await dialog(wrapper).get('select[name="owner"]').setValue('everyone')
+    await dialog(wrapper).get('input[name="name"]').setValue('  ')
+    await save(wrapper)
+
+    expect(wrapper.find('dialog[open][role="alertdialog"]').exists()).toBe(false)
+    expect(sent(fetch)).toEqual([])
+    expect(dialog(wrapper).text()).toContain('Enter a name.')
+    expect((document.activeElement as HTMLInputElement).name).toBe('name')
+  })
+
   it('says a refusal in a toast when the dialog was closed meanwhile', async () => {
     let answer: (response: Response) => void = () => {}
     const { wrapper, messages } = await chosen({
@@ -441,6 +506,89 @@ describe('the libraries page, changing', () => {
     expect(await sent(fetch)[0]!.json()).toEqual({ name: 'Lessons' })
     expect(card(wrapper, 'Lessons').exists()).toBe(true)
     expect(messages()).toEqual(['success: The library is renamed.'])
+  })
+
+  it('shares a library only once its warning is read and the right confirmed', async () => {
+    const { wrapper, fetch, messages } = await opened({ libraries: [own] })
+    await press(card(wrapper, 'Guitar'), 'Share with everyone')
+    const box = () => question(wrapper).get<HTMLInputElement>('input[type="checkbox"]')
+
+    for (const words of [
+      'Share Guitar with everyone?',
+      'Every user of this instance will be able to open and download everything in it.',
+      'You are responsible for having the right to share it. ToneSmith does not check that.',
+      'Every correction',
+      'sorted by hand',
+      'Files you removed since the last reading are still listed by name.',
+      'If you removed any, read the library again first.',
+      'I have the right to share everything in it',
+    ]) {
+      expect(question(wrapper).text()).toContain(words)
+    }
+    expect(box().element.checked).toBe(false)
+    await press(question(wrapper), 'Share with everyone')
+    expect(wrapper.find('dialog[open][role="alertdialog"]').exists()).toBe(true)
+    expect(sent(fetch)).toEqual([])
+
+    // What was ticked before the answer was no is not ticked the next time.
+    await box().setValue(true)
+    await press(question(wrapper), 'Cancel')
+    await press(card(wrapper, 'Guitar'), 'Share with everyone')
+    expect(box().element.checked).toBe(false)
+
+    await box().setValue(true)
+    await press(question(wrapper), 'Share with everyone')
+
+    expect(await sent(fetch)[0]!.json()).toEqual({ owner_id: null, confirm_right_to_share: true })
+    expect(card(wrapper, 'Guitar').text()).toContain('Everyone on this instance')
+    expect(messages()).toEqual(['success: Guitar is shared with everyone.'])
+    expect(focused()).toBe('Stop sharing')
+    expectNewLook(wrapper)
+  })
+
+  it('gives a shared library to one user, the administrator unless they choose another', async () => {
+    const { wrapper, fetch, messages } = await opened({ libraries: [shared] })
+    await press(card(wrapper, 'Guitar'), 'Stop sharing')
+    const user = question(wrapper).get<HTMLSelectElement>('select')
+    expect(question(wrapper).text()).toContain('Stop sharing Guitar?')
+    expect(question(wrapper).text()).toContain('Every correction')
+    expect(user.element.value).toBe(ada)
+
+    await user.setValue(grace)
+    await press(question(wrapper), 'Stop sharing')
+
+    expect(await sent(fetch)[0]!.json()).toEqual({ owner_id: grace })
+    expect(card(wrapper, 'Guitar').text()).toContain('Grace User (grace@example.com)')
+    expect(messages()).toEqual(['success: Guitar is no longer shared.'])
+    expect(document.activeElement).toBe(wrapper.get('h3').element)
+  })
+
+  it('does not offer to share the library of another user, and says why', async () => {
+    const { wrapper } = await opened()
+
+    expect(card(wrapper, 'Guitar').text()).not.toContain('Share with everyone')
+    expect(card(wrapper, 'Guitar').text()).toContain('belongs to another user')
+
+    const mine = await opened({ libraries: [own] })
+    expect(card(mine.wrapper, 'Guitar').text()).not.toContain('belongs to another user')
+  })
+
+  it('says at the library why it cannot be shared', async () => {
+    const { wrapper } = await opened({
+      libraries: [own],
+      routes: {
+        [`PATCH /api/v1/admin/libraries/${guitar.id}`]: () =>
+          problem(403, 'library_of_other_user', 'This library belongs to another user.'),
+      },
+    })
+    await press(card(wrapper, 'Guitar'), 'Share with everyone')
+    await question(wrapper).get('input[type="checkbox"]').setValue(true)
+    await press(question(wrapper), 'Share with everyone')
+
+    expect(card(wrapper, 'Guitar').get('[role="alert"]').text()).toBe(
+      'This library belongs to another user.',
+    )
+    expect(focused()).toBe('Share with everyone')
   })
 
   it('has a library read, and shows its state anew', async () => {

@@ -67,8 +67,7 @@ function sort({ folder, path, file_kind, makes_entry }: Row) {
       Where it comes from
     </h3>
     <p class="text-sm text-muted-foreground">
-      Sorting changes only what ToneSmith shows: your files on the server are never moved or
-      changed.
+      Sorting changes only what ToneSmith shows: the files on the server are never moved or changed.
     </p>
     <p v-if="failure" role="alert" :class="alertVariants({ variant: 'destructive' })">
       {{ failure }}

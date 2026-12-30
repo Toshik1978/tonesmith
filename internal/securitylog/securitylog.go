@@ -72,6 +72,10 @@ const (
 const (
 	// LibraryConnected says that a folder was connected as a library.
 	LibraryConnected Kind = "library_connected"
+	// LibraryShared says that a library was shared with everyone, by an actor who confirmed the right to do so.
+	LibraryShared Kind = "library_shared"
+	// LibraryUnshared says that a library that was shared became that of the target alone.
+	LibraryUnshared Kind = "library_unshared"
 	// LibraryDisconnected says that a library was removed, with its entries.
 	LibraryDisconnected Kind = "library_disconnected"
 )
@@ -121,6 +125,8 @@ func Kinds() []Kind {
 		PasskeyRemoved,
 		PasswordRemoved,
 		LibraryConnected,
+		LibraryShared,
+		LibraryUnshared,
 		LibraryDisconnected,
 	}
 }

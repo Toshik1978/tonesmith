@@ -13,6 +13,7 @@ import { useToasts } from '../../composables/useToasts'
 import { vUnavailable } from '../../directives/unavailable'
 import DetailDialog from '../DetailDialog.vue'
 import FolderPicker from './FolderPicker.vue'
+import ShareDialog from './ShareDialog.vue'
 import { alertVariants } from '../ui/alert'
 import { buttonVariants } from '../ui/button'
 import { inputClass, selectClass } from '../ui/field'
@@ -21,7 +22,8 @@ type Library = components['schemas']['AdminLibrary']
 type Folder = components['schemas']['LibraryFolder']
 
 // LibraryDialog is where an administrator connects a folder of the server, or renames a library. To connect one, they
-// first choose the folder and then say how the library is called and whose it is.
+// first choose the folder and then say how the library is called and who sees it. Everyone sees it only once ShareDialog
+// was answered.
 const { library, users, reload } = defineProps<{
   // library is the one to rename; without one the dialog connects a folder.
   library: Library | undefined
@@ -41,12 +43,16 @@ const sessionEnded = useSessionEnded()
 const toasts = useToasts()
 const toldElsewhere = useGoneRefusal()
 
+// everyone is what the select has for a library that is shared; any other value is the id of a user.
+const everyone = 'everyone'
+
 const folder = ref<Folder | null>(null)
 const name = ref('')
 const owner = ref('')
 const errors = ref<Record<string, string>>({})
 const failure = ref('')
 const busy = ref(false)
+const asking = ref(false)
 
 const form = ref<HTMLFormElement | null>(null)
 const picker = ref<InstanceType<typeof FolderPicker> | null>(null)
@@ -124,8 +130,22 @@ async function refuse(answer: PageAnswer<unknown>) {
   )
 }
 
-async function save() {
+async function save({ isConfirmed = false } = {}) {
   if (busy.value) {
+    return
+  }
+
+  const isShared = !library && owner.value === everyone
+  if (isShared && !isConfirmed) {
+    clearRefusal()
+    // The question names the library.
+    if (name.value.trim()) {
+      asking.value = true
+    } else {
+      errors.value = { name: 'Enter a name.' }
+      nameInput.value?.focus()
+    }
+
     return
   }
 
@@ -135,10 +155,13 @@ async function save() {
   const renamed = library
   const body = { name: name.value }
   const path = folder.value?.path ?? ''
+  const audience = isShared
+    ? { owner_id: null, confirm_right_to_share: true }
+    : { owner_id: owner.value }
   const answer: PageAnswer<unknown> = await ask<unknown>(() =>
     renamed
       ? api.PATCH('/api/v1/admin/libraries/{id}', { params: { path: { id: renamed.id } }, body })
-      : api.POST('/api/v1/admin/libraries', { body: { ...body, owner_id: owner.value, path } }),
+      : api.POST('/api/v1/admin/libraries', { body: { ...body, ...audience, path } }),
   )
 
   if (answer.response?.ok) {
@@ -184,7 +207,7 @@ async function save() {
         ref="form"
         class="flex flex-col gap-4"
         novalidate
-        @submit.prevent="save"
+        @submit.prevent="save()"
       >
         <p v-if="failure" role="alert" :class="alertVariants({ variant: 'destructive' })">
           {{ failure }}
@@ -229,10 +252,10 @@ async function save() {
 
         <div v-if="!library" class="flex flex-col gap-1">
           <label :for="ids.owner" class="font-semibold"
-            >User<span aria-hidden="true" class="font-normal"> (required)</span></label
+            >Who sees it<span aria-hidden="true" class="font-normal"> (required)</span></label
           >
           <p :id="ids.ownerHint" data-hint class="text-sm text-muted-foreground">
-            Only this user gets to see what is in the folder.
+            One user, who alone gets to see what is in the folder, or everyone.
           </p>
           <select
             :id="ids.owner"
@@ -249,6 +272,7 @@ async function save() {
             <option v-for="user in users" :key="user.id" :value="user.id">
               {{ user.display_name }} ({{ user.email }})
             </option>
+            <option :value="everyone">Everyone on this instance</option>
           </select>
           <p v-if="errors.owner_id" :id="ids.ownerError" class="text-destructive">
             {{ errors.owner_id }}
@@ -266,4 +290,5 @@ async function save() {
       </form>
     </div>
   </DetailDialog>
+  <ShareDialog v-model:open="asking" :name="name" @confirm="save({ isConfirmed: true })" />
 </template>

@@ -1274,11 +1274,12 @@ paths:
     post:
       tags: [admin]
       operationId: adminCreateLibrary
-      summary: Connect a folder as the library of a user
+      summary: Connect a folder as the library of a user or of everyone
       description: >
-        Its first reading starts by itself. A name, an owner or a folder that cannot be is 422 invalid_library naming
-        the field, a folder that the service has no right to read 422 folder_unreadable, and one that is connected, or
-        is inside or around a connected one, 409 folder_taken.
+        Sharing it with everyone needs confirm_right_to_share, or it is 400 sharing_unconfirmed. Its first reading
+        starts by itself. A name, an owner or a folder that cannot be is 422 invalid_library naming the field, a folder
+        that the service has no right to read 422 folder_unreadable, and one that is connected, or is inside or around a
+        connected one, 409 folder_taken.
       parameters:
         - { $ref: "#/components/parameters/ExpectedUser" }
       requestBody:
@@ -1292,6 +1293,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AdminLibrary" }
+        "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -1302,8 +1304,14 @@ paths:
     patch:
       tags: [admin]
       operationId: adminUpdateLibrary
-      summary: Rename a library
-      description: A name that cannot be one is 422 invalid_library.
+      summary: Rename a library or change who sees it
+      description: >
+        Only the given fields change. Another owner_id files the library anew: its corrections and what was sorted by hand
+        go, but an entry that also has files of another library, or was added by hand, stays with its owner, without the
+        files of this one. Files that are missing are forgotten. The owner_id that it has already changes nothing and
+        needs no confirmation. Sharing it with everyone needs confirm_right_to_share, or it is 400 sharing_unconfirmed.
+        The audience of the library of another user is 403 library_of_other_user. A name or an owner that cannot be is
+        422 invalid_library naming the field. When something is refused, nothing changes.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -1313,7 +1321,8 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/LibraryUpdate" }
       responses:
-        "204": { description: Renamed }
+        "204": { description: Changed }
+        "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -1377,11 +1386,17 @@ paths:
           in: query
           description: Only results of this kind.
           schema: { $ref: "#/components/schemas/LibraryEntryKind" }
+        - name: shared
+          in: query
+          description: >
+            Only entries that every user sees, or with false only those of the user alone. A file without an entry is not
+            among the results then.
+          schema: { type: boolean }
         - name: cursor
           in: query
           description: >
-            The next_cursor of the page before, of a request with the same q and kind; without it, the first results.
-            One that the server did not issue is 400 invalid_request.
+            The next_cursor of the page before, of a request with the same q, kind and shared; without it, the first
+            results. One that the server did not issue is 400 invalid_request.
           schema: { type: string }
         - name: limit
           in: query
@@ -1549,7 +1564,7 @@ paths:
         server changes. An entry that so loses its files comes back with its corrections when the decisions about them
         are taken back; until then no answer has it. Only an entry that a decision made is deleted with its corrections
         when it is left without files: a new book or course, and the entry of a file that had none before the choice
-        single. If the user corrected something on it or noted a paper copy, that is 409 corrections_lost and nothing
+        single. If something was corrected on it or a paper copy noted, that is 409 corrections_lost and nothing
         changes, unless lose_corrections is true. A library or path that does not exist or belongs to another user, a
         new book or course that would get no file, and an entry that is no book or course of the owner of the library
         are 404 not_found alike. A shared library is 403 forbidden for a user who is no administrator. An entry_id that
@@ -1784,6 +1799,7 @@ components:
             - last_admin
             - last_sign_in_method
             - limit_reached
+            - library_of_other_user
             - link_gone
             - method_not_allowed
             - misdirected_request
@@ -1801,6 +1817,7 @@ components:
             - password_sign_in_off
             - reconfirmation_required
             - request_too_large
+            - sharing_unconfirmed
             - sign_in_expired
             - signed_in
             - slug_taken
@@ -2209,22 +2226,55 @@ components:
       additionalProperties: false
       required: [owner_id, name, path]
       properties:
-        owner_id: { type: string, format: uuid, description: The user whose library it will be }
+        owner_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The user whose library it will be; null shares it with everyone on the instance
+        confirm_right_to_share: { $ref: "#/components/schemas/ConfirmRightToShare" }
         name: { type: string, minLength: 1, maxLength: 80 }
         path: { type: string, minLength: 1, maxLength: 4096, description: As LibraryFolder.path }
     LibraryUpdate:
       type: object
       additionalProperties: false
-      required: [name]
+      description: A field that is left out stays as it is.
       properties:
         name: { type: string, minLength: 1, maxLength: 80 }
+        # The generated code has its JSON, to tell null from a field that is left out.
+        owner_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: As in LibraryWrite
+          x-go-type: json.RawMessage
+          x-go-type-skip-optional-pointer: true
+        confirm_right_to_share: { $ref: "#/components/schemas/ConfirmRightToShare" }
+    ConfirmRightToShare:
+      type: boolean
+      description: >
+        The administrator says that they have the right to share everything in the library. Who said so is recorded, and
+        when; ToneSmith does not check it.
     AdminLibrary:
       type: object
       description: A library as administrators see it, which holds no name of a file.
-      required: [id, owner_id, name, path, state, last_read_at, files, unreadable_files]
+      required: [id, owner_id, shared_by, shared_at, name, path, state, last_read_at, files, unreadable_files]
       properties:
         id: { type: string, format: uuid }
-        owner_id: { type: string, format: uuid, description: The user whose library it is }
+        owner_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The user whose library it is; null for one that is shared with everyone
+        shared_by:
+          type: string
+          format: uuid
+          nullable: true
+          description: Who confirmed the right to share it; null once that account is gone, and for the library of a user
+        shared_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When they did; null for the library of a user
         name: { type: string }
         path: { type: string, description: The connected folder }
         state:
@@ -2294,7 +2344,9 @@ components:
         shared: { type: boolean, description: Every user sees it }
         missing:
           type: boolean
-          description: It is an entry with files, and the last reading found none of them any more
+          description: >
+            It is an entry with files, and the last reading found none of them any more. A book that the user added by
+            hand or owns on paper is not missing.
         reason:
           type: string
           nullable: true
@@ -2478,7 +2530,7 @@ components:
     LoseCorrections:
       type: boolean
       description: >
-        That the user wants it also when it deletes an entry on which they corrected something or noted a paper copy.
+        That the user wants it also when it deletes an entry on which something was corrected or a paper copy noted.
         Without it that is 409 corrections_lost.
     LibraryPlacementPage:
       type: object
@@ -2488,10 +2540,11 @@ components:
         next_cursor: { type: string, nullable: true, description: Null on the last page }
     LibraryPlacement:
       type: object
-      required: [library_id, library, path, choice, entry]
+      required: [library_id, library, shared, path, choice, entry]
       properties:
         library_id: { type: string, format: uuid }
         library: { type: string, description: The name of the library }
+        shared: { type: boolean, description: Every user sees what is in the library }
         path: { type: string, description: Relative to the folder of the library }
         choice: { $ref: "#/components/schemas/LibraryPlacementChoice" }
         entry: { $ref: "#/components/schemas/LibraryPlacedEntry" }

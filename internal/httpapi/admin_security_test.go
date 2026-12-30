@@ -434,8 +434,10 @@ func (w *oidcWorld) administerAccounts(t *testing.T) {
 	wantStatus(t, revokeInvite(w.admin, invite(t, w.admin, "pending@example.com").ID), http.StatusNoContent)
 	wantStatus(t, putInstance(w.admin, settings.PasswordSignInKey, true), http.StatusOK)
 
-	wantStatus(t, connectLibrary(w.admin, id, "Guitar", w.libraryRoot), http.StatusCreated)
-	wantStatus(t, disconnectLibrary(w.admin, (<-w.enqueued).String()), http.StatusNoContent)
+	wantStatus(t, connectShared(w.admin, w.libraryRoot, confirmed()), http.StatusCreated)
+	library := (<-w.enqueued).String()
+	wantStatus(t, setAudience(w.admin, library, id, nil), http.StatusNoContent)
+	wantStatus(t, disconnectLibrary(w.admin, library), http.StatusNoContent)
 }
 
 // deleteAccounts lets a second user delete their account, and the administrator that of the first.

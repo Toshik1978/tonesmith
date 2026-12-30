@@ -251,8 +251,8 @@ func TestConnectRefusesWhatItCannotConnect(t *testing.T) {
 		change func(input *library.ConnectInput)
 		want   error
 	}{
-		"a library of everyone": {
-			func(input *library.ConnectInput) { input.OwnerID = uuid.Nil() }, library.ErrSharingUnavailable,
+		"a library of everyone, unconfirmed": {
+			func(input *library.ConnectInput) { input.OwnerID = uuid.Nil() }, library.ErrSharingUnconfirmed,
 		},
 		"a library of Calibre": {
 			func(input *library.ConnectInput) { input.Kind = "calibre" }, library.ErrKindUnavailable,
@@ -511,15 +511,19 @@ func TestALibraryGetsAnotherName(t *testing.T) {
 	f := newFixture(t, "Ada")
 	id := f.connect(t, f.path("Ada")).ID
 
-	if err := f.libraries.Change(t.Context(), id, " Lessons "); err != nil {
+	rename := func(id uuid.UUID, name string) error {
+		return f.libraries.Change(t.Context(), f.admin, id, library.ChangeInput{Name: &name}, adminClient())
+	}
+
+	if err := rename(id, " Lessons "); err != nil {
 		t.Fatalf("Change: %v", err)
 	}
 
-	if err := f.libraries.Change(t.Context(), id, ""); !errors.Is(err, library.ErrInvalidName) {
+	if err := rename(id, ""); !errors.Is(err, library.ErrInvalidName) {
 		t.Errorf("Change to no name = %v, want ErrInvalidName", err)
 	}
 
-	if err := f.libraries.Change(t.Context(), uuid.NewV7(), "Lessons"); !errors.Is(err, library.ErrLibraryNotFound) {
+	if err := rename(uuid.NewV7(), "Lessons"); !errors.Is(err, library.ErrLibraryNotFound) {
 		t.Errorf("Change of an unknown library = %v, want ErrLibraryNotFound", err)
 	}
 

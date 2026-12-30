@@ -527,6 +527,10 @@ func TestEachUserSeesOnlyWhatTheySort(t *testing.T) {
 		}
 
 		for i, placement := range made.Placements {
+			if placement.Shared != (placement.Library == s.shared) {
+				t.Errorf("the decision about %s is shared: %t", placement.Path, placement.Shared)
+			}
+
 			left[i] = strings.TrimPrefix(placement.Path, "Left ")
 		}
 
@@ -538,7 +542,7 @@ func TestEachUserSeesOnlyWhatTheySort(t *testing.T) {
 func TestNobodyDecidesAboutWhatIsNotTheirs(t *testing.T) {
 	t.Parallel()
 
-	s, names, _ := sortedShelf(t)
+	s, names, books := sortedShelf(t)
 	before := s.versions(t)
 
 	for _, tc := range []struct {
@@ -554,10 +558,16 @@ func TestNobodyDecidesAboutWhatIsNotTheirs(t *testing.T) {
 		_, err := s.placements().Decide(t.Context(), s.owner, tc.isAdmin, library.Decision{
 			Library: tc.library, Path: "Old " + names[tc.library], Choice: library.ChoiceSingle,
 		})
+		_, joinErr := s.placements().Decide(t.Context(), s.owner, tc.isAdmin, library.Decision{
+			Library: tc.library,
+			Path:    "Old " + names[tc.library],
+			Choice:  library.ChoiceEntry,
+			Entry:   books[tc.library],
+		})
 		undoErr := s.placements().Undo(t.Context(), s.owner, tc.isAdmin, tc.library, "Left "+names[tc.library], false)
 
-		if !errors.Is(err, tc.want) || !errors.Is(undoErr, tc.want) {
-			t.Errorf("%s: %v and %v, want %v", tc.name, err, undoErr, tc.want)
+		if !errors.Is(err, tc.want) || !errors.Is(joinErr, tc.want) || !errors.Is(undoErr, tc.want) {
+			t.Errorf("%s: %v, %v and %v, want %v", tc.name, err, joinErr, undoErr, tc.want)
 		}
 	}
 

@@ -24,14 +24,16 @@ FROM (
 WHERE (owner_id = $1::uuid OR owner_id IS NULL)
     AND shown.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
     AND ($2::text IS NULL OR kind = $2::text)
-    AND (lower(title), id) > ($3::text, $4::uuid)
+    AND ($3::boolean IS NULL OR (owner_id IS NULL) = $3::boolean)
+    AND (lower(title), id) > ($4::text, $5::uuid)
 ORDER BY lower(title), id
-LIMIT $5
+LIMIT $6
 `
 
 type BrowseEntriesParams struct {
 	UserID     uuid.UUID
 	OnlyKind   *string
+	OnlyShared *bool
 	AfterTitle string
 	AfterID    uuid.UUID
 	PageSize   int32
@@ -53,6 +55,7 @@ func (q *Queries) BrowseEntries(ctx context.Context, arg BrowseEntriesParams) ([
 	rows, err := q.db.Query(ctx, browseEntries,
 		arg.UserID,
 		arg.OnlyKind,
+		arg.OnlyShared,
 		arg.AfterTitle,
 		arg.AfterID,
 		arg.PageSize,
@@ -334,9 +337,10 @@ WHERE NOT by_hand
     )
 `
 
-// DeleteEntriesOnlyInLibrary deletes the entries of a library that is about to be disconnected, corrections included,
-// except those that also have a file of another library or were made by hand. A file that can go back to an entry counts
-// like one that it has. It comes before the deletion of the library, which would take away what tells its entries.
+// DeleteEntriesOnlyInLibrary deletes the entries of a library that is about to be disconnected or to get another audience,
+// corrections included, except those that also have a file of another library or were made by hand. A file that can go
+// back to an entry counts like one that it has. It comes before the files go or are filed anew, as they tell which
+// entries are of the library.
 func (q *Queries) DeleteEntriesOnlyInLibrary(ctx context.Context, libraryID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteEntriesOnlyInLibrary, libraryID)
 	return err
@@ -404,6 +408,17 @@ func (q *Queries) DeleteMissingFilesOfEntry(ctx context.Context, entryID uuid.UU
 	return err
 }
 
+const deleteMissingFilesOfLibrary = `-- name: DeleteMissingFilesOfLibrary :exec
+DELETE FROM files WHERE library_id = $1 AND missing_since IS NOT NULL
+`
+
+// DeleteMissingFilesOfLibrary forgets the files that are gone from a library whose audience changes. The entries that only
+// they belong to are deleted before.
+func (q *Queries) DeleteMissingFilesOfLibrary(ctx context.Context, libraryID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteMissingFilesOfLibrary, libraryID)
+	return err
+}
+
 const deletePlacement = `-- name: DeletePlacement :execrows
 DELETE FROM placements
 USING libraries
@@ -445,6 +460,28 @@ type DeletePlacementsForReadingParams struct {
 // DeletePlacementsForReading forgets what was decided about files that DeleteFilesForReading forgets.
 func (q *Queries) DeletePlacementsForReading(ctx context.Context, arg DeletePlacementsForReadingParams) error {
 	_, err := q.db.Exec(ctx, deletePlacementsForReading, arg.LibraryID, arg.Paths)
+	return err
+}
+
+const deletePlacementsOfLibrary = `-- name: DeletePlacementsOfLibrary :exec
+DELETE FROM placements WHERE library_id = $1
+`
+
+// DeletePlacementsOfLibrary forgets everything that was decided about a library whose audience changes.
+func (q *Queries) DeletePlacementsOfLibrary(ctx context.Context, libraryID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePlacementsOfLibrary, libraryID)
+	return err
+}
+
+const forgetFilingOfLibrary = `-- name: ForgetFilingOfLibrary :exec
+UPDATE files SET entry_id = NULL, former_entry_id = NULL, left_out = false WHERE library_id = $1
+`
+
+// ForgetFilingOfLibrary takes all files of a library out of their entries, forgets the entries that are kept for them and
+// takes back that they are left out. The caller has locked the row of the library, and files them anew in the same
+// transaction.
+func (q *Queries) ForgetFilingOfLibrary(ctx context.Context, libraryID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, forgetFilingOfLibrary, libraryID)
 	return err
 }
 
@@ -900,6 +937,7 @@ const listMissingEntries = `-- name: ListMissingEntries :many
 SELECT entries.id
 FROM entries JOIN files ON files.entry_id = entries.id
 WHERE entries.id = ANY($1::uuid[]) AND (entries.owner_id = $2::uuid OR entries.owner_id IS NULL)
+    AND NOT entries.by_hand AND NOT (entries.paper AND coalesce(entries.own_kind, entries.kind) = 'book')
 GROUP BY entries.id
 HAVING bool_and(files.missing_since IS NOT NULL)
 `
@@ -909,8 +947,8 @@ type ListMissingEntriesParams struct {
 	UserID uuid.UUID
 }
 
-// ListMissingEntries returns those of the given entries that have files of which none is there. It looks only at entries
-// of the given user and shared ones.
+// ListMissingEntries returns those of the given entries that have files of which none is there, but no book that its user
+// added by hand or owns on paper, as that one is there. It looks only at entries of the given user and shared ones.
 func (q *Queries) ListMissingEntries(ctx context.Context, arg ListMissingEntriesParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listMissingEntries, arg.Ids, arg.UserID)
 	if err != nil {
@@ -983,8 +1021,9 @@ func (q *Queries) ListOtherFilesBelow(ctx context.Context, arg ListOtherFilesBel
 }
 
 const listPlacements = `-- name: ListPlacements :many
-SELECT placements.library_id, libraries.name AS library_name, placements.path, placements.choice, placements.entry_id,
-    coalesce(entries.kind, '')::text AS made_kind, coalesce(entries.own_kind, entries.kind, '')::text AS kind,
+SELECT placements.library_id, libraries.name AS library_name, (libraries.owner_id IS NULL)::boolean AS shared,
+    placements.path, placements.choice, placements.entry_id, coalesce(entries.kind, '')::text AS made_kind,
+    coalesce(entries.own_kind, entries.kind, '')::text AS kind,
     coalesce(entries.own_title, entries.title, '')::text AS title
 FROM placements JOIN libraries ON libraries.id = placements.library_id
     LEFT JOIN entries ON entries.id = placements.entry_id
@@ -999,6 +1038,7 @@ type ListPlacementsParams struct {
 type ListPlacementsRow struct {
 	LibraryID   uuid.UUID
 	LibraryName string
+	Shared      bool
 	Path        string
 	Choice      string
 	EntryID     *uuid.UUID
@@ -1022,6 +1062,7 @@ func (q *Queries) ListPlacements(ctx context.Context, arg ListPlacementsParams) 
 		if err := rows.Scan(
 			&i.LibraryID,
 			&i.LibraryName,
+			&i.Shared,
 			&i.Path,
 			&i.Choice,
 			&i.EntryID,
@@ -1869,10 +1910,12 @@ WITH words AS MATERIALIZED (
     SELECT entry_id, file_id, place, partial, kind, title, person, guessed, shared, coalesce(entry_id, file_id) AS id, lower(title) AS sort_title
     FROM results
     WHERE ($5::text IS NULL OR kind = $5::text)
+        AND ($6::boolean IS NULL
+            OR (entry_id IS NOT NULL AND shared = $6::boolean))
         AND (place, partial, lower(title), coalesce(entry_id, file_id))
-            > ($6::integer, $7::boolean, $8::text, $9::uuid)
+            > ($7::integer, $8::boolean, $9::text, $10::uuid)
     ORDER BY place, partial, lower(title), coalesce(entry_id, file_id)
-    LIMIT $10
+    LIMIT $11
 )
 SELECT page.id::uuid AS id, (page.entry_id IS NULL)::boolean AS loose, page.place::integer AS place,
     page.partial::boolean AS partial, page.kind::text AS kind, page.title::text AS title, page.person::text AS person,
@@ -1895,6 +1938,7 @@ type SearchLibraryParams struct {
 	UserID       uuid.UUID
 	WordCount    int64
 	OnlyKind     *string
+	OnlyShared   *bool
 	AfterPlace   int32
 	AfterPartial bool
 	AfterTitle   string
@@ -1918,9 +1962,10 @@ type SearchLibraryRow struct {
 	FileKind  *string
 }
 
-// SearchLibrary returns the entries, and the files without an entry that are not left out, that the given user may see and that have every
-// searched word, itself or in one of their files; a word matches what begins with it. words are the words, quoted as a
-// tsquery has them, and numbers says which of them stand for the same searched word, of which there are word_count.
+// SearchLibrary returns the entries, and the files without an entry that are not left out, that the given user may see
+// and that have every searched word, itself or in one of their files; a word matches what begins with it. words are the
+// words, quoted as a tsquery has them, and numbers says which of them stand for the same searched word, of which there
+// are word_count. With only_shared it returns entries alone.
 //
 // place is the last place that is needed to find all words: 1 the title and person, 2 the files, 3 the description.
 // The results are ordered by it, then those that have the words as a whole there, then by title. They begin after a
@@ -1932,6 +1977,7 @@ func (q *Queries) SearchLibrary(ctx context.Context, arg SearchLibraryParams) ([
 		arg.UserID,
 		arg.WordCount,
 		arg.OnlyKind,
+		arg.OnlyShared,
 		arg.AfterPlace,
 		arg.AfterPartial,
 		arg.AfterTitle,
@@ -2069,6 +2115,48 @@ type SetKindOfPlacedEntryParams struct {
 func (q *Queries) SetKindOfPlacedEntry(ctx context.Context, arg SetKindOfPlacedEntryParams) error {
 	_, err := q.db.Exec(ctx, setKindOfPlacedEntry, arg.Kind, arg.ID)
 	return err
+}
+
+const setLibraryAudience = `-- name: SetLibraryAudience :one
+UPDATE libraries
+SET owner_id = $1, shared_by = $2, shared_at = $3
+WHERE id = $4
+RETURNING id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at
+`
+
+type SetLibraryAudienceParams struct {
+	OwnerID  *uuid.UUID
+	SharedBy *uuid.UUID
+	SharedAt *time.Time
+	ID       uuid.UUID
+}
+
+// SetLibraryAudience makes a library that of another user or, without one, of everyone, for the administration, with who
+// confirmed the right to share it and when.
+func (q *Queries) SetLibraryAudience(ctx context.Context, arg SetLibraryAudienceParams) (Library, error) {
+	row := q.db.QueryRow(ctx, setLibraryAudience,
+		arg.OwnerID,
+		arg.SharedBy,
+		arg.SharedAt,
+		arg.ID,
+	)
+	var i Library
+	err := row.Scan(
+		&i.ID,
+		&i.CreatedAt,
+		&i.OwnerID,
+		&i.Name,
+		&i.Kind,
+		&i.Path,
+		&i.Tag,
+		&i.State,
+		&i.LastReadAt,
+		&i.Fingerprint,
+		&i.SkippedFiles,
+		&i.SharedBy,
+		&i.SharedAt,
+	)
+	return i, err
 }
 
 const setLibraryStateForReading = `-- name: SetLibraryStateForReading :exec

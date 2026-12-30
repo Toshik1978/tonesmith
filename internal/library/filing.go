@@ -12,7 +12,8 @@ import (
 )
 
 // The functions in this file give files their entries, by the decisions of the user and else by the layout. A reading
-// does it for new files and a decision for those that it is about. The caller has locked the row of the library.
+// does it for new files, a decision for those that it is about, and a change of who sees a library for all of them. The
+// caller has locked the row of the library.
 
 // decisions are what was decided about the folders and files of a library, by path.
 type decisions map[string]dbq.ListPlacementsForReadingRow
@@ -67,6 +68,36 @@ func fileUnfiled(ctx context.Context, queries *dbq.Queries, library dbq.Library)
 	}
 
 	return present, fileRows(ctx, queries, library, rows, made, nil)
+}
+
+// fileAnew files the files of a library as if it had just been read for the owner that row has now. Its entries go,
+// with their corrections and what was decided; one that also has files of another library, or was made by hand, stays
+// with its owner without the files of this one. The missing files are forgotten: whoever sees the library now is not to
+// learn the names of what was removed before.
+func fileAnew(ctx context.Context, queries *dbq.Queries, library dbq.Library) error {
+	if err := queries.DeleteEntriesOnlyInLibrary(ctx, library.ID); err != nil {
+		return fmt.Errorf("deleting the entries: %w", err)
+	}
+
+	if err := queries.DeletePlacementsOfLibrary(ctx, library.ID); err != nil {
+		return fmt.Errorf("deleting the decisions: %w", err)
+	}
+
+	// The entries are deleted by now, as their files tell which ones are of the library.
+	if err := queries.DeleteMissingFilesOfLibrary(ctx, library.ID); err != nil {
+		return fmt.Errorf("forgetting the missing files: %w", err)
+	}
+
+	if err := queries.ForgetFilingOfLibrary(ctx, library.ID); err != nil {
+		return fmt.Errorf("taking the files out of their entries: %w", err)
+	}
+
+	rows, err := queries.ListFilesForReading(ctx, library.ID)
+	if err != nil {
+		return fmt.Errorf("listing the files: %w", err)
+	}
+
+	return fileRows(ctx, queries, library, rows, nil, nil)
 }
 
 // fileRows gives each of the files rows of a library that has no entry the one that the decisions or the layout have

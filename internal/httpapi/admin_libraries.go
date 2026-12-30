@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/library"
@@ -71,9 +73,10 @@ func (a *adminAPI) AdminListLibraries(
 	return response, nil
 }
 
-// AdminCreateLibrary connects a folder as the library of a user. A field that is refused gets a 422 invalid_library
-// problem, a folder that the service cannot list a 422 folder_unreadable one, and one that is, or is inside or around,
-// a connected one a 409 folder_taken one.
+// AdminCreateLibrary connects a folder as the library of a user or of everyone. Sharing it without the confirmation
+// gets a 400 sharing_unconfirmed problem. A field that is refused gets a 422 invalid_library problem, a folder that the
+// service cannot list a 422 folder_unreadable one, and one that is, or is inside or around, a connected one a 409
+// folder_taken one.
 func (a *adminAPI) AdminCreateLibrary(
 	ctx context.Context,
 	request gen.AdminCreateLibraryRequestObject,
@@ -83,26 +86,25 @@ func (a *adminAPI) AdminCreateLibrary(
 		return nil, err
 	}
 
-	connected, err := a.libraries.Connect(ctx, admin.User.ID, library.ConnectInput{
-		OwnerID: request.Body.OwnerId, Name: request.Body.Name, Kind: library.KindFolder, Path: request.Body.Path,
-	}, clientFrom(ctx))
+	input := library.ConnectInput{
+		Name: request.Body.Name, Kind: library.KindFolder, Path: request.Body.Path,
+		ConfirmRight: isConfirmed(request.Body.ConfirmRightToShare),
+	}
+	if request.Body.OwnerId != nil {
+		input.OwnerID = *request.Body.OwnerId
+	}
 
-	refused := func(problem gen.Problem) gen.AdminCreateLibraryResponseObject {
-		return gen.AdminCreateLibrary422ApplicationProblemPlusJSONResponse{
-			ProblemApplicationProblemPlusJSONResponse: gen.ProblemApplicationProblemPlusJSONResponse(problem),
-		}
+	connected, err := a.libraries.Connect(ctx, admin.User.ID, input, clientFrom(ctx))
+
+	if problem := unprocessableLibrary(ctx, err); problem != nil {
+		return gen.AdminCreateLibrary422ApplicationProblemPlusJSONResponse(*problem), nil
 	}
 
 	switch {
-	case errors.Is(err, library.ErrInvalidName):
-		return refused(invalidLibraryName(ctx)), nil
-	// The ID of no user is the domain's word for everyone.
-	case errors.Is(err, library.ErrOwnerNotFound), errors.Is(err, library.ErrSharingUnavailable):
-		return refused(invalidLibrary(ctx, "owner_id", "This user has no account.")), nil
-	case errors.Is(err, library.ErrFolderNotFound):
-		return refused(invalidLibrary(ctx, "path", folderNotFound)), nil
-	case errors.Is(err, library.ErrFolderUnreadable):
-		return refused(folderUnreadable(ctx)), nil
+	case errors.Is(err, library.ErrSharingUnconfirmed):
+		return gen.AdminCreateLibrary400ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: sharingUnconfirmed(ctx),
+		}, nil
 	case errors.Is(err, library.ErrFolderTaken):
 		return gen.AdminCreateLibrary409ApplicationProblemPlusJSONResponse{
 			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, codeFolderTaken,
@@ -115,26 +117,45 @@ func (a *adminAPI) AdminCreateLibrary(
 	return gen.AdminCreateLibrary201JSONResponse(adminLibraryOf(connected)), nil
 }
 
-// AdminUpdateLibrary gives a library another name. An unknown ID gets a 404 problem.
+// AdminUpdateLibrary gives a library another name or audience. Sharing it without the confirmation gets a 400
+// sharing_unconfirmed problem, the audience of the library of another user a 403 library_of_other_user one, and an
+// unknown ID a 404 one.
 func (a *adminAPI) AdminUpdateLibrary(
 	ctx context.Context,
 	request gen.AdminUpdateLibraryRequestObject,
 ) (gen.AdminUpdateLibraryResponseObject, error) {
-	if _, err := administratorFrom(ctx); err != nil {
+	admin, err := administratorFrom(ctx)
+	if err != nil {
 		return nil, err
 	}
 
-	err := a.libraries.Change(ctx, request.Id, request.Body.Name)
+	change, err := libraryChangeOf(request.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	err = a.libraries.Change(ctx, admin.User.ID, request.Id, change, clientFrom(ctx))
+
+	if problem := unprocessableLibrary(ctx, err); problem != nil {
+		return gen.AdminUpdateLibrary422ApplicationProblemPlusJSONResponse(*problem), nil
+	}
 
 	switch {
-	case errors.Is(err, library.ErrInvalidName):
-		return gen.AdminUpdateLibrary422ApplicationProblemPlusJSONResponse(invalidLibraryName(ctx)), nil
-	case errors.Is(err, library.ErrLibraryNotFound):
-		return gen.AdminUpdateLibrary404ApplicationProblemPlusJSONResponse{
-			ProblemApplicationProblemPlusJSONResponse: libraryNotFound(ctx),
+	case errors.Is(err, library.ErrSharingUnconfirmed):
+		return gen.AdminUpdateLibrary400ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: sharingUnconfirmed(ctx),
 		}, nil
+	case errors.Is(err, library.ErrLibraryOfOther):
+		return gen.AdminUpdateLibrary403ApplicationProblemPlusJSONResponse{
+			ForbiddenApplicationProblemPlusJSONResponse: gen.ForbiddenApplicationProblemPlusJSONResponse(
+				newProblem(ctx, http.StatusForbidden, codeLibraryOfOtherUser,
+					"This library belongs to another user, so you cannot change who sees it. You can disconnect it."),
+			),
+		}, nil
+	case errors.Is(err, library.ErrLibraryNotFound):
+		return gen.AdminUpdateLibrary404ApplicationProblemPlusJSONResponse(libraryNotFound(ctx)), nil
 	case err != nil:
-		return nil, fmt.Errorf("renaming a library: %w", err)
+		return nil, fmt.Errorf("changing a library: %w", err)
 	}
 
 	return gen.AdminUpdateLibrary204Response{}, nil
@@ -192,10 +213,64 @@ func (a *adminAPI) AdminReadLibrary(
 
 // adminLibraryOf describes a library as the contract does.
 func adminLibraryOf(l library.Library) gen.AdminLibrary {
-	return gen.AdminLibrary{
-		Id: l.ID, OwnerId: l.OwnerID, Name: l.Name, Path: l.Path, State: gen.AdminLibraryState(l.State),
+	described := gen.AdminLibrary{
+		Id: l.ID, Name: l.Name, Path: l.Path, State: gen.AdminLibraryState(l.State), SharedAt: l.SharedAt,
 		LastReadAt: l.LastReadAt, Files: l.Files, UnreadableFiles: l.UnreadableFiles,
 	}
+
+	if l.OwnerID != uuid.Nil() {
+		described.OwnerId = &l.OwnerID
+	}
+
+	if l.SharedBy != uuid.Nil() {
+		described.SharedBy = &l.SharedBy
+	}
+
+	return described
+}
+
+// isConfirmed reports whether a request says that the administrator has the right to share a library.
+func isConfirmed(given *bool) bool { return given != nil && *given }
+
+// sharingUnconfirmed is the problem for sharing a library without saying that one has the right to.
+func sharingUnconfirmed(ctx context.Context) gen.ProblemApplicationProblemPlusJSONResponse {
+	return gen.ProblemApplicationProblemPlusJSONResponse(newProblem(ctx, http.StatusBadRequest, codeSharingUnconfirmed,
+		"Confirm that you have the right to share everything in this library."))
+}
+
+// libraryChangeOf returns what body asks to change. An owner of null is everyone.
+func libraryChangeOf(body *gen.LibraryUpdate) (library.ChangeInput, error) {
+	change := library.ChangeInput{Name: body.Name, ConfirmRight: isConfirmed(body.ConfirmRightToShare)}
+
+	if body.OwnerId != nil {
+		// Null leaves the ID of no user, which is the domain's word for everyone. The contract was checked before.
+		change.OwnerID = new(uuid.UUID)
+		if err := json.Unmarshal(body.OwnerId, change.OwnerID); err != nil {
+			return library.ChangeInput{}, fmt.Errorf("decoding the owner of a library: %w", err)
+		}
+	}
+
+	return change, nil
+}
+
+// unprocessableLibrary returns the problem for err when it refuses a field of a library or its folder, and else nil.
+func unprocessableLibrary(ctx context.Context, err error) *gen.Problem {
+	var problem gen.Problem
+
+	switch {
+	case errors.Is(err, library.ErrInvalidName):
+		problem = invalidLibraryName(ctx)
+	case errors.Is(err, library.ErrOwnerNotFound):
+		problem = invalidLibrary(ctx, "owner_id", "This user has no account.")
+	case errors.Is(err, library.ErrFolderNotFound):
+		problem = invalidLibrary(ctx, "path", folderNotFound)
+	case errors.Is(err, library.ErrFolderUnreadable):
+		problem = folderUnreadable(ctx)
+	default:
+		return nil
+	}
+
+	return &problem
 }
 
 // invalidLibrary is the problem for a field of a library that is refused, with the reason.

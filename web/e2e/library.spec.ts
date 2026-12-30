@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { type Browser, expect, type Locator, test, type Page } from '@playwright/test'
 
 import { expectNoViolations, expectToFit } from './helpers'
-import { environment } from './signUp'
+import { environment, joined } from './signUp'
 
 // The Library against the service: an administrator without one connects a folder of made-up files, and finds them. The
 // tests build on each other. What they connect and add is removed again, so that other specs find an empty Library.
@@ -669,7 +669,7 @@ const unfiled = [
 const items = (page: Page) =>
   page.getByRole('list', { name: 'To sort', exact: true }).getByRole('listitem')
 const decisions = (page: Page) =>
-  page.getByRole('list', { name: 'What you decided' }).getByRole('listitem')
+  page.getByRole('list', { name: 'What was decided' }).getByRole('listitem')
 const itemOf = (page: Page, name: string) => items(page).filter({ hasText: name })
 const toSortLink = (page: Page) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^To sort/ })
@@ -690,14 +690,18 @@ async function save(page: Page, name: string, said: string) {
 // readAgain has the folder read anew, and waits until that is done.
 async function readAgain(page: Page, state = 'ready') {
   await page.goto('/settings/admin/libraries')
+  const library = () =>
+    page.evaluate(async () => (await (await fetch('/api/v1/admin/libraries')).json())[0])
+  const before = await library()
   const answered = page.waitForResponse((response) => response.url().endsWith('/read'))
   await page.getByRole('button', { name: 'Read now' }).click()
   expect((await answered).ok()).toBe(true)
-  await expect
-    .poll(() =>
-      page.evaluate(async () => (await (await fetch('/api/v1/admin/libraries')).json())[0].state),
-    )
-    .toBe(state)
+  // The state is still that of the reading before until this one starts.
+  await expect(async () => {
+    const now = await library()
+    expect(now.state).toBe(state)
+    expect([now.state, now.last_read_at]).not.toEqual([before.state, before.last_read_at])
+  }).toPass()
 }
 
 test('sorts by hand what the layout has no place for', async ({ page }) => {
@@ -788,7 +792,7 @@ test('decisions stay when the folder is read again, and can be undone', async ({
   await expect(page.getByRole('heading', { name: 'Ringing Book' })).toBeVisible()
 
   const separate = places.getByRole('button', { name: 'Separate' })
-  const question = page.getByRole('alertdialog', { name: 'Lose what you changed?' })
+  const question = page.getByRole('alertdialog', { name: 'Lose corrections?' })
   await separate.press('Enter')
   await expect(question).toBeVisible()
   await expectNoViolations(page, { within: 'dialog[open]' })
@@ -864,7 +868,7 @@ test('says what is missing, and removes an entry whose files are gone', async ({
 
   await page.goto('/library?q=careful')
   await row.getByRole('link').click()
-  await expect(page.getByText('Its file was not found at the last reading.')).toBeVisible()
+  await expect(page.getByText('Its file was not found at the last good reading.')).toBeVisible()
   await expect(page.locator('[data-missing]')).toContainText(song)
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 })
@@ -920,4 +924,111 @@ test('says that a folder cannot be reached, of which nothing becomes missing', a
   await page.goto('/library?q=evenings')
   await expect(results(page).first()).toBeVisible()
   await expect(note).toHaveCount(0)
+})
+
+// 003/US6 as a whole. It files the library anew, so it comes last.
+test('everybody finds a shared library, and nobody any more once it is not', async ({
+  page,
+  browser,
+}) => {
+  const everyone = 'Everyone sees this change.'
+  const member = await joined(browser, {
+    email: 'nora@example.com',
+    name: 'Nora Member',
+    password: 'passphrase of the member who looks at the shared library',
+  })
+  const other = await member.newPage()
+  try {
+    await other.goto('/library?q=tunes')
+    await expect(status(other)).not.toBeEmpty()
+    await expect(results(other)).toHaveCount(0)
+
+    await page.goto('/settings/admin/libraries')
+    await page.getByRole('button', { name: 'Share with everyone' }).click()
+    const question = page.getByRole('alertdialog')
+    await question.getByRole('checkbox').check()
+    await question.getByRole('button', { name: 'Share with everyone' }).click()
+    await expect(page.getByText(/is shared with everyone\.$/).first()).toBeAttached()
+
+    // The other user finds it, marked, and opens it, with nothing to change and nothing to sort.
+    await other.reload()
+    await expect(results(other)).toHaveCount(1)
+    await expect(results(other).getByText('Shared', { exact: true })).toBeVisible()
+    for (const width of [360, 1280]) {
+      await other.setViewportSize({ width, height: 800 })
+      await expectToFit(other, width, controls(other))
+      await expectNoViolations(other)
+    }
+    await results(other).getByRole('link', { name: 'Little Tunes' }).click()
+    await expect(other.getByRole('heading', { name: 'Little Tunes', exact: true })).toBeVisible()
+    await expect(other.getByRole('button', { name: 'Change' })).toHaveCount(0)
+    await expect(other.getByRole('checkbox')).toHaveCount(0)
+    await expect(other.getByRole('heading', { name: 'Where it comes from' })).toHaveCount(0)
+    for (const width of [360, 1280]) {
+      await other.setViewportSize({ width, height: 800 })
+      await expectToFit(other, width, seen(other))
+      await expectNoViolations(other)
+    }
+    const refused = await other.evaluate(async () => {
+      const id = location.pathname.split('/').at(-1)
+      const answer = await fetch(`/api/v1/library/entries/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Mine' }),
+      })
+
+      return answer.status
+    })
+    expect(refused).toBe(403)
+    await expect(toSortLink(other)).toHaveAccessibleName('To sort')
+
+    // An administrator corrects and sorts it, and is told for whom.
+    await page.goto('/library/to-sort')
+    await expect(itemOf(page, 'Bell Disc').getByText('Shared', { exact: true })).toBeVisible()
+    await openSort(page, 'Bell Disc', 'Belongs to a book or course')
+    const sorting = sortDialog(page, 'Bell Disc')
+    await expect(sorting.getByText(everyone)).toHaveCount(1)
+    await sorting.getByRole('searchbox').fill('tunes')
+    await expect(sorting.getByRole('listitem')).toHaveCount(1)
+    await sorting.getByRole('button', { name: 'Choose' }).press('Enter')
+    await save(page, 'Bell Disc', 'Bell Disc now belongs to Little Tunes.')
+    await openBook(page, 'Little Tunes')
+    await page.getByRole('button', { name: 'Change' }).press('Enter')
+    const form = page.getByRole('dialog', { name: 'Change Little Tunes' })
+    await expect(form.getByText(everyone)).toHaveCount(1)
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await form.getByRole('textbox', { name: 'Title' }).fill('Tiny Tunes')
+    await form.getByRole('button', { name: 'Save' }).press('Enter')
+    await expect(page.getByRole('heading', { name: 'Tiny Tunes' })).toBeVisible()
+
+    await other.reload()
+    await expect(other.getByRole('heading', { name: 'Tiny Tunes' })).toBeVisible()
+    // With the disc it has two folders, of which none is open from the start.
+    await folders(other).filter({ hasText: 'CD' }).locator('summary').click()
+    await other.getByRole('button', { name: 'Play 03 Short tone.wav' }).click()
+    await expect.poll(() => isPlaying(other)).toBe(true)
+
+    // Sharing ends while the page of the other user is open: its next request finds nothing.
+    await page.goto('/settings/admin/libraries')
+    await page.getByRole('button', { name: 'Stop sharing' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Stop sharing' }).click()
+    await expect(page.getByText(/is no longer shared\.$/).first()).toBeAttached()
+    await other.getByRole('button', { name: 'Play 01 Long tone.wav' }).click()
+    await expect(player(other).getByRole('alert')).toContainText('its folder out of reach')
+    await other.reload()
+    await expect(other.getByRole('heading', { name: 'Entry not found' })).toBeVisible()
+    await other.goto('/library?q=tunes')
+    await expect(status(other)).not.toBeEmpty()
+    await expect(results(other)).toHaveCount(0)
+  } finally {
+    await member.close()
+    await page.goto('/library')
+    const deleted = await page.evaluate(async (email) => {
+      const { users } = await (await fetch('/api/v1/admin/users')).json()
+      const { id } = users.find((user: { email: string }) => user.email === email)
+
+      return (await fetch(`/api/v1/admin/users/${id}`, { method: 'DELETE' })).status
+    }, 'nora@example.com')
+    expect.soft(deleted).toBe(204)
+  }
 })

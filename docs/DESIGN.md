@@ -264,13 +264,14 @@ rather than writing the markup again.
 | `SignInAgain` | The answer to a change that was refused because the sign-in is too old: what to do, and for a user who could sign in again the button that signs out and returns. | `action`, `next`; event `signedOut`. |
 | `ThemePicker` | The System, Light and Dark radios, a `<fieldset>` whose label rows are 44 px high. In the menu only. | None. |
 | `ToastHost` | Shows the toasts of `useToasts()`. Mounted once in `App.vue`. | None. |
-| `ConfirmDialog` | Asks before something is lost, or for consent. | `title`, `confirm` (button label), `cancel` (default "Cancel"), `consent`; `v-model:open`; event `confirm`; default slot: what is lost. |
+| `ConfirmDialog` | Asks before something is lost, or for consent. | `title`, `confirm` (button label), `cancel` (default "Cancel"), `consent`, `ready` (default true); `v-model:open`; event `confirm`; default slot: what is lost. |
 | `EmptyState` | A place that has nothing yet: what will appear and how to start. | `title`, `description`, `level` (2, 3 or 4); slots `icon`, `action`. |
 | `LoadFailure` | The content of a page or part could not be loaded; offers Try again. | `message`, `retry` (default true), `busy`, `told`; event `retry(button)`. |
 | `LoadingMessage` | Says that something loads, until the page takes it away. | `text`. |
 | `DetailDialog` | The large dialog for one thing and what can be done to it. | `title`; `v-model:open`; default slot: the content. |
 | `library/ResultRow` | One [result](#a-search-and-its-results) of the Library, an `<li>`. | `result`. |
 | `library/KindLabel` | The name of a kind in its colour, of a result or an [entry](#the-page-of-an-entry). Both are in `library/kinds.ts`. | `kind`. |
+| `library/SharedBadge` | "Shared", in a neutral badge: every user sees this result, entry, folder or decision. | None. |
 | `library/EntryFiles` | The files of an [entry](#the-page-of-an-entry) by folder, one folder open at a time. | `folders`, `libraries` (whether to name them), `labelledby`. |
 | `library/FileRow` | One file of an entry, an `<li>`: its name as its control, its title where the name does not have it, its tuning and its size, whether it is in the player, and of a missing one since when and its last place. | `file`, `folder` (in its library), `place`. |
 | `library/MissingFiles` | The warning at the top of an [entry](#the-page-of-an-entry) whose files are all missing. | `folders`, `libraries` (whether to name them); default slot: what can be done. |
@@ -286,8 +287,9 @@ rather than writing the markup again.
 | `library/PathName` | A path: the name `font-semibold`, the way to it before it in `muted-foreground`. | `path`. |
 | `admin/UserDialog` | The dialog of one account: its facts and what an administrator can do with it. | `user`, `passwordSignIn`, `reload`; `v-model:open`. |
 | `admin/ProviderDialog` | The dialog that adds an identity provider or changes one. | `provider`, `knownAddress`, `reload`; `v-model:open`; event `gone` (the provider is no more, and with it what opened the dialog). |
-| `admin/LibraryDialog` | The dialog that connects a folder of the server, first the folder and then its name and user, or renames a library. | `library`, `users`, `reload`; `v-model:open`; event `gone` (the library is no more, and with it what opened the dialog). |
-| `admin/FolderPicker` | The folders of the server, one level at a time, each to open or to choose. In `LibraryDialog` only. | Event `choose(folder)`; exposes `focus()`. |
+| `admin/ShareDialog` | The question before a library is shared with everyone: what that means, and a box to tick for the right to do so. | `name`, `isPrivate` (it was that of a user, so corrections go); `v-model:open`; event `confirm`. |
+| `admin/LibraryDialog` | The dialog that connects a folder of the server, first the folder and then its name and who sees it, or renames a library. | `library`, `users`, `reload`; `v-model:open`; event `gone` (the library is no more, and with it what opened the dialog). |
+| `admin/FolderPicker` | The folders of the server, one level at a time, each to open or to choose. In `LibraryDialog` only. | Event `choose(folder)`; exposes `resume()`. |
 | `admin/RedirectAddress` | The address to register at an identity provider, with a button to copy it. | `url`, `describedBy`. |
 | `admin/PasswordSignIn` | The switch of password sign-in under Instance settings: a button and a question, not a toggle, as turning it off locks people out. | None. |
 | `admin/ShownOnceLink` | A one-time link the server has just issued, with a button to copy it. | `kind`, `label`, `url`, `expiresAt`, `dismissible`; event `dismiss`; default slot: the start of the sentence that says what it is for. |
@@ -426,7 +428,9 @@ click on the backdrop ask the owner to close it, the focus goes back to the cont
 into the dialog while it is open. The owner decides with `v-model:open`; the content is rendered only while open.
 
 `ConfirmDialog` asks before a loss: `role="alertdialog"`, Cancel first and focused, so Enter never loses anything; the
-confirm button is `destructive`, or `default` with `consent`, and Cancel is `outline`. Its box is at most 32 rem wide,
+confirm button is `destructive`, or `default` with `consent`, and Cancel is `outline`. A question that has something to
+tick or choose has it in its text, where the focus then starts; `ready` keeps the confirm button unavailable until it is
+done, as in `admin/ShareDialog.vue`. Its box is at most 32 rem wide,
 and a long text scrolls inside it. A dialog that shows or edits one thing fills the screen on a phone and is a large
 window from `sm`, with a header that holds the title and Close (`ghost`, size `icon`), and a body that scrolls: that is
 `DetailDialog`. What it holds has no more than the width it needs (`max-w-2xl` in the dialog of an account).
@@ -541,12 +545,14 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
 - **Results** are the rows of one bordered list (`rounded-lg border border-border`, each row with `border-b` and `p-4`),
   not blocks: hundreds of filled blocks cannot be read. A row has the name of the kind in a small filled label
   (`rounded-md px-2 py-0.5 text-sm font-semibold` in the colour of the kind), above the text or from `sm` in a column
-  beside it, then the title (`font-semibold`) and the person. The title is the link to the [page of the
+  beside it, with the badge "Shared" (`library/SharedBadge`) beside or, in that column, below it for what every user
+  sees, then the title (`font-semibold`) and the person. The title is the link to the [page of the
   entry](#the-page-of-an-entry), a 44 px target (`linkClass`); that of a file without an entry is text. Below them
-  `text-sm` comes "Missing" (`text-warning`) for an entry whose files are all missing, and why it matched, where that cannot be seen: the path of the file, which breaks and is never cut, or
-  "Found in the description." In `muted-foreground` come "Guessed from the name" and "Shared with everyone". Last, a
-  result that is one file has its Play, Open or Download ([Files and the player](#files-and-the-player)). A search for
-  other words does not stop what plays.
+  `text-sm` comes "Missing" (`text-warning`) for an entry whose files are all missing, but not for a book that its user
+  added by hand or owns on paper, and why it matched, where that cannot be seen: the path of the file, which breaks and
+  is never cut, or "Found in the description." In `muted-foreground` comes "Guessed from the name". Last, a result that
+  is one file has its Play, Open or Download ([Files and the player](#files-and-the-player)). A search for other words
+  does not stop what plays.
 - **The colours of the label**: `book` for a book, `lesson` for a course and a video, `tab` for a tab, `track` for a
   track, `note` for a document and any other file.
 - **More results** come with a button "Show more" (`outline`) below the list, never by scrolling. It keeps the focus;
@@ -557,8 +563,9 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
 
 `pages/Entry.vue` shows a book, a course or a single file of the Library, at an address of its own.
 
-- **Top**: the label of the kind, the title as the page title, the person, and in secondary text "Guessed from the name"
-  and "Shared with everyone". Below them the description, with its line breaks.
+- **Top**: the label of the kind, beside it the badge "Shared" (`library/SharedBadge`) when every user sees the entry,
+  the title as the page title, the person, and in secondary text "Guessed from the name". Below them the description,
+  with its line breaks.
 - **Parts**, each with a section title: for a book "How to read it" ("On paper", and the files it is read with) and
   "What came with it" (all others); for a course "Files"; for anything else "File". A part without files is left out.
 - **Files** are rows of a bordered list (`rounded-lg border border-border`, each row with `border-b px-4 py-1`): the
@@ -567,8 +574,10 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
   the library; it has no control, and cannot be removed by itself.
 - **An entry whose files are all missing** says so below its title in a `warning` box (`library/MissingFiles`): since when
   none is there, the last places by folder, and that it comes back by itself with the files. In the box is the one action,
-  "Remove from the Library" (`outline`), for who may change the entry. The question before it names what the user changed.
-  It takes the place of "Delete" for a book that was added by hand.
+  "Remove from the Library" (`outline`), for who may change the entry. The question before it names what was corrected,
+  says when decisions about its folders go with it, and of a shared entry that it goes for every user. When the files
+  came back meanwhile, the page shows them and says why the entry stays. A book that its user added by hand or owns on
+  paper has no such box, as the book is there: only its files say that they are missing.
 - **A library that cannot be reached** makes nothing missing. Above the files the entry says it once for each such library
   that holds files of it, as on the Library page. Its files keep their controls.
 - **Folders** stand below the files that are in none, in one bordered box: native `<details>` with a common `name`, of
@@ -577,20 +586,23 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
   A folder that is opened is scrolled back into the window when a long one above it closed. The library is named only
   when the files come from more than one.
 - **Changes**: "I own a paper copy" stands below "How to read it" for a book with a file to read; without one it is a
-  paper book anyway. "Change" stands last, and beside it "Delete" for a book that was added by hand. Nothing here is
-  offered on a shared entry to who is no administrator. After a deletion a toast says so on the Library page, whose
-  heading takes the focus.
+  paper book anyway. On a shared book "Everyone sees this change." stands below it, as its description. "Change" stands
+  last, and beside it "Delete" for a book that was added by hand. The question before it also says, when a decision
+  joined something to that book, that the decision goes with it and what was joined is separated from it. Nothing here
+  is offered on a shared entry to who is no administrator, and nothing says so. After a deletion a toast says so on the
+  Library page, whose heading takes the focus.
 - **Corrections**: "Change" opens a form with the kind (only those that the server takes: an entry with several files is
   a book or a course), the title, the person, named after the kind, and the description. Below a corrected field stands
   what the files say, with "Use this", which puts that into the field; saving then takes the correction back. Only what
-  was changed is sent. A book that was added by hand has nothing that was read, and no kind to choose.
+  was changed is sent. A book that was added by hand has nothing that was read, and no kind to choose. For a shared entry
+  the form says once, as plain text, "Everyone sees this change."
 - **"Where it comes from"** lists the folders and files that the entry consists of, for who may change it, and says that
   files on the server are never moved or changed. One that is there by a decision says "Sorted by hand", with the folder
   that was decided about when that is further up, and has "Separate", which takes the decision back. Each has "Sort
   differently" ([The list to sort](#the-list-to-sort)). Both ask before corrections are lost, as there. When the
   entry is gone then, the page leads to the Library, and a toast says why.
-- **No entry at the address**, or one of another user: an `EmptyState` "Entry not found" in place of the page, with a
-  link to the Library.
+- **No entry at the address**, one of another user, or one that is no longer shared: an `EmptyState` "Entry not found"
+  in place of the page, with a link to the Library.
 
 ### The list to sort
 
@@ -598,22 +610,26 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
 
 - **What waits** is a `<ul role="list" class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">`, one item for a
   folder with everything in it. An item is a bordered box (`flex min-w-0 flex-col items-start gap-2 rounded-lg border
-  border-border p-4`) with its path (`library/PathName`), the library when the user has several, how many files of each
-  kind lie in it, a few of their names and one action, an `outline` button "Sort" with `aria-describedby` on the path. A
-  line above says how many wait, in a `role="status"` that is always in the page. Without any, an `EmptyState` says what
-  comes here, and to a user without a library where it comes from.
+  border-border p-4`) with its path (`library/PathName`), the library when the user has several, the badge "Shared"
+  (`library/SharedBadge`) for one that everyone sees, how many files of each kind lie in it, a few of their names and one
+  action, an `outline` button "Sort" with `aria-describedby` on the path. A line above says how many wait, in a
+  `role="status"` that is always in the page. Without any, an `EmptyState` says what comes here, and to a user without a
+  library where it comes from.
 - **The dialog** (`library/SortDialog`) is the same here and on the [page of an entry](#the-page-of-an-entry): one group
   of radios with a hint each, and one Save. It says that nothing is changed on the server. Choices that would make
   nothing of a file, or what the entry is already, are not shown (`library/sorting.ts`). "Belongs to a book or course"
-  opens the search below it, which lists the first ones before anything is typed; the one that was chosen takes its
-  place, with "Choose another".
+  opens the search below it, which lists the first ones before anything is typed, only shared ones for a shared library
+  and else only those of the user; the one that was chosen takes its place, with "Choose another". For a shared library
+  the dialog says once, as plain text, "Everyone sees this change."
 - **Corrections are not lost unasked.** When the server says that a decision, or taking one back, would delete an entry
-  that the user changed, a `ConfirmDialog` over the page or the dialog asks "Lose what you changed?"
-  (`library/LossDialog` with `composables/useLossQuestion.ts`). "Cancel" leaves everything as it was, with the focus on
-  the button that was pressed. An entry without corrections goes unasked, as it can be made again.
+  on which something was corrected, a `ConfirmDialog` over the page or the dialog asks "Lose corrections?"
+  (`library/LossDialog` with `composables/useLossQuestion.ts`). It does not say whose they are, as in a shared library
+  another administrator can have made them. "Cancel" leaves everything as it was, with the focus on the button that was
+  pressed. An entry without corrections goes unasked, as it can be made again.
 - **After a decision** the item goes, a toast says what became of it with a link to the entry, and the focus is on the
   title of the page.
-- **"What you decided"** is a bordered list below: the path, what it became with a link to the entry, and "Undo".
+- **"What was decided"** is a bordered list below: the path, the library and the badge "Shared" as above, what it became
+  with a link to the entry, and "Undo".
 - Each list has its own `LoadFailure` and "Show more", as [a search](#a-search-and-its-results) has.
 
 ### Files and the player

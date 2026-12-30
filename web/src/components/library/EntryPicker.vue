@@ -16,7 +16,8 @@ type Result = components['schemas']['LibraryResult']
 // EntryPicker finds a book or a course that a folder or a file can be joined to, in the form of SortDialog. It is the
 // search of the Library, which starts by itself, also before anything is typed.
 const { shared, except = undefined } = defineProps<{
-  // shared says that the folder is in a shared library, which goes with shared entries only, and any other with none.
+  // shared says that the folder is in a shared library, which goes with shared entries only, and any other with
+  // those of its user.
   shared: boolean
   // except is the entry that the folder is in already.
   except?: string
@@ -42,7 +43,9 @@ const load = latestLoad(async () => {
   const answers = await Promise.all(
     (['book', 'course'] as const).map((kind) =>
       ask(() =>
-        api.GET('/api/v1/library/entries', { params: { query: { q: q || undefined, kind } } }),
+        api.GET('/api/v1/library/entries', {
+          params: { query: { q: q || undefined, kind, shared } },
+        }),
       ),
     ),
   )
@@ -57,13 +60,9 @@ const load = latestLoad(async () => {
       ? null
       : {
           q,
-          // An e-book that belongs to nothing yet is found as a book without an entry.
           results: answers
             .flatMap(({ data }) => data!.results)
-            .filter(
-              ({ entry_id, shared: isShared }) =>
-                entry_id !== null && entry_id !== except && isShared === shared,
-            ),
+            .filter(({ entry_id }) => entry_id !== except),
           more: answers.some(({ data }) => data!.next_cursor),
         }
   }
@@ -87,19 +86,27 @@ function searchNow() {
 
 const status = computed(() => {
   if (!found.value) {
-    return failure.value ? '' : 'Loading your books and courses…'
+    return failure.value ? '' : 'Loading the books and courses…'
   }
 
   const { q, results, more } = found.value
   if (results.length === 0) {
-    return q
-      ? `No book or course found for “${q}”.`
+    if (q) {
+      return `No book or course found for “${q}”.`
+    }
+
+    return shared
+      ? 'There is no shared book or course yet to join it to.'
       : 'You have no book or course yet to join it to.'
   }
 
-  return more
-    ? 'Only the first books and courses are listed. Search for the title to find another.'
-    : `${results.length} to choose from${q ? ` for “${q}”` : ''}`
+  if (more) {
+    return 'Only the first books and courses are listed. Search for the title to find another.'
+  }
+
+  const query = q ? ` for “${q}”` : ''
+
+  return `${results.length} to choose from${query}`
 })
 
 defineExpose({ focus: () => field.value?.focus() })

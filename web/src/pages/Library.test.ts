@@ -297,7 +297,7 @@ describe('Library page', () => {
 
   it('says why a result matched where that cannot be seen, and what is guessed or shared', async () => {
     const path = 'Books/Jane Example - Guitar Care at Home/humidity chart.pdf'
-    const { rows } = await opened(
+    const { rows, wrapper } = await opened(
       answerWith([
         titled('By name', { reason: 'name' }),
         titled('By file', {
@@ -321,7 +321,10 @@ describe('Library page', () => {
     expect(rows()[1]).toContain(`Found in the file ${path}`)
     expect(rows()[2]).toContain('Found in the description.')
     expect(rows()[2]).toContain('Guessed from the name')
-    expect(rows()[2]).toContain('Shared with everyone')
+    const badges = wrapper.findAll('[data-results] > li').map((row) => row.find('[data-shared]'))
+    expect(badges.map((badge) => badge.exists())).toEqual([false, false, true, false])
+    expect(badges[2]!.text()).toBe('Shared')
+    expect(badges[2]!.element.previousElementSibling?.textContent).toBe('Book')
     // The title of a file without an entry is its name, unless the file says one.
     expect(rows()[3]).toMatch(
       /^File\s*no entry\s*Found in the file no entry.zip\s*Guessed from the name$/,

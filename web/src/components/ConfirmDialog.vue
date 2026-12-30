@@ -2,6 +2,7 @@
 import { ref, useId } from 'vue'
 
 import { useModalDialog } from '../composables/useModalDialog'
+import { vUnavailable } from '../directives/unavailable'
 import { buttonVariants } from './ui/button'
 
 // ConfirmDialog asks before something is lost, such as a deleted entry or text that was not saved. Its slot says what
@@ -10,18 +11,21 @@ import { buttonVariants } from './ui/button'
 // the safe answer and nobody is one Enter away from the loss. A field in the slot comes before it.
 //
 // consent marks a question whose answer loses nothing but agrees to something, such as what is sent to another service:
-// its action is then not marked as a loss.
+// its action is then not marked as a loss. ready is false while something that the slot asks for, such as a box to tick,
+// is missing: the action is unavailable until then.
 const {
   title,
   confirm,
   cancel = 'Cancel',
   consent = false,
+  ready = true,
 } = defineProps<{
   title: string
   // the label of the button that does it, such as "Delete role".
   confirm: string
   cancel?: string
   consent?: boolean
+  ready?: boolean
 }>()
 
 const emit = defineEmits<{ confirm: [] }>()
@@ -65,6 +69,7 @@ function confirmed() {
           {{ cancel }}
         </button>
         <button
+          v-unavailable="!ready"
           type="button"
           :class="buttonVariants({ variant: consent ? 'default' : 'destructive' })"
           data-action="confirm"

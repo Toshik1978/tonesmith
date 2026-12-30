@@ -43,6 +43,9 @@ type SearchQuery struct {
 	Text string
 	// Kind narrows the results to one kind; empty for all.
 	Kind string
+	// Shared narrows the results to entries that everyone sees, or for false to those of the user alone; nil for all. A
+	// file without an entry is left out then.
+	Shared *bool
 	// Cursor is empty for the first page, or the NextCursor of the page before.
 	Cursor string
 	// Size is the largest number of results of the page, which is at least 1.
@@ -69,7 +72,8 @@ type SearchResult struct {
 	Guessed bool
 	// Shared says that every user sees it.
 	Shared bool
-	// Missing says that it is an entry with files of which none is there.
+	// Missing says that it is an entry with files of which none is there. A book that its user added by hand or owns on
+	// paper is not missing.
 	Missing bool
 	// Reason is [ReasonName], [ReasonFile] or [ReasonDescription]; empty when browsing.
 	Reason string
@@ -188,7 +192,8 @@ func (s *Search) addSingleFiles(ctx context.Context, user uuid.UUID, results []S
 	return nil
 }
 
-// markMissing marks the results of which no file is there. A missing file without an entry is not found at all.
+// markMissing marks the results that are missing, see [SearchResult]. A missing file without an entry is not found at
+// all.
 func (s *Search) markMissing(ctx context.Context, user uuid.UUID, results []SearchResult) error {
 	ids := make([]uuid.UUID, len(results))
 	for i := range results {
@@ -211,8 +216,12 @@ func (s *Search) browse(
 	ctx context.Context, user uuid.UUID, query SearchQuery, after position,
 ) (SearchPage, error) {
 	rows, err := s.queries.BrowseEntries(ctx, dbq.BrowseEntriesParams{
-		UserID: user, OnlyKind: optional(query.Kind), AfterTitle: after.title, AfterID: after.id,
-		PageSize: oneMore(query.Size),
+		UserID:     user,
+		OnlyKind:   optional(query.Kind),
+		OnlyShared: query.Shared,
+		AfterTitle: after.title,
+		AfterID:    after.id,
+		PageSize:   oneMore(query.Size),
 	})
 	if err != nil {
 		return SearchPage{}, fmt.Errorf("listing the entries: %w", err)
@@ -231,9 +240,15 @@ func (s *Search) search(
 	ctx context.Context, user uuid.UUID, query SearchQuery, words [][]string, after position,
 ) (SearchPage, error) {
 	params := dbq.SearchLibraryParams{
-		UserID: user, WordCount: int64(len(words)), OnlyKind: optional(query.Kind),
-		AfterPlace: after.place, AfterPartial: after.partial, AfterTitle: after.title, AfterID: after.id,
-		PageSize: oneMore(query.Size),
+		UserID:       user,
+		WordCount:    int64(len(words)),
+		OnlyKind:     optional(query.Kind),
+		OnlyShared:   query.Shared,
+		AfterPlace:   after.place,
+		AfterPartial: after.partial,
+		AfterTitle:   after.title,
+		AfterID:      after.id,
+		PageSize:     oneMore(query.Size),
 	}
 
 	var number int32

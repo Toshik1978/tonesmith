@@ -62,6 +62,8 @@ const provider = {
 const library = {
   id: '9a6f1f0c-51f0-4a3b-8a6e-2f7f3c0d4b11',
   owner_id: me.id,
+  shared_by: null,
+  shared_at: null,
   name: 'Guitar',
   path: '/srv/music',
   state: 'ready',

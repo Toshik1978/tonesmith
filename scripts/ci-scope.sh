@@ -4,9 +4,9 @@
 # push: after a run that failed or was cancelled, a document would turn main green, and a release takes any commit whose
 # run is green (require-ci.sh). When it cannot tell, the tests run.
 #
-# Documents are the Markdown files of docs/ and at the top, specs/ and .beads/. The contracts of the specs and
-# docs/DATA-EXPORT.md are not: Go tests read them. The icons of the web app are made from the logo in docs/assets.
-# Markdown elsewhere is part of the program or of its tests, such as the instructions to the AI.
+# Documents are the Markdown files of docs/ and at the top, specs/ and .beads/. The contracts of the specs,
+# docs/DATA-EXPORT.md and docs/LIBRARY.md are not: Go tests read them. The icons of the web app are made from the logo in
+# docs/assets. Markdown elsewhere is part of the program or of its tests, such as the instructions to the AI.
 # Needs gh, with GH_TOKEN (actions: read) and GH_REPO set, and the whole history.
 # Usage: scripts/ci-scope.sh COMMIT
 set -euo pipefail
@@ -24,7 +24,7 @@ answer() {
 
 is_document() {
 	case "$1" in
-	specs/*/contracts/* | docs/DATA-EXPORT.md) return 1 ;;
+	specs/*/contracts/* | docs/DATA-EXPORT.md | docs/LIBRARY.md) return 1 ;;
 	docs/*.md | specs/* | .beads/*) return 0 ;;
 	*/*) return 1 ;;
 	*.md) return 0 ;;

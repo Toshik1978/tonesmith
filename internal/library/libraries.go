@@ -37,8 +37,11 @@ var (
 	ErrInvalidName = errors.New("library: invalid name")
 	// ErrKindUnavailable is returned for a library of any kind but [KindFolder].
 	ErrKindUnavailable = errors.New("library: this kind of library cannot be connected")
-	// ErrSharingUnavailable is returned for a library without an owner, which everyone would see.
-	ErrSharingUnavailable = errors.New("library: a library cannot be shared")
+	// ErrSharingUnconfirmed is returned for a library that everyone would see while nobody has confirmed the right to
+	// share it.
+	ErrSharingUnconfirmed = errors.New("library: the right to share is not confirmed")
+	// ErrLibraryOfOther is returned to an administrator who would show the library of another user to somebody else.
+	ErrLibraryOfOther = errors.New("library: only its user decides who sees a library")
 	// ErrOwnerNotFound is returned for an owner who has no account.
 	ErrOwnerNotFound = errors.New("library: no such owner")
 	// ErrFolderNotFound is returned for a path that leads to no folder, and likewise for one outside the roots, so that
@@ -59,6 +62,11 @@ type Library struct {
 	ID uuid.UUID
 	// OwnerID is the user whose library it is; [uuid.Nil] for one of everyone.
 	OwnerID uuid.UUID
+	// SharedBy is who confirmed the right to share a library of everyone; [uuid.Nil] when that user is no more, and for
+	// the library of a user.
+	SharedBy uuid.UUID
+	// SharedAt is when that was, in UTC; nil for the library of a user.
+	SharedAt *time.Time
 	// Name is the name the administrator gave it.
 	Name string
 	// Kind is [KindFolder].
@@ -86,8 +94,10 @@ type Folder struct {
 
 // ConnectInput says what to connect, and for whom.
 type ConnectInput struct {
-	// OwnerID is the user whose library it will be.
+	// OwnerID is the user whose library it will be; [uuid.Nil] shares it with everyone.
 	OwnerID uuid.UUID
+	// ConfirmRight says that the administrator has the right to share everything in it. Only sharing needs it.
+	ConfirmRight bool
 	// Name is trimmed and must then have 1 to 80 characters.
 	Name string
 	// Kind must be [KindFolder].
@@ -158,8 +168,9 @@ func (l *Libraries) Folders(ctx context.Context, parent string) ([]Folder, error
 }
 
 // Connect connects a folder on behalf of the administrator actor, who acts from client, and records library_connected.
-// The library is new until its first reading, which is enqueued with it. It returns [ErrKindUnavailable],
-// [ErrSharingUnavailable], [ErrInvalidName], [ErrFolderNotFound], [ErrFolderUnreadable], [ErrFolderTaken] or
+// For one of everyone it records library_shared as well, and who confirmed the right to share. The library is new until
+// its first reading, which is enqueued with it. It returns [ErrKindUnavailable], [ErrSharingUnconfirmed],
+// [ErrInvalidName], [ErrFolderNotFound], [ErrFolderUnreadable], [ErrFolderTaken] or
 // [ErrOwnerNotFound] for what it refuses.
 func (l *Libraries) Connect(
 	ctx context.Context,
@@ -167,14 +178,7 @@ func (l *Libraries) Connect(
 	input ConnectInput,
 	client auth.ClientInfo,
 ) (Library, error) {
-	switch {
-	case input.Kind != KindFolder:
-		return Library{}, ErrKindUnavailable
-	case input.OwnerID == uuid.Nil():
-		return Library{}, ErrSharingUnavailable
-	}
-
-	name, err := normalizeName(input.Name)
+	name, err := nameToConnect(input)
 	if err != nil {
 		return Library{}, err
 	}
@@ -186,6 +190,8 @@ func (l *Libraries) Connect(
 
 	var row dbq.Library
 
+	to := audienceOf(input.OwnerID, actor, l.clock.Now())
+
 	err = l.db.InTx(ctx, func(tx store.Tx) error {
 		queries := dbq.New(tx)
 
@@ -196,8 +202,8 @@ func (l *Libraries) Connect(
 		var txErr error
 
 		row, txErr = queries.CreateLibrary(ctx, dbq.CreateLibraryParams{
-			ID: uuid.NewV7(), CreatedAt: l.clock.Now(), OwnerID: &input.OwnerID,
-			Name: name, Kind: input.Kind, Path: path,
+			ID: uuid.NewV7(), CreatedAt: l.clock.Now(), Name: name, Kind: input.Kind, Path: path,
+			OwnerID: to.OwnerID, SharedBy: to.SharedBy, SharedAt: to.SharedAt,
 		})
 		if store.IsForeignKeyViolation(txErr, ownerKey) {
 			return ErrOwnerNotFound
@@ -211,7 +217,12 @@ func (l *Libraries) Connect(
 			return fmt.Errorf("enqueuing the first reading: %w", txErr)
 		}
 
-		return l.record(ctx, tx, securitylog.LibraryConnected, actor, row, client)
+		txErr = l.record(ctx, tx, securitylog.LibraryConnected, actor, row, client)
+		if txErr != nil || row.OwnerID != nil {
+			return txErr
+		}
+
+		return l.record(ctx, tx, securitylog.LibraryShared, actor, row, client)
 	})
 	if err != nil {
 		return Library{}, fmt.Errorf("connecting a library: %w", err)
@@ -234,38 +245,6 @@ func (l *Libraries) List(ctx context.Context) ([]Library, error) {
 	}
 
 	return list, nil
-}
-
-// Change gives the library id another name. It returns [ErrInvalidName] for a name that cannot be one and
-// [ErrLibraryNotFound] for an unknown library.
-func (l *Libraries) Change(ctx context.Context, id uuid.UUID, name string) error {
-	name, err := normalizeName(name)
-	if err != nil {
-		return err
-	}
-
-	err = l.db.InTx(ctx, func(tx store.Tx) error {
-		queries := dbq.New(tx)
-
-		row, txErr := lockLibrary(ctx, queries, id)
-		if txErr != nil {
-			return txErr
-		}
-
-		_, txErr = queries.UpdateLibraryOfAnyOwner(ctx, dbq.UpdateLibraryOfAnyOwnerParams{
-			ID: id, Name: name, Tag: row.Tag,
-		})
-		if txErr != nil {
-			return fmt.Errorf("storing the name: %w", txErr)
-		}
-
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("changing a library: %w", err)
-	}
-
-	return nil
 }
 
 // ReadNow asks for a reading of the library id, unless one waits or runs already. It returns [ErrLibraryNotFound] for
@@ -467,6 +446,19 @@ func requireFree(ctx context.Context, queries *dbq.Queries, path string) error {
 	return nil
 }
 
+// nameToConnect returns the name for what input says, or an error when a library of that kind, audience or name cannot
+// be.
+func nameToConnect(input ConnectInput) (string, error) {
+	switch {
+	case input.Kind != KindFolder:
+		return "", ErrKindUnavailable
+	case input.OwnerID == uuid.Nil() && !input.ConfirmRight:
+		return "", ErrSharingUnconfirmed
+	}
+
+	return normalizeName(input.Name)
+}
+
 // lockLibrary returns the library id with its row locked until the transaction of queries ends, or
 // [ErrLibraryNotFound].
 func lockLibrary(ctx context.Context, queries *dbq.Queries, id uuid.UUID) (dbq.Library, error) {
@@ -496,10 +488,15 @@ func normalizeName(name string) (string, error) {
 func libraryOf(row dbq.Library) Library {
 	described := Library{
 		ID: row.ID, Name: row.Name, Kind: row.Kind, Path: row.Path, State: row.State, LastReadAt: inUTC(row.LastReadAt),
+		SharedAt: inUTC(row.SharedAt),
 	}
 
 	if row.OwnerID != nil {
 		described.OwnerID = *row.OwnerID
+	}
+
+	if row.SharedBy != nil {
+		described.SharedBy = *row.SharedBy
 	}
 
 	return described

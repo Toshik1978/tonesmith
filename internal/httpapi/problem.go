@@ -55,6 +55,8 @@ const (
 	codeFileMissing          = "file_missing"
 	codeFolderUnreadable     = "folder_unreadable"
 	codeFolderTaken          = "folder_taken"
+	codeSharingUnconfirmed   = "sharing_unconfirmed"
+	codeLibraryOfOtherUser   = "library_of_other_user"
 	codeInvalidSetting       = "invalid_setting"
 	codeReconfirmation       = "reconfirmation_required"
 	codeEmailTaken           = "email_taken"

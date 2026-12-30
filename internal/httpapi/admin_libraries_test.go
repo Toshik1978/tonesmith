@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -45,6 +46,22 @@ func connectLibrary(c *testutil.Contract, owner uuid.UUID, name, path string) *h
 
 func renameLibrary(c *testutil.Contract, id, name string) *http.Response {
 	return c.JSON(http.MethodPatch, librariesPath+"/"+id, map[string]string{"name": name})
+}
+
+// connectShared and setAudience take what the request says about the right to share as it is; owner is nil for
+// everyone.
+func connectShared(c *testutil.Contract, path string, more map[string]any) *http.Response {
+	body := map[string]any{"owner_id": nil, "name": "Open tabs", "path": path}
+	maps.Copy(body, more)
+
+	return c.JSON(http.MethodPost, librariesPath, body)
+}
+
+func setAudience(c *testutil.Contract, id string, owner any, more map[string]any) *http.Response {
+	body := map[string]any{"owner_id": owner}
+	maps.Copy(body, more)
+
+	return c.JSON(http.MethodPatch, librariesPath+"/"+id, body)
 }
 
 func disconnectLibrary(c *testutil.Contract, id string) *http.Response {
@@ -134,7 +151,7 @@ func TestAdminChoosesAFolderLevelByLevelAndConnectsItForAUser(t *testing.T) {
 	id := w.connect(t, memberID, "  Guitar ", "Grace")
 	want := []map[string]any{{
 		"id": id, "owner_id": memberID.String(), "name": "Guitar", "path": w.path("Grace"), "state": "new",
-		"last_read_at": nil, "files": 0.0, "unreadable_files": 0.0,
+		"last_read_at": nil, "files": 0.0, "unreadable_files": 0.0, "shared_by": nil, "shared_at": nil,
 	}}
 
 	if got := listLibraries(t, w.admin); !reflect.DeepEqual(got, want) {
@@ -265,6 +282,103 @@ func TestAdminRenamesReadsAndDisconnectsALibrary(t *testing.T) {
 	}
 }
 
+func confirmed() map[string]any { return map[string]any{"confirm_right_to_share": true} }
+
+// newSharingWorld returns an instance with a library of the administrator that holds one song, and a second folder
+// "Open".
+func newSharingWorld(t *testing.T) (*administration, string) {
+	t.Helper()
+
+	w := newLibraryWorld(t, "Ada", "Open")
+	id := w.connect(t, w.adminID, "Guitar", "Ada")
+	w.f.exec(t, `INSERT INTO files (id, library_id, path, size, modified_at, identity, kind, facts_state)
+		VALUES (gen_random_uuid(), $1::uuid, 'Songs/Ada/Blues.gp', 1, now(), decode(repeat('00', 32), 'hex'), 'tab',
+			'read')`, id)
+
+	return w, id
+}
+
+// 003/FR-026: nothing is shared until the administrator confirms the right to.
+func TestSharingALibraryNeedsAConfirmation(t *testing.T) {
+	t.Parallel()
+
+	w, id := newSharingWorld(t)
+	before := listLibraries(t, w.admin)
+
+	for name, said := range map[string]map[string]any{
+		"nothing": {}, "no": {"confirm_right_to_share": false},
+	} {
+		for what, resp := range map[string]*http.Response{
+			"connecting": connectShared(w.admin, w.path("Open"), said), "sharing": setAudience(w.admin, id, nil, said),
+		} {
+			if p := wantProblem(t, resp, http.StatusBadRequest, "sharing_unconfirmed"); p.Detail == "" {
+				t.Errorf("%s with %s said: the refusal does not explain itself", what, name)
+			}
+		}
+	}
+
+	wantFieldRefused(t, setAudience(w.admin, id, unknownID, nil), "owner_id")
+
+	if after := listLibraries(t, w.admin); !reflect.DeepEqual(after, before) {
+		t.Errorf("libraries = %v, want %v", after, before)
+	}
+}
+
+func TestAdminSharesALibraryAndStopsSharingIt(t *testing.T) {
+	t.Parallel()
+
+	w, id := newSharingWorld(t)
+	member, _ := w.join(t, memberEmail)
+	found := func() string {
+		resp := member.Get("/api/v1/library/entries?q=blues")
+		wantStatus(t, resp, http.StatusOK)
+
+		return readBody(t, resp)
+	}
+
+	wantStatus(t, setAudience(w.admin, id, nil, confirmed()), http.StatusNoContent)
+	wantStatus(t, connectShared(w.admin, w.path("Open"), confirmed()), http.StatusCreated)
+
+	for _, one := range listLibraries(t, w.admin) {
+		if one["owner_id"] != nil || one["shared_by"] != w.adminID.String() || one["shared_at"] == nil {
+			t.Errorf("library = %v, want it shared by the administrator", one)
+		}
+	}
+
+	if body := found(); !strings.Contains(body, `"title":"Blues"`) || !strings.Contains(body, `"shared":true`) {
+		t.Errorf("another user finds %s, want the shared song", body)
+	}
+
+	wantStatus(t, setAudience(w.admin, id, w.adminID.String(), nil), http.StatusNoContent)
+
+	if body := found(); strings.Contains(body, "Blues") {
+		t.Errorf("no longer shared, but another user finds %s", body)
+	}
+
+	if w.h.logs.Contains(w.f.libraryRoot) || w.h.logs.Contains("Blues") {
+		t.Errorf("the log tells what was shared:\n%s", w.h.logs.String())
+	}
+}
+
+func TestAdminDoesNotShowTheLibraryOfAnotherUser(t *testing.T) {
+	t.Parallel()
+
+	w, id := newSharingWorld(t)
+	_, memberID := w.join(t, memberEmail)
+	wantStatus(t, setAudience(w.admin, id, memberID.String(), nil), http.StatusNoContent)
+
+	for _, owner := range []any{nil, w.adminID.String()} {
+		p := wantProblem(t, setAudience(w.admin, id, owner, confirmed()), http.StatusForbidden, "library_of_other_user")
+		if p.Detail == "" {
+			t.Error("the refusal does not explain itself")
+		}
+	}
+
+	if got := listLibraries(t, w.admin)[0]["owner_id"]; got != memberID.String() {
+		t.Errorf("owner = %v, want the member", got)
+	}
+}
+
 // Whoever is no administrator is refused alike for what is there and what is not, for their own library too, and the
 // refusal names nothing of it.
 func TestLibrariesAreAdministeredByAdministratorsOnly(t *testing.T) {
@@ -283,6 +397,9 @@ func TestLibrariesAreAdministeredByAdministratorsOnly(t *testing.T) {
 		"connecting":                   connectLibrary(member, memberID, "Mine", w.path("Grace")),
 		"renaming":                     renameLibrary(member, id, "Mine"),
 		"renaming one not there":       renameLibrary(member, unknownID, "Mine"),
+		"connecting for everyone":      connectShared(member, w.path("Grace"), confirmed()),
+		"sharing":                      setAudience(member, id, nil, confirmed()),
+		"sharing one not there":        setAudience(member, unknownID, nil, confirmed()),
 		"disconnecting":                disconnectLibrary(member, id),
 		"disconnecting one not there":  disconnectLibrary(member, unknownID),
 		"reading":                      readLibrary(member, id),

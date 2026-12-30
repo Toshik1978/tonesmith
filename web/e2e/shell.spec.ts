@@ -381,25 +381,33 @@ for (const width of [360, 1280]) {
 
 // The libraries with a long path and name. The answers are made up, so that nothing is left in the database.
 for (const width of [360, 1280]) {
-  test(`the libraries page, the choice of a folder and the question fit ${width} px and are accessible`, async ({
+  test(`the libraries page, the choice of a folder and the questions fit ${width} px and are accessible`, async ({
     page,
   }) => {
     const parent = '/srv/music/maximiliane-alexandra-featherstonehaugh-worthington'
     const folder = 'Transcriptions_of_everything_that_was_ever_played_on_twelve_strings'
+    const shared = '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9ab'
+    const other = '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9ac'
     await page.route('**/api/v1/admin/libraries', async (route) => {
       const { id } = await (await page.request.get('/api/v1/me')).json()
+      const library = {
+        id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
+        owner_id: id,
+        shared_by: null,
+        shared_at: null,
+        name: folder,
+        path: `${parent}/${folder}`,
+        state: 'unreachable',
+        last_read_at: '2026-01-02T03:04:05Z',
+        files: 1234567,
+        unreadable_files: 12,
+      }
+      const shared_at = '2026-01-02T03:04:05Z'
       await route.fulfill({
         json: [
-          {
-            id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
-            owner_id: id,
-            name: folder,
-            path: `${parent}/${folder}`,
-            state: 'unreachable',
-            last_read_at: '2026-01-02T03:04:05Z',
-            files: 1234567,
-            unreadable_files: 12,
-          },
+          library,
+          { ...library, id: shared, owner_id: null, shared_by: id, shared_at, name: 'Open tabs' },
+          { ...library, id: other, owner_id: other, name: 'Private tabs' },
         ],
       })
     })
@@ -437,7 +445,7 @@ for (const width of [360, 1280]) {
     await page.keyboard.press('Escape')
     await expect(connect).toBeFocused()
 
-    const disconnect = page.getByRole('button', { name: 'Disconnect' })
+    const disconnect = page.getByRole('button', { name: 'Disconnect' }).first()
     await disconnect.click()
     const question = page.getByRole('alertdialog')
     await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
@@ -445,6 +453,32 @@ for (const width of [360, 1280]) {
     await expectNoViolations(page, { within: 'dialog[open]' })
     await page.keyboard.press('Escape')
     await expect(disconnect).toBeFocused()
+
+    const share = page.getByRole('button', { name: 'Share with everyone' })
+    await expect(share).toHaveCount(1) // not for the library of another user
+    await share.press('Enter')
+    const box = question.getByRole('checkbox', { name: 'I have the right to share' })
+    await expect(box).toBeFocused()
+    await expect(box).not.toBeChecked()
+    await expectToFit(page, width, question.locator('button, label'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    // Neither Enter nor the button shares anything before the box is ticked.
+    await page.keyboard.press('Enter')
+    await question.getByRole('button', { name: 'Share with everyone' }).press('Enter')
+    await expect(question).toBeVisible()
+    await box.press('Space')
+    await expect(box).toBeChecked()
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await page.keyboard.press('Escape')
+    await expect(share).toBeFocused()
+
+    const unshare = page.getByRole('button', { name: 'Stop sharing' })
+    await unshare.press('Enter')
+    await expect(question.getByRole('combobox')).toBeFocused()
+    await expectToFit(page, width, question.locator('button, select'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await page.keyboard.press('Escape')
+    await expect(unshare).toBeFocused()
   })
 }
 

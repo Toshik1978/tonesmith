@@ -4,7 +4,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 
 import { adminPassword } from './global-setup'
 import { expectNoViolations, expectToFit, readZip } from './helpers'
-import { administrators, environment, setupLink } from './signUp'
+import { administrators, environment, joined, setupLink } from './signUp'
 
 // The accounts against the running service. First the way of the first administrator: they set up their account with the
 // link of the command line, sign out and sign in again. Then what an administrator does to other people, from the invite
@@ -386,24 +386,8 @@ test.describe('a user and their own account', () => {
   let secondPage: Page
 
   test.beforeAll(async ({ browser }) => {
-    const admin = await browser.newContext({
-      storageState: environment('TONESMITH_E2E_SESSION'),
-    })
-    const invited = await admin.request.post('/api/v1/admin/invites', { data: { email } })
-    expect(invited.status()).toBe(201)
-    const { url } = (await invited.json()) as { url: string }
-    await admin.close()
-
-    first = await browser.newContext()
+    first = await joined(browser, { email, name: userName, password: firstPassword })
     firstPage = await first.newPage()
-    const joined = await first.request.post('/api/v1/links/complete', {
-      data: {
-        token: new URL(url).hash.slice(1),
-        display_name: userName,
-        password: firstPassword,
-      },
-    })
-    expect(joined.ok()).toBe(true)
     second = await browser.newContext()
     secondPage = await second.newPage()
   })

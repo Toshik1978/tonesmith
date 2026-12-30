@@ -7,14 +7,34 @@ To report a vulnerability, see the [security policy](../SECURITY.md).
 
 ## Trust model
 
-Only people with an account use an instance: an administrator is named by the configuration, everybody else is invited by
-one, or named in `EXTERNAL_AUTH_USERS` when Cloudflare Access is the login ([Authentication](AUTHENTICATION.md)). Administrators are given the data of an account only. The files of the web
-app, the health and the version are open to whoever can reach the instance; its start page asks for a sign-in. With
-[Cloudflare Access as the login](#cloudflare-access-as-the-login) only the health is.
+Only people with an account use an instance: an administrator is named by the configuration, everybody else is invited
+by one, or named in `EXTERNAL_AUTH_USERS` when Cloudflare Access is the login ([Authentication](AUTHENTICATION.md)). The
+files of the web app, the health and the version are open to whoever can reach the instance; its start page asks for a
+sign-in. With [Cloudflare Access as the login](#cloudflare-access-as-the-login) only the health is.
 
 The model is in the constitution (`.specify/memory/constitution.md`, principles II, IV and V): users trust the operator,
 and the service protects users from each other, from outsiders, and stored credentials from a leaked copy of the
 database. This document describes the protections that exist today.
+
+### What an administrator can reach
+
+Of another user, an administrator is shown the data of the account, and of each [library](LIBRARY.md) its name, folder,
+state and number of files, but no name or content of a file. The app does not let them open or share that library. An
+administrator who wants to see what is in it can still get there:
+
+- They disconnect the library and connect its folder anew, for themselves or for everyone. The user loses the entries
+  with their corrections; the files are the same.
+- They issue a reset link for the account, open it themselves and choose a password, after removing the authenticator app
+  if there is one. They are then signed in as that user and reach everything the user has, corrections included. The
+  user's old password no longer works. No reset link is issued while password sign-in is off, which an administrator
+  can turn on again, or while Cloudflare Access is the login.
+- They sign in as the user at an identity provider that the user has linked, if they run that provider themselves.
+
+So your data is private from other users, but you have to trust the administrators of your instance as you trust its
+operator.
+
+Everything in a library that an administrator shares is open to every user of the instance. The administrator confirms
+the right to share it, which is recorded and not checked.
 
 ## Passwords, sessions and links
 
@@ -138,5 +158,7 @@ Who is expected to attack, and which rules hold against them, is in the [threat 
 - Use an encrypted connection to the database when it is not on a trusted network.
 - Make backups of the database, and protect them like the database.
 - Keep a copy of the [encryption keys](ENCRYPTION-KEYS.md) apart from those backups.
+- Mount the folders of the Library read-only, and open only those that ToneSmith is meant to read
+  ([DEPLOYMENT](DEPLOYMENT.md#folders-for-the-library)).
 - Keep `DEV` off. It allows an instance without HTTPS.
 - Upgrade: only the latest release gets fixes.

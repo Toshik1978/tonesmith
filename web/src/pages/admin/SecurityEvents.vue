@@ -75,6 +75,8 @@ const kindLabels: Record<string, string> = {
   passkey_removed: 'Passkey removed',
   password_removed: 'Password removed',
   library_connected: 'Library connected',
+  library_shared: 'Library shared with everyone',
+  library_unshared: 'Library no longer shared',
   library_disconnected: 'Library disconnected',
 }
 
@@ -96,6 +98,9 @@ const neverTarget = new Set([
   'setup_link_issued',
   'instance_setting_changed',
   'provider_changed',
+  'library_connected',
+  'library_shared',
+  'library_disconnected',
 ])
 
 // detailOf returns the detail of event as a plain object; the server gives none for an event that has no extras.

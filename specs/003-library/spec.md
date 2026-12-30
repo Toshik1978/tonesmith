@@ -204,8 +204,8 @@ next to their own material.
 - **FR-007**: Each library MUST be read by itself at least once an hour, and at once when an administrator asks.
 - **FR-008**: A renamed or moved file or folder MUST keep its entry, corrections and joins as long as its content is the
   same. A file whose content changed in the same place MUST keep them too.
-- **FR-009**: A file that is gone MUST be shown as missing until the user removes the entry. A library that cannot be
-  reached MUST NOT make its files missing.
+- **FR-009**: A file that is gone MUST be shown as missing until the user removes the entry, or until the library gets
+  another audience, which forgets it. A library that cannot be reached MUST NOT make its files missing.
 - **FR-010**: Files and folders whose names begin with an underscore or a dot MUST be ignored.
 
 **Filing**
@@ -249,8 +249,9 @@ next to their own material.
 
 **Privacy and responsibility**
 
-- **FR-025**: The library of one user MUST NOT be visible to any other user. Administrators connect it, and see its
-  contents only if it is theirs.
+- **FR-025**: The library of one user MUST NOT be visible to any other user. Administrators connect it, and
+  the app shows them its contents only if it is theirs. What they can still reach by managing accounts and folders MUST
+  be documented.
 - **FR-026**: Before a library is shared, the administrator MUST confirm that they have the right to share everything in
   it. ToneSmith MUST NOT claim to have checked that. Who confirmed it and when MUST be recorded.
 - **FR-027**: Names and contents of files MUST NOT appear in the log of the service.

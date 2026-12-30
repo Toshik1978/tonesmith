@@ -3,13 +3,14 @@
 
 Who can attack ToneSmith, which rules must hold and where the code enforces them, and which findings are wanted. It is for
 whoever reviews a change or audits the code; what the service protects and what it does not cover is in
-[SECURITY](SECURITY.md). A change that moves or alters a rule updates it here. Approved by the owner on 2026-12-27.
+[SECURITY](SECURITY.md). A change that moves or alters a rule updates it here. Approved by the owner on 2026-12-27, with the
+libraries on 2026-12-30.
 
 ## System
 ToneSmith is a self-hosted, multi-user web application: one Go binary that serves a JSON API and an embedded Vue
 single-page app, with PostgreSQL as its only store. It holds accounts: password, authenticator app (TOTP), passkeys,
 OpenID Connect sign-in, invites, reset links, sessions, administration, settings, export, security events. It also reads
-the libraries, folders of the server that an administrator connects for a user, and delivers their files.
+the libraries, folders of the server that an administrator connects for a user or for everyone, and delivers their files.
 It runs behind a TLS-terminating reverse proxy, or behind Cloudflare Access as the only login. One operator runs it.
 It may be reachable from the internet. It may later be a hosted multi-tenant service.
 Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
@@ -23,8 +24,9 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
 - P5 Holder of a stolen or unattended session of a user. Trusted for: nothing that needs a recent sign-in.
 - P6 Identity provider, and a person with an identity there. Controls: discovery, keys, token answers, claims. Trusted
   for: the identities of its own issuer.
-- P7 Administrator, named by `ADMIN_EMAILS`. Trusted for: managing accounts and instance settings. Not trusted to act as
-  another user, see their data or read a stored secret.
+- P7 Administrator, named by `ADMIN_EMAILS`. Trusted for: managing accounts, instance settings and which folders are
+  connected for whom, though these operations can be misused to get at the data of a user (N17). Not trusted to read a
+  stored secret, or to reach that data in any other way.
 - P8 Holder of a leaked copy of the database. Trusted for: nothing; has no `ENCRYPTION_KEYS`.
 - P9 Operator: controls the environment, the database and the command line. Fully trusted.
 - P10 Contributor who opens a pull request. Controls: the code CI runs. Trusted for: nothing.
@@ -32,13 +34,16 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
 ## Assets
 - A1 User accounts and sessions: takeover gives the account's data and, for an administrator, the instance.
 - A2 Stored credentials: password hashes, TOTP keys, recovery codes, link tokens, client secrets of providers.
-- A3 Data of a user, private from other users and from administrators.
+- A3 Data of a user, private from other users and from administrators, the files and entries of their libraries included.
+  What is in a library that an administrator shares is for every user to read, and for administrators to change.
+  For what administrators can reach by documented operations see [SECURITY](SECURITY.md#what-an-administrator-can-reach).
 - A4 Availability of sign-in for all users.
 - A5 Release image and CI credentials.
 
 ## Wanted
 - W1 A person gets a session of an account that is not theirs, by any sign-in path. Where: S1, S2, S3, S4. Why: A1.
-- W2 A user or an administrator reads or changes data of another user outside the documented admin operations. Where: S5, S6. Why: A3.
+- W2 A user or an administrator reads or changes data of another user outside the documented admin operations. Where: S5, S6,
+  S10. Why: A3.
 - W3 A user who is not in `ADMIN_EMAILS` performs an admin operation. Where: S1, S6. Why: A1.
 - W4 A session, link, code, flow, passkey or identity is accepted after it was ended, used, expired or rebound, races
   included. Where: S2, S3, S4, S5. Why: A1.
@@ -80,6 +85,9 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
   `CONTRIBUTING.md`, owner, 2026-12-27.
 - N16 A sign-in at a provider that ignores `max_age` and reports no `auth_time` counts as recent. Reason: documented as
   not covered. Source: `docs/SECURITY.md`, owner, 2026-12-27.
+- N17 An administrator gets at the data of a user by a documented operation: by connecting the folder of their library
+  anew, with a reset link, or through an identity provider that the administrator runs. Reason: documented; users trust
+  the administrators. Source: `docs/SECURITY.md`, What an administrator can reach, owner, 2026-12-30.
 
 ## Validation
 - V1 A finding names the principal, the request or state that they control, and the path in the code to the result.
@@ -172,7 +180,7 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
   - I26 Workflows name actions by commit. Enforced: `.github/workflows/*.yml`, review.
 - sinks: registry, GitHub release
 ### S10 Libraries
-- paths: `internal/library/**`, `internal/httpapi/library*.go`
+- paths: `internal/library/**`, `internal/httpapi/library*.go`, `internal/httpapi/admin_libraries.go`
 - reached by: P4, P7
 - input: ids of entries, files and libraries, searches, texts and corrections of entries, paths of folders to sort, names and contents of the files in a library
 - invariants:
@@ -187,6 +195,12 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
     entry of the owner of their library. A path to sort is compared with the known files and never opened. Enforced:
     `internal/library/placements.go` `lockToDecide`, `isKnown`, `internal/library/changes.go` `changeable`,
     `internal/store/queries/library.sql` `LockEntryToJoin`.
+  - I32 A library is shared only after the administrator confirmed the right to; who did and when is stored, with a
+    security event. Enforced: `internal/library/libraries.go` `Connect`, `internal/library/audience.go` `changeAudience`.
+  - I33 An administrator is shown no name or content of a file in the library of another user, and cannot share it or
+    give it to somebody else. Enforced: `internal/library/audience.go` `changeAudience`, `internal/store/queries/library.sql` `GetFile`.
+  - I34 Nothing private goes along when the audience of a library changes: its entries, corrections, decisions and missing
+    files are deleted, and files of other libraries stay with their owner. Enforced: `internal/library/filing.go` `fileAnew`.
 - sinks: files of the server, answers in the origin of the app, logs
 
 ## Global invariants

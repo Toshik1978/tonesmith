@@ -8,6 +8,7 @@ import EmptyState from '../components/EmptyState.vue'
 import { kindLabels } from '../components/library/kinds'
 import LossDialog from '../components/library/LossDialog.vue'
 import PathName from '../components/library/PathName.vue'
+import SharedBadge from '../components/library/SharedBadge.vue'
 import SortDialog from '../components/library/SortDialog.vue'
 import type { Place } from '../components/library/sorting'
 import LoadFailure from '../components/LoadFailure.vue'
@@ -88,7 +89,7 @@ const decided = pagedList<Placement>(
     return data ? { items: data.placements, cursor: data.next_cursor ?? '' } : null
   },
   {
-    load: 'What you decided could not be loaded.',
+    load: 'What was decided could not be loaded.',
     more: 'The next decisions could not be loaded. Try again.',
   },
 )
@@ -198,7 +199,7 @@ async function takeBack({ library_id, path }: Placement, event: Event) {
     <div class="flex flex-col gap-4">
       <h2 id="to-sort-heading" ref="heading" tabindex="-1" class="title-page">To sort</h2>
       <p>
-        Say what each folder or file is. This changes only what ToneSmith shows: your files on the
+        Say what each folder or file is. This changes only what ToneSmith shows: the files on the
         server are never moved or changed.
       </p>
 
@@ -244,9 +245,15 @@ async function takeBack({ library_id, path }: Placement, event: Event) {
           class="flex min-w-0 flex-col items-start gap-2 rounded-lg border border-border p-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <PathName :id="`${id}-item-${index}`" :path="item.path" />
-          <p v-if="libraries > 1" class="text-sm wrap-anywhere text-muted-foreground">
-            Library {{ item.library }}
-          </p>
+          <div
+            v-if="libraries > 1 || item.shared"
+            class="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1"
+          >
+            <p v-if="libraries > 1" class="text-sm wrap-anywhere text-muted-foreground">
+              Library {{ item.library }}
+            </p>
+            <SharedBadge v-if="item.shared" />
+          </div>
           <p>{{ contentsOf(item) }}</p>
           <p v-if="namesOf(item)" class="text-sm wrap-anywhere text-muted-foreground">
             {{ namesOf(item) }}
@@ -299,7 +306,7 @@ async function takeBack({ library_id, path }: Placement, event: Event) {
       class="flex flex-col gap-3"
     >
       <h3 :id="`${id}-decided`" ref="decidedHeading" tabindex="-1" class="title-section">
-        What you decided
+        What was decided
       </h3>
       <p v-if="failure" role="alert" :class="alertVariants({ variant: 'destructive' })">
         {{ failure }}
@@ -319,9 +326,15 @@ async function takeBack({ library_id, path }: Placement, event: Event) {
         >
           <div class="flex min-w-0 flex-1 basis-48 flex-col">
             <PathName :id="`${id}-decision-${index}`" :path="placement.path" />
-            <p v-if="libraries > 1" class="text-sm wrap-anywhere text-muted-foreground">
-              Library {{ placement.library }}
-            </p>
+            <div
+              v-if="libraries > 1 || placement.shared"
+              class="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1"
+            >
+              <p v-if="libraries > 1" class="text-sm wrap-anywhere text-muted-foreground">
+                Library {{ placement.library }}
+              </p>
+              <SharedBadge v-if="placement.shared" />
+            </div>
             <p class="flex flex-wrap items-center gap-x-1 wrap-anywhere">
               {{ becameOf(placement) }}
               <RouterLink

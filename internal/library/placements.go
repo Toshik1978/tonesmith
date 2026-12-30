@@ -57,8 +57,10 @@ type Decision struct {
 type Placement struct {
 	Library     uuid.UUID
 	LibraryName string
-	Path        string
-	Choice      string
+	// Shared says that every user sees what is in the library.
+	Shared bool
+	Path   string
+	Choice string
 	// Entry is the entry that was made or joined; nil for the other choices.
 	Entry *PlacedEntry
 }
@@ -191,9 +193,11 @@ func (p *Placements) placements(ctx context.Context, user uuid.UUID, isAdmin boo
 	}
 
 	placements := make([]Placement, len(rows))
-	for i, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		placements[i] = Placement{
-			Library: row.LibraryID, LibraryName: row.LibraryName, Path: row.Path, Choice: row.Choice,
+			Library: row.LibraryID, LibraryName: row.LibraryName, Shared: row.Shared, Path: row.Path,
+			Choice: row.Choice,
 		}
 
 		if row.EntryID != nil {

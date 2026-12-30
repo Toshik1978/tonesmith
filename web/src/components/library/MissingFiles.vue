@@ -41,8 +41,8 @@ const places = computed(() =>
       <p class="font-semibold">
         {{
           single
-            ? 'Its file was not found at the last reading.'
-            : 'None of its files was found at the last reading.'
+            ? 'Its file was not found at the last good reading.'
+            : 'None of its files was found at the last good reading.'
         }}
       </p>
       <p>

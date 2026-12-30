@@ -140,6 +140,18 @@ function changesOf(shown: Entry): components['schemas']['LibraryEntryUpdate'] {
   )
 }
 
+// refusedField is the first field that was refused.
+function refusedField() {
+  if (errors.value.title) {
+    return titleInput.value
+  }
+  if (errors.value.person) {
+    return personInput.value
+  }
+
+  return errors.value.description ? descriptionInput.value : null
+}
+
 async function refuse(answer: PageAnswer<unknown>) {
   // There is nothing left to change: what the page shows, loaded anew, is where the user carries on.
   if (answer.error?.code === 'not_found') {
@@ -152,13 +164,7 @@ async function refuse(answer: PageAnswer<unknown>) {
   }
 
   errors.value = fieldErrors(answer.error)
-  const refused = errors.value.title
-    ? titleInput.value
-    : errors.value.person
-      ? personInput.value
-      : errors.value.description
-        ? descriptionInput.value
-        : null
+  const refused = refusedField()
   if (!refused) {
     failure.value = reasonOf(answer)
 
@@ -228,8 +234,9 @@ async function save() {
       </p>
 
       <p v-if="read" class="text-sm text-muted-foreground">
-        What you change here is kept in ToneSmith. Your files on the server are never changed.
+        What you change here is kept in ToneSmith. The files on the server are never changed.
       </p>
+      <p v-if="entry?.shared">Everyone sees this change.</p>
       <div v-if="read" class="flex flex-col gap-1">
         <label :for="ids.kind" class="font-semibold">Kind</label>
         <select

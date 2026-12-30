@@ -4,6 +4,7 @@ import { computed, onMounted, ref, useId } from 'vue'
 import { useApi } from '../../api/client'
 import type { components } from '../../api/schema'
 import LibraryDialog from '../../components/admin/LibraryDialog.vue'
+import ShareDialog from '../../components/admin/ShareDialog.vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import LoadFailure from '../../components/LoadFailure.vue'
@@ -13,11 +14,13 @@ import { latestLoad } from '../../composables/latestLoad'
 import { ask, reasonOf, type PageAnswer } from '../../composables/pageRequest'
 import { useGoneRefusal } from '../../composables/useGoneRefusal'
 import { useRetryLoad } from '../../composables/useRetryLoad'
+import { useSession } from '../../composables/useSession'
 import { useSessionEnded } from '../../composables/useSessionEnded'
 import { useToasts } from '../../composables/useToasts'
 import { vUnavailable } from '../../directives/unavailable'
 import { alertVariants } from '../../components/ui/alert'
 import { buttonVariants } from '../../components/ui/button'
+import { selectClass } from '../../components/ui/field'
 
 defineOptions({ name: 'AdminLibraries' })
 
@@ -25,6 +28,7 @@ type Library = components['schemas']['AdminLibrary']
 type User = components['schemas']['AdminUser']
 
 const api = useApi()
+const session = useSession()
 const sessionEnded = useSessionEnded()
 const toasts = useToasts()
 const toldElsewhere = useGoneRefusal()
@@ -81,11 +85,26 @@ onMounted(load)
 
 const { retrying, retry } = useRetryLoad(load, () => heading.value)
 
-function ownerOf(library: Library) {
+const labelOf = (user: User) => `${user.display_name} (${user.email})`
+
+function audienceOf(library: Library) {
+  if (!library.owner_id) {
+    return 'Everyone on this instance'
+  }
   const owner = users.value.find((user) => user.id === library.owner_id)
 
-  return owner ? `${owner.display_name} (${owner.email})` : 'Unknown'
+  return owner ? labelOf(owner) : 'Unknown'
 }
+
+function sharerOf(library: Library) {
+  const sharer = users.value.find((user) => user.id === library.shared_by)
+
+  return sharer ? labelOf(sharer) : 'Deleted user'
+}
+
+// Who sees the library of another user is theirs to say, not the administrator's: the server refuses it.
+const isOfAnother = (library: Library) =>
+  library.owner_id !== null && library.owner_id !== session.user.value?.id
 
 function buttonOf(event: Event) {
   return event.currentTarget as HTMLElement
@@ -105,15 +124,35 @@ const busy = ref(false)
 // What the server refused to do with a library, said at that library.
 const failure = ref<{ id: string; reason: string } | null>(null)
 
-// The question before a library is disconnected, and the button that put it.
-const asking = ref(false)
-const leaving = ref<Library | null>(null)
+// The question before a library is disconnected, shared or no longer shared, and the button that put it.
+const question = ref<'disconnect' | 'share' | 'unshare' | null>(null)
+const asked = ref<Library | null>(null)
 let trigger: HTMLElement | null = null
 
-function askToDisconnect(library: Library, event: Event) {
+// isAsking is whether that question is open, for its dialog.
+const isAsking = (which: 'disconnect' | 'share' | 'unshare') =>
+  computed({
+    get: () => question.value === which,
+    set: (isOpen) => {
+      question.value = isOpen ? which : null
+    },
+  })
+const disconnecting = isAsking('disconnect')
+const sharing = isAsking('share')
+const unsharing = isAsking('unshare')
+
+function put(which: 'disconnect' | 'share' | 'unshare', library: Library, event: Event) {
   trigger = buttonOf(event)
-  leaving.value = library
-  asking.value = true
+  asked.value = library
+  question.value = which
+}
+
+// The user whose library a shared one becomes.
+const heir = ref('')
+
+function askWhoSeesIt(library: Library, event: Event) {
+  heir.value = session.user.value?.id ?? ''
+  put(library.owner_id ? 'share' : 'unshare', library, event)
 }
 
 // perform sends one change of a library and says how it went. The focus goes back to button, or to the heading when
@@ -172,6 +211,28 @@ function read(library: Library, event: Event) {
   )
 }
 
+function share(library: Library) {
+  const body = { owner_id: null, confirm_right_to_share: true }
+
+  return perform(
+    library,
+    () => api.PATCH('/api/v1/admin/libraries/{id}', { ...path(library), body }),
+    `${library.name} is shared with everyone.`,
+    trigger,
+  )
+}
+
+function unshare(library: Library) {
+  const body = { owner_id: heir.value }
+
+  return perform(
+    library,
+    () => api.PATCH('/api/v1/admin/libraries/{id}', { ...path(library), body }),
+    `${library.name} is no longer shared.`,
+    trigger,
+  )
+}
+
 function disconnect(library: Library) {
   return perform(
     library,
@@ -186,8 +247,8 @@ function disconnect(library: Library) {
   <section aria-labelledby="libraries-heading" class="flex flex-col gap-4">
     <h3 id="libraries-heading" ref="heading" tabindex="-1" class="title-section">Libraries</h3>
     <p>
-      Folders of the server that ToneSmith reads for a user, at least once an hour. It never changes
-      what is in them.
+      Folders of the server that ToneSmith reads for one user or for everyone, at least once an
+      hour. It never changes what is in them.
     </p>
 
     <LoadFailure
@@ -240,8 +301,17 @@ function disconnect(library: Library) {
           <dl
             class="grid grid-cols-1 gap-x-4 gap-y-1 min-[20rem]:grid-cols-[max-content_minmax(0,1fr)]"
           >
-            <dt class="font-semibold">User</dt>
-            <dd class="wrap-anywhere">{{ ownerOf(library) }}</dd>
+            <dt class="font-semibold">Who sees it</dt>
+            <dd class="wrap-anywhere">{{ audienceOf(library) }}</dd>
+            <template v-if="library.shared_at">
+              <dt class="font-semibold">Shared by</dt>
+              <dd class="wrap-anywhere">
+                {{ sharerOf(library) }}, who confirmed the right to share it on
+                <time :datetime="library.shared_at">{{
+                  dateTime.format(new Date(library.shared_at))
+                }}</time>
+              </dd>
+            </template>
             <dt class="font-semibold">Folder</dt>
             <dd class="break-all">{{ library.path }}</dd>
             <dt class="font-semibold">State</dt>
@@ -265,6 +335,9 @@ function disconnect(library: Library) {
             The folder cannot be reached, for example because its disk is not mounted. What was
             found in it is kept.
           </p>
+          <p v-if="isOfAnother(library)" class="text-sm text-muted-foreground">
+            It belongs to another user, so you cannot change who sees it. You can disconnect it.
+          </p>
           <div class="flex flex-wrap gap-2">
             <button
               v-unavailable="busy"
@@ -284,11 +357,21 @@ function disconnect(library: Library) {
               Rename
             </button>
             <button
+              v-if="!isOfAnother(library)"
               v-unavailable="busy"
               type="button"
               :class="buttonVariants({ variant: 'outline' })"
               :aria-describedby="titleId(library)"
-              @click="askToDisconnect(library, $event)"
+              @click="askWhoSeesIt(library, $event)"
+            >
+              {{ library.owner_id ? 'Share with everyone' : 'Stop sharing' }}
+            </button>
+            <button
+              v-unavailable="busy"
+              type="button"
+              :class="buttonVariants({ variant: 'outline' })"
+              :aria-describedby="titleId(library)"
+              @click="put('disconnect', library, $event)"
             >
               Disconnect
             </button>
@@ -298,15 +381,43 @@ function disconnect(library: Library) {
     </template>
 
     <ConfirmDialog
-      v-model:open="asking"
-      :title="`Disconnect ${leaving?.name ?? ''}?`"
+      v-model:open="disconnecting"
+      :title="`Disconnect ${asked?.name ?? ''}?`"
       confirm="Disconnect"
-      @confirm="leaving && disconnect(leaving)"
+      @confirm="asked && disconnect(asked)"
     >
       <p>
         Its entries are removed, with every correction made to them. This cannot be undone. The
         files in the folder stay as they are.
       </p>
+    </ConfirmDialog>
+    <ShareDialog
+      v-model:open="sharing"
+      :name="asked?.name ?? ''"
+      is-private
+      @confirm="asked && share(asked)"
+    />
+    <ConfirmDialog
+      v-model:open="unsharing"
+      :title="`Stop sharing ${asked?.name ?? ''}?`"
+      confirm="Stop sharing"
+      @confirm="asked && unshare(asked)"
+    >
+      <div class="flex flex-col gap-4">
+        <p>
+          It becomes the library of one user, and nobody else finds or opens anything in it any
+          more. Every correction made to its entries, and everything that was sorted by hand, is
+          removed. This cannot be undone.
+        </p>
+        <div class="flex flex-col gap-1">
+          <label :for="`${id}-heir`" class="font-semibold">Who sees it from now on</label>
+          <select :id="`${id}-heir`" v-model="heir" name="heir" :class="selectClass">
+            <option v-for="user in users" :key="user.id" :value="user.id">
+              {{ labelOf(user) }}
+            </option>
+          </select>
+        </div>
+      </div>
     </ConfirmDialog>
     <LibraryDialog
       v-model:open="dialogOpen"

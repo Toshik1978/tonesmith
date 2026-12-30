@@ -5,8 +5,8 @@ import { ask, type PageAnswer } from './pageRequest'
 // Wanted is what a decision about a folder or file says when it may delete an entry with corrections.
 type Wanted = { lose_corrections?: true }
 
-// useLossQuestion sends decisions about folders and files, and asks the user before one deletes an entry on which they
-// corrected something: only the server knows that, and refuses it once. The component shows LossDialog, with asking for
+// useLossQuestion sends decisions about folders and files, and asks the user before one deletes an entry on which
+// something was corrected: only the server knows that, and refuses it once. The component shows LossDialog, with asking for
 // whether it is open and goOn for its consent.
 export function useLossQuestion() {
   const asking = ref(false)

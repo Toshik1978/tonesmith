@@ -196,7 +196,7 @@ func libraryShared(ctx context.Context) gen.ForbiddenApplicationProblemPlusJSONR
 // is wanted.
 func correctionsLost(ctx context.Context) gen.ConflictApplicationProblemPlusJSONResponse {
 	return conflict(ctx, codeCorrectionsLost,
-		"This leaves an entry without files that you changed. The entry would be deleted with your changes.")
+		"This leaves an entry without files. It would be deleted with what was corrected in it.")
 }
 
 // invalidCursor is the problem for a cursor that the server did not issue.
@@ -230,7 +230,7 @@ func nextCursor(cursor string) *string {
 // libraryPlacementOf describes a decision as the contract does.
 func libraryPlacementOf(placement library.Placement) gen.LibraryPlacement {
 	described := gen.LibraryPlacement{
-		LibraryId: placement.Library, Library: placement.LibraryName, Path: placement.Path,
+		LibraryId: placement.Library, Library: placement.LibraryName, Shared: placement.Shared, Path: placement.Path,
 		Choice: gen.LibraryPlacementChoice(placement.Choice),
 	}
 

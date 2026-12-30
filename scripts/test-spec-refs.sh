@@ -24,8 +24,10 @@ pass() { printf 'ok   %s\n' "$1"; }
 fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
 
 # The files that may name a spec in any way: the specs themselves, the issue tracker and tool settings, the changelog
-# (generated from commit messages), the guide to these very references and this script.
-scope=(':!specs' ':!.beads' ':!.specify' ':!.claude' ':!CHANGELOG.md' ':!CONTRIBUTING.md' ':!scripts/test-spec-refs.sh')
+# (generated from commit messages), the guide to these very references and this script. The generated server code is left
+# out too: it comes from api/openapi.yaml, which is checked itself, and its compressed copy of that description can look
+# like a task id by chance.
+scope=(':!specs' ':!.beads' ':!.specify' ':!.claude' ':!CHANGELOG.md' ':!CONTRIBUTING.md' ':!scripts/test-spec-refs.sh' ':!internal/httpapi/gen')
 task_id='\bT[0-9]{3}\b'
 
 # is_test FILE: the file is a test or what a test is made of, which may name the requirement it proves.
@@ -110,7 +112,7 @@ check_refs() {
 # The cases, each on a fixture: a git repository with one spec, one guide and one file under test.
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
-mkdir -p "$fixture/specs/001-first" "$fixture/docs" "$fixture/api"
+mkdir -p "$fixture/specs/001-first" "$fixture/docs" "$fixture/api" "$fixture/internal/httpapi/gen"
 git -C "$fixture" init --quiet
 printf '%s\n' '- **FR-001**: x' '### User Story 1 - x' >"$fixture/specs/001-first/spec.md"
 printf '%s\n' '# Data model' >"$fixture/specs/001-first/data-model.md"
@@ -120,7 +122,7 @@ printf '%s\n' '## Data export' >"$fixture/docs/guide.md"
 # whose line contains EXPECTED.
 expect_refs() {
 	local name="$1" file="$2" content="$3" expected="$4" out
-	rm -f "$fixture/code.go" "$fixture/code_test.go" "$fixture/api/openapi.yaml"
+	rm -f "$fixture/code.go" "$fixture/code_test.go" "$fixture/api/openapi.yaml" "$fixture/internal/httpapi/gen/api.gen.go"
 	printf '%s\n' "$content" >"$fixture/$file"
 	out="$(check_refs "$fixture")"
 	if [[ -z "$expected" ]]; then
@@ -147,6 +149,7 @@ expect_refs 'an id without a spec number in production code' code.go '// FR-001'
 expect_refs 'a comment in production code that names no spec' code.go '// A session ends after 7 days.' ''
 expect_refs 'a task id in production code' code.go '// added by T012' 'code.go:1: names a task'
 expect_refs 'a task id in a test' code_test.go '// before T012 adds the operation' 'code_test.go:1: names a task'
+expect_refs 'what looks like a task id in generated code' internal/httpapi/gen/api.gen.go '"+T012/x="' ''
 expect_refs 'a spec named in the API description' api/openapi.yaml 'description: x (001/FR-001)' 'the API description names a spec'
 expect_refs 'a link to a heading that exists' api/openapi.yaml "description: x ($blob/docs/guide.md#data-export)" ''
 expect_refs 'a link to a heading that does not exist' api/openapi.yaml "description: x ($blob/docs/guide.md#gone)" 'docs/guide.md#gone'

@@ -389,6 +389,31 @@ func TestResultsAreNarrowedByKind(t *testing.T) {
 	}
 }
 
+// Only entries have an audience to ask for: a file without one is left out then.
+func TestResultsAreNarrowedByWhoSeesThem(t *testing.T) {
+	t.Parallel()
+
+	s := newShelf(t)
+	s.entry(t, s.mine, "book", "", "Blues mine", "")
+	s.entry(t, s.shared, "book", "", "Blues shared", "")
+	s.entry(t, s.theirs, "book", "", "Blues theirs", "")
+	s.loose(t, s.mine, "ebook", "Blues loose.epub")
+	s.loose(t, s.shared, "ebook", "Blues loose shared.epub")
+
+	for _, text := range []string{"", "blues"} {
+		for shared, want := range map[bool]string{false: "Blues mine", true: "Blues shared"} {
+			results := s.find(t, s.owner, library.SearchQuery{Text: text, Shared: &shared}).Results
+
+			got := make([]string, len(results))
+			for i := range results {
+				got[i] = results[i].Title
+			}
+
+			requireNames(t, fmt.Sprintf("%q, shared %t", text, shared), got, want)
+		}
+	}
+}
+
 func TestMissingFilesAreFoundOnlyWithTheirEntry(t *testing.T) {
 	t.Parallel()
 
@@ -404,8 +429,8 @@ func TestMissingFilesAreFoundOnlyWithTheirEntry(t *testing.T) {
 	s.requireFound(t, "sheeets", "Chords: file Books/Chords/b sheet.pdf")
 }
 
-// An entry is missing when it has files and none of them is there. A library that cannot be reached has no part in
-// that.
+// An entry is missing when it has files and none of them is there, unless its user has the book on paper. A library
+// that cannot be reached has no part in that.
 func TestAResultSaysThatAllItsFilesAreMissing(t *testing.T) {
 	t.Parallel()
 
@@ -415,9 +440,15 @@ func TestAResultSaysThatAllItsFilesAreMissing(t *testing.T) {
 	s.entry(t, s.mine, "book", "", "Blues half", "", "Away/4.pdf", "Here/4.mp3")
 	s.entry(t, s.mine, "book", "", "Blues here", "", "Here/5.pdf")
 	s.entry(t, s.mine, "book", "", "Blues on paper", "")
+	owned := s.entry(t, s.mine, "book", "", "Blues owned", "", "Away/6.pdf")
+	byHand := s.entry(t, s.mine, "book", "", "Blues by hand", "", "Away/7.pdf")
+	course := s.entry(t, s.mine, "book", "", "Blues no longer a book", "", "Away/8.pdf")
 	s.loose(t, s.mine, "tab", "Here/Blues loose.gp")
 	s.exec(t, `UPDATE files SET missing_since = now() WHERE path LIKE 'Away/%'`)
 	s.exec(t, `UPDATE libraries SET state = 'unreachable'`)
+	s.exec(t, `UPDATE entries SET paper = true WHERE id = ANY($1)`, []uuid.UUID{owned, course})
+	s.exec(t, `UPDATE entries SET own_kind = 'course' WHERE id = $1`, course)
+	s.exec(t, `UPDATE entries SET by_hand = true WHERE id = $1`, byHand)
 
 	for _, text := range []string{"", "blues"} {
 		var got []string
@@ -428,7 +459,14 @@ func TestAResultSaysThatAllItsFilesAreMissing(t *testing.T) {
 			}
 		}
 
-		requireNames(t, fmt.Sprintf("missing among the results of %q", text), got, "Blues away", "Blues shared")
+		requireNames(
+			t,
+			fmt.Sprintf("missing among the results of %q", text),
+			got,
+			"Blues away",
+			"Blues no longer a book",
+			"Blues shared",
+		)
 	}
 }
 
