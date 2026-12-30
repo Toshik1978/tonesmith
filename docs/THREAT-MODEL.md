@@ -174,7 +174,7 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
 ### S10 Libraries
 - paths: `internal/library/**`, `internal/httpapi/library*.go`
 - reached by: P4, P7
-- input: ids of entries and files, searches, texts of paper books, names and contents of the files in a library
+- input: ids of entries, files and libraries, searches, texts and corrections of entries, paths of folders to sort, names and contents of the files in a library
 - invariants:
   - I27 A user reaches only files of their own libraries and of shared ones; any other is as one that does not exist. Enforced: `internal/store/queries/library.sql` `GetFile`.
   - I28 Only regular files within a connected folder below `LIBRARY_ROOTS` are opened, for reading, also when a link
@@ -183,6 +183,10 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
     an attachment, and its policy allows only media of the instance. Enforced: `internal/httpapi/library_files.go`
     `shownType`, `fileSecurityPolicy`.
   - I30 Names and contents of files are not logged. Enforced: `internal/library/files.go` `Open`, `internal/httpapi/library_files.go` `sentContent`.
+  - I31 A user sorts and changes only what is theirs, and only an administrator what is shared; files are joined only to an
+    entry of the owner of their library. A path to sort is compared with the known files and never opened. Enforced:
+    `internal/library/placements.go` `lockToDecide`, `isKnown`, `internal/library/changes.go` `changeable`,
+    `internal/store/queries/library.sql` `LockEntryToJoin`.
 - sinks: files of the server, answers in the origin of the app, logs
 
 ## Global invariants

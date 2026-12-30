@@ -175,9 +175,10 @@ It is for tests only: the image build context leaves `internal/testutil` out, an
 release. Also after a failure, the spec leaves the instance with password sign-in on and no provider, as the specs after
 it expect.
 
-`web/e2e/library.spec.ts` connects a folder, searches it, opens an entry, and plays, opens and downloads files. The
-script opens an empty folder of its scratch directory to the service (`TONESMITH_LIBRARY_ROOTS`), and the spec fills it
-with made-up files. It disconnects the folder afterwards, so that the specs after it find the Library empty.
+`web/e2e/library.spec.ts` connects a folder, searches it, opens an entry, plays, opens and downloads files, and sorts
+and corrects by hand. The script opens an empty folder of its scratch directory to the service
+(`TONESMITH_LIBRARY_ROOTS`), and the spec fills it with made-up files. It disconnects the folder afterwards, so that the
+specs after it find the Library empty.
 
 `web/e2e/shell.spec.ts` opens each page at the widths of a phone and a desktop and checks it there in both themes.
 `web/e2e/focus.spec.ts` follows the keyboard focus through the main actions, accepted and refused; it answers the API
@@ -196,9 +197,8 @@ service. `E2E_READY_TIMEOUT` changes the 30 seconds the service gets to become r
 Some behaviour jsdom does not model: the top layer of a dialog, the inertness of the page behind it, focus. A component
 is tested in the browser on a page that exists for the test when no end-to-end test of a feature page reaches the
 behaviour (the comment of each page under `web/src/pages/dev/` says what it keeps for), and the page goes when one does.
-The sample song page goes part by part, when a real page covers a part.
-There are three: the dialog at `/__harness/dialog`; the navigation with four sections at `/__harness/navigation`,
-whose sections beyond the Library exist only when the application is opened at that address; and a sample song page at
+The sample song page goes part by part, when a real page covers a part. There are two: the dialog at
+`/__harness/dialog`, on a long page that also shows what the bar of the sections covers; and a sample song page at
 `/__harness/song`, which tries the visual rules of later features with made-up data. To add one:
 
 1. Write the page under `web/src/pages/dev/`, as `DialogHarness.vue` is written.

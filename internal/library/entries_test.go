@@ -2,6 +2,7 @@ package library_test
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 	"uuid"
@@ -218,12 +219,67 @@ func TestABookWithoutAFileToReadItIsAPaperBook(t *testing.T) {
 	}
 }
 
+// The folder of a new book is the one that was decided about: a PDF directly in it is the book. One that is joined, by
+// its folder or by itself, came with the book.
+func TestADecisionTellsWhichPDFIsTheBook(t *testing.T) {
+	t.Parallel()
+
+	f, id := sorted(t, "Books/Scales/CD/1.mp3", "Books/Scales/Scales.pdf",
+		"New/Chords.pdf", "New/Sheets/1.pdf", "New/Sheets/Text/Chords.epub", "Deep/er/Tones.pdf", "Alone.pdf",
+		"Old/Disc/2.mp3", "Old/Disc/2.pdf", "Old/Extra.pdf", "Old/Extra.epub", "Loose.pdf")
+	show := func(title string) library.Entry {
+		entry, err := library.NewEntries(store.NewDB(f.pool)).Entry(t.Context(), f.owner, f.entryID(t, title))
+		if err != nil {
+			t.Fatalf("Entry: %v", err)
+		}
+
+		return entry
+	}
+
+	for path, want := range map[string][]string{
+		"New":       {"Chords.pdf", "Chords.epub"},
+		"Deep":      nil,
+		"Alone.pdf": {"Alone.pdf"},
+	} {
+		title := f.decide(t, id, path, library.ChoiceBook).Entry.Title
+		requireNames(t, "what the new book "+title+" is read with", readers(show(title)), want...)
+	}
+
+	requireNames(t, "the folders of a new book", tree(show("Deep")), "Guitar:er", "Tones.pdf")
+
+	f.decide(t, id, "Old", library.ChoiceEntry, f.entryID(t, "Scales"))
+	f.decide(t, id, "Loose.pdf", library.ChoiceEntry, f.entryID(t, "Scales"))
+
+	joined := show("Scales")
+	requireNames(t, "what the joined book is read with", readers(joined), "Scales.pdf", "Extra.epub")
+
+	folders := make([]string, 0, len(joined.Folders))
+
+	for _, folder := range joined.Folders {
+		if folder.LibraryID != id {
+			t.Errorf("the library of %q is %v, want %v", folder.PathInLibrary, folder.LibraryID, id)
+		}
+
+		folders = append(folders, folder.PathInLibrary+"|"+folder.Path)
+	}
+
+	requireNames(t, "folders", folders,
+		"|", "Books/Scales|Books/Scales", "Books/Scales/CD|Books/Scales/CD", "Old|Old", "Old/Disc|Old/Disc")
+
+	f.undo(t, id, "Old")
+	f.undo(t, id, "Loose.pdf")
+	requireNames(t, "folders of the separated book", tree(show("Scales")),
+		"Guitar:", "Scales.pdf", "Guitar:CD", "1.mp3")
+}
+
 func TestAnEntryShowsTheCorrectionsOrElseWhatWasRead(t *testing.T) {
 	t.Parallel()
 
 	s := newShelf(t)
+	texts := library.EntryTexts{Kind: "tab", Title: "Read", Person: "Jane Example", Description: "Read, too."}
 	read := library.Entry{
-		Kind: "tab", Title: "Read", Person: "Jane Example", Description: "Read, too.", Guessed: true,
+		Kind: texts.Kind, Title: texts.Title, Person: texts.Person, Description: texts.Description, Read: texts,
+		Guessed: true,
 	}
 
 	for _, tc := range []struct {
@@ -235,17 +291,24 @@ func TestAnEntryShowsTheCorrectionsOrElseWhatWasRead(t *testing.T) {
 		{
 			"all corrected", `own_kind = 'video', own_title = 'Right', own_person = '', own_description = ''`,
 			func(e *library.Entry) {
-				*e = library.Entry{Kind: "video", Title: "Right"}
+				*e = library.Entry{
+					Kind: "video", Title: "Right", Read: texts,
+					Corrected: []string{"kind", "title", "person", "description"},
+				}
 			},
 		},
-		{"only the title", `own_title = 'Right'`, func(e *library.Entry) { e.Title = "Right" }},
-		{"only the person", `own_person = 'Joe'`, func(e *library.Entry) { e.Person = "Joe" }},
+		{"only the title", `own_title = 'Right'`, func(e *library.Entry) {
+			e.Title, e.Corrected = "Right", []string{"title"}
+		}},
+		{"only the person", `own_person = 'Joe'`, func(e *library.Entry) {
+			e.Person, e.Corrected = "Joe", []string{"person"}
+		}},
 		{"the title, and no person is known", `own_title = 'Right', person = ''`, func(e *library.Entry) {
-			e.Title, e.Person, e.Guessed = "Right", "", false
+			e.Title, e.Person, e.Guessed, e.Read.Person, e.Corrected = "Right", "", false, "", []string{"title"}
 		}},
 		{"said by the file", `guessed = false`, func(e *library.Entry) { e.Guessed = false }},
 		{"added by hand", `kind = 'book', by_hand = true, paper = true`, func(e *library.Entry) {
-			e.Kind, e.ByHand, e.Paper, e.OwnPaper = "book", true, true, true
+			e.Kind, e.Read.Kind, e.ByHand, e.Paper, e.OwnPaper = "book", "book", true, true, true
 		}},
 		{"shared", `owner_id = NULL`, func(e *library.Entry) { e.Shared = true }},
 	} {
@@ -280,4 +343,73 @@ func TestAnEntryOfAnotherUserIsAsOneThatDoesNotExist(t *testing.T) {
 
 	id := s.entry(t, s.shared, "book", "", "Chords", "", "Books/Chords/Chords.pdf")
 	requireNames(t, "files of a shared entry", tree(s.show(t, id)), "Guitar:", "Chords.pdf")
+}
+
+// What a decision can be about without a word about other entries is told with the entry: a folder that is its own, or
+// else each file by itself (003/FR-016).
+func TestAnEntryTellsWhatOfItCanBeSorted(t *testing.T) {
+	t.Parallel()
+
+	f, id := sorted(t, "Books/Scales/Scales.pdf", "Books/Scales/CD/1.mp3", "Books/Alone.pdf", "Tracks/a.mp3",
+		"Tracks/b.mp3", "Old/CD/2.mp3", "Old/CD/3.mp3", "Loose.pdf", "New/Chords/x.pdf", "New/y.pdf", "Each/c.mp3",
+		"Each/d.mp3", "Courses/Slow/M1/1.mp4", "Courses/Slow/M2/a/2.mp4", "Courses/Slow/M2/b/3.mp4")
+	scales := f.entryID(t, "Scales")
+	f.decide(t, id, "Old", library.ChoiceEntry, scales)
+	f.decide(t, id, "Loose.pdf", library.ChoiceEntry, scales)
+	f.decide(t, id, "New", library.ChoiceCourse)
+	f.decide(t, id, "Each", library.ChoiceSingle)
+	f.decide(t, id, "Tracks/b.mp3", library.ChoiceSingle)
+
+	for title, want := range map[string][]string{
+		// A folder without a file directly in it stands before those below it.
+		"Scales": {
+			"Loose.pdf|document|false|by Loose.pdf", "Books/Scales||true", "Books/Scales/CD||false",
+			"Old||false|by Old", "Old/CD||false|by Old",
+		},
+		"Slow": {
+			"Courses/Slow||true", "Courses/Slow/M1||false", "Courses/Slow/M2/a||false", "Courses/Slow/M2/b||false",
+		},
+		"Alone": {"Books/Alone.pdf|document|true"},
+		"a":     {"Tracks/a.mp3|track|true"},
+		"New":   {"New||true|by New", "New/Chords||false|by New"},
+		"c":     {"Each/c.mp3|track|true|by Each"},
+		"b":     {"Tracks/b.mp3|track|true|by Tracks/b.mp3"},
+	} {
+		requireNames(t, "what can be sorted of "+title, placesOf(f.shown(t, f.entryID(t, title))), want...)
+	}
+}
+
+// placesOf returns what of an entry can be sorted, as "path|kind|makes entry|by decision".
+func placesOf(entry library.Entry) []string {
+	var places []string
+
+	for _, folder := range entry.Folders {
+		for _, place := range folder.Places {
+			line := fmt.Sprintf("%s|%s|%t", place.Path, place.FileKind, place.MakesEntry)
+			if place.Decision != "" {
+				line += "|by " + place.Decision
+			}
+
+			places = append(places, line)
+		}
+	}
+
+	return places
+}
+
+// The folders of two libraries can have the same path.
+func TestEachLibraryOfAnEntryHasPlacesOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	s := newShelf(t)
+	second := s.library(t, &s.owner)
+	s.exec(t, `UPDATE libraries SET name = 'Shelf 2' WHERE id = $1`, second)
+
+	id := s.entry(t, s.mine, "course", "", "Slow", "", "Courses/Slow/M1/1.mp4", "Courses/Slow/intro.mp4")
+	s.loose(t, second, "video", "Courses/Slow/M1/2.mp4")
+	s.decide(t, second, "Courses/Slow", library.ChoiceEntry, id)
+
+	requireNames(t, "what can be sorted", placesOf(s.show(t, id)),
+		"Courses/Slow||true", "Courses/Slow/M1||false",
+		"Courses/Slow||false|by Courses/Slow", "Courses/Slow/M1||false|by Courses/Slow")
 }

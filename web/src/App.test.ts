@@ -46,7 +46,7 @@ describe('App', () => {
 
     expect(wrapper.get('header h1').text()).toBe('ToneSmith')
     expect(wrapper.get('main h2').text()).toBe('Library')
-    expect(wrapper.findAll('nav a').map((link) => link.text())).toEqual(['Library'])
+    expect(wrapper.findAll('nav a').map((link) => link.text())).toEqual(['Library', 'To sort'])
   })
 
   // The page of a link tells a signed-in user to sign out first, which the menu is there for.

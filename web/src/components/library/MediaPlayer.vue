@@ -117,7 +117,7 @@ const isVideo = computed(() => file.opens_as === 'video')
   <section
     ref="panel"
     aria-label="Player"
-    class="fixed inset-x-0 bottom-(--bottom-bar) z-10 max-h-[calc(100svh-var(--bottom-bar)-6rem)] overflow-y-auto border-t border-border bg-background"
+    class="fixed inset-x-0 bottom-(--bottom-bar) z-10 max-h-[max(3.5rem,calc(100svh-var(--bottom-bar)-6rem))] overflow-y-auto border-t border-border bg-background"
   >
     <div class="mx-auto flex max-w-[96rem] flex-col gap-2 px-4 py-2">
       <div class="flex items-center gap-2">

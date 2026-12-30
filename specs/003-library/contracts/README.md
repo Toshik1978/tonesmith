@@ -10,13 +10,14 @@ cursor, but for those of administrators, which are short and come whole.
 | `GET /api/v1/library/entries` | User | search (`q`), narrowed by `kind`; without `q` all entries by title; pages by `cursor` and `limit`. Each result has its entry (none for a file without one), kind, title, person, guessed, shared, why it matched, the matching file and, when it is one file, that [file](#files). `has_libraries` tells whether the user sees any library |
 | `POST /api/v1/library/entries` | User | adds a paper book by hand, with `title`, `person` and `description`; answers it as `GET` does |
 | `GET /api/v1/library/entries/{id}` | User | the entry as it is shown, corrections in place of what was read, with its [files by folder](#entry) |
-| `PATCH /api/v1/library/entries/{id}` | User | changes `title`, `person` and `description` of a book added by hand in place, and `own_paper` of any book; what is left out stays; answers the entry. Corrections of kind, title, person and description of other entries, which `null` takes back, are refused until they are built |
-| `DELETE /api/v1/library/entries/{id}` | User | removes a book added by hand; an entry whose files are all missing is refused until that is built |
+| `PATCH /api/v1/library/entries/{id}` | User | corrects `kind`, `title`, `person` and `description`, and `null` takes a correction back; for a book added by hand it changes the texts in place, and `kind` and `null` are refused. Sets `own_paper` of a book. What is left out stays; answers the entry |
+| `DELETE /api/v1/library/entries/{id}` | User | removes a book added by hand, or an entry whose files are all missing, with its missing files |
 | `GET /api/v1/library/entries/{id}/cover` | User | the cover; JPEG, PNG, GIF or WebP only |
 | `GET /api/v1/library/files/{id}/content` | User | the [file](#files), also one without an entry, with ranges; `download=true` always as an attachment |
-| `GET /api/v1/library/unsorted` | User | what waits in To sort, with the total |
-| `PUT /api/v1/library/placements` | User | decides about a folder or file: new book, new course, join an entry, single entries, leave out |
-| `DELETE /api/v1/library/placements` | User | takes a decision back |
+| `GET /api/v1/library/unsorted` | User | what [waits in To sort](#sorting), with the total; pages by `cursor` and `limit` |
+| `GET /api/v1/library/placements` | User | the decisions, each with library, path, choice and entry, to take them back; pages alike |
+| `PUT /api/v1/library/placements` | User | [decides](#sorting) about a folder or file by `library_id`, `path` and `choice`: `book`, `course`, `entry` with `entry_id`, `single` or `left_out`; answers the decision |
+| `DELETE /api/v1/library/placements` | User | takes the decision about `library_id` and `path`, both in the query, back |
 | `GET /api/v1/admin/library-folders` | Administrator | the folders that can be connected, one level at a time |
 | `GET`, `POST /api/v1/admin/libraries` | Administrator | lists libraries with state and counts; connects one |
 | `PATCH`, `DELETE /api/v1/admin/libraries/{id}` | Administrator | changes name, tag or audience; disconnects |
@@ -48,14 +49,37 @@ cursor, but for those of administrators, which are short and come whole.
 - The order: `name`, `file`, `description`; in each the results that have the words whole first; then by title without
   regard to case. A cursor is the position of the last result in that order; one that the server did not issue is refused.
 
+## Sorting
+
+- A user decides about their own libraries, and an administrator about the shared ones as well. Both lists have only
+  these. For a shared library any other user gets `403`. A library, path or entry that is not there or belongs to another
+  user is `404`, in the same words. So are an entry that is no book or course of the owner of the library, and a new book
+  or course that would get no file.
+- An item that waits has its library, path, whether it is a folder, the number of its files by kind and the names of the
+  first three; only the files that wait count. Items and decisions are ordered by library, in the order of connecting, then
+  by path.
+- Taking a decision back brings back the entry that its files had before, with its corrections. Until then an entry that has
+  no other file is in no answer, and its address is `404`.
+- A decision, or taking one back, that would delete an entry on which the user corrected something or noted a paper copy
+  is `409` `corrections_lost`, and nothing changes. With `lose_corrections: true`, in the body of `PUT` or the query of
+  `DELETE`, it is done. An entry without corrections is deleted unasked, as it can be made again.
+- The path is compared with the known files and never opened. What a decision does is in the
+  [data model](../data-model.md#placements).
+
 ## Entry
 
+- `read` has what was read, and `corrected` the names of the fields that show a correction instead.
 - `paper` tells that a book is shown as a paper book: it has no file to read it with
   ([data model](../data-model.md#entries)), or the user owns a paper copy, which is `own_paper`. `reads_book` marks the
   files it is read with. In an entry of another kind `paper` and `reads_book` are false.
-- `folders` has each folder that holds files directly, with the name of its library and its path below the
-  [folder of the entry](../data-model.md#entries) there, which itself has an empty path. A book whose files all lie in
-  `CD` shows the folder `CD`. The path on the server is not told.
+- `folders` has each folder that holds files directly, with the ID and the name of its library, its path there
+  (`path_in_library`, which `PUT placements` takes) and its path below the
+  [folder of the entry](../data-model.md#entries), which itself has an empty path. A book whose files all lie in `CD`
+  shows the folder `CD`. The path on the server is not told.
+- `places` of a folder has what a decision can be about without touching another entry: the folder itself, or each file
+  when the folder holds files of others, too. `decision` is the one that put it there, `null` when the layout did. The
+  folder of a book or course, or one that was joined, is there also when all its files lie in subfolders: it comes
+  before them, with the first of them.
 - Folders are ordered by library, then by path, and files by name: without regard to case, numbers as numbers. Missing
   files are in the list and marked.
 
@@ -110,7 +134,7 @@ item, a file as itself.
 | `/` | leads to `/library` until the songs are built |
 | `/library` | search, kinds, results, "Add a paper book" |
 | `/library/entries/:id` | the entry; for a book how to read it and what came with it, for a book or course its files by folder, and the player; not found alike for no entry and for one of another user |
-| `/to-sort` | the folders that wait, with their number in the navigation |
+| `/library/to-sort` | what waits, with its number in the navigation, and what the user decided, with undo |
 | `/settings/admin/libraries` | connecting, state, sharing |
 
 ## Jobs

@@ -101,6 +101,9 @@ type Options struct {
 	Search *library.Search
 	// Entries shows and changes what the signed-in user may see and change in the libraries.
 	Entries *library.Entries
+	// Placements lists what waits to be sorted in the libraries that the signed-in user decides about, and keeps their
+	// decisions.
+	Placements *library.Placements
 	// Files opens the files that the signed-in user may see in the libraries.
 	Files *library.Files
 	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
@@ -201,9 +204,10 @@ type adminAPI struct {
 
 // libraryAPI is what the signed-in user does with what is in their libraries and the shared ones.
 type libraryAPI struct {
-	search  *library.Search
-	entries *library.Entries
-	files   *library.Files
+	search     *library.Search
+	entries    *library.Entries
+	placements *library.Placements
+	files      *library.Files
 }
 
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
@@ -283,8 +287,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 }
 
 // operationMiddlewares returns the middlewares of the operations: the recent sign-in, the session, then what hands the
-// cookies and headers
-// of a request to the operations that cannot see it. The last one runs first.
+// cookies and headers of a request to the operations that cannot see it. The last one runs first.
 func operationMiddlewares(
 	opts Options,
 	sessions sessionMiddleware,
@@ -325,7 +328,7 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links, adminProviders: opts.Providers,
 		adminSettings: opts.Settings, events: opts.SecurityEvents, libraries: opts.Libraries,
 
-		search: opts.Search, entries: opts.Entries, files: opts.Files,
+		search: opts.Search, entries: opts.Entries, placements: opts.Placements, files: opts.Files,
 
 		providers: opts.Providers, inviteCookie: auth.NewInviteCookie(opts.Dev),
 
@@ -383,6 +386,7 @@ func missingDependency(opts Options) string {
 		{"library service", opts.Libraries == nil},
 		{"library search service", opts.Search == nil},
 		{"library entry service", opts.Entries == nil},
+		{"library placement service", opts.Placements == nil},
 		{"library file service", opts.Files == nil},
 	}
 

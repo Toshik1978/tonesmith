@@ -8,8 +8,8 @@ import { buttonVariants } from '../../components/ui/button'
 // block for what exists, a dashed outline for what is missing, dials for knobs, and the statuses beside kinds. Its
 // end-to-end tests are in web/e2e/components.spec.ts. It exists only under the Vite development server (see the dev
 // routes in router.ts) and is not part of the built application. Each part goes when a real page covers it: the blocks
-// and the outline with Songs, the dials with Rigs and generated settings, the list to sort with Import and library, and
-// each status with the feature where it belongs.
+// and the outline with Songs, the dials with Rigs and generated settings, and each status with the feature where it
+// belongs.
 
 const id = useId()
 
@@ -76,24 +76,6 @@ const dials = [
   numbered('Treble', 5),
   clock('Tone', 2),
 ]
-
-const unsorted = [
-  {
-    file: 'copper-lantern-road-live-at-the-old-mill-second-evening-remastered.gp5',
-    unclear: 'The file names no artist. Is it The Paper Finches?',
-    action: 'Set the artist',
-  },
-  {
-    file: 'track_07_no_tags_exported_from_somewhere_2025_11_02_final_final.mp3',
-    unclear: 'The file has no tags, so its song is not known.',
-    action: 'Choose the song',
-  },
-  {
-    file: 'Scan_of_a_songbook_pages_001_to_180.pdf',
-    unclear: 'The pages are pictures, so the title of the book is not known.',
-    action: 'Enter the title',
-  },
-]
 </script>
 
 <template>
@@ -159,29 +141,6 @@ const unsorted = [
           <dd>{{ dial.value }}</dd>
         </div>
       </dl>
-    </section>
-
-    <section :aria-labelledby="`${id}-sort`" class="flex flex-col gap-3">
-      <h3 :id="`${id}-sort`" class="title-section">To sort</h3>
-      <ul role="list" class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
-        <li
-          v-for="(entry, index) in unsorted"
-          :key="entry.file"
-          class="flex min-w-0 flex-col items-start gap-2 rounded-lg border border-border p-4"
-        >
-          <p :id="`${id}-file-${index}`" data-name class="max-w-full font-semibold wrap-anywhere">
-            {{ entry.file }}
-          </p>
-          <p>{{ entry.unclear }}</p>
-          <button
-            type="button"
-            :aria-describedby="`${id}-file-${index}`"
-            :class="buttonVariants({ variant: 'outline' })"
-          >
-            {{ entry.action }}
-          </button>
-        </li>
-      </ul>
     </section>
   </section>
 </template>

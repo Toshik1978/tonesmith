@@ -244,6 +244,7 @@ func getVersionWith(t *testing.T, logger *slog.Logger) *httptest.ResponseRecorde
 		Libraries:       &library.Libraries{},
 		Search:          &library.Search{},
 		Entries:         &library.Entries{},
+		Placements:      &library.Placements{},
 		Files:           &library.Files{},
 	})
 	if err != nil {

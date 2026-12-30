@@ -8,7 +8,7 @@ import type { components } from '../api/schema'
 import EmptyState from '../components/EmptyState.vue'
 import { entryKinds, pluralOf, type EntryKind } from '../components/library/kinds'
 import MediaPlayer from '../components/library/MediaPlayer.vue'
-import PaperBookForm from '../components/library/PaperBookForm.vue'
+import EntryForm from '../components/library/EntryForm.vue'
 import ResultRow from '../components/library/ResultRow.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
@@ -366,6 +366,6 @@ const summary = computed(() => {
     </template>
 
     <MediaPlayer v-if="playing" :file="playing" @play="play" @close="close" />
-    <PaperBookForm v-model:open="adding" :reload="reload" />
+    <EntryForm v-model:open="adding" :reload="reload" />
   </section>
 </template>

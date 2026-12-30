@@ -144,9 +144,9 @@ error; another user finds nothing.
 
 **Independent Test**: Sort a folder outside the layout in each way, undo it, read again.
 
-- [ ] T023 [US4] Placements and corrections in `internal/library/placements.go`, `internal/library/entries.go`, `api/openapi.yaml` and `internal/httpapi/library.go`
+- [x] T023 [US4] Placements and corrections in `internal/library/placements.go`, `internal/library/entries.go`, `api/openapi.yaml` and `internal/httpapi/library.go`
   - The operations for `unsorted`, `placements` and `PATCH` and `DELETE` of an entry (FR-015, FR-016), with data-model.md `placements.choice` and the `own_` fields of `entries`. Entries of different owners are never joined.
-- [ ] T024 [US4] Page `web/src/pages/ToSort.vue` and the corrections in `web/src/pages/Entry.vue`
+- [x] T024 [US4] Page `web/src/pages/ToSort.vue` and the corrections in `web/src/pages/Entry.vue`
   - One item per folder with what lies in it, its choices and undo; the number in the navigation. A correction shows what the files say and can go back to it.
 
 **Checkpoint**: A folder that follows no layout can be put in order.

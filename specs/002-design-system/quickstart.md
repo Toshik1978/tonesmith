@@ -20,9 +20,9 @@
    and the same buttons and fields. Nothing looks like the former look.
 2. **Navigation, wide**: on `/`, Songs is marked in the top bar. On `/settings`, no section is marked. Library, Rigs
    and To sort are not there.
-3. **Navigation, narrow**: at 360 px the app has no bottom bar, as there is one section. Open `/__harness/navigation`:
-   four sections stand at the bottom. Scroll to the end: the last line can be read. Tab through the page: the focused
-   control is never behind the bar. Show a message: it stands above the bar.
+3. **Navigation, narrow**: at 360 px the sections stand at the bottom. Open `/__harness/dialog`, a long page. Scroll to
+   the end: the last line can be read. Tab through the page: the focused control is never behind the bar. Show a
+   message: it stands above the bar.
 4. **Sideways**: the same page at 640 by 360: the bar is lower, with the names beside the icons. A window of 720 px or
    more, such as 800 by 360 or an unfolded phone, is a wide one: the sections stand in the top bar.
 5. **Theme**: switch the device between light and dark with System chosen, then choose each. Reload in the dark theme:

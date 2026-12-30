@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
@@ -26,7 +27,7 @@ const (
 var (
 	// ErrEntryShared is returned to a user who is no administrator for a change of an entry that everyone sees.
 	ErrEntryShared = errors.New("library: only administrators change a shared entry")
-	// ErrEntryNotChangeable is returned for a change that is only for a book, or for one that was added by hand.
+	// ErrEntryNotChangeable is returned for a change or a deletion that the entry cannot have.
 	ErrEntryNotChangeable = errors.New("library: this entry cannot be changed so")
 	// ErrInvalidEntry is matched by every [InvalidEntryError].
 	ErrInvalidEntry = errors.New("library: invalid entry")
@@ -58,8 +59,13 @@ type PaperBook struct {
 
 // EntryChange is what to change of an entry; what is nil stays as it is.
 type EntryChange struct {
-	// Title, Person and Description are as in [PaperBook], and only for a book that was added by hand.
+	// Kind corrects the kind of an entry that was not added by hand.
+	Kind *string
+	// Title, Person and Description are as in [PaperBook]. They correct what was read; a book that was added by hand is
+	// changed itself.
 	Title, Person, Description *string
+	// TakeBack names the fields whose correction goes, so that what was read is shown again.
+	TakeBack []string
 	// OwnPaper says whether the user owns a paper copy; only for a book.
 	OwnPaper *bool
 }
@@ -88,34 +94,47 @@ func (e *Entries) AddPaperBook(ctx context.Context, user uuid.UUID, book PaperBo
 	return e.Entry(ctx, user, id)
 }
 
-// Change changes the entry id for user, who may be an administrator, and returns it as it is then. The texts of a book
-// that was added by hand are changed in place: what its user wrote is all that is known of it, so there is nothing to
-// correct. It returns [ErrEntryNotFound], [ErrEntryShared], [ErrEntryNotChangeable] or an [InvalidEntryError] for what
-// it refuses, and changes nothing then.
+// Change changes the entry id for user, who may be an administrator, and returns it as it is then. What was read is
+// corrected: the correction is kept apart from it and stays when it is read again. A book that was added by hand has
+// nothing to correct, as what its user wrote is all that is known of it: its texts are changed in place. An entry with
+// more than one file can only be a book or a course. It returns [ErrEntryNotFound], [ErrEntryShared],
+// [ErrEntryNotChangeable] or an [InvalidEntryError] for what it refuses, and changes nothing then.
 func (e *Entries) Change(
 	ctx context.Context, user uuid.UUID, isAdmin bool, id uuid.UUID, change EntryChange,
 ) (Entry, error) {
-	row, err := e.changeable(ctx, user, isAdmin, id)
-	if err != nil {
-		return Entry{}, err
-	}
+	err := e.db.InTx(ctx, func(tx store.Tx) error {
+		queries := dbq.New(tx)
 
-	writes := change.Title != nil || change.Person != nil || change.Description != nil
-	isBook := corrected(row.OwnKind, row.Kind) == string(layout.Book)
+		// Files are joined to it under the same lock.
+		row, txErr := changeable(ctx, queries, user, isAdmin, id)
+		if txErr != nil {
+			return txErr
+		}
 
-	if (writes && !row.ByHand) || (change.OwnPaper != nil && !isBook) {
-		return Entry{}, ErrEntryNotChangeable
-	}
+		txErr = requireChangeable(ctx, queries, row, change)
+		if txErr != nil {
+			return txErr
+		}
 
-	change, err = normalized(change)
-	if err != nil {
-		return Entry{}, err
-	}
+		change, txErr = normalized(change)
+		if txErr != nil {
+			return txErr
+		}
 
-	// An entry that is gone by now is not found below.
-	_, err = e.queries.ChangeEntry(ctx, dbq.ChangeEntryParams{
-		ID: id, UserID: user, IsAdmin: isAdmin,
-		Title: change.Title, Person: change.Person, Description: change.Description, Paper: change.OwnPaper,
+		if row.ByHand {
+			_, txErr = queries.ChangeEntry(ctx, dbq.ChangeEntryParams{
+				ID: id, UserID: user, IsAdmin: isAdmin,
+				Title: change.Title, Person: change.Person, Description: change.Description, Paper: change.OwnPaper,
+			})
+		} else {
+			_, txErr = queries.SetEntryCorrections(ctx, correctionsOf(row, user, isAdmin, change))
+		}
+
+		if txErr != nil {
+			return fmt.Errorf("storing the change: %w", txErr)
+		}
+
+		return nil
 	})
 	if err != nil {
 		return Entry{}, fmt.Errorf("changing an entry: %w", err)
@@ -124,19 +143,98 @@ func (e *Entries) Change(
 	return e.Entry(ctx, user, id)
 }
 
-// Delete deletes the book id, which must have been added by hand, for user, who may be an administrator. It returns
-// [ErrEntryNotFound], [ErrEntryShared] or [ErrEntryNotChangeable] for what it refuses.
-func (e *Entries) Delete(ctx context.Context, user uuid.UUID, isAdmin bool, id uuid.UUID) error {
-	row, err := e.changeable(ctx, user, isAdmin, id)
-	if err != nil {
-		return err
-	}
-
-	if !row.ByHand {
+// requireChangeable returns [ErrEntryNotChangeable] for a change that the entry row cannot have.
+func requireChangeable(ctx context.Context, queries *dbq.Queries, row dbq.GetEntryRow, change EntryChange) error {
+	if row.ByHand && (change.Kind != nil || len(change.TakeBack) > 0) {
 		return ErrEntryNotChangeable
 	}
 
-	_, err = e.queries.DeleteEntry(ctx, dbq.DeleteEntryParams{ID: id, UserID: user, IsAdmin: isAdmin})
+	kind := corrected(correctionAfter(row.OwnKind, change.Kind, change, FieldKind), row.Kind)
+	if change.OwnPaper != nil && kind != string(layout.Book) {
+		return ErrEntryNotChangeable
+	}
+
+	if kind == corrected(row.OwnKind, row.Kind) || isNew(kind) {
+		return nil
+	}
+
+	count, err := queries.CountFilesOfEntry(ctx, row.ID)
+	if err != nil {
+		return fmt.Errorf("counting the files of the entry: %w", err)
+	}
+
+	if count.Files > 1 {
+		return ErrEntryNotChangeable
+	}
+
+	return nil
+}
+
+// correctionsOf returns all corrections of the entry row after change.
+func correctionsOf(
+	row dbq.GetEntryRow, user uuid.UUID, isAdmin bool, change EntryChange,
+) dbq.SetEntryCorrectionsParams {
+	corrections := dbq.SetEntryCorrectionsParams{
+		ID: row.ID, UserID: user, IsAdmin: isAdmin, Paper: row.Paper,
+		OwnKind:        correctionAfter(row.OwnKind, change.Kind, change, FieldKind),
+		OwnTitle:       correctionAfter(row.OwnTitle, change.Title, change, FieldTitle),
+		OwnPerson:      correctionAfter(row.OwnPerson, change.Person, change, FieldPerson),
+		OwnDescription: correctionAfter(row.OwnDescription, change.Description, change, FieldDescription),
+	}
+
+	if change.OwnPaper != nil {
+		corrections.Paper = *change.OwnPaper
+	}
+
+	return corrections
+}
+
+// correctionAfter returns the correction of a field after change, which gives it the value given, if any.
+func correctionAfter(before, given *string, change EntryChange, field string) *string {
+	switch {
+	case slices.Contains(change.TakeBack, field):
+		return nil
+	case given != nil:
+		return given
+	default:
+		return before
+	}
+}
+
+// Delete deletes the entry id for user, who may be an administrator: a book that was added by hand, or an entry whose
+// files are all missing. What is known of its missing files goes with it, so that they do not wait to be sorted, and
+// files that were joined to such a book and are there are filed anew. It returns [ErrEntryNotFound], [ErrEntryShared]
+// or [ErrEntryNotChangeable] for what it refuses.
+func (e *Entries) Delete(ctx context.Context, user uuid.UUID, isAdmin bool, id uuid.UUID) error {
+	err := e.db.InTx(ctx, func(tx store.Tx) error {
+		queries := dbq.New(tx)
+
+		// Before the entry, as everywhere.
+		libraries, txErr := queries.LockLibrariesOfEntry(ctx, dbq.LockLibrariesOfEntryParams{
+			EntryID: id, UserID: user, IsAdmin: isAdmin,
+		})
+		if txErr != nil {
+			return fmt.Errorf("locking the libraries of the entry: %w", txErr)
+		}
+
+		txErr = deleteEntry(ctx, queries, user, isAdmin, id)
+		if txErr != nil {
+			return txErr
+		}
+
+		for i := range libraries {
+			if _, txErr = fileUnfiled(ctx, queries, libraries[i]); txErr != nil {
+				return txErr
+			}
+
+			// The missing files that went can have been the last ones of an entry that was set aside.
+			if txErr = queries.DeleteEmptyEntries(ctx, libraries[i].OwnerID); txErr != nil {
+				return fmt.Errorf("deleting the empty entries: %w", txErr)
+			}
+		}
+
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("deleting an entry: %w", err)
 	}
@@ -144,14 +242,52 @@ func (e *Entries) Delete(ctx context.Context, user uuid.UUID, isAdmin bool, id u
 	return nil
 }
 
-// changeable is lookUp for a change: a shared entry is [ErrEntryShared] unless the user is an administrator.
-func (e *Entries) changeable(ctx context.Context, user uuid.UUID, isAdmin bool, id uuid.UUID) (dbq.GetEntryRow, error) {
-	row, err := e.lookUp(ctx, user, id)
-	if err == nil && row.OwnerID == nil && !isAdmin {
+// deleteEntry deletes the entry id with its missing files, or refuses to, as [Entries.Delete] says.
+func deleteEntry(ctx context.Context, queries *dbq.Queries, user uuid.UUID, isAdmin bool, id uuid.UUID) error {
+	row, err := changeable(ctx, queries, user, isAdmin, id)
+	if err != nil {
+		return err
+	}
+
+	count, err := queries.CountFilesOfEntry(ctx, id)
+	if err != nil {
+		return fmt.Errorf("counting the files of the entry: %w", err)
+	}
+
+	if !row.ByHand && count.Present > 0 {
+		return ErrEntryNotChangeable
+	}
+
+	err = queries.DeleteMissingFilesOfEntry(ctx, id)
+	if err != nil {
+		return fmt.Errorf("deleting the missing files of the entry: %w", err)
+	}
+
+	_, err = queries.DeleteEntry(ctx, dbq.DeleteEntryParams{ID: id, UserID: user, IsAdmin: isAdmin})
+	if err != nil {
+		return fmt.Errorf("deleting the row of the entry: %w", err)
+	}
+
+	return nil
+}
+
+// changeable returns the row of the entry id, locked until the transaction of queries ends, or [ErrEntryNotFound] for
+// one that is neither the user's nor shared. A shared entry is [ErrEntryShared] unless the user is an administrator.
+func changeable(
+	ctx context.Context, queries *dbq.Queries, user uuid.UUID, isAdmin bool, id uuid.UUID,
+) (dbq.GetEntryRow, error) {
+	row, err := queries.LockEntry(ctx, dbq.LockEntryParams{ID: id, UserID: user})
+
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return dbq.GetEntryRow{}, ErrEntryNotFound
+	case err != nil:
+		return dbq.GetEntryRow{}, fmt.Errorf("looking the entry up: %w", err)
+	case row.OwnerID == nil && !isAdmin:
 		return dbq.GetEntryRow{}, ErrEntryShared
 	}
 
-	return row, err
+	return dbq.GetEntryRow(row), nil
 }
 
 // normalized returns change with its texts as they are stored, or an [InvalidEntryError] that names every one that

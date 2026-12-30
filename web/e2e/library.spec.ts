@@ -655,3 +655,179 @@ test('fits 360 px with the text of the browser at 200 %', async ({ page }) => {
     }
   }
 })
+
+// What the layout has no place for. It comes into the folder only for the tests of sorting, the last ones.
+const unfiled = [
+  'Bell Book/Bell Book.pdf',
+  'Bell Book/Bells.mp3',
+  'Bell Disc/01 Ring.mp3',
+  'Bell Lessons/01 First ring.mp4',
+  'Bell Takes/01 Bell take.mp3',
+  'Bell Takes/02 Bell take.mp3',
+  'Bell notes.txt',
+]
+const items = (page: Page) =>
+  page.getByRole('list', { name: 'To sort', exact: true }).getByRole('listitem')
+const decisions = (page: Page) =>
+  page.getByRole('list', { name: 'What you decided' }).getByRole('listitem')
+const itemOf = (page: Page, name: string) => items(page).filter({ hasText: name })
+const toSortLink = (page: Page) =>
+  page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^To sort/ })
+const sortDialog = (page: Page, name: string) => page.getByRole('dialog', { name: `Sort ${name}` })
+
+async function openSort(page: Page, name: string, choice: string) {
+  await itemOf(page, name).getByRole('button', { name: 'Sort' }).press('Enter')
+  await sortDialog(page, name).getByRole('radio', { name: choice }).check()
+}
+
+async function save(page: Page, name: string, said: string) {
+  await sortDialog(page, name).getByRole('button', { name: 'Save' }).press('Enter')
+  await expect(sortDialog(page, name)).toBeHidden()
+  await expect(page.getByText(said).first()).toBeAttached()
+  await expect(itemOf(page, name)).toHaveCount(0)
+}
+
+// readAgain has the folder read anew, and waits until that is done.
+async function readAgain(page: Page) {
+  await page.goto('/settings/admin/libraries')
+  const answered = page.waitForResponse((response) => response.url().endsWith('/read'))
+  await page.getByRole('button', { name: 'Read now' }).click()
+  expect((await answered).ok()).toBe(true)
+  await expect
+    .poll(() =>
+      page.evaluate(async () => (await (await fetch('/api/v1/admin/libraries')).json())[0].state),
+    )
+    .toBe('ready')
+}
+
+test('sorts by hand what the layout has no place for', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/library/to-sort')
+  await expect(page.getByRole('heading', { name: 'Nothing to sort' })).toBeVisible()
+  await expectNoViolations(page)
+
+  for (const file of unfiled) {
+    mkdirSync(dirname(join(folder, file)), { recursive: true })
+    writeFileSync(join(folder, file), 'made up')
+  }
+  await readAgain(page)
+  await page.goto('/library/to-sort')
+  await expect(items(page)).toHaveCount(5)
+  await expect(toSortLink(page)).toHaveAccessibleName('To sort, 5 waiting')
+  await expect(itemOf(page, 'Bell Book')).toContainText('1 track, 1 document')
+  await expectToFit(page, 360, controls(page))
+  await expectNoViolations(page)
+
+  await openSort(page, 'Bell Book', 'A new book')
+  await save(page, 'Bell Book', 'Bell Book is a new book.')
+  await openSort(page, 'Bell Lessons', 'A new course')
+  await save(page, 'Bell Lessons', 'Bell Lessons is a new course.')
+
+  await openSort(page, 'Bell Disc', 'Belongs to a book or course')
+  const dialog = sortDialog(page, 'Bell Disc')
+  await dialog.getByRole('searchbox').fill('bell')
+  const found = dialog.getByRole('listitem')
+  await expect(found).toHaveCount(2)
+  await expectToFit(page, 360, dialog.locator('button:visible, input:not([type="radio"]):visible'))
+  await expectNoViolations(page, { within: 'dialog[open]' })
+  await found
+    .filter({ hasText: 'Bell Book' })
+    .getByRole('button', { name: 'Choose' })
+    .press('Enter')
+  await expect(dialog.getByRole('button', { name: 'Choose another' })).toBeFocused()
+  await save(page, 'Bell Disc', 'Bell Disc now belongs to Bell Book.')
+
+  await openSort(page, 'Bell Takes', 'Keep the files as single entries')
+  await save(page, 'Bell Takes', 'Bell Takes is kept as single entries.')
+  await itemOf(page, 'Bell notes.txt').getByRole('button', { name: 'Sort' }).press('Enter')
+  // A single file is no course.
+  await expect(sortDialog(page, 'Bell notes.txt').getByRole('radio')).toHaveCount(4)
+  await sortDialog(page, 'Bell notes.txt').getByRole('radio', { name: 'Leave it out' }).check()
+  await save(page, 'Bell notes.txt', 'Bell notes.txt is left out.')
+
+  await expect(page.getByRole('heading', { name: 'Nothing to sort' })).toBeVisible()
+  await expect(toSortLink(page)).toHaveAccessibleName('To sort')
+  await expect(decisions(page)).toHaveCount(5)
+  await expectToFit(page, 360, controls(page))
+  await expectNoViolations(page)
+
+  await page.goto('/library?q=bell')
+  await expect(results(page)).toHaveCount(4)
+})
+
+test('decisions stay when the folder is read again, and can be undone', async ({ page }) => {
+  await readAgain(page)
+  await page.goto('/library/to-sort')
+  await expect(page.getByRole('heading', { name: 'Nothing to sort' })).toBeVisible()
+  await expect(decisions(page)).toHaveCount(5)
+
+  // Nothing was changed in the entries that it made, so nothing is lost with them.
+  await decisions(page).filter({ hasText: 'Bell Takes' }).getByRole('button').press('Enter')
+  await expect(items(page)).toHaveCount(1)
+  await expect(items(page)).toContainText('Bell Takes')
+  await expect(toSortLink(page)).toHaveAccessibleName('To sort, 1 waiting')
+
+  // The book says what was joined to it, and lets it go.
+  await decisions(page).getByRole('link', { name: 'Bell Book' }).first().click()
+  const places = page.getByRole('list', { name: 'Where it comes from' }).getByRole('listitem')
+  await expect(places).toHaveCount(2)
+  await expectToFit(page, 1280, seen(page))
+  await places
+    .filter({ hasText: 'Bell Disc' })
+    .getByRole('button', { name: 'Separate' })
+    .press('Enter')
+  await expect(places).toHaveCount(1)
+  await expect(page.getByRole('heading', { name: 'Where it comes from' })).toBeFocused()
+  await expect(toSortLink(page)).toHaveAccessibleName('To sort, 2 waiting')
+
+  // Without its own decision there is no such book. What the user changed in it is not lost unasked.
+  await page.getByRole('button', { name: 'Change' }).press('Enter')
+  const form = page.getByRole('dialog', { name: 'Change Bell Book' })
+  await form.getByRole('textbox', { name: 'Title' }).fill('Ringing Book')
+  await form.getByRole('button', { name: 'Save' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Ringing Book' })).toBeVisible()
+
+  const separate = places.getByRole('button', { name: 'Separate' })
+  const question = page.getByRole('alertdialog', { name: 'Lose what you changed?' })
+  await separate.press('Enter')
+  await expect(question).toBeVisible()
+  await expectNoViolations(page, { within: 'dialog[open]' })
+  await question.getByRole('button', { name: 'Cancel' }).press('Enter')
+  await expect(question).toBeHidden()
+  await expect(separate).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Ringing Book' })).toBeVisible()
+
+  await separate.press('Enter')
+  await question.getByRole('button', { name: 'Go on anyway' }).press('Enter')
+  await expect(page).toHaveURL(/\/library$/)
+  await expect(page.getByText('Ringing Book is no longer in the Library.').first()).toBeAttached()
+  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeFocused()
+})
+
+test('corrects a title, which stays, and goes back to what the files say', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await openBook(page, 'Guitar Care at Home')
+  await page.getByRole('button', { name: 'Change' }).press('Enter')
+  const form = page.getByRole('dialog', { name: 'Change Guitar Care at Home' })
+  await form.getByRole('textbox', { name: 'Title' }).fill('Mended Care')
+  await form.getByRole('button', { name: 'Save' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Mended Care' })).toBeVisible()
+  const address = page.url()
+
+  await readAgain(page)
+  await page.goto(address)
+  await expect(page.getByRole('heading', { name: 'Mended Care' })).toBeVisible()
+  await page.getByRole('button', { name: 'Change' }).press('Enter')
+  const again = page.getByRole('dialog', { name: 'Change Mended Care' })
+  await expect(again).toContainText('The files say: Guitar Care at Home')
+  await expectToFit(
+    page,
+    360,
+    again.locator('button:visible, input:visible, select:visible, textarea:visible'),
+  )
+  await expectNoViolations(page, { within: 'dialog[open]' })
+  await again.getByRole('button', { name: 'Use this' }).press('Enter')
+  await expect(again.getByRole('textbox', { name: 'Title' })).toBeFocused()
+  await again.getByRole('button', { name: 'Save' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Guitar Care at Home' })).toBeVisible()
+})

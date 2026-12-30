@@ -24,6 +24,22 @@ const (
 	Other    Kind = "other"
 )
 
+// Choice is what a user decided about a folder or a file. For a file the decision about itself or about the nearest
+// folder above it counts, before what the layout has.
+type Choice string
+
+// The choices, as they are stored.
+const (
+	// New makes a folder a book or course of its own.
+	New Choice = "new"
+	// Joined adds a folder or file to an entry that is there.
+	Joined Choice = "entry"
+	// Single lets each file stand for itself.
+	Single Choice = "single"
+	// LeftOut keeps files out of the library.
+	LeftOut Choice = "left_out"
+)
+
 // Entry is what a user finds: a book or course with its files, or a single file.
 type Entry struct {
 	// Key is the path of the folder or file that the entry is made of. It is unique in its library and the same in
@@ -37,11 +53,15 @@ type Entry struct {
 	Files  []string // paths, in the order they were given
 }
 
-// Filing is what became of the files of a library. A file that is in neither list lies in the layout but is nothing
+// Filing is what became of the files of a library. A file that is in none of the lists is nothing
 // that a user would open by itself, such as an archive between songs. It has no entry, is found by its name and is not
 // a question to the user.
 type Filing struct {
 	Entries []Entry
+	// Placed are the files that a decision, New or Joined, makes part of an entry, by the path that was decided about.
+	Placed map[string][]string
+	// LeftOut are the files that a decision leaves out.
+	LeftOut []string
 	// Waiting are the paths that the user has to decide about: folders at the top that the layout does not know, each
 	// as one item, and single files where the layout has no place for them.
 	Waiting []string
@@ -65,32 +85,74 @@ func KindOf(file string) Kind {
 	}
 }
 
-// File files the paths of a library, which are relative to its folder and have forward slashes. Each path is judged by
-// itself, so what is decided about one never depends on the others.
-func File(paths []string) Filing {
-	var filing Filing
-
+// File files the paths of a library, which are relative to its folder and have forward slashes, by what the user chose
+// for folders and files and else by the layout. Each path is judged by itself, so what is said about one never depends
+// on the others.
+func File(paths []string, choices map[string]Choice) Filing {
+	filing := Filing{Placed: make(map[string][]string)}
 	at := make(map[string]int) // the place of each entry by its key
 
 	for _, file := range paths {
-		entry, waits := place(file)
+		decision := DecidedBy(file, choices)
 
-		switch i, known := at[entry.Key]; {
-		case waits != "":
-			if !slices.Contains(filing.Waiting, waits) {
+		switch choices[decision] {
+		case New, Joined:
+			filing.Placed[decision] = append(filing.Placed[decision], file)
+		case LeftOut:
+			filing.LeftOut = append(filing.LeftOut, file)
+		case Single:
+			filing.hold(single(file), file, at)
+		default:
+			entry, waits := place(file)
+			filing.hold(entry, file, at)
+
+			if waits != "" && !slices.Contains(filing.Waiting, waits) {
 				filing.Waiting = append(filing.Waiting, waits)
 			}
-		case entry.Key == "":
-		case known:
-			filing.Entries[i].Files = append(filing.Entries[i].Files, file)
-		default:
-			at[entry.Key] = len(filing.Entries)
-			entry.Files = []string{file}
-			filing.Entries = append(filing.Entries, entry)
 		}
 	}
 
 	return filing
+}
+
+// hold adds file to entry, unless that is none. The entries that are there have their places in at, by their keys.
+func (f *Filing) hold(entry Entry, file string, at map[string]int) {
+	if entry.Key == "" {
+		return
+	}
+
+	i, known := at[entry.Key]
+	if !known {
+		i = len(f.Entries)
+		at[entry.Key] = i
+		f.Entries = append(f.Entries, entry)
+	}
+
+	f.Entries[i].Files = append(f.Entries[i].Files, file)
+}
+
+// DecidedBy returns the path of the decision that counts for file: of those about itself and the folders above it the
+// nearest one. It is empty when there is none.
+func DecidedBy(file string, choices map[string]Choice) string {
+	for name := file; name != ""; name = name[:max(strings.LastIndexByte(name, '/'), 0)] {
+		if _, decided := choices[name]; decided {
+			return name
+		}
+	}
+
+	return ""
+}
+
+// Named returns the new book or course that the folder or file at name becomes, still without its files.
+func Named(kind Kind, name string, isFile bool) Entry {
+	base := path.Base(name)
+	if isFile {
+		base = withoutEnding(base)
+	}
+
+	person, title := split(base)
+
+	return Entry{Key: name, Kind: kind, Title: title, Person: person}
 }
 
 // place finds the entry that a file belongs to, still without its files, or else the path that waits for the user. A

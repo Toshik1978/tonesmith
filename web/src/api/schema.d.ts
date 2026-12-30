@@ -998,17 +998,65 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete a book that was added by hand
-         * @description Any other entry is 409 entry_not_changeable, as it comes from the files of a library. A shared entry is 403 forbidden for a user who is no administrator, and an entry of another user 404 not_found, as one that does not exist.
+         * Delete an entry
+         * @description A book that was added by hand, or an entry whose files are all missing; what is known of its missing files goes with it. Files of such a book that are there are filed anew. Any other entry is 409 entry_not_changeable, as its files would bring it back. A shared entry is 403 forbidden for a user who is no administrator, and an entry of another user 404 not_found, as one that does not exist.
          */
         delete: operations["deleteLibraryEntry"];
         options?: never;
         head?: never;
         /**
          * Change an entry
-         * @description Only the given fields change. title, person and description are those of a book that was added by hand; own_paper is that of any book. For another entry they are 409 entry_not_changeable, and nothing changes. A text that cannot be stored is 422 invalid_entry naming the field. A shared entry is 403 forbidden for a user who is no administrator, and an entry of another user 404 not_found, as one that does not exist.
+         * @description Only the given fields change. kind, title, person and description are corrections: they are shown in place of what was read and stay when the files are read again, and null takes one back. An entry with more than one file can only be a book or a course. A book that was added by hand has no corrections: its texts are changed themselves, and a kind or null is refused. own_paper is for a book only. What is refused like this is 409 entry_not_changeable, and nothing changes. A text that cannot be stored is 422 invalid_entry naming the field. A shared entry is 403 forbidden for a user who is no administrator, and an entry of another user 404 not_found, as one that does not exist.
          */
         patch: operations["updateLibraryEntry"];
+        trace?: never;
+    };
+    "/api/v1/library/unsorted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what waits to be sorted
+         * @description What the layout has no place for and nobody decided about: each folder at the top of a library as one item, and single files. In the user's own libraries, and for an administrator in the shared ones, too. Missing files do not wait. By library in the order in which they were connected, then by path, numbers in names counted as numbers.
+         */
+        get: operations["listLibraryUnsorted"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/placements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the decisions about folders and files
+         * @description Those about the user's own libraries, and for an administrator about the shared ones, too, in the order of listLibraryUnsorted.
+         */
+        get: operations["listLibraryPlacements"];
+        /**
+         * Decide what a folder or file is
+         * @description Any folder or file with known files, also one that the layout has a place for. The decision replaces an earlier one about the same path and counts for everything below it, also for files that come later, but where a folder or file further down has a decision of its own. The files are filed anew at once; nothing in the folder on the server changes. An entry that so loses its files comes back with its corrections when the decisions about them are taken back; until then no answer has it. Only an entry that a decision made is deleted with its corrections when it is left without files: a new book or course, and the entry of a file that had none before the choice single. If the user corrected something on it or noted a paper copy, that is 409 corrections_lost and nothing changes, unless lose_corrections is true. A library or path that does not exist or belongs to another user, a new book or course that would get no file, and an entry that is no book or course of the owner of the library are 404 not_found alike. A shared library is 403 forbidden for a user who is no administrator. An entry_id that is missing for the choice entry, or comes with another one, is 400 invalid_request.
+         */
+        put: operations["putLibraryPlacement"];
+        post?: never;
+        /**
+         * Take back a decision about a folder or file
+         * @description Its files are filed anew by the decision about a folder further up. Without one they go back to the entry that they had before the first decision about them, with its corrections, or else are filed by the layout. An entry that the decision made is deleted with its corrections when it is left without files: a new book or course, and the entry of a file that had none before the choice single. The refusals are those of putLibraryPlacement; a path without a decision is 404 not_found.
+         */
+        delete: operations["deleteLibraryPlacement"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/library/files/{id}/content": {
@@ -1044,7 +1092,7 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "admin_identity_required" | "authenticator_exists" | "busy" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_library" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "admin_identity_required" | "authenticator_exists" | "busy" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_library" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
             correlation_id: string;
             errors?: {
                 field: string;
@@ -1500,13 +1548,15 @@ export interface components {
             /** @description Plain text with line breaks */
             description?: string;
         };
-        /** @description A field that is left out stays as it is. An empty person or description takes it away. */
+        /** @description A field that is left out stays as it is, and null takes its correction back. An empty person or description takes it away. */
         LibraryEntryUpdate: {
-            title?: string;
-            /** @description The author */
-            person?: string;
+            /** @enum {string|null} */
+            kind?: "book" | "course" | "tab" | "track" | "video" | "document" | null;
+            title?: string | null;
+            /** @description The author, teacher or artist */
+            person?: string | null;
             /** @description Plain text with line breaks */
-            description?: string;
+            description?: string | null;
             /** @description Whether the user owns a paper copy */
             own_paper?: boolean;
         };
@@ -1519,6 +1569,9 @@ export interface components {
             person: string;
             /** @description Plain text; empty when there is none */
             description: string;
+            read: components["schemas"]["LibraryEntryRead"];
+            /** @description The fields that show a correction in place of what was read */
+            corrected: ("kind" | "title" | "person" | "description")[];
             /** @description Some of title and person was only taken from a name */
             guessed: boolean;
             /** @description Every user sees it */
@@ -1532,14 +1585,119 @@ export interface components {
             /** @description The folders that hold its files, by the name of their library and then by path. Case does not matter, and numbers in names count as numbers. Empty when it has no file. */
             folders: components["schemas"]["LibraryEntryFolder"][];
         };
-        LibraryEntryFolder: {
+        /** @description What was read from the files or taken from their names, whether it is corrected or not; for a book that was added by hand what the user wrote */
+        LibraryEntryRead: {
+            kind: components["schemas"]["LibraryEntryKind"];
+            title: string;
+            person: string;
+            description: string;
+        };
+        LibraryUnsortedPage: {
+            items: components["schemas"]["LibraryUnsortedItem"][];
+            /** @description Null on the last page */
+            next_cursor?: string | null;
+            /** @description How many items wait on all pages */
+            total: number;
+            /** @description How many libraries the user sorts, also those in which nothing waits */
+            libraries: number;
+        };
+        LibraryUnsortedItem: {
+            /** Format: uuid */
+            library_id: string;
             /** @description The name of the library */
             library: string;
-            /** @description Relative to the folder of the entry in this library; empty for that folder itself. It is the deepest one that holds all files of the entry there, but never one below the folder that the layout gives a book or course. */
+            /** @description Every user sees what is in the library; it can only be joined to a shared entry, and else to none */
+            shared: boolean;
+            /** @description Relative to the folder of the library */
+            path: string;
+            /** @description A folder with everything below it, not a single file */
+            is_folder: boolean;
+            files: components["schemas"]["LibraryFileCounts"];
+            /** @description The names of the first few of its files that wait, without their folders */
+            names: string[];
+        };
+        /** @description How many files of each kind wait */
+        LibraryFileCounts: {
+            tab: number;
+            track: number;
+            video: number;
+            document: number;
+            ebook: number;
+            other: number;
+        };
+        /**
+         * @description A new book or course that is named after the folder or file; part of the entry that entry_id names; each file an entry of its own; or left out of the library, where neither To sort nor the search shows it.
+         * @enum {string}
+         */
+        LibraryPlacementChoice: "book" | "course" | "entry" | "single" | "left_out";
+        LibraryPlacementWrite: {
+            /** Format: uuid */
+            library_id: string;
+            /** @description Relative to the folder of the library */
+            path: string;
+            choice: components["schemas"]["LibraryPlacementChoice"];
+            /**
+             * Format: uuid
+             * @description The book or course to join, for the choice entry only
+             */
+            entry_id?: string;
+            lose_corrections?: components["schemas"]["LoseCorrections"];
+        };
+        /** @description That the user wants it also when it deletes an entry on which they corrected something or noted a paper copy. Without it that is 409 corrections_lost. */
+        LoseCorrections: boolean;
+        LibraryPlacementPage: {
+            placements: components["schemas"]["LibraryPlacement"][];
+            /** @description Null on the last page */
+            next_cursor?: string | null;
+        };
+        LibraryPlacement: {
+            /** Format: uuid */
+            library_id: string;
+            /** @description The name of the library */
+            library: string;
+            /** @description Relative to the folder of the library */
+            path: string;
+            choice: components["schemas"]["LibraryPlacementChoice"];
+            entry: components["schemas"]["LibraryPlacedEntry"];
+        };
+        /** @description The entry that was made or joined, as it is shown; null for the other choices */
+        LibraryPlacedEntry: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LibraryEntryKind"];
+            title: string;
+        } | null;
+        LibraryEntryFolder: {
+            /** Format: uuid */
+            library_id: string;
+            /** @description The name of the library */
+            library: string;
+            /** @description Relative to the folder of the library, as putLibraryPlacement takes it; empty for that folder itself */
+            path_in_library: string;
+            /** @description Relative to the folder of the entry in this library; empty for that folder itself. It is the deepest one that holds all files of the entry there, but never one below the folder that the layout gives a book or course, or that a decision is about. */
             path: string;
             /** @description The files directly in the folder, by name, ordered as the folders are */
             files: components["schemas"]["LibraryEntryFile"][];
+            /** @description What putLibraryPlacement can be asked about to sort these files differently without a word about other entries: this folder, or a file by itself where the folder can have files of other entries, too. The folder of a book or course, or one that was joined, is with the first folder below it when it has no files itself. */
+            places: components["schemas"]["LibraryEntryPlace"][];
         };
+        LibraryEntryPlace: {
+            /** @description Relative to the folder of the library */
+            path: string;
+            /**
+             * @description The kind of the file; null for a folder
+             * @enum {string|null}
+             */
+            file_kind: "tab" | "track" | "video" | "document" | "ebook" | "other" | null;
+            /** @description The entry was made of this folder or file, by the layout or by a decision */
+            makes_entry: boolean;
+            decision: components["schemas"]["LibraryEntryPlaceDecision"];
+        };
+        /** @description The decision by which its files are in this entry; null when the layout has them so */
+        LibraryEntryPlaceDecision: {
+            /** @description What deleteLibraryPlacement takes to take it back; it can be a folder further up */
+            path: string;
+        } | null;
         LibraryEntryFile: {
             /** Format: uuid */
             id: string;
@@ -1558,7 +1716,7 @@ export interface components {
             tuning: string;
             /** @description The last reading did not find it any more */
             missing: boolean;
-            /** @description Whether the book can be read with it: an e-book, or a PDF directly in the folder with the empty path. False in an entry that is no book. */
+            /** @description Whether the book can be read with it: an e-book, or a PDF directly in the folder of the book, but none that a decision joined to it. False in an entry that is no book. */
             reads_book: boolean;
             opens_as: components["schemas"]["LibraryOpensAs"];
         };
@@ -1626,6 +1784,10 @@ export interface components {
         ProviderSlug: string;
         /** @description The key of a declared setting. */
         SettingKey: string;
+        /** @description The next_cursor of the page before; without it, the first items. One that the server did not issue is 400 invalid_request. */
+        ListCursor: string;
+        /** @description How many items the page holds at most. */
+        ListLimit: number;
         /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
         ExpectedUser: string;
     };
@@ -3564,6 +3726,130 @@ export interface operations {
             409: components["responses"]["Conflict"];
             421: components["responses"]["MisdirectedRequest"];
             422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listLibraryUnsorted: {
+        parameters: {
+            query?: {
+                /** @description The next_cursor of the page before; without it, the first items. One that the server did not issue is 400 invalid_request. */
+                cursor?: components["parameters"]["ListCursor"];
+                /** @description How many items the page holds at most. */
+                limit?: components["parameters"]["ListLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of what waits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryUnsortedPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listLibraryPlacements: {
+        parameters: {
+            query?: {
+                /** @description The next_cursor of the page before; without it, the first items. One that the server did not issue is 400 invalid_request. */
+                cursor?: components["parameters"]["ListCursor"];
+                /** @description How many items the page holds at most. */
+                limit?: components["parameters"]["ListLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of decisions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryPlacementPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    putLibraryPlacement: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryPlacementWrite"];
+            };
+        };
+        responses: {
+            /** @description The decision as it is stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryPlacement"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteLibraryPlacement: {
+        parameters: {
+            query: {
+                /** @description The library of the folder or file */
+                library_id: string;
+                /** @description As the decision has it. */
+                path: string;
+                /** @description As in the body of putLibraryPlacement */
+                lose_corrections?: components["schemas"]["LoseCorrections"];
+            };
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Taken back */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
             default: components["responses"]["Problem"];
         };
     };

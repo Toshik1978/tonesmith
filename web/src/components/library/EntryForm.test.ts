@@ -2,10 +2,13 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { apiKey } from '../../api/client'
+import type { components } from '../../api/schema'
 import { createToasts, toastsKey } from '../../composables/useToasts'
 import { problem, stubApi } from '../../testing/apiStub'
 import { installDialogPolyfill } from '../../testing/dialogPolyfill'
-import PaperBookForm from './PaperBookForm.vue'
+import EntryForm from './EntryForm.vue'
+
+type Entry = components['schemas']['LibraryEntry']
 
 // Changing a paper book that was added by hand (003/FR-030). Adding one is tested where it is offered, on the Library
 // page.
@@ -15,6 +18,18 @@ const book = {
   title: 'Kitchen Table Chords',
   person: 'Jane Example',
   description: 'First line\nSecond line',
+}
+const entry: Entry = {
+  ...book,
+  kind: 'book',
+  read: { kind: 'book', title: book.title, person: book.person, description: book.description },
+  corrected: [],
+  guessed: false,
+  shared: false,
+  by_hand: true,
+  paper: true,
+  own_paper: true,
+  folders: [],
 }
 
 let removePolyfill: () => void
@@ -28,10 +43,10 @@ async function opened(answer: () => Response) {
   const toasts = createToasts()
   const { client, fetch } = stubApi({ [`PATCH /api/v1/library/entries/${book.id}`]: answer })
   const reload = vi.fn(() => Promise.resolve())
-  const wrapper = mount(PaperBookForm, {
+  const wrapper = mount(EntryForm, {
     attachTo: document.body,
     props: {
-      book,
+      entry,
       reload,
       open: false,
       'onUpdate:open': (open: boolean) => wrapper.setProps({ open }),
@@ -49,7 +64,7 @@ async function opened(answer: () => Response) {
   }
 }
 
-describe('PaperBookForm for a book', () => {
+describe('EntryForm for a book', () => {
   it('starts with its texts and saves them whole', async () => {
     const { wrapper, fetch, reload, messages } = await opened(() => Response.json({}))
     expect(wrapper.get('h2').text()).toBe('Change Kitchen Table Chords')

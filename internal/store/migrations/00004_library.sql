@@ -86,7 +86,9 @@ CREATE INDEX entries_search_idx ON entries USING gin (search);
 -- under another name; different files can have the same one.
 --
 -- title, person and tuning are what the file itself says. facts_version is the version of the reader that read them, 0
--- until then. missing_since is null while the file is there. A file without an entry waits to be sorted.
+-- until then. missing_since is null while the file is there. left_out is set by a decision of the user, for the search. A
+-- file without an entry that is not left out waits to be sorted, unless it is nothing by itself. former_entry_id is the
+-- entry that a file had when a decision about it was made first, to go back there when there is no decision any more.
 --
 -- The parser of the full-text search takes a path or a name with a dot for one word, so search puts blanks in place of
 -- the characters that separate words in them, and in place of angle brackets, between which it sees markup and drops it.
@@ -106,6 +108,8 @@ CREATE TABLE files (
     facts_version integer NOT NULL DEFAULT 0,
     missing_since timestamptz,
     entry_id uuid REFERENCES entries (id) ON DELETE SET NULL,
+    left_out boolean NOT NULL DEFAULT false,
+    former_entry_id uuid REFERENCES entries (id) ON DELETE SET NULL,
     search tsvector NOT NULL GENERATED ALWAYS AS (
         setweight(to_tsvector('simple', translate(normalize(
             path || ' ' || title || ' ' || person, NFC),
@@ -116,11 +120,21 @@ CREATE TABLE files (
     CONSTRAINT files_path_check CHECK (path !~ '(^|/)\.{0,2}(/|$)'),
     CONSTRAINT files_identity_check CHECK (octet_length(identity) = 32),
     CONSTRAINT files_kind_check CHECK (kind IN ('tab', 'track', 'video', 'document', 'ebook', 'other')),
-    CONSTRAINT files_facts_state_check CHECK (facts_state IN ('waiting', 'read', 'unreadable'))
+    CONSTRAINT files_facts_state_check CHECK (facts_state IN ('waiting', 'read', 'unreadable')),
+    CONSTRAINT files_left_out_check CHECK (NOT left_out OR entry_id IS NULL)
 );
 
 CREATE INDEX files_entry_id_idx ON files (entry_id);
+CREATE INDEX files_former_entry_id_idx ON files (former_entry_id) WHERE former_entry_id IS NOT NULL;
 CREATE INDEX files_search_idx ON files USING gin (search);
+
+-- The entries that decisions left without a file, but that files can go back to. No answer has them. They are few, so a
+-- query leaves them out as one list instead of looking for the files of each entry that it finds.
+CREATE VIEW entries_set_aside AS
+SELECT former.former_entry_id AS id
+FROM files AS former
+WHERE former.former_entry_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = former.former_entry_id);
 
 -- The file that the cover of an entry is read from. Entries and files name each other, so this key comes last.
 ALTER TABLE entries ADD CONSTRAINT entries_cover_file_id_fkey
@@ -128,8 +142,9 @@ ALTER TABLE entries ADD CONSTRAINT entries_cover_file_id_fkey
 
 CREATE INDEX entries_cover_file_id_idx ON entries (cover_file_id);
 
--- What a user decided about a folder or a file: it is part of an entry, its files are single entries, or it is left out.
--- It goes with the entry that it names. The path has the form of the path of a file.
+-- What a user decided about a folder or a file: it is a new book or course, it is part of another entry, its files are
+-- single entries, or it is left out. Whether a new one is a book or a course is the kind of its entry. A decision goes
+-- with the entry that it names. The path has the form of the path of a file.
 CREATE TABLE placements (
     library_id uuid NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
     path text NOT NULL,
@@ -137,8 +152,8 @@ CREATE TABLE placements (
     entry_id uuid REFERENCES entries (id) ON DELETE CASCADE,
     PRIMARY KEY (library_id, path),
     CONSTRAINT placements_path_check CHECK (path !~ '(^|/)\.{0,2}(/|$)'),
-    CONSTRAINT placements_choice_check CHECK (choice IN ('entry', 'single', 'left_out')),
-    CONSTRAINT placements_entry_id_check CHECK ((choice = 'entry') = (entry_id IS NOT NULL))
+    CONSTRAINT placements_choice_check CHECK (choice IN ('new', 'entry', 'single', 'left_out')),
+    CONSTRAINT placements_entry_id_check CHECK ((choice IN ('new', 'entry')) = (entry_id IS NOT NULL))
 );
 
 CREATE INDEX placements_entry_id_idx ON placements (entry_id);
@@ -169,6 +184,7 @@ ALTER TABLE security_events ADD CONSTRAINT security_events_kind_check CHECK (kin
 ));
 
 DROP TABLE placements;
+DROP VIEW entries_set_aside;
 ALTER TABLE entries DROP CONSTRAINT entries_cover_file_id_fkey;
 DROP TABLE files;
 DROP TABLE entries;

@@ -186,6 +186,25 @@ func TestEntriesAcceptAndRefuse(t *testing.T) {
 	})
 }
 
+// A file that a user left out is part of nothing.
+func TestAFileThatIsLeftOutHasNoEntry(t *testing.T) {
+	t.Parallel()
+
+	pool := testutil.MigratedPool(t)
+	userID := newUser(t, pool)
+	libraryID := stored(t, pool, "libraries", libraryRow(userID))
+	entryID := stored(t, pool, "entries", entryRow(userID))
+	file := func() row { return fileRow(libraryID) }
+
+	requireAccepted(t, pool, "files", file, map[string]row{"left out": {"left_out": true}})
+	requireRefused(t, pool, "files", file, map[string]violation{
+		"left out, but with an entry": check("files_left_out_check", row{"left_out": true, "entry_id": entryID}),
+		"a former entry that is not there": {
+			row{"former_entry_id": uuid.NewV7()}, foreignKeyError, "files_former_entry_id_fkey",
+		},
+	})
+}
+
 func TestPlacementsAcceptAndRefuse(t *testing.T) {
 	t.Parallel()
 
@@ -203,11 +222,13 @@ func TestPlacementsAcceptAndRefuse(t *testing.T) {
 
 	requireAccepted(t, pool, "placements", placement, map[string]row{
 		"part of an entry": {"choice": "entry", "entry_id": entryID},
+		"a new book":       {"choice": "new", "entry_id": entryID},
 		"left out":         {"choice": "left_out"},
 	})
 	requireRefused(t, pool, "placements", placement, map[string]violation{
 		"an unknown choice":         check("placements_choice_check", row{"choice": "later"}),
 		"part of no entry":          check("placements_entry_id_check", row{"choice": "entry"}),
+		"a new book that is none":   check("placements_entry_id_check", row{"choice": "new"}),
 		"single, but with an entry": check("placements_entry_id_check", row{"entry_id": entryID}),
 		"left out, but with an entry": check("placements_entry_id_check",
 			row{"choice": "left_out", "entry_id": entryID}),

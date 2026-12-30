@@ -226,18 +226,3 @@ describe('router guards behind a login in front of the service', () => {
     expect(router.currentRoute.value.name).toBe('library')
   })
 })
-
-describe('the sections of the harness page of the navigation', () => {
-  it.each([
-    ['/__harness/navigation', ['Library', 'Songs', 'Rigs', 'To sort']],
-    ['/__harness/dialog', ['Library']],
-    ['/', ['Library']],
-  ])('are, when the application was opened at %s, %j', (opened, labels) => {
-    const history = createMemoryHistory()
-    history.replace(opened)
-
-    const { routes } = createAppRouter(history).options
-
-    expect(routes.flatMap((route) => route.meta?.section?.label ?? [])).toEqual(labels)
-  })
-})

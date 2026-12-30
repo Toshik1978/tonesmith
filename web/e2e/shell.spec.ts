@@ -65,13 +65,14 @@ test.afterEach(async ({ context }) => {
 })
 
 const pages = [
-  { path: '/', heading: 'Library', controls: fieldsAndButtons, current: true },
+  { path: '/', heading: 'Library', controls: fieldsAndButtons, current: 'Library' },
+  { path: '/library/to-sort', heading: 'To sort', controls: fieldsAndButtons, current: 'To sort' },
   // An address of an entry that there is not.
   {
     path: '/library/entries/00000000-0000-4000-8000-000000000001',
     heading: 'Entry not found',
     controls: fieldsAndButtons,
-    current: true,
+    current: 'Library',
   },
   { path: '/no/such/page', heading: 'Page not found' },
   { path: '/settings', heading: 'Account', controls: fieldsAndButtons },
@@ -91,7 +92,7 @@ const pages = [
   { path: `/link#${noSuchToken}`, heading: 'Someone is already signed in' },
 ]
 
-for (const { path, heading, controls = controlsOf, current = false } of pages) {
+for (const { path, heading, controls = controlsOf, current = '' } of pages) {
   for (const width of [360, 1280]) {
     test(`${path} fits ${width} px and is accessible in both themes, with the menu closed and open`, async ({
       page,
@@ -99,20 +100,10 @@ for (const { path, heading, controls = controlsOf, current = false } of pages) {
       await page.setViewportSize({ width, height: 800 })
       await page.goto(path)
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
-      // The Library is the one section so far: listed in a wide window, where it is current on its own pages only, and
-      // without a bar on a phone.
+      // Both sections are there on every page, and one is current on its own pages only.
       const sections = page.getByRole('navigation', { name: 'Main', exact: true })
-      if (width === 360) {
-        await expect(sections).toBeHidden()
-      } else {
-        const library = sections.getByRole('link', { name: 'Library' })
-        await expect(library).toBeVisible()
-        if (current) {
-          await expect(library).toHaveAttribute('aria-current', 'page')
-        } else {
-          await expect(library).not.toHaveAttribute('aria-current')
-        }
-      }
+      await expect(sections.getByRole('link')).toHaveText(['Library', 'To sort'])
+      await expect(sections.locator('[aria-current="page"]')).toHaveText(current ? [current] : [])
       await expectToFit(page, width, controls(page))
       await expectNoViolations(page)
 
@@ -120,7 +111,8 @@ for (const { path, heading, controls = controlsOf, current = false } of pages) {
       await expect(page.locator('[data-menu]')).toContainText(administrators().shared)
       await expect(page.locator('[data-menu]')).toContainText('Version')
       await expectToFit(page, width, controls(page))
-      await expectNoViolations(page, { within: 'header' })
+      // Without the sections: axe takes what the menu covers in the middle of the page as covering the bar, too.
+      await expectNoViolations(page, { within: '[data-menu]' })
     })
   }
 }
@@ -147,7 +139,7 @@ for (const width of [360, 1280]) {
     await expect(page.getByRole('alert')).toHaveText('Signing out failed. Try again.')
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeFocused()
     await expectToFit(page, width, fieldsAndButtons(page))
-    await expectNoViolations(page, { within: 'header' })
+    await expectNoViolations(page, { within: '[data-menu]' })
   })
 }
 

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -28,10 +29,8 @@ func (a *libraryAPI) ListLibraryEntries(
 
 	page, err := a.search.Find(ctx, p.User.ID, searchQueryOf(request.Params))
 	if errors.Is(err, library.ErrInvalidCursor) {
-		problem := invalidRequest(ctx, []fieldError{{Field: "cursor", Message: messageNotValid}})
-
 		return gen.ListLibraryEntriesdefaultApplicationProblemPlusJSONResponse{
-			Body: problem, StatusCode: http.StatusBadRequest,
+			Body: invalidCursor(ctx), StatusCode: http.StatusBadRequest,
 		}, nil
 	}
 
@@ -46,14 +45,11 @@ func (a *libraryAPI) ListLibraryEntries(
 
 	response := gen.ListLibraryEntries200JSONResponse{
 		Results: make([]gen.LibraryResult, len(page.Results)), HasLibraries: hasLibraries,
+		NextCursor: nextCursor(page.NextCursor),
 	}
 
 	for i := range page.Results {
 		response.Results[i] = libraryResultOf(&page.Results[i])
-	}
-
-	if page.NextCursor != "" {
-		response.NextCursor = &page.NextCursor
 	}
 
 	return response, nil
@@ -120,9 +116,9 @@ func (a *libraryAPI) CreateLibraryEntry(
 	return gen.CreateLibraryEntry201JSONResponse(libraryEntryOf(&entry)), nil
 }
 
-// UpdateLibraryEntry changes the given fields of an entry. One that the signed-in user may not reach gets a 404
-// problem, a shared one a 403 unless the user is an administrator, and one that cannot be changed like this a 409
-// entry_not_changeable.
+// UpdateLibraryEntry changes the given fields of an entry, or takes corrections back. One that the signed-in user may
+// not reach gets a 404 problem, a shared one a 403 unless the user is an administrator, and one that cannot be changed
+// like this a 409 entry_not_changeable.
 func (a *libraryAPI) UpdateLibraryEntry(
 	ctx context.Context,
 	request gen.UpdateLibraryEntryRequestObject,
@@ -132,10 +128,12 @@ func (a *libraryAPI) UpdateLibraryEntry(
 		return nil, err
 	}
 
-	entry, err := a.entries.Change(ctx, p.User.ID, p.IsAdmin, request.Id, library.EntryChange{
-		Title: request.Body.Title, Person: request.Body.Person, Description: request.Body.Description,
-		OwnPaper: request.Body.OwnPaper,
-	})
+	change, err := entryChangeOf(request.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	entry, err := a.entries.Change(ctx, p.User.ID, p.IsAdmin, request.Id, change)
 
 	if invalid, ok := errors.AsType[library.InvalidEntryError](err); ok {
 		return gen.UpdateLibraryEntry422ApplicationProblemPlusJSONResponse(invalidEntry(ctx, invalid)), nil
@@ -152,8 +150,12 @@ func (a *libraryAPI) UpdateLibraryEntry(
 		}, nil
 	case errors.Is(err, library.ErrEntryNotChangeable):
 		return gen.UpdateLibraryEntry409ApplicationProblemPlusJSONResponse{
-			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, codeEntryNotChangeable,
-				"Only a book that was added by hand can be changed, and only a book can be owned on paper."),
+			ConflictApplicationProblemPlusJSONResponse: conflict(
+				ctx,
+				codeEntryNotChangeable,
+				"An entry with several files is a book or a course, only a book can be owned on paper, and the kind "+
+					"of a book that was added by hand stays.",
+			),
 		}, nil
 	case err != nil:
 		return nil, fmt.Errorf("changing an entry: %w", err)
@@ -162,7 +164,8 @@ func (a *libraryAPI) UpdateLibraryEntry(
 	return gen.UpdateLibraryEntry200JSONResponse(libraryEntryOf(&entry)), nil
 }
 
-// DeleteLibraryEntry deletes a book that was added by hand. The refusals are those of [libraryAPI.UpdateLibraryEntry].
+// DeleteLibraryEntry deletes a book that was added by hand, or an entry whose files are all missing. The refusals are
+// those of [libraryAPI.UpdateLibraryEntry].
 func (a *libraryAPI) DeleteLibraryEntry(
 	ctx context.Context,
 	request gen.DeleteLibraryEntryRequestObject,
@@ -186,7 +189,7 @@ func (a *libraryAPI) DeleteLibraryEntry(
 	case errors.Is(err, library.ErrEntryNotChangeable):
 		return gen.DeleteLibraryEntry409ApplicationProblemPlusJSONResponse{
 			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, codeEntryNotChangeable,
-				"Only a book that was added by hand can be deleted."),
+				"Only a book that was added by hand, or an entry whose files are all missing, can be deleted."),
 		}, nil
 	case err != nil:
 		return nil, fmt.Errorf("deleting an entry: %w", err)
@@ -216,12 +219,52 @@ func invalidEntry(ctx context.Context, invalid library.InvalidEntryError) gen.Pr
 	return fieldProblem(ctx, http.StatusUnprocessableEntity, codeInvalidEntry, "Some fields are not valid.", errs)
 }
 
+// entryChangeOf is what the body of a request changes: null takes a correction back.
+func entryChangeOf(body *gen.LibraryEntryUpdate) (library.EntryChange, error) {
+	change := library.EntryChange{OwnPaper: body.OwnPaper}
+
+	for _, field := range []struct {
+		name  string
+		given json.RawMessage // nil for a field that is left out
+		value **string
+	}{
+		{library.FieldKind, body.Kind, &change.Kind},
+		{library.FieldTitle, body.Title, &change.Title},
+		{library.FieldPerson, body.Person, &change.Person},
+		{library.FieldDescription, body.Description, &change.Description},
+	} {
+		if field.given == nil {
+			continue
+		}
+
+		// The contract was checked before, so this is a string or null.
+		if err := json.Unmarshal(field.given, field.value); err != nil {
+			return library.EntryChange{}, fmt.Errorf("decoding the %s of an entry: %w", field.name, err)
+		}
+
+		if *field.value == nil {
+			change.TakeBack = append(change.TakeBack, field.name)
+		}
+	}
+
+	return change, nil
+}
+
 // libraryEntryOf describes an entry as the contract does.
 func libraryEntryOf(entry *library.Entry) gen.LibraryEntry {
 	described := gen.LibraryEntry{
 		Id: entry.ID, Kind: gen.LibraryEntryKind(entry.Kind), Title: entry.Title, Person: entry.Person,
 		Description: entry.Description, Guessed: entry.Guessed, Shared: entry.Shared, ByHand: entry.ByHand,
 		Paper: entry.Paper, OwnPaper: entry.OwnPaper, Folders: make([]gen.LibraryEntryFolder, len(entry.Folders)),
+		Read: gen.LibraryEntryRead{
+			Kind: gen.LibraryEntryKind(entry.Read.Kind), Title: entry.Read.Title, Person: entry.Read.Person,
+			Description: entry.Read.Description,
+		},
+		Corrected: make([]gen.LibraryEntryCorrected, len(entry.Corrected)),
+	}
+
+	for i, field := range entry.Corrected {
+		described.Corrected[i] = gen.LibraryEntryCorrected(field)
 	}
 
 	for i, folder := range entry.Folders {
@@ -234,7 +277,29 @@ func libraryEntryOf(entry *library.Entry) gen.LibraryEntry {
 			}
 		}
 
-		described.Folders[i] = gen.LibraryEntryFolder{Library: folder.Library, Path: folder.Path, Files: files}
+		described.Folders[i] = gen.LibraryEntryFolder{
+			LibraryId: folder.LibraryID, Library: folder.Library, PathInLibrary: folder.PathInLibrary,
+			Path: folder.Path, Files: files, Places: make([]gen.LibraryEntryPlace, len(folder.Places)),
+		}
+
+		for j, place := range folder.Places {
+			described.Folders[i].Places[j] = libraryEntryPlaceOf(place)
+		}
+	}
+
+	return described
+}
+
+// libraryEntryPlaceOf describes what of an entry can be sorted as the contract does.
+func libraryEntryPlaceOf(place library.EntryPlace) gen.LibraryEntryPlace {
+	described := gen.LibraryEntryPlace{Path: place.Path, MakesEntry: place.MakesEntry}
+
+	if place.FileKind != "" {
+		described.FileKind = new(gen.LibraryEntryPlaceFileKind(place.FileKind))
+	}
+
+	if place.Decision != "" {
+		described.Decision = &gen.LibraryEntryPlaceDecision{Path: place.Decision}
 	}
 
 	return described
@@ -272,21 +337,15 @@ func libraryResultOf(result *library.SearchResult) gen.LibraryResult {
 
 // searchQueryOf is what the parameters of a request ask for.
 func searchQueryOf(params gen.ListLibraryEntriesParams) library.SearchQuery {
-	query := library.SearchQuery{Size: defaultLibraryLimit}
+	query := library.SearchQuery{}
+	query.Cursor, query.Size = pageAsked(params.Cursor, params.Limit)
+
 	if params.Q != nil {
 		query.Text = *params.Q
 	}
 
 	if params.Kind != nil {
 		query.Kind = string(*params.Kind)
-	}
-
-	if params.Cursor != nil {
-		query.Cursor = *params.Cursor
-	}
-
-	if params.Limit != nil {
-		query.Size = *params.Limit
 	}
 
 	return query

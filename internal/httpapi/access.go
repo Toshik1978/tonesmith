@@ -109,6 +109,12 @@ var operationAccess = map[string]access{
 	"GetLibraryEntry":    accessUser,
 	"UpdateLibraryEntry": accessUser,
 	"DeleteLibraryEntry": accessUser,
+	// What waits to be sorted, and what was decided. The placement service lets only an administrator decide about a
+	// shared library.
+	"ListLibraryUnsorted":    accessUser,
+	"ListLibraryPlacements":  accessUser,
+	"PutLibraryPlacement":    accessUser,
+	"DeleteLibraryPlacement": accessUser,
 	// The files of these libraries.
 	"GetLibraryFileContent": accessUser,
 

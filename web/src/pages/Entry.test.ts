@@ -7,6 +7,7 @@ import { apiKey } from '../api/client'
 import type { components } from '../api/schema'
 import { createSession, sessionKey } from '../composables/useSession'
 import { createToasts, toastsKey } from '../composables/useToasts'
+import { createUnsorted, unsortedKey } from '../composables/useUnsorted'
 import { createAppRouter } from '../router'
 import { meResponse, problem, stubApi } from '../testing/apiStub'
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
@@ -19,6 +20,7 @@ import { expectNewLook } from '../testing/newLook'
 type Entry = components['schemas']['LibraryEntry']
 type File = components['schemas']['LibraryEntryFile']
 type Folder = components['schemas']['LibraryEntryFolder']
+type Place = components['schemas']['LibraryEntryPlace']
 
 const id = '00000000-0000-4000-8000-000000000001'
 const otherId = '00000000-0000-4000-8000-000000000002'
@@ -29,6 +31,8 @@ const book: Entry = {
   title: 'Guitar Care at Home',
   person: 'Jane Example',
   description: '',
+  read: { kind: 'book', title: 'Guitar Care at Home', person: 'Jane Example', description: '' },
+  corrected: [],
   guessed: false,
   shared: false,
   by_hand: false,
@@ -60,9 +64,12 @@ const file = (name: string, more: Partial<File> = {}): File => ({
 })
 
 const folder = (path: string, files: File[], library = 'Guitar'): Folder => ({
+  library_id: otherId,
   library,
+  path_in_library: path,
   path,
   files,
+  places: [],
 })
 
 const pdf = file('Guitar Care.pdf', { kind: 'document', reads_book: true, opens_as: 'pdf' })
@@ -81,6 +88,7 @@ async function opened(answer: Answer, { isAdmin = false, path = `/library/entrie
     other: answerWith({ ...book, id: otherId, title: 'Another Book' }) as Answer,
     change: (() => Response.json({})) as Answer,
     remove: (() => new Response(null, { status: 204 })) as Answer,
+    decide: (() => new Response(null, { status: 204 })) as Answer,
     signedIn: true,
   }
   const sent: unknown[] = []
@@ -99,12 +107,25 @@ async function opened(answer: Answer, { isAdmin = false, path = `/library/entrie
 
       return server.change()
     },
+    'GET /api/v1/library/unsorted': () =>
+      Response.json({ items: [], next_cursor: null, total: 7, libraries: 1 }),
+    'PUT /api/v1/library/placements': async (request) => {
+      sent.push(await request.clone().json())
+
+      return server.decide()
+    },
+    'DELETE /api/v1/library/placements': (request) => {
+      sent.push(Object.fromEntries(new URL(request.url).searchParams))
+
+      return server.decide()
+    },
     [`DELETE /api/v1/library/entries/${id}`]: () => {
       sent.push('delete')
 
       return server.remove()
     },
   })
+  const unsorted = createUnsorted()
   const session = createSession(client)
   const router = createAppRouter(createMemoryHistory(), session)
   await router.push(path)
@@ -116,6 +137,7 @@ async function opened(answer: Answer, { isAdmin = false, path = `/library/entrie
         [sessionKey as symbol]: session,
         [apiKey as symbol]: client,
         [toastsKey as symbol]: toasts,
+        [unsortedKey as symbol]: unsorted,
       },
     },
   })
@@ -126,6 +148,7 @@ async function opened(answer: Answer, { isAdmin = false, path = `/library/entrie
     router,
     server,
     sent,
+    unsorted,
     messages: () => toasts.items.value.map(({ kind, message }) => `${kind}: ${message}`),
     text: () => wrapper.text().replace(/\s+/g, ' '),
     // section is the part of the page with this title.
@@ -681,6 +704,8 @@ describe('a book that was added by hand', () => {
     expect(page.sent).toEqual(['delete'])
     expect(page.router.currentRoute.value.fullPath).toBe('/library')
     expect(page.messages()).toEqual(['success: Kitchen Table Chords is deleted.'])
+    // Files that were joined to it wait again.
+    expect(page.unsorted.total.value).toBe(7)
     expect(document.activeElement).toBe(page.wrapper.get('h2').element)
   })
 
@@ -714,13 +739,296 @@ describe('a book that was added by hand', () => {
   })
 
   it.each([
-    ['found in a library', { by_hand: false }, false],
-    ['shared, to who is no administrator', { shared: true }, false],
-    ['shared, to an administrator', { shared: true }, true],
-  ])('alone can be changed and deleted: %s', async (_, more, offered) => {
-    const page = await opened(answerWith({ ...byHand, ...more }), { isAdmin: offered })
+    ['one that was found in a library', { by_hand: false }, false, ['Change']],
+    ['a shared one, to who is no administrator', { shared: true }, false, []],
+    ['a shared one, to an administrator', { shared: true }, true, ['Change', 'Delete']],
+  ])('alone can be deleted, and every other changed: %s', async (_, more, isAdmin, offered) => {
+    const page = await opened(answerWith({ ...byHand, ...more }), { isAdmin })
 
-    expect(page.button('Change') !== undefined).toBe(offered)
-    expect(page.button('Delete') !== undefined).toBe(offered)
+    expect(['Change', 'Delete'].filter((name) => page.button(name))).toEqual(offered)
+  })
+})
+
+// Corrections stay when the files are read again, and the user can go back to what the files say (003/FR-016).
+describe('correcting an entry', () => {
+  const read = { kind: 'book', title: 'gc_home', person: '', description: 'As read' } as const
+  const plain: Entry = { ...book, ...read, read, folders: [folder('', [pdf])] }
+  const mended: Entry = {
+    ...plain,
+    kind: 'course',
+    title: 'Guitar Care at Home',
+    person: 'Jane Example',
+    corrected: ['kind', 'title', 'person'],
+  }
+  const form = (page: Page) => page.wrapper.get('dialog[open] form')
+  const field = (page: Page, name: string) => form(page).get<HTMLInputElement>(`[name="${name}"]`)
+  const save = async (page: Page) => {
+    await form(page).trigger('submit')
+    await flushPromises()
+  }
+  const useThis = (page: Page) =>
+    form(page)
+      .findAll('button')
+      .filter((button) => button.text() === 'Use this')
+
+  it('sends only what was changed', async () => {
+    const page = await opened(answerWith(plain))
+    await press(page, 'Change')
+    expect(page.wrapper.get('dialog[open] h2').text()).toBe('Change gc_home')
+    expect(useThis(page)).toHaveLength(0)
+    expect(document.activeElement).toBe(field(page, 'kind').element)
+    await field(page, 'title').setValue('Guitar Care at Home')
+    page.server.answer = answerWith({ ...plain, title: 'Guitar Care at Home' })
+    await save(page)
+
+    expect(page.sent).toEqual([{ title: 'Guitar Care at Home' }])
+    expect(page.wrapper.get('h2').text()).toBe('Guitar Care at Home')
+    expect(page.messages()).toEqual(['success: The entry is changed.'])
+  })
+
+  it('shows what the files say below each corrected field', async () => {
+    const page = await opened(answerWith(mended))
+    await press(page, 'Change')
+
+    const said = form(page)
+      .findAll('[data-read]')
+      .map((line) => line.text().replace(/\s+/g, ' '))
+    expect(said).toEqual([
+      'The files say: Book Use this',
+      'The files say: gc_home Use this',
+      'The files say nothing. Use this',
+    ])
+    const names = useThis(page).map(
+      (button) => document.getElementById(button.attributes('aria-describedby')!)!.textContent,
+    )
+    expect(names).toEqual([
+      'The files say: Book',
+      'The files say: gc_home',
+      'The files say nothing.',
+    ])
+  })
+
+  it('goes back to what the files say, once it is saved', async () => {
+    const page = await opened(answerWith(mended))
+    await press(page, 'Change')
+    await useThis(page)[1]!.trigger('click')
+    await flushPromises()
+
+    expect(field(page, 'title').element.value).toBe('gc_home')
+    expect(document.activeElement).toBe(field(page, 'title').element)
+    expect(useThis(page)).toHaveLength(2)
+    expect(page.sent).toEqual([])
+
+    await field(page, 'person').setValue('Joe Sample')
+    await save(page)
+
+    expect(page.sent).toEqual([{ title: null, person: 'Joe Sample' }])
+  })
+
+  it.each([
+    ['one file', [pdf], ['Book', 'Course', 'Tab', 'Track', 'Video', 'Document']],
+    ['several files', [pdf, file('1.mp3')], ['Book', 'Course']],
+  ])('offers the kinds that an entry with %s can have', async (_, files, kinds) => {
+    const page = await opened(answerWith({ ...plain, folders: [folder('', files)] }))
+    await press(page, 'Change')
+
+    const offered = field(page, 'kind').findAll('option')
+    expect(offered.map((option) => option.text())).toEqual(kinds)
+    await field(page, 'kind').setValue('course')
+    await save(page)
+    expect(page.sent).toEqual([{ kind: 'course' }])
+  })
+
+  it('sends nothing when nothing was changed', async () => {
+    const page = await opened(answerWith(plain))
+    await press(page, 'Change')
+    await save(page)
+
+    expect(page.sent).toEqual([])
+    expect(page.wrapper.find('dialog[open]').exists()).toBe(false)
+  })
+
+  it('says why the server refuses it', async () => {
+    const page = await opened(answerWith(plain))
+    page.server.change = () => problem(409, 'entry_not_changeable', 'It has several files.')
+    await press(page, 'Change')
+    await field(page, 'kind').setValue('course')
+    await save(page)
+
+    expect(form(page).get('[role="alert"]').text()).toBe('It has several files.')
+  })
+})
+
+// A folder of an entry can be separated from it again, or be something else (003/FR-016).
+describe('sorting the folders of an entry', () => {
+  const place = (path: string, more: Partial<Place> = {}): Place => ({
+    path,
+    file_kind: null,
+    makes_entry: false,
+    decision: null,
+    ...more,
+  })
+  const at = (place: Place, library = 'Guitar'): Folder => ({
+    ...folder(place.path, [file(`${place.path}.mp3`)], library),
+    places: [place],
+  })
+  const own = place('Books/Care', { makes_entry: true })
+  const disc = place('Old/Disc 1', { decision: { path: 'Old' } })
+  const joined: Entry = { ...book, folders: [at(own), at(disc)] }
+  const rows = (page: Page) => page.section('Where it comes from')!.findAll('li')
+  const press = async (page: Page, index: number, name: string) => {
+    const button = rows(page)
+      [index]!.findAll('button')
+      .find((found) => found.text() === name)!
+    ;(button.element as HTMLElement).focus()
+    await button.trigger('click')
+    await flushPromises()
+  }
+  const choices = (page: Page) =>
+    page.wrapper
+      .findAll<HTMLInputElement>('dialog[open] input[type="radio"]')
+      .map(({ element }) => element.value)
+  const decide = async (page: Page, choice: string) => {
+    await page.wrapper.get(`dialog[open] input[value="${choice}"]`).setValue()
+    await page.wrapper.get('dialog[open] form').trigger('submit')
+    await flushPromises()
+  }
+  const gone = () => problem(404, 'not_found')
+
+  it('tells which are there by a decision, and offers to take only that back', async () => {
+    const page = await opened(answerWith(joined))
+
+    expect(rows(page).map((row) => row.findAll('button').map((one) => one.text()))).toEqual([
+      ['Sort differently'],
+      ['Separate', 'Sort differently'],
+    ])
+    expect(rows(page)[0]!.text()).toContain('Books/Care')
+    expect(rows(page)[0]!.text()).not.toContain('by hand')
+    expect(rows(page)[1]!.text()).toContain('Sorted by hand with the folder Old')
+    expect(page.section('Where it comes from')!.text()).toContain('never moved or changed')
+    expect(rows(page)[1]!.text()).not.toContain('Library')
+    expectNewLook(page.wrapper)
+  })
+
+  it('names the library when there are several', async () => {
+    const page = await opened(answerWith({ ...book, folders: [at(own), at(disc, 'Discs')] }))
+
+    expect(rows(page)[1]!.text()).toContain('Library Discs')
+  })
+
+  it.each([
+    ['by its user', false, false, true],
+    ['when it is shared, not by who is no administrator', true, false, false],
+    ['when it is shared, by an administrator', true, true, true],
+  ])('is done %s', async (_, shared, isAdmin, offered) => {
+    const page = await opened(answerWith({ ...joined, shared }), { isAdmin })
+
+    expect(page.section('Where it comes from') !== undefined).toBe(offered)
+  })
+
+  it('separates a folder by the decision that put it there', async () => {
+    const page = await opened(answerWith(joined))
+    page.server.answer = answerWith({ ...joined, folders: [at(own)] })
+    await press(page, 1, 'Separate')
+
+    expect(page.sent).toEqual([{ library_id: otherId, path: 'Old' }])
+    expect(rows(page)).toHaveLength(1)
+    expect(page.unsorted.total.value).toBe(7)
+    expect(page.messages()).toEqual(['success: The decision about Old is taken back.'])
+    expect(document.activeElement!.textContent!.trim()).toBe('Where it comes from')
+  })
+
+  it('leads to the Library when the entry went with the decision', async () => {
+    const made = place('Old', { makes_entry: true, decision: { path: 'Old' } })
+    const page = await opened(answerWith({ ...book, folders: [at(made)] }))
+    page.server.answer = gone
+    await press(page, 0, 'Separate')
+
+    expect(page.sent).toHaveLength(1)
+    expect(page.router.currentRoute.value.fullPath).toBe('/library')
+    expect(page.messages()).toEqual([
+      'success: The decision about Old is taken back.',
+      'info: Guitar Care at Home is no longer in the Library.',
+    ])
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+  })
+
+  it('asks before corrections are lost with it', async () => {
+    const page = await opened(answerWith(joined))
+    const question = () => page.wrapper.find('dialog[open][role="alertdialog"]')
+    page.server.decide = () => problem(409, 'corrections_lost')
+    await press(page, 1, 'Separate')
+    expect(question().text()).toContain('what you changed in it')
+    await question().get('[data-action="cancel"]').trigger('click')
+    await flushPromises()
+
+    expect(page.sent).toEqual([{ library_id: otherId, path: 'Old' }])
+    expect(rows(page)).toHaveLength(2)
+    expect(document.activeElement).toBe(rows(page)[1]!.get('button').element)
+
+    await press(page, 1, 'Separate')
+    page.server.decide = () => new Response(null, { status: 204 })
+    page.server.answer = answerWith({ ...joined, folders: [at(own)] })
+    await confirm(page)
+
+    expect(page.sent.at(-1)).toEqual({ library_id: otherId, path: 'Old', lose_corrections: 'true' })
+    expect(rows(page)).toHaveLength(1)
+    expect(document.activeElement!.textContent!.trim()).toBe('Where it comes from')
+  })
+
+  it('stays as it is when that is refused, and the page says why', async () => {
+    const page = await opened(answerWith(joined))
+    page.server.decide = () => problem(500, 'internal_error')
+    await press(page, 1, 'Separate')
+
+    expect(page.section('Where it comes from')!.get('[role="alert"]').text()).toBe(
+      'Something went wrong on the server. Try again.',
+    )
+    expect(rows(page)).toHaveLength(2)
+  })
+
+  it('does not offer to make of its own folder what the entry is', async () => {
+    const page = await opened(answerWith(joined))
+
+    await press(page, 0, 'Sort differently')
+    expect(choices(page)).toEqual(['course', 'entry', 'single', 'left_out'])
+    await page.wrapper.get('dialog[open] button[aria-label="Close"]').trigger('click')
+    await press(page, 1, 'Sort differently')
+    expect(choices(page)).toEqual(['book', 'course', 'entry', 'single', 'left_out'])
+  })
+
+  it('sorts a folder differently and stays while the entry is there', async () => {
+    const page = await opened(answerWith(joined))
+    page.server.decide = () =>
+      Response.json({
+        library_id: otherId,
+        library: 'Guitar',
+        path: 'Old/Disc 1',
+        choice: 'left_out',
+        entry: null,
+      })
+    page.server.answer = answerWith({ ...joined, folders: [at(own)] })
+    await press(page, 1, 'Sort differently')
+    await decide(page, 'left_out')
+
+    expect(page.sent).toEqual([{ library_id: otherId, path: 'Old/Disc 1', choice: 'left_out' }])
+    expect(rows(page)).toHaveLength(1)
+    expect(page.unsorted.total.value).toBe(7)
+    expect(page.messages()).toEqual(['success: Disc 1 is left out.'])
+  })
+
+  it('does not take the user away from where they went meanwhile', async () => {
+    const page = await opened(answerWith(joined))
+    let late: (response: Response) => void = () => {}
+    page.server.decide = () => new Promise((resolve) => (late = resolve))
+    await press(page, 1, 'Separate')
+    await page.router.push(`/library/entries/${otherId}`)
+    await flushPromises()
+    page.server.other = gone
+    late(new Response(null, { status: 204 }))
+    await flushPromises()
+
+    expect(page.router.currentRoute.value.params.id).toBe(otherId)
+    expect(page.wrapper.get('h2').text()).toBe('Another Book')
   })
 })

@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
 
+import { apiKey } from '../api/client'
 import { createSession, sessionKey } from '../composables/useSession'
+import { createUnsorted, unsortedKey } from '../composables/useUnsorted'
 import { meResponse, problem, stubApi } from '../testing/apiStub'
 import { classesOf, expectNewLook } from '../testing/newLook'
 import SectionNav from './SectionNav.vue'
@@ -35,19 +37,40 @@ const four: RouteRecordRaw[] = [
 ]
 
 // sectionNav mounts the navigation on the page at path, for a signed-in user unless me says otherwise.
-async function sectionNav(routes: RouteRecordRaw[], path = '/', me = () => meResponse()) {
-  const { client } = stubApi({ 'GET /api/v1/me': me })
+// unsorted answers how much waits to be sorted.
+async function sectionNav(
+  routes: RouteRecordRaw[],
+  path = '/',
+  me = () => meResponse(),
+  unsorted = () => waiting(0),
+) {
+  const { client, fetch } = stubApi({
+    'GET /api/v1/me': me,
+    'GET /api/v1/library/unsorted': unsorted,
+  })
   const session = createSession(client)
   await session.refresh()
   const router = createRouter({ history: createMemoryHistory(), routes })
   await router.push(path)
   const wrapper = mount(SectionNav, {
-    global: { plugins: [router], provide: { [sessionKey as symbol]: session } },
+    global: {
+      plugins: [router],
+      provide: {
+        [sessionKey as symbol]: session,
+        [apiKey as symbol]: client,
+        [unsortedKey as symbol]: createUnsorted(),
+      },
+    },
   })
   await flushPromises()
+  const asked = () =>
+    fetch.mock.calls.filter(([request]) => request.url.includes('/unsorted')).length
 
-  return { wrapper, router }
+  return { wrapper, router, session, asked }
 }
+
+const waiting = (total: number) =>
+  Response.json({ items: [], next_cursor: null, total, libraries: 1 })
 
 const currentLinks = (wrapper: Awaited<ReturnType<typeof sectionNav>>['wrapper']) =>
   wrapper.findAll('a[aria-current="page"]').map((link) => link.text())
@@ -100,13 +123,15 @@ describe('navigation of the sections', () => {
   it('marks the current section by weight and underline too, not by colour alone', async () => {
     const { wrapper } = await sectionNav(four, '/library')
 
-    const mark = ['font-semibold', 'underline', 'decoration-2', 'underline-offset-4']
-    const colours = ['bg-accent', 'text-accent-foreground']
+    const mark = ['font-semibold', 'bg-accent', 'text-accent-foreground']
+    const line = ['underline', 'decoration-2', 'underline-offset-4']
     const current = wrapper.get('a[aria-current="page"]')
-    expect(current.classes()).toEqual(expect.arrayContaining([...mark, ...colours]))
+    expect(current.classes()).toEqual(expect.arrayContaining(mark))
+    expect(current.get('[data-label]').classes()).toEqual(expect.arrayContaining(line))
     for (const link of wrapper.findAll('a:not([aria-current])')) {
-      for (const name of [...mark, ...colours]) {
-        expect(link.classes()).not.toContain(name)
+      const classes = [...link.classes(), ...link.get('[data-label]').classes()]
+      for (const name of [...mark, ...line]) {
+        expect(classes).not.toContain(name)
       }
     }
   })
@@ -165,14 +190,65 @@ describe('navigation of the sections', () => {
     )
     expect(nav.classes()).not.toContain('max-md:hidden')
   })
+})
 
-  it('has no bar at the bottom for one section, which a wide window still shows', async () => {
-    const { wrapper } = await sectionNav([songs])
+// The number of what waits stands beside the name of the section (003/FR-015).
+describe('the number at To sort', () => {
+  const toSort = (wrapper: Awaited<ReturnType<typeof sectionNav>>['wrapper']) =>
+    wrapper.get('a[href="/to-sort"]')
+  const signedIn = () => meResponse()
 
-    const nav = wrapper.get('nav')
-    expect(nav.attributes('data-bottom-bar')).toBeUndefined()
-    expect(nav.classes()).toContain('max-md:hidden')
-    expect(nav.classes()).not.toContain('hidden')
-    expect(currentLinks(wrapper)).toEqual(['Songs'])
+  it('is seen as a badge and heard as words', async () => {
+    const { wrapper } = await sectionNav(four, '/', signedIn, () => waiting(1234))
+
+    const badge = toSort(wrapper).get('[data-count]')
+    expect(badge.text()).toBe('1,234')
+    expect(badge.classes()).toContain('bg-accent')
+    expect(toSort(wrapper).get('.sr-only').text()).toBe('To sort, 1,234 waiting')
+    expect(toSort(wrapper).get('[data-label]').attributes('aria-hidden')).toBe('true')
+    expectNewLook(wrapper)
+  })
+
+  it('is not on accent where the link is', async () => {
+    const { wrapper } = await sectionNav(four, '/to-sort', signedIn, () => waiting(3))
+
+    const badge = toSort(wrapper).get('[data-count]')
+    expect(badge.classes()).toContain('bg-background')
+    // The line of the current section is under its name, not under the number.
+    expect(toSort(wrapper).get('[data-label]').classes()).toContain('underline')
+    expect(toSort(wrapper).classes()).not.toContain('underline')
+    expect(badge.classes()).not.toContain('bg-accent')
+  })
+
+  it.each([
+    ['nothing waits', () => waiting(0)],
+    ['the server fails', () => problem(500, 'internal_error')],
+  ])('is not there when %s', async (_, answer) => {
+    const { wrapper } = await sectionNav(four, '/', signedIn, answer)
+
+    expect(toSort(wrapper).text()).toBe('To sort')
+    expect(toSort(wrapper).find('[aria-hidden]:not(svg)').exists()).toBe(false)
+  })
+
+  it('is asked for once for each user, and not on every page', async () => {
+    let id = '0b0e5f0e-3d5c-4a55-9d0e-6f1d4c1b2a10'
+    let total = 3
+    const { wrapper, router, session, asked } = await sectionNav(
+      four,
+      '/',
+      () => meResponse({ id }),
+      () => waiting(total),
+    )
+    await router.push('/library')
+    await flushPromises()
+    expect(asked()).toBe(1)
+
+    id = '0b0e5f0e-3d5c-4a55-9d0e-6f1d4c1b2a11'
+    total = 0
+    await session.refresh()
+    await flushPromises()
+
+    expect(asked()).toBe(2)
+    expect(toSort(wrapper).text()).toBe('To sort')
   })
 })

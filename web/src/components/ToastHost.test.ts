@@ -1,6 +1,7 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { createToasts, toastsKey } from '../composables/useToasts'
 import { setTwice } from '../testing/recipeClasses'
@@ -280,5 +281,36 @@ describe('toast host', () => {
 
     expect(document.activeElement).toBe(other)
     other.remove()
+  })
+})
+
+describe('a toast with a link', () => {
+  it('leads to the page and goes, and its link is not read out as part of the message', async () => {
+    const page = { template: '<p />' }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: page },
+        { path: '/books/:id', name: 'book', component: page },
+      ],
+    })
+    const toasts = createToasts()
+    const wrapper = mount(ToastHost, {
+      global: { plugins: [router], provide: { [toastsKey as symbol]: toasts } },
+    })
+    toasts.success('Old is a new book.', {
+      link: { label: 'Go to the book', to: { name: 'book', params: { id: '7' } } },
+    })
+    await nextTick()
+
+    const link = wrapper.get('[data-toast] a')
+    expect(link.text()).toBe('Go to the book')
+    expect(link.attributes('href')).toBe('/books/7')
+    expect(link.classes()).toEqual(expect.arrayContaining(['min-h-11', 'underline']))
+    expect(wrapper.get('[aria-live="polite"]').text()).not.toContain('Go to the book')
+
+    await link.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('book'))
+    expect(wrapper.find('[data-toast]').exists()).toBe(false)
   })
 })

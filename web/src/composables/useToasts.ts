@@ -1,16 +1,26 @@
-import { computed, inject, readonly, ref, shallowRef, watch, type InjectionKey } from 'vue'
+import { computed, inject, shallowReadonly, shallowRef, watch, type InjectionKey } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
 
 export type ToastKind = 'success' | 'error' | 'info'
+
+// ToastLink leads to what a toast is about.
+export interface ToastLink {
+  label: string
+  to: RouteLocationRaw
+}
 
 export interface Toast {
   id: number
   kind: ToastKind
   message: string
+  link?: ToastLink
 }
 
 export interface ToastOptions {
   // timeoutMs is how long the toast stays before it dismisses itself; 0 keeps it until it is dismissed.
   timeoutMs?: number
+  // link is a shortcut only: the toast goes, so what it leads to has to be reached from the page as well.
+  link?: ToastLink
 }
 
 // Errors stay longer than the other kinds because they say something the user has to act on.
@@ -24,7 +34,7 @@ export type ToastHold = 'pointer' | 'focus'
 // time starts again when the last hold ends, so a user who is reading or reaching for the button is not cut off.
 // ToastHost renders them.
 export function createToasts() {
-  const items = ref<Toast[]>([])
+  const items = shallowRef<Toast[]>([])
   const timers = new Map<number, ReturnType<typeof setTimeout>>()
   // The time each toast that times out has when it is not held.
   const timeouts = new Map<number, number>()
@@ -94,7 +104,7 @@ export function createToasts() {
 
   function push(kind: ToastKind, message: string, options: ToastOptions = {}): number {
     const id = ++lastId
-    items.value = [...items.value, { id, kind, message }]
+    items.value = [...items.value, { id, kind, message, link: options.link }]
 
     const timeoutMs = options.timeoutMs ?? defaultTimeoutMs[kind]
     if (timeoutMs > 0) {
@@ -106,7 +116,7 @@ export function createToasts() {
   }
 
   return {
-    items: readonly(items),
+    items: shallowReadonly(items),
     target,
     hostIn,
     push,

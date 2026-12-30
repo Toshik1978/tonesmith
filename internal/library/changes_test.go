@@ -50,6 +50,10 @@ func TestAPaperBookIsAddedByHand(t *testing.T) {
 	want := library.Entry{
 		ID: added.ID, Kind: "book", Title: "Kitchen Table Chords", Person: "Jane Example",
 		Description: "First line\n\tSecond line", ByHand: true, Paper: true, OwnPaper: true,
+		Read: library.EntryTexts{
+			Kind: "book", Title: "Kitchen Table Chords", Person: "Jane Example",
+			Description: "First line\n\tSecond line",
+		},
 	}
 
 	if !reflect.DeepEqual(added, want) || !reflect.DeepEqual(s.show(t, added.ID), want) {
@@ -102,9 +106,11 @@ func TestWhatAChangeDoesNotNameStays(t *testing.T) {
 		want   func(*library.Entry)
 	}{
 		{"nothing", library.EntryChange{}, func(*library.Entry) {}},
-		{"the title", library.EntryChange{Title: new("Chords")}, func(e *library.Entry) { e.Title = "Chords" }},
-		{"no person", library.EntryChange{Person: new(" ")}, func(e *library.Entry) { e.Person = "" }},
-		{"no description", library.EntryChange{Description: new("")}, func(e *library.Entry) { e.Description = "" }},
+		{"the title", library.EntryChange{Title: new("Chords")}, func(e *library.Entry) { e.Title, e.Read.Title = "Chords", "Chords" }},
+		{"no person", library.EntryChange{Person: new(" ")}, func(e *library.Entry) { e.Person, e.Read.Person = "", "" }},
+		{"no description", library.EntryChange{Description: new("")}, func(e *library.Entry) {
+			e.Description, e.Read.Description = "", ""
+		}},
 	} {
 		tc.want(&want)
 
@@ -173,47 +179,167 @@ func TestATextThatCannotBeStoredIsRefusedByItsField(t *testing.T) {
 	}
 }
 
-// What is read from files is neither renamed nor deleted, and only a book can be owned on paper.
-func TestAnEntryThatWasNotAddedByHandIsNotChangedLikeOne(t *testing.T) {
+// 003/FR-016: a correction is shown and found at once, stays when the files are read again, and can be taken back by
+// itself.
+func TestWhatWasReadIsCorrected(t *testing.T) {
+	t.Parallel()
+
+	f, id := newReadFixture(t)
+	f.write(t, songFile, gp(t, "Said", "Said Artist"))
+	f.read(t, id, "ready")
+
+	song := f.entryID(t, "Said")
+	entries := library.NewEntries(store.NewDB(f.pool))
+	change := func(change library.EntryChange) library.Entry {
+		got, err := entries.Change(t.Context(), f.owner, false, song, change)
+		if err != nil {
+			t.Fatalf("Change: %v", err)
+		}
+
+		got.Folders = nil
+
+		return got
+	}
+
+	read := library.EntryTexts{Kind: "tab", Title: "Said", Person: "Said Artist"}
+	want := library.Entry{
+		ID: song, Kind: "document", Title: "Mine", Read: read, Description: "Words",
+		Corrected: []string{"kind", "title", "person", "description"},
+	}
+
+	change(library.EntryChange{Kind: new("document"), Title: new(" Mine "), Person: new("")})
+
+	if got := change(library.EntryChange{Description: new("Words")}); !reflect.DeepEqual(got, want) {
+		t.Errorf("corrected: %+v, want %+v", got, want)
+	}
+
+	requireNames(t, "found by the correction", f.found(t, "mine"), "Mine: name")
+
+	f.write(t, songFile, gp(t, "Said later", ""))
+	f.read(t, id, "ready")
+
+	want.Read.Title, want.Read.Person, want.Guessed = "Said later", "The Placeholders", false
+	if got := change(library.EntryChange{}); !reflect.DeepEqual(got, want) {
+		t.Errorf("read again: %+v, want %+v", got, want)
+	}
+
+	want.Kind, want.Title, want.Corrected = "tab", "Said later", []string{"person", "description"}
+	want.Guessed = true // The folder names the person that was read.
+
+	if got := change(library.EntryChange{TakeBack: []string{"kind", "title"}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("taken back: %+v, want %+v", got, want)
+	}
+
+	requireNames(t, "found by the correction that is gone", f.found(t, "mine"))
+}
+
+// What holds more than one file is a book or a course, a single file may be anything, and only a book can be owned on
+// paper. A book that was added by hand has nothing to correct.
+func TestWhatAnEntryCannotBeIsRefused(t *testing.T) {
 	t.Parallel()
 
 	s := newShelf(t)
 	entries := library.NewEntries(store.NewDB(s.pool))
+	byHand := s.addBook(t, library.PaperBook{Title: "By hand"}).ID
 
 	for _, from := range []uuid.UUID{s.mine, s.shared} {
-		book := s.entry(t, from, "book", "Jane", "Scales", "Fingerings", "Books/Scales/Scales.pdf")
+		book := s.entry(t, from, "book", "Jane", "Scales", "", "Books/Scales/Scales.pdf", "Books/Scales/1.mp3")
 		tab := s.entry(t, from, "tab", "", "Blues", "", "Songs/Blues.gp")
+		grown := s.entry(t, from, "tab", "", "Grown", "", "Songs/Grown.gp", "Old/1.mp3")
+		s.exec(t, `UPDATE entries SET own_kind = 'book' WHERE id = $1`, grown)
 
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name   string
 			id     uuid.UUID
 			change library.EntryChange
+			fine   bool
 		}{
-			"title":                   {book, library.EntryChange{Title: new("Mine")}},
-			"person":                  {book, library.EntryChange{Person: new("Mine")}},
-			"description":             {book, library.EntryChange{Description: new("Mine")}},
-			"title with a paper copy": {book, library.EntryChange{Title: new("Mine"), OwnPaper: new(true)}},
-			"a tab on paper":          {tab, library.EntryChange{OwnPaper: new(true)}},
+			{"a book with two files as a track", book, library.EntryChange{Kind: new("track")}, false},
+			{"the same with a title", book, library.EntryChange{Kind: new("track"), Title: new("Mine")}, false},
+			{"a book with two files as a course", book, library.EntryChange{Kind: new("course")}, true},
+			{"a course on paper", book, library.EntryChange{OwnPaper: new(true)}, false},
+			{"a book again, on paper", book, library.EntryChange{Kind: new("book"), OwnPaper: new(true)}, true},
+			{"a tab on paper", tab, library.EntryChange{OwnPaper: new(true)}, false},
+			{"a tab as a book", tab, library.EntryChange{Kind: new("book")}, true},
+			{"a book of one file as a video", tab, library.EntryChange{Kind: new("video")}, true},
+			{"two files as the tab that was read", grown, library.EntryChange{TakeBack: []string{"kind"}}, false},
+			{"by hand, a kind", byHand, library.EntryChange{Kind: new("course")}, false},
+			{"by hand, what was read", byHand, library.EntryChange{TakeBack: []string{"title"}}, false},
 		} {
 			before := s.show(t, tc.id)
 
 			// The user is an administrator, so that they may change the shared ones, too.
-			if _, err := entries.Change(t.Context(), s.owner, true, tc.id, tc.change); !errors.Is(
-				err, library.ErrEntryNotChangeable,
-			) {
-				t.Errorf("%s: %v, want ErrEntryNotChangeable", name, err)
+			_, err := entries.Change(t.Context(), s.owner, true, tc.id, tc.change)
+			if tc.fine && err != nil || !tc.fine && !errors.Is(err, library.ErrEntryNotChangeable) {
+				t.Errorf("%s: %v, want it done: %t", tc.name, err, tc.fine)
 			}
 
-			if after := s.show(t, tc.id); !reflect.DeepEqual(after, before) {
-				t.Errorf("%s: the entry is now %+v", name, after)
+			if after := s.show(t, tc.id); reflect.DeepEqual(after, before) == tc.fine {
+				t.Errorf("%s: the entry is now %+v", tc.name, after)
 			}
 		}
-
-		if err := entries.Delete(t.Context(), s.owner, true, book); !errors.Is(err, library.ErrEntryNotChangeable) {
-			t.Errorf("Delete: %v, want ErrEntryNotChangeable", err)
-		}
-
-		s.show(t, book)
 	}
+}
+
+// An entry goes only when none of its files is there, and with them, so that they come back as new ones.
+func TestAnEntryWhoseFilesAreGoneIsDeleted(t *testing.T) {
+	t.Parallel()
+
+	f, id := newReadFixture(t)
+	f.read(t, id, "ready")
+	f.decide(t, id, "Old stuff", library.ChoiceEntry, f.entryID(t, "Chords"))
+
+	entries := library.NewEntries(store.NewDB(f.pool))
+	book := f.entryID(t, "Chords")
+
+	f.move(t, "Books", "_Books")
+	f.read(t, id, "ready")
+
+	if err := entries.Delete(t.Context(), f.owner, false, book); !errors.Is(err, library.ErrEntryNotChangeable) {
+		t.Errorf("with a file that is there: %v, want ErrEntryNotChangeable", err)
+	}
+
+	f.move(t, "Old stuff", "_Old stuff")
+	f.read(t, id, "ready")
+
+	if err := entries.Delete(t.Context(), f.owner, false, book); err != nil {
+		t.Errorf("Delete: %v", err)
+	}
+
+	requireNames(t, "files", f.rows(t, `SELECT path FROM files`), songFile)
+	requireNames(t, "decisions", f.decisions(t))
+	requireNames(t, "waiting", f.waiting(t))
+
+	f.move(t, "_Books", "Books")
+	f.read(t, id, "ready")
+
+	if len(f.entries(t)) != 2 || f.entryID(t, "Chords") == book {
+		t.Errorf("entries after the files came back: %q, want a new book beside the song", f.entries(t))
+	}
+}
+
+// The files that were joined to a book added by hand are filed anew without it, in each of their libraries.
+func TestTheFilesOfADeletedPaperBookAreFiledAnew(t *testing.T) {
+	t.Parallel()
+
+	s := newShelf(t)
+	second := s.library(t, &s.owner)
+	book := s.addBook(t, library.PaperBook{Title: "By hand"}).ID
+	s.loose(t, s.mine, "track", "Old/1.mp3")
+	s.loose(t, second, "track", "Tracks/2.mp3")
+	gone := s.loose(t, second, "track", "Tracks/3.mp3")
+
+	s.decide(t, s.mine, "Old", library.ChoiceEntry, book)
+	s.decide(t, second, "Tracks", library.ChoiceEntry, book)
+	s.exec(t, `UPDATE files SET missing_since = now() WHERE id = $1`, gone)
+
+	if err := library.NewEntries(store.NewDB(s.pool)).Delete(t.Context(), s.owner, false, book); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	requireNames(t, "entries", s.entries(t), "track||2|Tracks/2.mp3")
+	requireNames(t, "waiting", s.waiting(t), "Old")
+	requireNames(t, "files", s.rows(t, `SELECT path FROM files`), "Old/1.mp3", "Tracks/2.mp3")
 }
 
 func TestAPaperBookIsDeleted(t *testing.T) {

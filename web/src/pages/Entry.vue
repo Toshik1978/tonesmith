@@ -7,11 +7,12 @@ import type { components } from '../api/schema'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import EntryFiles from '../components/library/EntryFiles.vue'
+import EntryForm from '../components/library/EntryForm.vue'
+import EntryPlaces from '../components/library/EntryPlaces.vue'
 import FileRow from '../components/library/FileRow.vue'
 import KindLabel from '../components/library/KindLabel.vue'
 import { notesOf } from '../components/library/kinds'
 import MediaPlayer from '../components/library/MediaPlayer.vue'
-import PaperBookForm from '../components/library/PaperBookForm.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
 import { alertVariants } from '../components/ui/alert'
@@ -26,6 +27,7 @@ import { useRetryLoad } from '../composables/useRetryLoad'
 import { useSession } from '../composables/useSession'
 import { useSessionEnded } from '../composables/useSessionEnded'
 import { useToasts } from '../composables/useToasts'
+import { useUnsorted } from '../composables/useUnsorted'
 import { vUnavailable } from '../directives/unavailable'
 
 defineOptions({ name: 'LibraryEntryPage' })
@@ -39,6 +41,7 @@ const session = useSession()
 const sessionEnded = useSessionEnded()
 const toasts = useToasts()
 const toldElsewhere = useGoneRefusal()
+const unsorted = useUnsorted()
 
 const entry = shallowRef<components['schemas']['LibraryEntry'] | null>(null)
 const notFound = ref(false)
@@ -117,6 +120,8 @@ const mayChange = computed(
   () => entry.value && (!entry.value.shared || session.user.value?.is_admin === true),
 )
 
+const hasPlaces = computed(() => folders.value.some(({ places }) => places.length > 0))
+
 const changing = ref(false)
 const asking = ref(false)
 const busy = ref(false)
@@ -193,6 +198,38 @@ async function ownPaper(event: Event) {
   )
 }
 
+// isAt says that the user is still on the page of the entry id.
+function isAt(id: string) {
+  const { name, params } = router.currentRoute.value
+
+  return name === 'library-entry' && params.id === id
+}
+
+// leave goes to the Library when the entry id is no more, unless the user went elsewhere meanwhile. Back does not lead
+// to a page that is no more.
+async function leave(id: string) {
+  if (isAt(id)) {
+    await router.replace({ name: 'library' })
+  }
+}
+
+// afterSorting shows what a decision about a folder of the entry id made of it. The entry can be gone with it.
+async function afterSorting(id: string) {
+  void unsorted.refresh(api)
+  const title = entry.value?.title
+  if (!isAt(id)) {
+    return
+  }
+  await load()
+  if (!notFound.value || !isAt(id)) {
+    return
+  }
+
+  toasts.info(`${title} is no longer in the Library.`)
+  await leave(id)
+  await focusAfterAction(() => document.getElementById('library-heading'))
+}
+
 async function remove() {
   const { id } = props
   const title = entry.value?.title
@@ -202,11 +239,9 @@ async function remove() {
     `Deleting ${title} failed.`,
     async () => {
       toasts.success(`${title} is deleted.`)
-      // The user may have gone elsewhere meanwhile. Back does not lead to a page that is no more.
-      const { name, params } = router.currentRoute.value
-      if (name === 'library-entry' && params.id === id) {
-        await router.replace({ name: 'library' })
-      }
+      // Files that were joined to the book can wait to be sorted now.
+      void unsorted.refresh(api)
+      await leave(id)
     },
   )
   await focusAfterAction(
@@ -285,7 +320,14 @@ async function remove() {
         <EntryFiles :folders="rest" :libraries="severalLibraries" labelledby="files-heading" />
       </section>
 
-      <template v-if="mayChange && entry.by_hand">
+      <EntryPlaces
+        v-if="mayChange && hasPlaces"
+        :entry="entry"
+        :libraries="severalLibraries"
+        :reload="afterSorting"
+      />
+
+      <template v-if="mayChange">
         <p
           v-if="failure?.at === 'actions'"
           role="alert"
@@ -302,6 +344,7 @@ async function remove() {
             Change
           </button>
           <button
+            v-if="entry.by_hand"
             ref="deleteButton"
             v-unavailable="busy"
             type="button"
@@ -316,10 +359,10 @@ async function remove() {
       <MediaPlayer v-if="playing" :file="playing" :next="next" @play="play" @close="close" />
     </section>
 
-    <!-- Outside the section: the form still says that its book is gone when the section goes with it. -->
-    <PaperBookForm
+    <!-- Outside the section: the form still says that its entry is gone when the section goes with it. -->
+    <EntryForm
       v-model:open="changing"
-      :book="entry ?? undefined"
+      :entry="entry ?? undefined"
       :reload="load"
       @gone="focusAfterAction(() => libraryLink?.$el)"
     />

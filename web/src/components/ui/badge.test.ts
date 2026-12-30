@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { setTwice } from '../../testing/recipeClasses'
 import { badgeVariants } from './badge'
 
-const variants = ['neutral', 'accent'] as const
+const variants = ['neutral', 'accent', 'plain'] as const
 
 const classes = (variant: (typeof variants)[number]) => badgeVariants({ variant }).split(/\s+/)
 
@@ -20,6 +20,11 @@ describe('badgeVariants', () => {
     expect(classes('accent')).toEqual(
       expect.arrayContaining(['bg-accent', 'text-accent-foreground']),
     )
+  })
+
+  // For a place that has the accent ground itself.
+  it('draws the plain badge on the background of the page', () => {
+    expect(classes('plain')).toEqual(expect.arrayContaining(['bg-background', 'text-foreground']))
   })
 
   it.each(variants)('asks once for each property of %s', (variant) => {

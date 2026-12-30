@@ -9,6 +9,8 @@ export const badgeVariants = cva(
       variant: {
         neutral: 'bg-muted text-foreground',
         accent: 'bg-accent text-accent-foreground',
+        // On a place that has the accent ground itself.
+        plain: 'bg-background text-foreground',
       },
     },
     defaultVariants: {

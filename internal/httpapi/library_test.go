@@ -311,6 +311,10 @@ func TestAUserOpensAnEntryWithItsFiles(t *testing.T) {
 	decodeBody(t, resp, &got)
 
 	want := map[string]any{
+		"read": map[string]any{
+			"kind": "book", "title": "Scales", "person": "Jane Example", "description": "How to setup a guitar.",
+		},
+		"corrected":   []any{},
 		"id":          book.String(),
 		"kind":        "book",
 		"title":       "Scales",
@@ -322,14 +326,44 @@ func TestAUserOpensAnEntryWithItsFiles(t *testing.T) {
 		"paper":       false,
 		"own_paper":   false,
 		"folders": []any{
-			map[string]any{"library": "Guitar", "path": "", "files": []any{map[string]any{
-				"id": pdf.String(), "name": "Scales.pdf", "kind": "document", "size": 1.0, "title": "", "tuning": "",
-				"missing": false, "reads_book": true, "opens_as": "pdf",
-			}}},
-			map[string]any{"library": "Guitar", "path": "Disc", "files": []any{map[string]any{
-				"id": tab.String(), "name": "1.gp", "kind": "tab", "size": 5e9, "title": "Warm-up", "tuning": "Drop D",
-				"missing": true, "reads_book": false, "opens_as": "download",
-			}}},
+			map[string]any{
+				"library": "Guitar", "library_id": mine.String(), "path": "",
+				"path_in_library": "Books/Jane Example - Scales", "files": []any{
+					map[string]any{
+						"id":         pdf.String(),
+						"name":       "Scales.pdf",
+						"kind":       "document",
+						"size":       1.0,
+						"title":      "",
+						"tuning":     "",
+						"missing":    false,
+						"reads_book": true,
+						"opens_as":   "pdf",
+					},
+				},
+				"places": []any{map[string]any{
+					"path": "Books/Jane Example - Scales", "file_kind": nil, "makes_entry": true, "decision": nil,
+				}},
+			},
+			map[string]any{
+				"library": "Guitar", "library_id": mine.String(), "path": "Disc",
+				"path_in_library": "Books/Jane Example - Scales/Disc", "files": []any{
+					map[string]any{
+						"id":         tab.String(),
+						"name":       "1.gp",
+						"kind":       "tab",
+						"size":       5e9,
+						"title":      "Warm-up",
+						"tuning":     "Drop D",
+						"missing":    true,
+						"reads_book": false,
+						"opens_as":   "download",
+					},
+				},
+				"places": []any{map[string]any{
+					"path": "Books/Jane Example - Scales/Disc", "file_kind": nil, "makes_entry": false, "decision": nil,
+				}},
+			},
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -426,7 +460,9 @@ func TestAUserAddsChangesAndDeletesAPaperBook(t *testing.T) {
 	want := map[string]any{
 		"id": id, "kind": "book", "title": "Scales", "person": "Jane Example",
 		"description": "First line\nSecond line", "guessed": false, "shared": false, "by_hand": true, "paper": true,
-		"own_paper": true, "folders": []any{},
+		"own_paper": true, "folders": []any{}, "corrected": []any{}, "read": map[string]any{
+			"kind": "book", "title": "Scales", "person": "Jane Example", "description": "First line\nSecond line",
+		},
 	}
 
 	if !reflect.DeepEqual(added, want) {
@@ -438,6 +474,9 @@ func TestAUserAddsChangesAndDeletesAPaperBook(t *testing.T) {
 	}
 
 	want["person"], want["own_paper"] = "", false
+	want["read"] = map[string]any{
+		"kind": "book", "title": "Scales", "person": "", "description": "First line\nSecond line",
+	}
 	changed := wantEntry(t, changeEntry(member, id, map[string]any{"person": "", "own_paper": false}), http.StatusOK)
 
 	if !reflect.DeepEqual(changed, want) {
@@ -498,14 +537,14 @@ func TestAUserIsToldWhatIsWrongWithABook(t *testing.T) {
 }
 
 // Another user, an administrator like any other, gets the answer for an entry that does not exist, and a shared entry
-// is only for administrators to change. What was read from files is not changed like a book that was added by hand.
+// is only for administrators to change. One with a file that is there is not deleted.
 func TestNobodyChangesAnEntryThatIsNotTheirs(t *testing.T) {
 	t.Parallel()
 
 	w := newAdministration(t)
 	member, memberID := w.join(t, memberEmail)
 	private := wantEntry(t, addBook(member, map[string]any{"title": "Scales"}), http.StatusCreated)
-	read := w.storedEntry(t, w.storedLibrary(t, &memberID), "book", "", "Chords", "")
+	w.storedEntry(t, w.storedLibrary(t, &memberID), "book", "", "Chords", "")
 	shared := w.storedEntry(t, w.storedLibrary(t, nil), "book", "", "Blues", "")
 
 	for name, tc := range map[string]struct {
@@ -514,11 +553,9 @@ func TestNobodyChangesAnEntryThatIsNotTheirs(t *testing.T) {
 		status int
 		code   string
 	}{
-		"another user's":           {w.admin, fmt.Sprint(private["id"]), http.StatusNotFound, "not_found"},
-		"none":                     {w.admin, uuid.NewV7().String(), http.StatusNotFound, "not_found"},
-		"shared":                   {member, shared.String(), http.StatusForbidden, "forbidden"},
-		"shared, an administrator": {w.admin, shared.String(), http.StatusConflict, "entry_not_changeable"},
-		"read from files":          {member, read.String(), http.StatusConflict, "entry_not_changeable"},
+		"another user's": {w.admin, fmt.Sprint(private["id"]), http.StatusNotFound, "not_found"},
+		"none":           {w.admin, uuid.NewV7().String(), http.StatusNotFound, "not_found"},
+		"shared":         {member, shared.String(), http.StatusForbidden, "forbidden"},
 		"signed out": {
 			browser(t, w.h), fmt.Sprint(private["id"]), http.StatusUnauthorized, "unauthenticated",
 		},
@@ -537,6 +574,54 @@ func TestNobodyChangesAnEntryThatIsNotTheirs(t *testing.T) {
 	}
 
 	wantTitles(t, entriesFound(t, member, url.Values{}), "Blues", "Chords", "Scales")
+}
+
+// Null takes a correction back, a field that is left out stays, and an entry goes when its files are gone.
+func TestAUserCorrectsAnEntryAndDeletesIt(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, memberID := w.join(t, memberEmail)
+	mine := w.storedLibrary(t, &memberID)
+	entry := w.storedEntry(t, mine, "tab", "Jane Example", "Blues", "Read")
+	w.storedFile(t, mine, &entry, "tab", "Songs/Jane Example/Blues.gp")
+
+	for _, tc := range []struct {
+		change map[string]any
+		want   map[string]any // of the answer
+	}{
+		{
+			map[string]any{"kind": "document", "title": " Mine ", "person": "", "description": "Words"},
+			map[string]any{
+				"kind": "document", "title": "Mine", "person": "", "description": "Words",
+				"corrected": []any{"kind", "title", "person", "description"},
+			},
+		},
+		{
+			map[string]any{"kind": nil, "title": nil},
+			map[string]any{
+				"kind": "tab", "title": "Blues", "person": "", "corrected": []any{"person", "description"},
+			},
+		},
+		{
+			map[string]any{"person": nil, "description": nil},
+			map[string]any{"person": "Jane Example", "description": "Read", "corrected": []any{}},
+		},
+	} {
+		got := wantEntry(t, changeEntry(member, entry.String(), tc.change), http.StatusOK)
+		for field, want := range tc.want {
+			if !reflect.DeepEqual(got[field], want) {
+				t.Errorf("after %v the %s is %v, want %v", tc.change, field, got[field], want)
+			}
+		}
+	}
+
+	wantProblem(t, changeEntry(member, entry.String(), map[string]any{"own_paper": true}), http.StatusConflict,
+		"entry_not_changeable")
+	wantProblem(t, deleteEntry(member, entry.String()), http.StatusConflict, "entry_not_changeable")
+	w.f.exec(t, `UPDATE files SET missing_since = now()`)
+	wantStatus(t, deleteEntry(member, entry.String()), http.StatusNoContent)
+	wantProblem(t, member.Get(entriesPath+"/"+entry.String()), http.StatusNotFound, "not_found")
 }
 
 func TestWhatAUserWritesAboutABookIsNotRecorded(t *testing.T) {

@@ -1,4 +1,4 @@
-import { Inbox, LibraryBig, Music, SlidersHorizontal } from '@lucide/vue'
+import { Inbox, LibraryBig } from '@lucide/vue'
 import type { Component } from 'vue'
 import {
   createRouter,
@@ -27,6 +27,7 @@ import Security from './pages/settings/Security.vue'
 import Sessions from './pages/settings/Sessions.vue'
 import SettingsLayout from './pages/settings/SettingsLayout.vue'
 import SignIn from './pages/SignIn.vue'
+import ToSort from './pages/ToSort.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -92,6 +93,12 @@ export function createAppRouter(
           },
           { path: 'entries/:id', name: 'library-entry', component: Entry, props: true },
         ],
+      },
+      {
+        path: '/library/to-sort',
+        name: 'to-sort',
+        component: ToSort,
+        meta: { section: { label: 'To sort', icon: Inbox } },
       },
       {
         path: '/sign-in',
@@ -189,23 +196,6 @@ export function createAppRouter(
               component: () => import('./pages/dev/SampleSongPage.vue'),
               meta: { public: true },
             },
-            // The navigation with four sections: the three that are not built yet are pages of the harness, and exist
-            // only when the application was opened there, so that no other page lists them.
-            ...(history.location.startsWith('/__harness/navigation')
-              ? [
-                  { path: '/__harness/navigation', redirect: '/__harness/navigation/songs' },
-                  ...[
-                    { slug: 'songs', label: 'Songs', icon: Music },
-                    { slug: 'rigs', label: 'Rigs', icon: SlidersHorizontal },
-                    { slug: 'to-sort', label: 'To sort', icon: Inbox },
-                  ].map(({ slug, label, icon }) => ({
-                    path: `/__harness/navigation/${slug}`,
-                    name: `dev-navigation-${slug}`,
-                    component: () => import('./pages/dev/NavigationHarness.vue'),
-                    meta: { public: true, section: { label, icon } },
-                  })),
-                ]
-              : []),
           ]
         : []),
       { path: '/:path(.*)*', name: 'not-found', component: NotFound },

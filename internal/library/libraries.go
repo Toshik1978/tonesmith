@@ -293,9 +293,9 @@ func (l *Libraries) ReadNow(ctx context.Context, id uuid.UUID) error {
 }
 
 // Disconnect removes the library id on behalf of the administrator actor, who acts from client, and records
-// library_disconnected. What is known of its files goes with it, and so does every entry of it that has no file of
-// another library and was not made by hand, corrections included. The files themselves stay. It returns
-// [ErrLibraryNotFound] for an unknown library.
+// library_disconnected. What is known of its files goes with it, and so does every entry of it, corrections included,
+// unless it was made by hand, has a file of another library, or files of another library can go back to it. The files
+// themselves stay. It returns [ErrLibraryNotFound] for an unknown library.
 func (l *Libraries) Disconnect(ctx context.Context, actor, id uuid.UUID, client auth.ClientInfo) error {
 	err := l.db.InTx(ctx, func(tx store.Tx) error {
 		queries := dbq.New(tx)

@@ -1,7 +1,6 @@
 package library
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -262,11 +261,11 @@ func (r *Readings) store(ctx context.Context, id uuid.UUID, found changes) (int,
 			return txErr
 		}
 
-		if files, txErr = fileByLayout(ctx, queries, row); txErr != nil {
+		if files, txErr = fileUnfiled(ctx, queries, row); txErr != nil {
 			return txErr
 		}
 
-		if txErr = queries.DeleteEmptyEntriesForReading(ctx, row.OwnerID); txErr != nil {
+		if txErr = queries.DeleteEmptyEntries(ctx, row.OwnerID); txErr != nil {
 			return fmt.Errorf("deleting the empty entries: %w", txErr)
 		}
 
@@ -484,104 +483,6 @@ func storeFiles(ctx context.Context, queries *dbq.Queries, id uuid.UUID, found c
 	return nil
 }
 
-// fileByLayout gives each file of the library row that has no entry the one that the layout has for it, and returns how
-// many files are there. The caller has locked the row.
-func fileByLayout(ctx context.Context, queries *dbq.Queries, row dbq.Library) (int, error) {
-	rows, err := queries.ListFilesForReading(ctx, row.ID)
-	if err != nil {
-		return 0, fmt.Errorf("listing the files: %w", err)
-	}
-
-	files, paths, present := byPath(rows), make([]string, len(rows)), 0
-
-	for i := range rows {
-		paths[i] = rows[i].Path
-
-		if isThere(rows[i]) {
-			present++
-		}
-	}
-
-	for _, entry := range layout.File(paths).Entries {
-		if entryErr := fileEntry(ctx, queries, row, entry, files); entryErr != nil {
-			return 0, entryErr
-		}
-	}
-
-	return present, nil
-}
-
-// fileEntry gives the files of entry that have none the stored entry of the others, or a new one. A file that has an
-// entry keeps it, and a stored entry stays as it is: it can hold files of other places in the layout, too.
-func fileEntry(
-	ctx context.Context,
-	queries *dbq.Queries,
-	library dbq.Library,
-	entry layout.Entry,
-	files map[string]*dbq.ListFilesForReadingRow,
-) error {
-	entryID, unfiled := filed(entry, files)
-	if len(unfiled) == 0 {
-		return nil
-	}
-
-	if entryID == nil {
-		var err error
-
-		if entryID, err = createEntry(ctx, queries, library.OwnerID, entry); err != nil {
-			return err
-		}
-	}
-
-	err := queries.SetEntryOfFilesForReading(ctx, dbq.SetEntryOfFilesForReadingParams{
-		EntryID: *entryID, LibraryID: library.ID, Ids: unfiled,
-	})
-	if err != nil {
-		return fmt.Errorf("filing the files of an entry: %w", err)
-	}
-
-	return nil
-}
-
-// filed returns the stored entry that files of entry belong to, the missing ones included, or nil if none does, and
-// those of its files that are there and belong to no entry.
-func filed(entry layout.Entry, files map[string]*dbq.ListFilesForReadingRow) (*uuid.UUID, []uuid.UUID) {
-	var (
-		entryID *uuid.UUID
-		unfiled []uuid.UUID
-	)
-
-	for _, path := range entry.Files {
-		switch file := files[path]; {
-		case file.EntryID == nil && file.MissingSince == nil:
-			unfiled = append(unfiled, file.ID)
-		case entryID == nil:
-			entryID = file.EntryID
-		}
-	}
-
-	return entryID, unfiled
-}
-
-// createEntry stores entry, whose title and person are guesses, for owner and returns its ID.
-func createEntry(
-	ctx context.Context,
-	queries *dbq.Queries,
-	owner *uuid.UUID,
-	entry layout.Entry,
-) (*uuid.UUID, error) {
-	id := uuid.NewV7()
-
-	err := queries.CreateEntry(ctx, dbq.CreateEntryParams{
-		ID: id, OwnerID: owner, Kind: string(entry.Kind), Title: entry.Title, Person: entry.Person, Guessed: true,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("storing an entry: %w", err)
-	}
-
-	return &id, nil
-}
-
 // factsOf reads what the file at path, for which there is a reader, says about itself. It returns that with the state
 // of the facts, which is empty when the file could not be opened or read. The error is dropped: it can name the file.
 func factsOf(folder *scan.Folder, path string) (facts.Facts, string) {
@@ -623,8 +524,8 @@ func setFacts(
 	return nil
 }
 
-// nameEntry names the entry that is the file and nothing else: title and person are each what the file says, or else
-// what the layout has for its path. They count as guessed unless the file says all that is shown.
+// nameEntry names the entry that is the file and nothing else by what the file says and else by its path. What a
+// decision made part of another entry names nothing.
 func nameEntry(
 	ctx context.Context,
 	queries *dbq.Queries,
@@ -632,19 +533,28 @@ func nameEntry(
 	file dbq.ListFilesToReadFactsRow,
 	said facts.Facts,
 ) error {
-	var guess layout.Entry
-	if entries := layout.File([]string{file.Path}).Entries; len(entries) > 0 {
-		guess = entries[0]
+	decisions, err := decisionsAbout(ctx, queries, library)
+	if err != nil {
+		return err
 	}
 
-	title, person := cmp.Or(said.Title, guess.Title), cmp.Or(said.Person, guess.Person)
-	if title == "" { // the layout has no place for the file, and the file does not say
+	filing := layout.File([]string{file.Path}, choicesOf(decisions))
+	if len(filing.Placed) > 0 {
 		return nil
 	}
 
-	err := queries.NameEntryOfFileForReading(ctx, dbq.NameEntryOfFileForReadingParams{
-		LibraryID: library, FileID: file.ID, Title: title, Person: person,
-		Guessed: title != said.Title || person != said.Person,
+	var entry layout.Entry // Without a name when there is no place for the file.
+	if len(filing.Entries) > 0 {
+		entry = filing.Entries[0]
+	}
+
+	entry, guessed := namedByFile(entry, said.Title, said.Person)
+	if entry.Title == "" { // The file does not say, either.
+		return nil
+	}
+
+	err = queries.NameEntryOfFileForReading(ctx, dbq.NameEntryOfFileForReadingParams{
+		LibraryID: library, FileID: file.ID, Title: entry.Title, Person: entry.Person, Guessed: guessed,
 	})
 	if err != nil {
 		return fmt.Errorf("naming the entry of a file: %w", err)

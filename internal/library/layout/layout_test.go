@@ -194,7 +194,7 @@ func TestFile(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := layout.File(test.paths)
+			got := layout.File(test.paths, nil)
 			if !reflect.DeepEqual(got.Entries, test.entries) {
 				t.Errorf("entries = %+v\nwant %+v", got.Entries, test.entries)
 			}
@@ -227,7 +227,7 @@ func TestFileLeavesNothingToSort(t *testing.T) {
 		}
 	}
 
-	got := layout.File(paths)
+	got := layout.File(paths, nil)
 	if len(got.Waiting) != 0 {
 		t.Errorf("waiting = %q, want nothing", got.Waiting)
 	}
@@ -247,5 +247,81 @@ func TestFileLeavesNothingToSort(t *testing.T) {
 	// For each round: four of the song, two books, a course, a track and an exercise.
 	if want := 20 * 9; len(got.Entries) != want {
 		t.Errorf("%d entries, want %d", len(got.Entries), want)
+	}
+}
+
+// What a user decided is stronger than the layout, and of several decisions the nearest one counts, 003/FR-016.
+func TestFileByDecisions(t *testing.T) {
+	t.Parallel()
+
+	choices := map[string]layout.Choice{
+		"Old":                          layout.New,
+		"Old/CD":                       layout.Joined,
+		"Old/CD/Extra":                 layout.LeftOut,
+		"Old/CD/Extra/riff.gp":         layout.Single,
+		"Loose.pdf":                    layout.Joined,
+		"Books/Ann Example - Chords":   layout.Single,
+		"Books/Bob Sample - Tones.pdf": layout.LeftOut,
+		"100%":                         layout.LeftOut,
+	}
+
+	got := layout.File([]string{
+		"Old/book.pdf",
+		"Old/Text/notes.txt",
+		"Old/CD/01.mp3",
+		"Old/CD/Extra/readme.txt",
+		"Old/CD/Extra/riff.gp",
+		"Older/a.gp",
+		"Loose.pdf",
+		"Books/Ann Example - Chords/CD/02_Slow.mp3",
+		"Books/Ann Example - Chords/book.epub",
+		"Books/Ann Example - Chords/disc.iso",
+		"Books/Bob Sample - Tones.pdf",
+		"Books/Bob Sample - Tones.pdf.txt",
+		"100%/a.gp",
+		"100 songs/a.gp",
+	}, choices)
+
+	want := layout.Filing{
+		Entries: []layout.Entry{
+			single(layout.Tab, "Old/CD/Extra/riff.gp", "riff", ""),
+			single(layout.Track, "Books/Ann Example - Chords/CD/02_Slow.mp3", "02_Slow", ""),
+		},
+		Placed: map[string][]string{
+			"Old": {"Old/book.pdf", "Old/Text/notes.txt"}, "Old/CD": {"Old/CD/01.mp3"}, "Loose.pdf": {"Loose.pdf"},
+		},
+		LeftOut: []string{"Old/CD/Extra/readme.txt", "Books/Bob Sample - Tones.pdf", "100%/a.gp"},
+		Waiting: []string{"Older", "Books/Bob Sample - Tones.pdf.txt", "100 songs"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("filing = %+v\nwant %+v", got, want)
+	}
+
+	for file, by := range map[string]string{
+		"Old/CD/Extra/riff.gp": "Old/CD/Extra/riff.gp", "Old/CD/Extra/b.gp": "Old/CD/Extra", "Old/a/b/c.gp": "Old",
+		"Older/a.gp": "", "a.gp": "",
+	} {
+		if got := layout.DecidedBy(file, choices); got != by {
+			t.Errorf("DecidedBy(%q) = %q, want %q", file, got, by)
+		}
+	}
+}
+
+func TestANewBookIsNamedLikeAFolderOfTheLayout(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name          string
+		isFile        bool
+		title, person string
+	}{
+		{"Old/Ann Example - Chords 2.5", false, "Chords 2.5", "Ann Example"},
+		{"Chords", false, "Chords", ""},
+		{"Old/Ann Example - Chords.pdf", true, "Chords", "Ann Example"},
+	} {
+		want := layout.Entry{Key: tc.name, Kind: layout.Course, Title: tc.title, Person: tc.person}
+		if got := layout.Named(layout.Course, tc.name, tc.isFile); !reflect.DeepEqual(got, want) {
+			t.Errorf("Named(%q) = %+v, want %+v", tc.name, got, want)
+		}
 	}
 }

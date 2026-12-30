@@ -40,7 +40,7 @@ makes the utilities (`bg-background`, `text-muted-foreground`). Each value is a 
 | `input` | `#6b7280` | `#8b93a3` | The border of fields and of outline buttons. |
 | `primary` | `#1d4ed8` | `#8ab4ff` | The blue: primary buttons, links, checkboxes and radios that are on. |
 | `primary-foreground` | `#ffffff` | `#0b1220` | Text on `primary`. |
-| `accent` | `#dbeafe` | `#1c3560` | The pale blue behind what is current (the section, the page of Settings, the file in the player) and, once a page has one, an `accent` badge, such as a count. |
+| `accent` | `#dbeafe` | `#1c3560` | The pale blue behind what is current (the section, the page of Settings, the file in the player) and an `accent` badge, such as the number at To sort. |
 | `accent-foreground` | `#1e40af` | `#cfe0ff` | Text on `accent`. |
 | `ring` | `#1d4ed8` | `#8ab4ff` | The focus outline of buttons, fields and links on the page. A link on a [filled block](#kinds-of-material) has its own. |
 
@@ -168,7 +168,11 @@ lists use `list-disc ps-6` or `list-decimal ps-6`.
   below it they are a bar fixed to the bottom, with a line on top, in columns without a gap, equal where the names
   allow, the icon above the name (beside it in a window lower than 480 px and at least 480 px wide, the variant `short`,
   in px so that a large browser font does not make an upright phone low). The names stay whole in 360 px with text at
-  200 %. There the focus outline is drawn inside the link, and with one section there is no bar. `--bottom-bar` of
+  200 %. There the focus outline is drawn inside the link. The number of what waits stands at To sort as a
+  [badge](#lists-cards-and-tables), `plain` on the current section: after the name in the top bar, where it is the last
+  section, and over the free place beside the icon in the bar, so that nothing moves when it comes. There is none when
+  nothing waits. A screen reader hears "To sort, 3 waiting". `composables/useUnsorted.ts` asks for it after the sign-in
+  and after each decision or deletion, never by the clock, and keeps the last number when that fails. `--bottom-bar` of
   `style.css` is the space the bar takes (0, 3 or 4 rem, plus the safe area), and `--bottom-space` that of the bar and
   the [player](#files-and-the-player) above it (the scroll padding adds 0.5 rem): use it for whatever stands at the
   bottom of the window.
@@ -271,7 +275,13 @@ rather than writing the markup again.
 | `library/FileRow` | One file of an entry, an `<li>`: its name as its control, its title where the name does not have it, its tuning and its size, and whether it is missing or in the player. | `file`, `place`. |
 | `library/FileControls` | What can be done with a [file](#files-and-the-player): Play, Open or Download. Only on a page that calls `provideFilePlayer` (`composables/useFilePlayer.ts`). | `file`, `verb` (shows "Play" in place of the name). |
 | `library/MediaPlayer` | The [player](#files-and-the-player). One on a page, shown while `provideFilePlayer` has a file in it. | `file`, `next`; events `play(file)`, `close`. |
-| `library/PaperBookForm` | The dialog with the form that adds a paper book, or changes one that was added by hand. The focus starts on the title. | `book` (none: adds one), `reload`; `v-model:open`; event `gone` (the book is no more, and with it what opened the dialog). |
+| `library/EntryForm` | The dialog with the form that adds a paper book, changes one that was added by hand, or [corrects](#the-page-of-an-entry) any other entry. The focus starts on the first field. | `entry` (none: adds a book), `reload`; `v-model:open`; event `gone` (the entry is no more, and with it what opened the dialog). |
+| `library/WhatFilesSay` | Below a corrected field of that form: what the files say, with "Use this". | `said`, `busy`; event `use`. |
+| `library/SortDialog` | The dialog that asks what a folder or a file is ([The list to sort](#the-list-to-sort)). | `place`, `reload`; `v-model:open`. |
+| `library/LossDialog` | The question before a decision about a folder or file loses [corrections](#the-list-to-sort), with `useLossQuestion`. | `v-model:open`; event `confirm`. |
+| `library/EntryPicker` | In that dialog: the search for the book or course to join to. | `shared`, `except`, `error`; event `choose(entry)`. |
+| `library/EntryPlaces` | The folders of an [entry](#the-page-of-an-entry), with "Separate" and "Sort differently". | `entry`, `libraries` (whether to name them), `reload(id)`. |
+| `library/PathName` | A path: the name `font-semibold`, the way to it before it in `muted-foreground`. | `path`. |
 | `admin/UserDialog` | The dialog of one account: its facts and what an administrator can do with it. | `user`, `passwordSignIn`, `reload`; `v-model:open`. |
 | `admin/ProviderDialog` | The dialog that adds an identity provider or changes one. | `provider`, `knownAddress`, `reload`; `v-model:open`; event `gone` (the provider is no more, and with it what opened the dialog). |
 | `admin/LibraryDialog` | The dialog that connects a folder of the server, first the folder and then its name and user, or renames a library. | `library`, `users`, `reload`; `v-model:open`; event `gone` (the library is no more, and with it what opened the dialog). |
@@ -461,9 +471,10 @@ colour (`bg-white`). What it encodes is also shown as text to type.
 ### Toasts
 
 `useToasts()` from any component: `toasts.success(message)`, `toasts.info(message)`, `toasts.error(message)`, with
-`{ timeoutMs }` (0 keeps it until dismissed). Success and info stay 5 s, errors 10 s; a toast stays while the pointer or
-the focus is on it and gets its full time again after. Screen readers hear them through live regions that hold the
-text only (polite for success and info, assertive for errors). Dismissing gives the focus back to where it came from.
+`{ timeoutMs, link }` (a `timeoutMs` of 0 keeps it until dismissed). Success and info stay 5 s, errors 10 s; a toast
+stays while the pointer or the focus is on it and gets its full time again after. Screen readers hear them through live
+regions that hold the text only (polite for success and info, assertive for errors). Dismissing gives the focus back to
+where it came from.
 
 A toast looks like an alert: `alertVariants` with `success`, `info` or, for an error, `destructive`. Its dismiss button
 is `buttonVariants({ variant: 'ghost', size: 'icon' })`, with `aria-label` and
@@ -471,6 +482,10 @@ is `buttonVariants({ variant: 'ghost', size: 'icon' })`, with `aria-label` and
 ("Success:", "Info:", "Error:"). The toasts stand one below the other in the bottom right corner, 1 rem from the right
 edge and 1 rem above the bottom edge, the bar of the sections or the player, at most 24 rem wide, and appear without an
 animation.
+
+`link: { label, to }` puts a link to what the toast is about below the message, a 44 px target in the colour of the
+toast. It is a shortcut: the toast goes, and the live region does not say the link, so the page has to lead there as
+well. Nothing else is done from a toast, and nothing is undone in one.
 
 Use a toast to confirm an action whose result is not otherwise announced, above all one after which the control is
 gone or the page changes. Show a failure next to what failed, as an alert or a field error, not as a toast: the user has
@@ -491,10 +506,10 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
   keyboard can reach and scroll. Headers are `<th scope="col">`. The table is `w-full text-left text-sm`, its cells
   `px-3 py-2 align-middle`, its rows `border-b border-border`, its column heads `font-semibold text-muted-foreground`
   on one line, without stripes.
-- **Badges** mark a state, a tag or a count (no page has one yet): `badgeVariants({ variant })` of
-  `components/ui/badge.ts`, `neutral` (default, on `muted`) or `accent` (on `accent`), in a
-  `<ul role="list" class="flex flex-wrap gap-1">`. A badge is not a control, so it is only as high as its text, and a
-  long one wraps.
+- **Badges** mark a state, a tag or a count: `badgeVariants({ variant })` of `components/ui/badge.ts`, `neutral`
+  (default, on `muted`), `accent` (on `accent`) or `plain` (on `background`, for a place that has the `accent` ground
+  itself). Several stand in a `<ul role="list" class="flex flex-wrap gap-1">`. A badge is not a control, so it is only
+  as high as its text, and a long one wraps.
 - **Dates** are `<time :datetime>` with `Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })`, and
   where the time is shown also `timeStyle: 'short'` (the security events: `'medium'`).
 
@@ -515,7 +530,7 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
   eye, names the kind and has a button back to all kinds, which gives the focus to the select. Only without words and kind
   is it about the Library as a whole: "No library yet" for a user who has neither a library nor a book, or that nothing
   was found yet. It offers to add a paper book then, and to an administrator without a library also to connect a folder.
-- **"Add a paper book"** (`outline`) stands below the title, always, and opens `library/PaperBookForm`. Afterwards the
+- **"Add a paper book"** (`outline`) stands below the title, always, and opens `library/EntryForm`. Afterwards the
   dialog closes, the search on the page runs again, a toast says that the book is added, and the focus is on this button
   or, if that is still there, on the one that opened the dialog.
 - **Results** are the rows of one bordered list (`rounded-lg border border-border`, each row with `border-b` and `p-4`),
@@ -529,9 +544,9 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
   other words does not stop what plays.
 - **The colours of the label**: `book` for a book, `lesson` for a course and a video, `tab` for a tab, `track` for a
   track, `note` for a document and any other file.
-- **More results** come with a button "Show more" (`outline`) below the list, never by scrolling. It keeps the focus; with
-  the last results it goes, and the focus goes to the first new row (`tabindex="-1"`). A failure is an alert above the
-  button, which is the other try.
+- **More results** come with a button "Show more" (`outline`) below the list, never by scrolling. It keeps the focus;
+  with the last results it goes, and the focus goes to the first new row (`tabindex="-1"`). A failure is an alert above
+  the button, which is the other try. `composables/pagedList.ts` does this for a list that has no search.
 
 ### The page of an entry
 
@@ -550,10 +565,44 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
   A folder that is opened is scrolled back into the window when a long one above it closed. The library is named only
   when the files come from more than one.
 - **Changes**: "I own a paper copy" stands below "How to read it" for a book with a file to read; without one it is a
-  paper book anyway. "Change" and "Delete" stand last, for a book that was added by hand. Neither is offered on a shared
-  entry to who is no administrator. After a deletion a toast says so on the Library page, whose heading takes the focus.
+  paper book anyway. "Change" stands last, and beside it "Delete" for a book that was added by hand. Nothing here is
+  offered on a shared entry to who is no administrator. After a deletion a toast says so on the Library page, whose
+  heading takes the focus.
+- **Corrections**: "Change" opens a form with the kind (only those that the server takes: an entry with several files is
+  a book or a course), the title, the person, named after the kind, and the description. Below a corrected field stands
+  what the files say, with "Use this", which puts that into the field; saving then takes the correction back. Only what
+  was changed is sent. A book that was added by hand has nothing that was read, and no kind to choose.
+- **"Where it comes from"** lists the folders and files that the entry consists of, for who may change it, and says that
+  files on the server are never moved or changed. One that is there by a decision says "Sorted by hand", with the folder
+  that was decided about when that is further up, and has "Separate", which takes the decision back. Each has "Sort
+  differently" ([The list to sort](#the-list-to-sort)). Both ask before corrections are lost, as there. When the
+  entry is gone then, the page leads to the Library, and a toast says why.
 - **No entry at the address**, or one of another user: an `EmptyState` "Entry not found" in place of the page, with a
   link to the Library.
+
+### The list to sort
+
+`pages/ToSort.vue` lists what the layout has no place for, and what the user decided.
+
+- **What waits** is a `<ul role="list" class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">`, one item for a
+  folder with everything in it. An item is a bordered box (`flex min-w-0 flex-col items-start gap-2 rounded-lg border
+  border-border p-4`) with its path (`library/PathName`), the library when the user has several, how many files of each
+  kind lie in it, a few of their names and one action, an `outline` button "Sort" with `aria-describedby` on the path. A
+  line above says how many wait, in a `role="status"` that is always in the page. Without any, an `EmptyState` says what
+  comes here, and to a user without a library where it comes from.
+- **The dialog** (`library/SortDialog`) is the same here and on the [page of an entry](#the-page-of-an-entry): one group
+  of radios with a hint each, and one Save. It says that nothing is changed on the server. Choices that would make
+  nothing of a file, or what the entry is already, are not shown (`library/sorting.ts`). "Belongs to a book or course"
+  opens the search below it, which lists the first ones before anything is typed; the one that was chosen takes its
+  place, with "Choose another".
+- **Corrections are not lost unasked.** When the server says that a decision, or taking one back, would delete an entry
+  that the user changed, a `ConfirmDialog` over the page or the dialog asks "Lose what you changed?"
+  (`library/LossDialog` with `composables/useLossQuestion.ts`). "Cancel" leaves everything as it was, with the focus on
+  the button that was pressed. An entry without corrections goes unasked, as it can be made again.
+- **After a decision** the item goes, a toast says what became of it with a link to the entry, and the focus is on the
+  title of the page.
+- **"What you decided"** is a bordered list below: the path, what it became with a link to the entry, and "Undo".
+- Each list has its own `LoadFailure` and "Show more", as [a search](#a-search-and-its-results) has.
 
 ### Files and the player
 
@@ -674,7 +723,7 @@ How it is tested:
 | Every screen | `web/e2e/shell.spec.ts` | Opens each screen at 360 and 1280 px in both themes and runs axe. No screen, menu or dialog there may ask another site for anything or break the Content-Security-Policy. A new screen is added to its `pages` list, or to that of the signed-out screens. |
 | What a user does from start to end | `web/e2e/accounts.spec.ts`, `library.spec.ts`, `providers.spec.ts`, `security.spec.ts` | Against the built service, signed up with `web/e2e/signUp.ts`. |
 | Focus after an action | `web/e2e/focus.spec.ts` | Presses the button of a main action, accepted and refused, with the API answered by the test. A new form is added to its tables. |
-| Dialogs, focus, the top layer, toasts, the bar of the sections, the rules for later features | `web/e2e/components.spec.ts` on the harness pages `/__harness/dialog`, `/__harness/navigation` and `/__harness/song` (`web/src/pages/dev/`) | For what jsdom does not model and no feature test reaches; see [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-page-for-a-component-test). |
+| Dialogs, focus, the top layer, toasts, the bar of the sections, the rules for later features | `web/e2e/components.spec.ts` on the harness pages `/__harness/dialog` and `/__harness/song` (`web/src/pages/dev/`) | For what jsdom does not model and no feature test reaches; see [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-page-for-a-component-test). |
 
 End-to-end tests run with `task test:e2e` against the built service.
 
@@ -684,9 +733,7 @@ End-to-end tests run with `task test:e2e` against the built service.
 2. Add the route to `web/src/router.ts`: no dot in the last segment. The component goes into `web/src/pages/`, in a
    folder for its area. A page that is a new section of the app has `meta.section: { label, icon }` in its route, with
    an icon from `@lucide/vue` (`NOTICE` has the entry for them). The navigation lists the sections in the order of the
-   routes. Library is the only one so far, and `/` leads to it; To sort comes after it. Songs is not listed until it is
-   built, and then comes first. With the second section, `pages/dev/NavigationHarness.vue` goes, and the
-   tests that expect one section and no bar change.
+   routes: Library, to which `/` leads, and To sort. Songs is not listed until it is built, and then comes first.
 3. Write the unit test first, next to the page, with `stubApi`.
 4. Build the page as a `<section aria-labelledby>` with its `<h2>`, load it with `usePageLoad` (or, where it needs
    more, with `latestLoad` and `useRetryLoad`, as `admin/Users.vue` does), and show loading, `LoadFailure` and
@@ -702,7 +749,7 @@ End-to-end tests run with `task test:e2e` against the built service.
 
 ## Rules for later features (no page uses them yet)
 
-The features of [ROADMAP.md](ROADMAP.md) show material of different kinds, what is missing, knobs and files to sort.
+The features of [ROADMAP.md](ROADMAP.md) show material of different kinds, what is missing and knobs.
 `web/src/pages/dev/SampleSongPage.vue` shows these rules with made-up data, at `/__harness/song` of the development
 server. No component for them is shared yet: the feature that needs such a part builds the component, and its part of
 the sample page goes then.
@@ -738,15 +785,6 @@ stand in the order of its panel, in a row that wraps (`flex flex-wrap gap-4`).
 - A numbered knob goes from 0 at 7 o'clock to 10 at 5 o'clock (`angle = value * 30 - 150`) and reads "6 of 10". A knob
   without numbers is read as the hour it points at (`angle = hour * 30`) and reads "2 o'clock".
 - The dials are a `<dl>`: the drawing stands inside the `<dt>`, before the name, and the value is the `<dd>`.
-
-### The list to sort
-
-The files that wait are a `<ul role="list" class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">`. An entry is a
-bordered box (`flex min-w-0 flex-col items-start gap-2 rounded-lg border border-border p-4`) with the file name
-(`font-semibold wrap-anywhere`, so that it breaks), a sentence that says what is unclear and one action, an `outline`
-button with `aria-describedby` on the file name. The number of files that wait stands beside "To sort" in the navigation
-as an `accent` badge. How it looks on the current section, whose link has the `accent` ground itself, is for the feature
-that adds it.
 
 ### The page of a song
 

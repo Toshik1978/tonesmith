@@ -102,6 +102,7 @@ func newHarness(t *testing.T, adjust func(opts *httpapi.Options)) harness {
 		Libraries:       &library.Libraries{},
 		Search:          &library.Search{},
 		Entries:         &library.Entries{},
+		Placements:      &library.Placements{},
 		Files:           &library.Files{},
 	}
 

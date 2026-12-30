@@ -140,12 +140,12 @@ func (f *fixture) missing(t *testing.T) []string {
 	return f.rows(t, `SELECT path FROM files WHERE missing_since IS NOT NULL`)
 }
 
-// entries returns each entry with its files.
+// entries returns each entry with its files, without those that are set aside.
 func (f *fixture) entries(t *testing.T) []string {
 	t.Helper()
 
 	return f.rows(t, `SELECT concat_ws('|', kind, person, title, (SELECT string_agg(path, ', ' ORDER BY path)
-		FROM files WHERE entry_id = entries.id)) FROM entries`)
+		FROM files WHERE entry_id = entries.id)) FROM entries WHERE id NOT IN (SELECT id FROM entries_set_aside)`)
 }
 
 // versions returns all files and entries with the transaction that wrote each last.
@@ -361,7 +361,7 @@ func TestWhatCannotBeReadStaysAsItIs(t *testing.T) {
 }
 
 // Corrections, entries made by hand, what was read from a file and files joined to another entry outlast a reading.
-// Only an entry that nothing holds goes.
+// Only an entry without a file goes, corrected or not: it is one that was set aside and that no file can go back to.
 func TestAReadingTouchesOnlyWhatIsItsOwn(t *testing.T) {
 	t.Parallel()
 
@@ -406,10 +406,8 @@ func TestAReadingTouchesOnlyWhatIsItsOwn(t *testing.T) {
 		"From the file",
 		"Long Road",
 		"One|Mine|Kept",
-		"corrected",
 		"made",
 		"of another",
-		"on paper",
 	)
 	requireNames(t, "the book", f.rows(t, `SELECT kind || '|' || title FROM entries
 		WHERE id = (SELECT entry_id FROM files WHERE path = 'Tracks/Zed.mp3')`), "book|Chords")
@@ -611,7 +609,8 @@ func TestALibraryWhoseReadingCannotBeEnqueuedIsNotConnected(t *testing.T) {
 func (f *fixture) named(t *testing.T) []string {
 	t.Helper()
 
-	return f.rows(t, `SELECT concat_ws('|', kind, person, title, guessed) FROM entries`)
+	return f.rows(t, `SELECT concat_ws('|', kind, person, title, guessed) FROM entries
+		WHERE id NOT IN (SELECT id FROM entries_set_aside)`)
 }
 
 func TestWhatAFileSaysIsStrongerThanItsName(t *testing.T) {

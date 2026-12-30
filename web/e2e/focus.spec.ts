@@ -70,6 +70,49 @@ const library = {
   unreadable_files: 0,
 }
 const renameLibrary = `PATCH /api/v1/admin/libraries/${library.id}`
+const item = {
+  library_id: library.id,
+  library: library.name,
+  shared: false,
+  path: 'Discs of 2009',
+  is_folder: true,
+  files: { tab: 0, track: 12, video: 0, document: 0, ebook: 0, other: 0 },
+  names: ['01 Intro.mp3'],
+}
+const read = { kind: 'book', title: 'gc_home', person: '', description: '' }
+const entry = {
+  ...read,
+  id: '5e0d1f7a-2b64-4c9e-9a51-6c1c0e7f2d33',
+  read,
+  corrected: [],
+  guessed: true,
+  shared: false,
+  by_hand: false,
+  paper: false,
+  own_paper: false,
+  folders: [
+    {
+      library_id: library.id,
+      library: library.name,
+      path_in_library: 'Old/Disc',
+      path: 'Old/Disc',
+      files: [],
+      places: [
+        {
+          path: 'Old/Disc',
+          file_kind: null,
+          makes_entry: false,
+          decision: { path: 'Old/Disc' },
+        },
+      ],
+    },
+  ],
+}
+const entryPage = `/library/entries/${entry.id}`
+const placements = '/api/v1/library/placements'
+const decide = `PUT ${placements}`
+const undo = `DELETE ${placements}`
+const change = `PATCH /api/v1/library/entries/${entry.id}`
 const addBook = 'POST /api/v1/library/entries'
 const saveProvider = `PUT /api/v1/admin/identity-providers/${provider.id}`
 
@@ -85,6 +128,24 @@ async function open(page: Page, path: string, routes: Record<string, Responder> 
     'GET /api/v1/admin/users': () => ({ json: { users: [], invites: [invite] } }),
     'GET /api/v1/admin/identity-providers': () => ({ json: [provider] }),
     'GET /api/v1/admin/libraries': () => ({ json: [library] }),
+    'GET /api/v1/library/unsorted': () => ({
+      json: { items: [item], next_cursor: null, total: 1, libraries: 1 },
+    }),
+    [`GET ${placements}`]: () => ({
+      json: {
+        placements: [
+          {
+            library_id: library.id,
+            library: library.name,
+            path: 'Old',
+            choice: 'left_out',
+            entry: null,
+          },
+        ],
+        next_cursor: null,
+      },
+    }),
+    [`GET /api/v1/library/entries/${entry.id}`]: () => ({ json: entry }),
     ...routes,
   }
   const received: string[] = []
@@ -132,6 +193,14 @@ const named = (name: string) => (page: Page) => page.getByRole('button', { name,
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
 const editProvider = (page: Page) => named('Edit')(page).click()
 const startBook = (page: Page) => named('Add a paper book')(page).click()
+const startSorting = async (page: Page) => {
+  await named('Sort')(page).click()
+  await page.getByRole('radio', { name: 'A new book' }).check()
+}
+const startChange = async (page: Page) => {
+  await named('Change')(page).click()
+  await page.getByRole('textbox', { name: 'Title' }).fill('Guitar Care at Home')
+}
 const startRename = (page: Page) => named('Rename')(page).click()
 
 interface Action {
@@ -203,6 +272,34 @@ const actions: Action[] = [
     prepare: startBook,
     button: 'Add book',
     request: addBook,
+  },
+  {
+    name: 'sorting a folder',
+    path: '/library/to-sort',
+    prepare: startSorting,
+    button: 'Save',
+    request: decide,
+  },
+  {
+    name: 'undoing a decision',
+    path: '/library/to-sort',
+    button: 'Undo',
+    request: undo,
+    accepted: done,
+  },
+  {
+    name: 'separating a folder from an entry',
+    path: entryPage,
+    button: 'Separate',
+    request: undo,
+    accepted: done,
+  },
+  {
+    name: 'correcting an entry',
+    path: entryPage,
+    prepare: startChange,
+    button: 'Save',
+    request: change,
   },
   {
     name: 'completing an invite link',
@@ -303,6 +400,14 @@ const refusedFields: RefusedField[] = [
     field: 'Title',
   },
   {
+    name: 'a refused title of an entry',
+    path: entryPage,
+    routes: { [change]: () => problem(422, 'invalid_entry', ['title', 'Enter a title.']) },
+    prepare: startChange,
+    button: 'Save',
+    field: 'Title',
+  },
+  {
     name: 'a weak password on a link',
     path: '/link#made-up',
     routes: {
@@ -346,6 +451,30 @@ test('a saved identity provider gives the focus back to what opened its dialog',
 
   await expect(page.getByRole('dialog')).toBeHidden()
   await expect(named('Edit')(page)).toBeFocused()
+})
+
+test('a folder that is sorted leaves the focus on the heading, as its item goes', async ({
+  page,
+}) => {
+  let items = [item]
+  await open(page, '/library/to-sort', {
+    'GET /api/v1/library/unsorted': () => ({
+      json: { items, next_cursor: null, total: items.length, libraries: 1 },
+    }),
+    [decide]: () => {
+      items = []
+
+      return { json: { ...item, choice: 'left_out', entry: null } }
+    },
+  })
+  await named('Sort')(page).press('Enter')
+  await expect(page.getByRole('radio', { name: 'A new book' })).toBeFocused()
+  await page.getByRole('radio', { name: 'Leave it out' }).check()
+
+  await named('Save')(page).press('Enter')
+
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(heading(page, 'To sort')).toBeFocused()
 })
 
 test('a revoked invite leaves the focus on the heading of the invites', async ({ page }) => {

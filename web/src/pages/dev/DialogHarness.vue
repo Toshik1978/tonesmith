@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, useId } from 'vue'
 
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import { buttonVariants } from '../../components/ui/button'
 import { inputClass } from '../../components/ui/field'
 import { useToasts } from '../../composables/useToasts'
 
-// A page for the end-to-end tests of ConfirmDialog and ToastHost (web/e2e/components.spec.ts) in a real browser. It exists
+// A page for the end-to-end tests of ConfirmDialog, ToastHost and what the bar of the sections could cover
+// (web/e2e/components.spec.ts) in a real browser: it is long and has a field at its end. It exists
 // only under the Vite development server (see the dev route in router.ts) and is not part of the built application.
 const open = ref(false)
 const toasts = useToasts()
+const fieldId = useId()
 </script>
 
 <template>
@@ -51,5 +53,9 @@ const toasts = useToasts()
       </div>
       <p class="mt-4">The note is lost.</p>
     </ConfirmDialog>
+
+    <p v-for="line in 40" :key="line">Line {{ line }} of a long page.</p>
+    <label :for="fieldId">Last field</label>
+    <input :id="fieldId" :class="inputClass" />
   </section>
 </template>

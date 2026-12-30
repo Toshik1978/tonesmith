@@ -1,0 +1,278 @@
+package httpapi_test
+
+import (
+	"fmt"
+	"maps"
+	"net/http"
+	"net/url"
+	"reflect"
+	"strings"
+	"testing"
+	"uuid"
+
+	"github.com/Toshik1978/tonesmith/internal/testutil"
+)
+
+// The tests in this file prove how a user sorts through the API, that nobody sorts or learns about what is not theirs,
+// and that names are not logged: 003/FR-015, 003/FR-016, 003/FR-025, 003/FR-027.
+
+const (
+	unsortedPath   = "/api/v1/library/unsorted"
+	placementsPath = "/api/v1/library/placements"
+)
+
+func decide(c *testutil.Contract, library uuid.UUID, path, choice string, entry *uuid.UUID) *http.Response {
+	body := map[string]any{"library_id": library, "path": path, "choice": choice}
+	if entry != nil {
+		body["entry_id"] = entry
+	}
+
+	return c.JSON(http.MethodPut, placementsPath, body)
+}
+
+func undo(c *testutil.Contract, library uuid.UUID, path string) *http.Response {
+	query := url.Values{"library_id": {library.String()}, "path": {path}}
+
+	return c.JSON(http.MethodDelete, placementsPath+"?"+query.Encode(), nil)
+}
+
+func listed(t *testing.T, c *testutil.Contract, path string) map[string]any {
+	t.Helper()
+
+	resp := c.Get(path)
+	wantStatus(t, resp, http.StatusOK)
+
+	var page map[string]any
+	decodeBody(t, resp, &page)
+
+	return page
+}
+
+func wantListed(t *testing.T, c *testutil.Contract, path string, want map[string]any) {
+	t.Helper()
+
+	if got := listed(t, c, path); !reflect.DeepEqual(got, want) {
+		t.Errorf("%s is %v, want %v", path, got, want)
+	}
+}
+
+func TestAUserSortsWhatWaits(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, memberID := w.join(t, memberEmail)
+	mine := w.storedLibrary(t, &memberID)
+	w.storedFile(t, mine, nil, "track", "Old/CD/1.mp3")
+	w.storedFile(t, mine, nil, "ebook", "Old/Old.epub")
+	w.storedFile(t, mine, nil, "tab", "riff.gp")
+	book := w.storedEntry(t, mine, "book", "", "Scales", "")
+
+	waiting := func(path string, isFolder bool, counts map[string]any, names ...any) map[string]any {
+		files := map[string]any{"tab": 0.0, "track": 0.0, "video": 0.0, "document": 0.0, "ebook": 0.0, "other": 0.0}
+		maps.Copy(files, counts)
+
+		return map[string]any{
+			"library_id": mine.String(), "library": "Guitar", "shared": false, "path": path, "is_folder": isFolder,
+			"files": files, "names": names,
+		}
+	}
+	old := waiting("Old", true, map[string]any{"track": 1.0, "ebook": 1.0}, "Old.epub", "1.mp3")
+	riff := waiting("riff.gp", false, map[string]any{"tab": 1.0}, "riff.gp")
+
+	first := listed(t, member, unsortedPath+"?limit=1")
+	if !reflect.DeepEqual(first["items"], []any{old}) || first["total"] != 2.0 {
+		t.Errorf("the first page is %v, want one of 2 items, %v", first, old)
+	}
+
+	wantListed(t, member, unsortedPath+"?limit=1&cursor="+fmt.Sprint(first["next_cursor"]),
+		map[string]any{"items": []any{riff}, "total": 2.0, "libraries": 1.0, "next_cursor": nil})
+
+	placed := map[string]any{
+		"library_id": mine.String(), "library": "Guitar", "path": "Old", "choice": "entry",
+		"entry": map[string]any{"id": book.String(), "kind": "book", "title": "Scales"},
+	}
+	got := wantEntry(t, decide(member, mine, "Old", "entry", &book), http.StatusOK)
+	if !reflect.DeepEqual(got, placed) {
+		t.Errorf("decided %v, want %v", got, placed)
+	}
+
+	wantEntry(t, decide(member, mine, "riff.gp", "left_out", nil), http.StatusOK)
+	wantListed(
+		t,
+		member,
+		unsortedPath,
+		map[string]any{"items": []any{}, "total": 0.0, "libraries": 1.0, "next_cursor": nil},
+	)
+	wantListed(t, member, placementsPath, map[string]any{"next_cursor": nil, "placements": []any{placed, map[string]any{
+		"library_id": mine.String(), "library": "Guitar", "path": "riff.gp", "choice": "left_out", "entry": nil,
+	}}})
+
+	wantStatus(t, undo(member, mine, "riff.gp"), http.StatusNoContent)
+	wantStatus(t, undo(member, mine, "Old"), http.StatusNoContent)
+	wantListed(
+		t,
+		member,
+		unsortedPath,
+		map[string]any{"items": []any{old, riff}, "total": 2.0, "libraries": 1.0, "next_cursor": nil},
+	)
+
+	made := wantEntry(t, decide(member, mine, "Old", "course", nil), http.StatusOK)
+	if made["choice"] != "course" {
+		t.Errorf("decided %v, want a course", made)
+	}
+}
+
+func TestAUserIsToldWhatIsWrongWithADecision(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	mine := w.storedLibrary(t, &w.adminID)
+	w.storedFile(t, mine, nil, "track", "Old/1.mp3")
+	book := w.storedEntry(t, mine, "book", "", "Scales", "")
+
+	for name, resp := range map[string]*http.Response{
+		"an entry to join is missing": decide(w.admin, mine, "Old", "entry", nil),
+		"an entry with a new book":    decide(w.admin, mine, "Old", "book", &book),
+	} {
+		t.Log(name)
+		wantFields(t, wantProblem(t, resp, http.StatusBadRequest, "invalid_request"), "entry_id")
+	}
+
+	for _, path := range []string{unsortedPath, placementsPath} {
+		p := wantProblem(t, w.admin.Get(path+"?cursor=x"), http.StatusBadRequest, "invalid_request")
+		wantFields(t, p, "cursor")
+	}
+}
+
+// A decision that would delete an entry with corrections is refused until the request says that it is wanted.
+func TestAUserIsAskedBeforeCorrectionsAreLost(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	mine := w.storedLibrary(t, &w.adminID)
+	w.storedFile(t, mine, nil, "video", "Old/CD/1.mp4")
+
+	makeCourse := func() {
+		made := wantEntry(t, decide(w.admin, mine, "Old", "course", nil), http.StatusOK)
+		entry, _ := made["entry"].(map[string]any)
+		wantStatus(t, w.admin.JSON(http.MethodPatch, "/api/v1/library/entries/"+fmt.Sprint(entry["id"]),
+			map[string]any{"title": "Mine"}), http.StatusOK)
+	}
+
+	makeCourse()
+	wantProblem(t, decide(w.admin, mine, "Old/CD", "left_out", nil), http.StatusConflict, "corrections_lost")
+	wantStatus(t, w.admin.JSON(http.MethodPut, placementsPath, map[string]any{
+		"library_id": mine, "path": "Old/CD", "choice": "left_out", "lose_corrections": true,
+	}), http.StatusOK)
+	wantStatus(t, undo(w.admin, mine, "Old/CD"), http.StatusNoContent)
+
+	makeCourse()
+	wantProblem(t, undo(w.admin, mine, "Old"), http.StatusConflict, "corrections_lost")
+
+	query := url.Values{"library_id": {mine.String()}, "path": {"Old"}, "lose_corrections": {"true"}}
+	wantStatus(t, w.admin.JSON(http.MethodDelete, placementsPath+"?"+query.Encode(), nil), http.StatusNoContent)
+}
+
+// What belongs to another user is as what does not exist, and a shared library is only for administrators to sort.
+func TestNobodySortsWhatIsNotTheirs(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, memberID := w.join(t, memberEmail)
+	mine, theirs, shared := w.storedLibrary(t, &memberID), w.storedLibrary(t, &w.adminID), w.storedLibrary(t, nil)
+
+	for _, library := range []uuid.UUID{mine, theirs, shared} {
+		w.storedFile(t, library, nil, "track", "Old/1.mp3")
+		w.storedFile(t, library, nil, "track", "Left/1.mp3")
+	}
+
+	wantStatus(t, decide(w.admin, theirs, "Left", "single", nil), http.StatusOK)
+	wantStatus(t, decide(w.admin, shared, "Left", "single", nil), http.StatusOK)
+
+	adminsBook := w.storedEntry(t, theirs, "book", "", "Scales", "")
+	unknown := uuid.NewV7()
+
+	details := make([]string, 0, 7)
+
+	for _, resp := range []*http.Response{
+		decide(member, theirs, "Old", "single", nil), decide(member, unknown, "Old", "single", nil),
+		decide(member, mine, "Older", "single", nil), decide(member, mine, "Old", "entry", &adminsBook),
+		decide(member, mine, "Old", "entry", &unknown), undo(member, theirs, "Left"), undo(member, mine, "Left"),
+	} {
+		details = append(details, wantProblem(t, resp, http.StatusNotFound, "not_found").Detail)
+	}
+
+	for _, detail := range details {
+		if detail != details[0] {
+			t.Errorf("the refusals differ: %q", details)
+
+			break
+		}
+	}
+
+	wantProblem(t, decide(member, shared, "Old", "single", nil), http.StatusForbidden, "forbidden")
+	wantProblem(t, undo(member, shared, "Left"), http.StatusForbidden, "forbidden")
+	wantProblem(t, decide(w.admin, mine, "Old", "single", nil), http.StatusNotFound, "not_found")
+
+	for name, tc := range map[string]struct {
+		client        *testutil.Contract
+		waits, placed []uuid.UUID
+	}{
+		"the member":        {member, []uuid.UUID{mine, mine}, nil},
+		"the administrator": {w.admin, []uuid.UUID{theirs, shared}, []uuid.UUID{theirs, shared}},
+	} {
+		requireLibraries(t, name+" sorts", listed(t, tc.client, unsortedPath)["items"], tc.waits)
+		requireLibraries(t, name+" decided", listed(t, tc.client, placementsPath)["placements"], tc.placed)
+	}
+
+	stranger := browser(t, w.h)
+	for _, resp := range []*http.Response{
+		stranger.Get(unsortedPath), stranger.Get(placementsPath), decide(stranger, mine, "Old", "single", nil),
+		undo(stranger, theirs, "Left"),
+	} {
+		wantProblem(t, resp, http.StatusUnauthorized, "unauthenticated")
+	}
+}
+
+// requireLibraries requires that the items are of these libraries, in this order.
+func requireLibraries(t *testing.T, what string, items any, want []uuid.UUID) {
+	t.Helper()
+
+	list, ok := items.([]any)
+	if !ok || len(list) != len(want) {
+		t.Errorf("%s %v, want %d items", what, items, len(want))
+
+		return
+	}
+
+	for i, item := range list {
+		if fields, _ := item.(map[string]any); fields["library_id"] != want[i].String() {
+			t.Errorf("%s %v at %d, want library %v", what, item, i, want[i])
+		}
+	}
+}
+
+func TestTheNamesOfWhatIsSortedAreNotRecorded(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	mine := w.storedLibrary(t, &w.adminID)
+	w.storedFile(t, mine, nil, "tab", "Quizzaciously/quizzaciously.gp")
+	wantStatus(t, decide(w.admin, mine, "Quizzaciously", "book", nil), http.StatusOK)
+	wantStatus(t, undo(w.admin, mine, "Quizzaciously"), http.StatusNoContent)
+
+	// Failures of the database, which are logged.
+	w.f.exec(t, "ALTER TABLE placements RENAME TO gone")
+
+	for _, resp := range []*http.Response{
+		w.admin.Get(unsortedPath), decide(w.admin, mine, "Quizzaciously", "book", nil),
+		undo(w.admin, mine, "Quizzaciously"),
+	} {
+		wantStatus(t, resp, http.StatusInternalServerError)
+	}
+
+	if logs := w.h.logs.String(); !strings.Contains(logs, "operation failed") ||
+		strings.Contains(logs, "uizzaciously") {
+		t.Errorf("the log lacks the failure or has the name of a folder:\n%s", logs)
+	}
+}

@@ -1447,10 +1447,13 @@ paths:
       operationId: updateLibraryEntry
       summary: Change an entry
       description: >
-        Only the given fields change. title, person and description are those of a book that was added by hand;
-        own_paper is that of any book. For another entry they are 409 entry_not_changeable, and nothing changes. A
-        text that cannot be stored is 422 invalid_entry naming the field. A shared entry is 403 forbidden for a user
-        who is no administrator, and an entry of another user 404 not_found, as one that does not exist.
+        Only the given fields change. kind, title, person and description are corrections: they are shown in place of
+        what was read and stay when the files are read again, and null takes one back. An entry with more than one
+        file can only be a book or a course. A book that was added by hand has no corrections: its texts are changed
+        themselves, and a kind or null is refused. own_paper is for a book only. What is refused like this is 409
+        entry_not_changeable, and nothing changes. A text that cannot be stored is 422 invalid_entry naming the
+        field. A shared entry is 403 forbidden for a user who is no administrator, and an entry of another user 404
+        not_found, as one that does not exist.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -1475,9 +1478,11 @@ paths:
     delete:
       tags: [library]
       operationId: deleteLibraryEntry
-      summary: Delete a book that was added by hand
+      summary: Delete an entry
       description: >
-        Any other entry is 409 entry_not_changeable, as it comes from the files of a library. A shared entry is 403
+        A book that was added by hand, or an entry whose files are all missing; what is known of its missing files goes
+        with it. Files of such a book that are there are filed anew. Any other entry is 409 entry_not_changeable, as its
+        files would bring it back. A shared entry is 403
         forbidden for a user who is no administrator, and an entry of another user 404 not_found, as one that does
         not exist.
       parameters:
@@ -1485,6 +1490,118 @@ paths:
         - { $ref: "#/components/parameters/ExpectedUser" }
       responses:
         "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/library/unsorted:
+    get:
+      tags: [library]
+      operationId: listLibraryUnsorted
+      summary: List what waits to be sorted
+      description: >
+        What the layout has no place for and nobody decided about: each folder at the top of a library as one item, and
+        single files. In the user's own libraries, and for an administrator in the shared ones, too. Missing files do
+        not wait. By library in the order in which they were connected, then by path, numbers in names counted as
+        numbers.
+      parameters:
+        - { $ref: "#/components/parameters/ListCursor" }
+        - { $ref: "#/components/parameters/ListLimit" }
+      responses:
+        "200":
+          description: A page of what waits
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibraryUnsortedPage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/library/placements:
+    get:
+      tags: [library]
+      operationId: listLibraryPlacements
+      summary: List the decisions about folders and files
+      description: >
+        Those about the user's own libraries, and for an administrator about the shared ones, too, in the order of
+        listLibraryUnsorted.
+      parameters:
+        - { $ref: "#/components/parameters/ListCursor" }
+        - { $ref: "#/components/parameters/ListLimit" }
+      responses:
+        "200":
+          description: A page of decisions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibraryPlacementPage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [library]
+      operationId: putLibraryPlacement
+      summary: Decide what a folder or file is
+      description: >
+        Any folder or file with known files, also one that the layout has a place for. The decision replaces an earlier
+        one about the same path and counts for everything below it, also for files that come later, but where a folder
+        or file further down has a decision of its own. The files are filed anew at once; nothing in the folder on the
+        server changes. An entry that so loses its files comes back with its corrections when the decisions about them
+        are taken back; until then no answer has it. Only an entry that a decision made is deleted with its corrections
+        when it is left without files: a new book or course, and the entry of a file that had none before the choice
+        single. If the user corrected something on it or noted a paper copy, that is 409 corrections_lost and nothing
+        changes, unless lose_corrections is true. A library or path that does not exist or belongs to another user, a
+        new book or course that would get no file, and an entry that is no book or course of the owner of the library
+        are 404 not_found alike. A shared library is 403 forbidden for a user who is no administrator. An entry_id that
+        is missing for the choice entry, or comes with another one, is 400 invalid_request.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LibraryPlacementWrite" }
+      responses:
+        "200":
+          description: The decision as it is stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibraryPlacement" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [library]
+      operationId: deleteLibraryPlacement
+      summary: Take back a decision about a folder or file
+      description: >
+        Its files are filed anew by the decision about a folder further up. Without one they go back to the entry that
+        they had before the first decision about them, with its corrections, or else are filed by the layout. An entry
+        that the decision made is deleted with its corrections when it is left without files: a new book or course, and
+        the entry of a file that had none before the choice single. The refusals are those of putLibraryPlacement; a
+        path without a decision is 404 not_found.
+      parameters:
+        - name: library_id
+          in: query
+          required: true
+          description: The library of the folder or file
+          schema: { type: string, format: uuid }
+        - name: path
+          in: query
+          required: true
+          description: As the decision has it.
+          schema: { type: string, minLength: 1, maxLength: 4096 }
+        - name: lose_corrections
+          in: query
+          description: As in the body of putLibraryPlacement
+          schema: { $ref: "#/components/schemas/LoseCorrections" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: Taken back }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -1558,6 +1675,18 @@ components:
       required: true
       description: The key of a declared setting.
       schema: { type: string, pattern: "^[a-z0-9_.-]{1,100}$" }
+    ListCursor:
+      name: cursor
+      in: query
+      description: >
+        The next_cursor of the page before; without it, the first items. One that the server did not issue is 400
+        invalid_request.
+      schema: { type: string }
+    ListLimit:
+      name: limit
+      in: query
+      description: How many items the page holds at most.
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
     ExpectedUser:
       name: ToneSmith-Expected-User
       in: header
@@ -1632,6 +1761,7 @@ components:
             - admin_identity_required
             - authenticator_exists
             - busy
+            - corrections_lost
             - cross_site_request
             - email_taken
             - entry_not_changeable
@@ -2189,21 +2319,54 @@ components:
     LibraryEntryUpdate:
       type: object
       additionalProperties: false
-      description: A field that is left out stays as it is. An empty person or description takes it away.
+      description: >
+        A field that is left out stays as it is, and null takes its correction back. An empty person or description takes
+        it away.
+      # The generated code has the JSON of a field that can be null, to tell null from a field that is left out.
       properties:
-        title: { type: string, minLength: 1, maxLength: 300 }
-        person: { type: string, maxLength: 300, description: The author }
-        description: { type: string, maxLength: 5000, description: Plain text with line breaks }
+        kind:
+          type: string
+          nullable: true
+          enum: [book, course, tab, track, video, document, null]
+          x-go-type: json.RawMessage
+          x-go-type-skip-optional-pointer: true
+        title:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 300
+          x-go-type: json.RawMessage
+          x-go-type-skip-optional-pointer: true
+        person:
+          type: string
+          nullable: true
+          maxLength: 300
+          description: The author, teacher or artist
+          x-go-type: json.RawMessage
+          x-go-type-skip-optional-pointer: true
+        description:
+          type: string
+          nullable: true
+          maxLength: 5000
+          description: Plain text with line breaks
+          x-go-type: json.RawMessage
+          x-go-type-skip-optional-pointer: true
         own_paper: { type: boolean, description: Whether the user owns a paper copy }
     LibraryEntry:
       type: object
-      required: [id, kind, title, person, description, guessed, shared, by_hand, paper, own_paper, folders]
+      required:
+        [id, kind, title, person, description, read, corrected, guessed, shared, by_hand, paper, own_paper, folders]
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: "#/components/schemas/LibraryEntryKind" }
         title: { type: string }
         person: { type: string, description: "The author, teacher or artist; empty when unknown" }
         description: { type: string, description: Plain text; empty when there is none }
+        read: { $ref: "#/components/schemas/LibraryEntryRead" }
+        corrected:
+          type: array
+          description: The fields that show a correction in place of what was read
+          items: { type: string, enum: [kind, title, person, description] }
         guessed: { type: boolean, description: Some of title and person was only taken from a name }
         shared: { type: boolean, description: Every user sees it }
         by_hand: { type: boolean, description: "A paper book that the user added, not one that was found in a library" }
@@ -2221,21 +2384,149 @@ components:
             The folders that hold its files, by the name of their library and then by path. Case does not matter, and
             numbers in names count as numbers. Empty when it has no file.
           items: { $ref: "#/components/schemas/LibraryEntryFolder" }
+    LibraryEntryRead:
+      type: object
+      description: >
+        What was read from the files or taken from their names, whether it is corrected or not; for a book that was added
+        by hand what the user wrote
+      required: [kind, title, person, description]
+      properties:
+        kind: { $ref: "#/components/schemas/LibraryEntryKind" }
+        title: { type: string }
+        person: { type: string }
+        description: { type: string }
+    LibraryUnsortedPage:
+      type: object
+      required: [items, total, libraries]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/LibraryUnsortedItem" } }
+        next_cursor: { type: string, nullable: true, description: Null on the last page }
+        total: { type: integer, description: How many items wait on all pages }
+        libraries:
+          type: integer
+          description: How many libraries the user sorts, also those in which nothing waits
+    LibraryUnsortedItem:
+      type: object
+      required: [library_id, library, shared, path, is_folder, files, names]
+      properties:
+        library_id: { type: string, format: uuid }
+        library: { type: string, description: The name of the library }
+        shared:
+          type: boolean
+          description: Every user sees what is in the library; it can only be joined to a shared entry, and else to none
+        path: { type: string, description: Relative to the folder of the library }
+        is_folder: { type: boolean, description: "A folder with everything below it, not a single file" }
+        files: { $ref: "#/components/schemas/LibraryFileCounts" }
+        names:
+          type: array
+          description: The names of the first few of its files that wait, without their folders
+          items: { type: string }
+    LibraryFileCounts:
+      type: object
+      description: How many files of each kind wait
+      required: [tab, track, video, document, ebook, other]
+      properties:
+        tab: { type: integer }
+        track: { type: integer }
+        video: { type: integer }
+        document: { type: integer }
+        ebook: { type: integer }
+        other: { type: integer }
+    LibraryPlacementChoice:
+      type: string
+      description: >
+        A new book or course that is named after the folder or file; part of the entry that entry_id names; each file an
+        entry of its own; or left out of the library, where neither To sort nor the search shows it.
+      enum: [book, course, entry, single, left_out]
+    LibraryPlacementWrite:
+      type: object
+      additionalProperties: false
+      required: [library_id, path, choice]
+      properties:
+        library_id: { type: string, format: uuid }
+        path: { type: string, minLength: 1, maxLength: 4096, description: Relative to the folder of the library }
+        choice: { $ref: "#/components/schemas/LibraryPlacementChoice" }
+        entry_id: { type: string, format: uuid, description: "The book or course to join, for the choice entry only" }
+        lose_corrections: { $ref: "#/components/schemas/LoseCorrections" }
+    LoseCorrections:
+      type: boolean
+      description: >
+        That the user wants it also when it deletes an entry on which they corrected something or noted a paper copy.
+        Without it that is 409 corrections_lost.
+    LibraryPlacementPage:
+      type: object
+      required: [placements]
+      properties:
+        placements: { type: array, items: { $ref: "#/components/schemas/LibraryPlacement" } }
+        next_cursor: { type: string, nullable: true, description: Null on the last page }
+    LibraryPlacement:
+      type: object
+      required: [library_id, library, path, choice, entry]
+      properties:
+        library_id: { type: string, format: uuid }
+        library: { type: string, description: The name of the library }
+        path: { type: string, description: Relative to the folder of the library }
+        choice: { $ref: "#/components/schemas/LibraryPlacementChoice" }
+        entry: { $ref: "#/components/schemas/LibraryPlacedEntry" }
+    LibraryPlacedEntry:
+      type: object
+      nullable: true
+      description: The entry that was made or joined, as it is shown; null for the other choices
+      required: [id, kind, title]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/LibraryEntryKind" }
+        title: { type: string }
     LibraryEntryFolder:
       type: object
-      required: [library, path, files]
+      required: [library_id, library, path_in_library, path, files, places]
       properties:
+        library_id: { type: string, format: uuid }
         library: { type: string, description: The name of the library }
+        path_in_library:
+          type: string
+          description: >
+            Relative to the folder of the library, as putLibraryPlacement takes it; empty for that folder itself
         path:
           type: string
           description: >
             Relative to the folder of the entry in this library; empty for that folder itself. It is the deepest one
             that holds all files of the entry there, but never one below the folder that the layout gives a book or
-            course.
+            course, or that a decision is about.
         files:
           type: array
           description: The files directly in the folder, by name, ordered as the folders are
           items: { $ref: "#/components/schemas/LibraryEntryFile" }
+        places:
+          type: array
+          description: >
+            What putLibraryPlacement can be asked about to sort these files differently without a word about other
+            entries: this folder, or a file by itself where the folder can have files of other entries, too. The folder
+            of a book or course, or one that was joined, is with the first folder below it when it has no files itself.
+          items: { $ref: "#/components/schemas/LibraryEntryPlace" }
+    LibraryEntryPlace:
+      type: object
+      required: [path, file_kind, makes_entry, decision]
+      properties:
+        path: { type: string, description: Relative to the folder of the library }
+        file_kind:
+          type: string
+          nullable: true
+          description: The kind of the file; null for a folder
+          enum: [tab, track, video, document, ebook, other, null]
+        makes_entry:
+          type: boolean
+          description: The entry was made of this folder or file, by the layout or by a decision
+        decision: { $ref: "#/components/schemas/LibraryEntryPlaceDecision" }
+    LibraryEntryPlaceDecision:
+      type: object
+      nullable: true
+      description: The decision by which its files are in this entry; null when the layout has them so
+      required: [path]
+      properties:
+        path:
+          type: string
+          description: What deleteLibraryPlacement takes to take it back; it can be a folder further up
     LibraryEntryFile:
       type: object
       required: [id, name, kind, size, title, tuning, missing, reads_book, opens_as]
@@ -2250,6 +2541,6 @@ components:
         reads_book:
           type: boolean
           description: >
-            Whether the book can be read with it: an e-book, or a PDF directly in the folder with the empty path. False
-            in an entry that is no book.
+            Whether the book can be read with it: an e-book, or a PDF directly in the folder of the book, but none that a
+            decision joined to it. False in an entry that is no book.
         opens_as: { $ref: "#/components/schemas/LibraryOpensAs" }

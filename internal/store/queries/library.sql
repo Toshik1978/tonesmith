@@ -15,6 +15,27 @@ SELECT * FROM libraries WHERE id = $1;
 -- by the administration and for the filing by a reading, so that neither happens during the other.
 SELECT * FROM libraries WHERE id = $1 FOR UPDATE;
 
+-- name: LockLibraryToDecide :one
+-- LockLibraryToDecide returns a library of the given user or a shared one, which only an administrator decides about, and
+-- locks its row until the transaction ends; no row for one of another user.
+SELECT * FROM libraries WHERE id = @id AND (owner_id = @user_id::uuid OR owner_id IS NULL) FOR UPDATE;
+
+-- name: LockLibrariesOfEntry :many
+-- LockLibrariesOfEntry returns the libraries that have files of an entry or decisions that name it, and locks their rows
+-- until the transaction ends, always in the same order. The entry is one of the given user, or a shared one for an
+-- administrator; no row for another one.
+SELECT * FROM libraries
+WHERE id IN (
+    SELECT library_id FROM files WHERE entry_id = @entry_id::uuid
+    UNION
+    SELECT library_id FROM placements WHERE entry_id = @entry_id::uuid
+) AND EXISTS (
+    SELECT 1 FROM entries WHERE entries.id = @entry_id::uuid
+        AND (entries.owner_id = @user_id::uuid OR (entries.owner_id IS NULL AND @is_admin::boolean))
+)
+ORDER BY id
+FOR UPDATE;
+
 -- name: LockLibraryPaths :exec
 -- LockLibraryPaths is taken by each transaction that connects a folder, so that of two that connect folders inside each
 -- other the later one sees what the earlier one stored.
@@ -54,13 +75,17 @@ DELETE FROM libraries WHERE id = $1;
 
 -- name: DeleteEntriesOnlyInLibrary :exec
 -- DeleteEntriesOnlyInLibrary deletes the entries of a library that is about to be disconnected, corrections included,
--- except those that also have a file of another library or were made by hand. It comes before the deletion of the
--- library, which would take away what tells its entries.
+-- except those that also have a file of another library or were made by hand. A file that can go back to an entry counts
+-- like one that it has. It comes before the deletion of the library, which would take away what tells its entries.
 DELETE FROM entries
 WHERE NOT by_hand
     AND (calibre_library_id = @library_id::uuid
-        OR EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id AND files.library_id = @library_id::uuid))
-    AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id AND files.library_id <> @library_id::uuid);
+        OR EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id AND files.library_id = @library_id::uuid)
+        OR EXISTS (SELECT 1 FROM files WHERE files.former_entry_id = entries.id AND files.library_id = @library_id::uuid))
+    AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id AND files.library_id <> @library_id::uuid)
+    AND NOT EXISTS (
+        SELECT 1 FROM files WHERE files.former_entry_id = entries.id AND files.library_id <> @library_id::uuid
+    );
 
 -- name: SetLibraryStateForReading :exec
 -- SetLibraryStateForReading records that a reading started or failed; CompleteLibraryReading records its success.
@@ -75,7 +100,8 @@ WHERE id = @id;
 
 -- name: ListFilesForReading :many
 -- ListFilesForReading returns the files of a library, missing ones included, to compare them with the folder.
-SELECT id, path, size, modified_at, identity, kind, facts_state, facts_version, missing_since, entry_id
+SELECT id, path, size, modified_at, identity, kind, title, person, facts_state, facts_version, missing_since, entry_id,
+    left_out, former_entry_id
 FROM files
 WHERE library_id = $1
 ORDER BY path;
@@ -107,6 +133,41 @@ WHERE library_id = @library_id AND id = ANY(@ids::uuid[]) AND missing_since IS N
 -- that it is not disconnected meanwhile, which would leave the entry without files.
 UPDATE files SET entry_id = @entry_id::uuid WHERE library_id = @library_id AND id = ANY(@ids::uuid[]);
 
+-- name: RememberEntryOfFiles :exec
+-- RememberEntryOfFiles keeps for files of a library which entry they have, before a first decision about them. The caller
+-- has locked the row of the library.
+UPDATE files SET former_entry_id = entry_id WHERE library_id = @library_id AND id = ANY(@ids::uuid[]);
+
+-- name: ReturnFilesToEntry :exec
+-- ReturnFilesToEntry puts files of a library back into the entry that is kept for them, which is then forgotten. The
+-- caller has locked the row of the library.
+UPDATE files SET entry_id = former_entry_id, left_out = false, former_entry_id = NULL
+WHERE library_id = @library_id AND id = ANY(@ids::uuid[]) AND former_entry_id IS NOT NULL;
+
+-- name: UnfileFiles :exec
+-- UnfileFiles takes files of a library out of their entries, and takes back that they are left out. The caller has locked
+-- the row of the library, and files them anew in the same transaction.
+UPDATE files SET entry_id = NULL, left_out = false WHERE library_id = @library_id AND id = ANY(@ids::uuid[]);
+
+-- name: LeaveOutFiles :exec
+-- LeaveOutFiles marks files of a library that have no entry as left out by the user.
+UPDATE files SET left_out = true WHERE library_id = @library_id AND id = ANY(@ids::uuid[]);
+
+-- name: ListUnfiledFiles :many
+-- ListUnfiledFiles returns the files that are there and have no entry, of the libraries that the given user decides
+-- about: their own, and for an administrator the shared ones.
+SELECT files.library_id, libraries.name AS library_name, (libraries.owner_id IS NULL)::boolean AS shared, files.path,
+    files.kind
+FROM files JOIN libraries ON libraries.id = files.library_id
+WHERE files.entry_id IS NULL AND NOT files.left_out AND files.missing_since IS NULL
+    AND (libraries.owner_id = @user_id::uuid OR (libraries.owner_id IS NULL AND @is_admin::boolean));
+
+-- name: CountLibrariesToSort :one
+-- CountLibrariesToSort counts the libraries that the given user decides about: their own, and for an administrator the
+-- shared ones.
+SELECT count(*) FROM libraries
+WHERE owner_id = @user_id::uuid OR (owner_id IS NULL AND @is_admin::boolean);
+
 -- name: ListFilesToReadFacts :many
 -- ListFilesToReadFacts returns the files of a library that are there and whose facts wait to be read or were read by a
 -- reader older than the given version.
@@ -130,11 +191,36 @@ INSERT INTO entries (
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 
 -- name: GetEntry :one
--- GetEntry returns an entry of the given user or a shared one; no row for one of another user.
+-- GetEntry returns an entry of the given user or a shared one; no row for one of another user or that is set aside.
 SELECT id, owner_id, kind, title, person, description, guessed, own_kind, own_title, own_person, own_description, paper,
     by_hand, cover_file_id
 FROM entries
-WHERE id = @id AND (owner_id = @user_id::uuid OR owner_id IS NULL);
+WHERE entries.id = @id AND (owner_id = @user_id::uuid OR owner_id IS NULL)
+    AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside);
+
+-- name: LockEntry :one
+-- LockEntry is GetEntry for a change: it locks the row until the transaction ends.
+SELECT id, owner_id, kind, title, person, description, guessed, own_kind, own_title, own_person, own_description, paper,
+    by_hand, cover_file_id
+FROM entries
+WHERE entries.id = @id AND (owner_id = @user_id::uuid OR owner_id IS NULL)
+    AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
+FOR UPDATE;
+
+-- name: LockEntryToJoin :one
+-- LockEntryToJoin returns the ID of an entry that files of a library with the given owner, none for a shared one, can be
+-- joined to, and locks its row until the transaction ends; no row unless it has the same owner, is shown as a book or
+-- course and is not set aside.
+SELECT id FROM entries
+WHERE entries.id = @id AND owner_id IS NOT DISTINCT FROM sqlc.narg(owner_id)::uuid
+    AND coalesce(own_kind, kind) IN ('book', 'course')
+    AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
+FOR UPDATE;
+
+-- name: CountFilesOfEntry :one
+-- CountFilesOfEntry counts the files of an entry, and those of them that are there. The caller has judged who asks.
+SELECT count(*) AS files, count(*) FILTER (WHERE missing_since IS NULL) AS present FROM files
+WHERE entry_id = @entry_id::uuid;
 
 -- name: ListFilesOfEntry :many
 -- ListFilesOfEntry returns the files of an entry of the given user or of a shared one, missing ones included, with
@@ -173,14 +259,44 @@ WHERE files.id = @file_id AND files.library_id = @library_id AND entries.id = fi
     AND entries.kind IN ('tab', 'track')
     AND NOT EXISTS (SELECT 1 FROM files AS others WHERE others.entry_id = entries.id AND others.id <> files.id);
 
--- name: DeleteEmptyEntriesForReading :exec
--- DeleteEmptyEntriesForReading deletes the entries of an owner, without one the shared entries, that have no file, not
--- even a missing one, and about which the user said nothing. A book made by hand or known from Calibre needs no file.
+-- name: RefileSingleEntry :execrows
+-- RefileSingleEntry says anew what was read of the entry that a file of a library is, and returns 1; the corrections
+-- stay. It returns 0 for an entry that has another file, too, or was made by hand. The caller has locked the row of the
+-- library.
+UPDATE entries SET kind = @kind, title = @title, person = @person, guessed = @guessed
+FROM files
+WHERE files.id = @file_id AND files.library_id = @library_id AND entries.id = files.entry_id AND NOT entries.by_hand
+    AND NOT EXISTS (SELECT 1 FROM files AS others WHERE others.entry_id = entries.id AND others.id <> files.id);
+
+-- name: SetKindOfPlacedEntry :exec
+-- SetKindOfPlacedEntry says which of the two a book or course is that a user made of a folder, in place of what they
+-- said before. The caller took the ID from the decision.
+UPDATE entries SET kind = @kind, own_kind = NULL WHERE id = @id;
+
+-- name: LockEntries :exec
+-- LockEntries locks the rows of entries until the transaction ends, so that a statement after it sees every file that
+-- another transaction gave them.
+SELECT 1 FROM entries WHERE id = ANY(@ids::uuid[]) ORDER BY id FOR UPDATE;
+
+-- name: DeleteEntriesLeftEmpty :many
+-- DeleteEntriesLeftEmpty deletes those of the given entries, corrections included, that a decision left without a file,
+-- unless a file can go back to them. A book made by hand or known from Calibre needs none. It returns of each whether
+-- the user had corrected something on it or noted a paper copy. The caller has locked their rows in a statement before.
+DELETE FROM entries
+WHERE id = ANY(@ids::uuid[]) AND NOT by_hand AND calibre_library_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE files.former_entry_id = entries.id)
+RETURNING (num_nonnulls(own_kind, own_title, own_person, own_description) > 0 OR paper)::boolean AS corrected;
+
+-- name: DeleteEmptyEntries :exec
+-- DeleteEmptyEntries deletes the entries of an owner, without one the shared entries, that have no file, not even
+-- a missing one, and to which none can go back, corrections included. A book made by hand or known from Calibre needs no
+-- file.
 DELETE FROM entries
 WHERE owner_id IS NOT DISTINCT FROM sqlc.narg(owner_id)::uuid
-    AND NOT by_hand AND calibre_library_id IS NULL AND NOT paper
-    AND own_kind IS NULL AND own_title IS NULL AND own_person IS NULL AND own_description IS NULL
-    AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id);
+    AND NOT by_hand AND calibre_library_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = entries.id)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE files.former_entry_id = entries.id);
 
 -- name: SetEntryCorrections :execrows
 -- SetEntryCorrections replaces all corrections of an entry, NULL for none, and whether there is a paper copy. It changes
@@ -198,6 +314,11 @@ UPDATE entries
 SET title = coalesce(sqlc.narg(title), title), person = coalesce(sqlc.narg(person), person),
     description = coalesce(sqlc.narg(description), description), paper = coalesce(sqlc.narg(paper), paper)
 WHERE id = @id AND (owner_id = @user_id::uuid OR (owner_id IS NULL AND @is_admin::boolean));
+
+-- name: DeleteMissingFilesOfEntry :exec
+-- DeleteMissingFilesOfEntry forgets the files of an entry that are gone, before the entry is deleted. The caller has
+-- judged that it may go.
+DELETE FROM files WHERE entry_id = @entry_id::uuid AND missing_since IS NOT NULL;
 
 -- name: DeleteEntry :execrows
 -- DeleteEntry deletes an entry of the given user, or a shared one for an administrator, and returns how many rows were
@@ -225,6 +346,26 @@ ON CONFLICT (library_id, path) DO UPDATE SET choice = EXCLUDED.choice, entry_id 
 -- ListPlacementsForReading returns what was decided about the folders and files of a library, by path.
 SELECT path, choice, entry_id FROM placements WHERE library_id = $1 ORDER BY path;
 
+-- name: ListPlacements :many
+-- ListPlacements returns the decisions about the libraries that the given user decides about, their own and for an
+-- administrator the shared ones, in no order, with the entry that a decision names as it is shown. made_kind is what a
+-- new one was made as.
+SELECT placements.library_id, libraries.name AS library_name, placements.path, placements.choice, placements.entry_id,
+    coalesce(entries.kind, '')::text AS made_kind, coalesce(entries.own_kind, entries.kind, '')::text AS kind,
+    coalesce(entries.own_title, entries.title, '')::text AS title
+FROM placements JOIN libraries ON libraries.id = placements.library_id
+    LEFT JOIN entries ON entries.id = placements.entry_id
+WHERE libraries.owner_id = @user_id::uuid OR (libraries.owner_id IS NULL AND @is_admin::boolean);
+
+-- name: ListPlacementsAroundEntry :many
+-- ListPlacementsAroundEntry returns what was decided in the libraries that have files of an entry of the given user or of
+-- a shared one; no row for an entry of another user.
+SELECT library_id, path, choice FROM placements
+WHERE library_id IN (
+    SELECT files.library_id FROM files JOIN entries ON entries.id = files.entry_id
+    WHERE entries.id = @entry_id AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+);
+
 -- name: DeletePlacement :execrows
 -- DeletePlacement takes back the decision about a folder or a file of a library of the given user, or of a shared one
 -- for an administrator, and returns how many rows were deleted.
@@ -246,18 +387,20 @@ LIMIT @max_words;
 
 -- name: ListUnmatchedSearchWords :many
 -- ListUnmatchedSearchWords returns those of the given words, each quoted as a tsquery has it, with which no word begins
--- in an entry or a file that the given user may see. A missing file is seen only with its entry.
+-- in an entry or a file that the given user may see. A missing file is seen only with its entry,
+-- and one that the user left out not at all.
 SELECT word::text FROM unnest(@words::text[]) AS word
 WHERE NOT EXISTS (
         SELECT 1 FROM entries
         WHERE entries.search @@ (word || ':*')::tsquery
             AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+            AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
     )
     AND NOT EXISTS (
         SELECT 1 FROM files JOIN libraries ON libraries.id = files.library_id
         WHERE files.search @@ (word || ':*')::tsquery
             AND (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL)
-            AND (files.entry_id IS NOT NULL OR files.missing_since IS NULL)
+            AND (files.entry_id IS NOT NULL OR (files.missing_since IS NULL AND NOT files.left_out))
     );
 
 -- name: ListSearchVocabulary :many
@@ -265,10 +408,11 @@ WHERE NOT EXISTS (
 -- compare a word with them that matches nothing.
 SELECT words.lexeme::text FROM entries, unnest(entries.search) AS words
 WHERE 'A' = ANY(words.weights) AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+    AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
 UNION
 SELECT words.lexeme::text FROM files JOIN libraries ON libraries.id = files.library_id, unnest(files.search) AS words
 WHERE (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL)
-    AND (files.entry_id IS NOT NULL OR files.missing_since IS NULL);
+    AND (files.entry_id IS NOT NULL OR (files.missing_since IS NULL AND NOT files.left_out));
 
 -- name: BrowseEntries :many
 -- BrowseEntries returns the entries that the given user may see, by title, after a position in that order; an empty
@@ -282,13 +426,14 @@ FROM (
     FROM entries
 ) AS shown
 WHERE (owner_id = @user_id::uuid OR owner_id IS NULL)
+    AND shown.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
     AND (sqlc.narg(only_kind)::text IS NULL OR kind = sqlc.narg(only_kind)::text)
     AND (lower(title), id) > (@after_title::text, @after_id::uuid)
 ORDER BY lower(title), id
 LIMIT @page_size;
 
 -- name: SearchLibrary :many
--- SearchLibrary returns the entries, and the files without an entry, that the given user may see and that have every
+-- SearchLibrary returns the entries, and the files without an entry that are not left out, that the given user may see and that have every
 -- searched word, itself or in one of their files; a word matches what begins with it. words are the words, quoted as a
 -- tsquery has them, and numbers says which of them stand for the same searched word, of which there are word_count.
 --
@@ -301,17 +446,19 @@ WITH words AS MATERIALIZED (
     SELECT words.number, 1 AS place, entries.search @@ (words.word || ':A')::tsquery AS whole,
         entries.id AS entry_id, NULL::uuid AS file_id
     FROM words JOIN entries ON entries.search @@ (words.word || ':*A')::tsquery
-    WHERE entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL
+    WHERE (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+        AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
     UNION ALL
     SELECT words.number, 2, files.search @@ words.word::tsquery, files.entry_id, files.id
     FROM words JOIN files ON files.search @@ (words.word || ':*')::tsquery
         JOIN libraries ON libraries.id = files.library_id
     WHERE (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL)
-        AND (files.entry_id IS NOT NULL OR files.missing_since IS NULL)
+        AND (files.entry_id IS NOT NULL OR (files.missing_since IS NULL AND NOT files.left_out))
     UNION ALL
     SELECT words.number, 3, entries.search @@ (words.word || ':C')::tsquery, entries.id, NULL
     FROM words JOIN entries ON entries.search @@ (words.word || ':*C')::tsquery
-    WHERE entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL
+    WHERE (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+        AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
 ), found AS (
     -- The first place of each word, and the first that has it as a whole.
     SELECT entry_id, CASE WHEN entry_id IS NULL THEN file_id END AS file_id, min(place) AS place,

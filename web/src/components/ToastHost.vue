@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { useToasts, type Toast, type ToastKind } from '../composables/useToasts'
@@ -70,6 +71,12 @@ function dismiss(id: number, event: Event) {
   }
 }
 
+// follow takes the toast away, whose link leads to another page.
+function follow(id: number) {
+  toasts.dismiss(id)
+  void focusAfterAction(mainContent)
+}
+
 const labels: Record<ToastKind, string> = { success: 'Success', info: 'Info', error: 'Error' }
 const variants: Record<ToastKind, 'success' | 'info' | 'destructive'> = {
   success: 'success',
@@ -105,9 +112,18 @@ const variants: Record<ToastKind, 'success' | 'info' | 'destructive'> = {
           @focusin="toasts.hold(toast.id, 'focus')"
           @focusout="toasts.release(toast.id, 'focus')"
         >
-          <p :id="messageId(toast)" class="min-w-0 flex-1">
-            <strong>{{ labels[toast.kind] }}:</strong> {{ toast.message }}
-          </p>
+          <div class="min-w-0 flex-1">
+            <p :id="messageId(toast)">
+              <strong>{{ labels[toast.kind] }}:</strong> {{ toast.message }}
+            </p>
+            <RouterLink
+              v-if="toast.link"
+              :to="toast.link.to"
+              class="inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              @click="follow(toast.id)"
+              >{{ toast.link.label }}</RouterLink
+            >
+          </div>
           <!-- The negative margin keeps a toast of one line from growing as tall as its padding and the button. -->
           <button
             type="button"
