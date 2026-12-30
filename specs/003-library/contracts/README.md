@@ -2,7 +2,8 @@
 
 ## API
 
-`api/openapi.yaml` gets these operations before their handlers. Lists are read page by page with a cursor.
+`api/openapi.yaml` gets these operations before their handlers. Lists are read page by page with a
+cursor, but for those of administrators, which are short and come whole.
 
 | Operation | Class | Effect |
 |---|---|---|
@@ -44,7 +45,17 @@ Exercises/...                        tabs, sheets and tracks, each an entry
 _<anything>, .<anything>             ignored
 ```
 
-The names of the top folders are matched without regard to case. Anything else at the top waits in To sort.
+The names of the top folders are matched without regard to case. Anything else at the top waits in To sort: a folder as one
+item, a file as itself.
+
+- The name of a book or course is split into person and title at its first " - ". Without one, all of it is the title. Any
+  other entry has the name of its file as its title.
+- Files at any depth below `Songs/<artist>/<title>/` have that title and artist. A file directly in `Songs` is an entry
+  without an artist.
+- A PDF or e-book directly in `Books` is a book of one file, named like a folder there. Any other tab, track, video or
+  document directly in `Books`, and any of them or an e-book directly in `Courses`, waits in To sort.
+- An e-book in `Songs`, `Tracks` or `Exercises`, and a file of kind `other` in any of the five that is not part of a book
+  or course, gets no entry and does not wait. It is found by its name.
 
 ## Pages
 
@@ -59,6 +70,7 @@ The names of the top folders are matched without regard to case. Anything else a
 ## Jobs
 
 `read_libraries` (at start and hourly) enqueues one `read_library` for each library; at most one per library waits or runs.
+Connecting a library enqueues its first reading in the same transaction. A `read_library` may take 30 minutes.
 
 ## Security events
 

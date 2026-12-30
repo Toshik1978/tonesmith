@@ -60,7 +60,8 @@ func (c Config) String() string {
 }
 
 // LogValue implements [slog.LogValuer]: every field, with secrets redacted, keys reduced to their IDs and, as logs
-// hold no email address, the administrators and the users of the external login to their number.
+// hold no email address and no path of a library, the administrators, the users of the external login and the library
+// roots to their number.
 func (c Config) LogValue() slog.Value {
 	keyIDs := make([]string, len(c.EncryptionKeys))
 	for i, k := range c.EncryptionKeys {
@@ -93,6 +94,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("external_auth_team", c.ExternalAuthTeam),
 		slog.String("external_auth_audience", c.ExternalAuthAudience),
 		slog.Int("external_auth_users", len(c.ExternalAuthUsers)),
+		slog.Int("library_roots", len(c.LibraryRoots)),
 		slog.Bool("dev", c.Dev),
 	)
 }

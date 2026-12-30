@@ -48,6 +48,7 @@ encryption keys are checked against the database too.
 | `EXTERNAL_AUTH_TEAM` | with `EXTERNAL_AUTH` | — | The name of your team at Cloudflare Access: `example` for `example.cloudflareaccess.com`. |
 | `EXTERNAL_AUTH_AUDIENCE` | with `EXTERNAL_AUTH` | — | The Application Audience (AUD) tag of the application in Access. Tokens of your other applications are refused by it. |
 | `EXTERNAL_AUTH_USERS` | with `EXTERNAL_AUTH` | — | Comma-separated email addresses of everybody who may use the instance, under the rules of `ADMIN_EMAILS`, whose addresses must all be in it. |
+| `LIBRARY_ROOTS` | no | empty | Folders of the server below which an administrator may connect libraries, under **Settings**, **Libraries**: absolute paths, comma-separated, so a path cannot hold a comma. `/` itself is not offered, so with `/` as the only entry there is nothing to choose from. Empty, no folder can be connected. The service needs the right to read them; mount them read-only. An entry that is not absolute refuses the start. One that is not a folder the service can reach when it starts is logged by its position in the list and does not stop it. |
 | `HSTS` | no | `true` | Send `Strict-Transport-Security` for a year when `PUBLIC_URL` is HTTPS and `DEV` is off. Set `false` when your reverse proxy or CDN sends the header itself, so that one place decides. |
 | `DEV` | no | `false` | Local development only. Allows an `http://` `PUBLIC_URL`. Never set it in production. |
 

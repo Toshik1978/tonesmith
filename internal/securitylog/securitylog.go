@@ -68,6 +68,14 @@ const (
 	PasswordRemoved Kind = "password_removed"
 )
 
+// The kinds about libraries: by an administrator, about the user whose library it is, and never with its folder.
+const (
+	// LibraryConnected says that a folder was connected as a library.
+	LibraryConnected Kind = "library_connected"
+	// LibraryDisconnected says that a library was removed, with its entries.
+	LibraryDisconnected Kind = "library_disconnected"
+)
+
 var (
 	// ErrUnknownKind is returned by [Recorder.Record] for an event whose kind is not one of the documented kinds.
 	ErrUnknownKind = errors.New("securitylog: unknown event kind")
@@ -112,6 +120,8 @@ func Kinds() []Kind {
 		PasskeyAdded,
 		PasskeyRemoved,
 		PasswordRemoved,
+		LibraryConnected,
+		LibraryDisconnected,
 	}
 }
 

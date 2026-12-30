@@ -1,0 +1,251 @@
+package layout_test
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/Toshik1978/tonesmith/internal/library/layout"
+)
+
+func TestKindOf(t *testing.T) {
+	t.Parallel()
+
+	endings := map[layout.Kind][]string{
+		layout.Tab:   {"gp", "gpx", "gp5", "gp4", "gp3", "gtp", "ptb", "tg"},
+		layout.Track: {"mp3", "wav", "flac", "ogg", "opus", "m4a", "aac", "wma", "aif", "aiff"},
+		layout.Video: {"mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv", "mpg"},
+		layout.Document: {
+			"pdf", "txt", "doc", "docx", "png", "jpg", "jpeg", "musicxml", "mxl",
+		},
+		layout.Ebook: {"epub", "mobi", "azw3", "fb2", "djvu"},
+		layout.Other: {"iso", "zip", "gp55", ""},
+	}
+
+	for kind, list := range endings {
+		for _, ending := range list {
+			if got := layout.KindOf("Some.folder/A name." + ending); got != kind {
+				t.Errorf("KindOf(%q) = %q, want %q", ending, got, kind)
+			}
+		}
+	}
+
+	for path, want := range map[string]layout.Kind{
+		"Riff.GP5":      layout.Tab,
+		"Riff.pdf.Mp3":  layout.Track,
+		"pdf":           layout.Other,
+		"Takes.mp3/one": layout.Other,
+	} {
+		if got := layout.KindOf(path); got != want {
+			t.Errorf("KindOf(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+// single is the entry of one file, whose path is its key.
+func single(kind layout.Kind, path, title, person string) layout.Entry {
+	return layout.Entry{Key: path, Kind: kind, Title: title, Person: person, Files: []string{path}}
+}
+
+// The layout and the kinds of entries, 003/FR-012 and 003/FR-011.
+func TestFile(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		paths   []string
+		entries []layout.Entry
+		waiting []string
+	}{
+		{name: "nothing"},
+		{
+			name: "songs by artist and title",
+			paths: []string{
+				"Songs/The Placeholders/Blue Door.gp",
+				"Songs/The Placeholders/Long Road/backing/no guitar.mp3",
+				"Songs/The Placeholders/Long Road/lead.gp5",
+				"Songs/The Placeholders/Long Road/sheet.pdf",
+				"Songs/The Placeholders/Long Road/take.mp4",
+				"Songs/Nobody.gp",
+			},
+			entries: []layout.Entry{
+				single(layout.Tab, "Songs/The Placeholders/Blue Door.gp", "Blue Door", "The Placeholders"),
+				single(layout.Track, "Songs/The Placeholders/Long Road/backing/no guitar.mp3",
+					"Long Road", "The Placeholders"),
+				single(layout.Tab, "Songs/The Placeholders/Long Road/lead.gp5", "Long Road", "The Placeholders"),
+				single(layout.Document, "Songs/The Placeholders/Long Road/sheet.pdf", "Long Road", "The Placeholders"),
+				single(layout.Video, "Songs/The Placeholders/Long Road/take.mp4", "Long Road", "The Placeholders"),
+				single(layout.Tab, "Songs/Nobody.gp", "Nobody", ""),
+			},
+		},
+		{
+			name: "tracks and exercises at any depth",
+			paths: []string{
+				"Exercises/Warm-up.gp",
+				"Exercises/Week 1/Scales.pdf",
+				"Tracks/Blues/Slow/01_Shuffle in A.mp3",
+			},
+			entries: []layout.Entry{
+				single(layout.Tab, "Exercises/Warm-up.gp", "Warm-up", ""),
+				single(layout.Document, "Exercises/Week 1/Scales.pdf", "Scales", ""),
+				single(layout.Track, "Tracks/Blues/Slow/01_Shuffle in A.mp3", "01_Shuffle in A", ""),
+			},
+		},
+		{
+			name: "a book and a course hold everything below them",
+			paths: []string{
+				"Books/Ann Example - Chords/CD 1/Disc/01.mp3",
+				"Books/Ann Example - Chords/CD.iso",
+				"Books/Ann Example - Chords/book.epub",
+				"Courses/Bob Sample - Rhythm/Week 1/one.mp4",
+				"Courses/Bob Sample - Rhythm/notes.txt",
+			},
+			entries: []layout.Entry{
+				{
+					Key: "Books/Ann Example - Chords", Kind: layout.Book, Title: "Chords", Person: "Ann Example",
+					Files: []string{
+						"Books/Ann Example - Chords/CD 1/Disc/01.mp3",
+						"Books/Ann Example - Chords/CD.iso",
+						"Books/Ann Example - Chords/book.epub",
+					},
+				},
+				{
+					Key: "Courses/Bob Sample - Rhythm", Kind: layout.Course, Title: "Rhythm", Person: "Bob Sample",
+					Files: []string{
+						"Courses/Bob Sample - Rhythm/Week 1/one.mp4",
+						"Courses/Bob Sample - Rhythm/notes.txt",
+					},
+				},
+			},
+		},
+		{
+			name:  "a book of one file",
+			paths: []string{"Books/Ann Example - Chords.pdf", "Books/Scales.epub"},
+			entries: []layout.Entry{
+				single(layout.Book, "Books/Ann Example - Chords.pdf", "Chords", "Ann Example"),
+				single(layout.Book, "Books/Scales.epub", "Scales", ""),
+			},
+		},
+		{
+			name: "odd names",
+			paths: []string{
+				"Books/Ann Example - Chords - Volume 2.5/a.pdf",
+				"Books/Ann Example -/a.pdf",
+				"Books/Ann-Example/a.pdf",
+				"Books/Анна Пример - Аккорды/a.pdf",
+				"Songs/Δείγμα/Μπλε πόρτα.gp",
+				"Songs/A - B/C - D.gp",
+				"Tracks/.mp3",
+			},
+			entries: []layout.Entry{
+				{
+					Key: "Books/Ann Example - Chords - Volume 2.5", Kind: layout.Book,
+					Title: "Chords - Volume 2.5", Person: "Ann Example",
+					Files: []string{"Books/Ann Example - Chords - Volume 2.5/a.pdf"},
+				},
+				{
+					Key: "Books/Ann Example -", Kind: layout.Book, Title: "Ann Example -",
+					Files: []string{"Books/Ann Example -/a.pdf"},
+				},
+				{
+					Key: "Books/Ann-Example", Kind: layout.Book, Title: "Ann-Example",
+					Files: []string{"Books/Ann-Example/a.pdf"},
+				},
+				{
+					Key: "Books/Анна Пример - Аккорды", Kind: layout.Book, Title: "Аккорды", Person: "Анна Пример",
+					Files: []string{"Books/Анна Пример - Аккорды/a.pdf"},
+				},
+				single(layout.Tab, "Songs/Δείγμα/Μπλε πόρτα.gp", "Μπλε πόρτα", "Δείγμα"),
+				single(layout.Tab, "Songs/A - B/C - D.gp", "C - D", "A - B"),
+				single(layout.Track, "Tracks/.mp3", ".mp3", ""),
+			},
+		},
+		{
+			name:  "top folders in any case",
+			paths: []string{"BOOKS/Chords/a.pdf", "books/Chords/b.pdf", "tracks/One.mp3"},
+			entries: []layout.Entry{
+				{Key: "BOOKS/Chords", Kind: layout.Book, Title: "Chords", Files: []string{"BOOKS/Chords/a.pdf"}},
+				{Key: "books/Chords", Kind: layout.Book, Title: "Chords", Files: []string{"books/Chords/b.pdf"}},
+				single(layout.Track, "tracks/One.mp3", "One", ""),
+			},
+		},
+		{
+			name: "files that are nothing by themselves neither become entries nor wait",
+			paths: []string{
+				"Books/Thumbs.db", "Exercises/pack.zip", "Songs/The Placeholders/Long Road/session.xyz",
+				"Tracks/a.epub",
+			},
+		},
+		{
+			name: "what is outside the layout waits, a folder as one item",
+			paths: []string{
+				"Books", "Books/Loose.mp3", "Books/Loose.txt", "Courses/Loose.epub", "Courses/Loose.mp4",
+				"Courses/Loose.pdf", "Old stuff/a.gp", "Old stuff/Books/b.pdf", "Riff.gp", "Songs of mine/c.gp",
+			},
+			waiting: []string{
+				"Books", "Books/Loose.mp3", "Books/Loose.txt", "Courses/Loose.epub", "Courses/Loose.mp4",
+				"Courses/Loose.pdf", "Old stuff", "Riff.gp", "Songs of mine",
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := layout.File(test.paths)
+			if !reflect.DeepEqual(got.Entries, test.entries) {
+				t.Errorf("entries = %+v\nwant %+v", got.Entries, test.entries)
+			}
+
+			if !slices.Equal(got.Waiting, test.waiting) {
+				t.Errorf("waiting = %q, want %q", got.Waiting, test.waiting)
+			}
+		})
+	}
+}
+
+// A folder that follows the layout is filed whole, 003/SC-005.
+func TestFileLeavesNothingToSort(t *testing.T) {
+	t.Parallel()
+
+	paths := make([]string, 0, 1400)
+
+	for i := range 20 {
+		song := fmt.Sprintf("Songs/Artist %d/Song %d", i%5, i)
+		book := fmt.Sprintf("Books/Author %d - Book %d", i%7, i)
+		course := fmt.Sprintf("Courses/Teacher %d - Course %d", i%3, i)
+
+		paths = append(paths, song+".gp", song+"/tab.gp5", song+"/sheet.pdf", song+"/tracks/slow.mp3",
+			book+"/book.pdf", book+"/disc.iso", book+".epub", course+"/notes.pdf",
+			fmt.Sprintf("Tracks/Style %d/Track %d.flac", i%4, i), fmt.Sprintf("Exercises/Exercise %d.gp", i))
+
+		for part := range 30 {
+			paths = append(paths, fmt.Sprintf("%s/CD %d/%02d.mp3", book, part%2, part),
+				fmt.Sprintf("%s/Week %d/%d.mp4", course, part%4, part))
+		}
+	}
+
+	got := layout.File(paths)
+	if len(got.Waiting) != 0 {
+		t.Errorf("waiting = %q, want nothing", got.Waiting)
+	}
+
+	var filed []string
+	for _, entry := range got.Entries {
+		filed = append(filed, entry.Files...)
+	}
+
+	slices.Sort(filed)
+	slices.Sort(paths)
+
+	if !slices.Equal(filed, paths) {
+		t.Errorf("%d files are filed, want each of %d once", len(filed), len(paths))
+	}
+
+	// For each round: four of the song, two books, a course, a track and an exercise.
+	if want := 20 * 9; len(got.Entries) != want {
+		t.Errorf("%d entries, want %d", len(got.Entries), want)
+	}
+}

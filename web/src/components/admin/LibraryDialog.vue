@@ -1,0 +1,269 @@
+<script setup lang="ts">
+import { nextTick, ref, useId, watch } from 'vue'
+
+import { useApi } from '../../api/client'
+import { fieldErrors } from '../../api/problems'
+import type { components } from '../../api/schema'
+import { focusAfterAction, focusRefused } from '../../composables/focusAfterAction'
+import { ask, reasonOf, type PageAnswer } from '../../composables/pageRequest'
+import { useGoneRefusal } from '../../composables/useGoneRefusal'
+import { useSession } from '../../composables/useSession'
+import { useSessionEnded } from '../../composables/useSessionEnded'
+import { useToasts } from '../../composables/useToasts'
+import { vUnavailable } from '../../directives/unavailable'
+import DetailDialog from '../DetailDialog.vue'
+import FolderPicker from './FolderPicker.vue'
+import { alertVariants } from '../ui/alert'
+import { buttonVariants } from '../ui/button'
+import { inputClass, selectClass } from '../ui/field'
+
+type Library = components['schemas']['AdminLibrary']
+type Folder = components['schemas']['LibraryFolder']
+
+// LibraryDialog is where an administrator connects a folder of the server, or renames a library. To connect one, they
+// first choose the folder and then say how the library is called and whose it is.
+const { library, users, reload } = defineProps<{
+  // library is the one to rename; without one the dialog connects a folder.
+  library: Library | undefined
+  // users are those whose library a folder can become.
+  users: components['schemas']['AdminUser'][]
+  // reload has the page list the libraries again.
+  reload: () => Promise<void>
+}>()
+
+const open = defineModel<boolean>('open', { required: true })
+// gone says that the library of the dialog is no more, and with it the control that opened the dialog.
+const emit = defineEmits<{ gone: [] }>()
+
+const api = useApi()
+const session = useSession()
+const sessionEnded = useSessionEnded()
+const toasts = useToasts()
+const toldElsewhere = useGoneRefusal()
+
+const folder = ref<Folder | null>(null)
+const name = ref('')
+const owner = ref('')
+const errors = ref<Record<string, string>>({})
+const failure = ref('')
+const busy = ref(false)
+
+const form = ref<HTMLFormElement | null>(null)
+const picker = ref<InstanceType<typeof FolderPicker> | null>(null)
+const nameInput = ref<HTMLInputElement | null>(null)
+const ownerSelect = ref<HTMLSelectElement | null>(null)
+const button = ref<HTMLButtonElement | null>(null)
+
+const id = useId()
+const ids = {
+  name: `${id}-name`,
+  nameError: `${id}-name-error`,
+  owner: `${id}-owner`,
+  ownerHint: `${id}-owner-hint`,
+  ownerError: `${id}-owner-error`,
+}
+
+// Each opening of the dialog is a showing of its own. A refusal that arrives in a later one is not shown in it.
+let showing = 0
+
+function clearRefusal() {
+  errors.value = {}
+  failure.value = ''
+}
+
+watch(open, (isOpen) => {
+  showing++
+  if (!isOpen) {
+    return
+  }
+  folder.value = null
+  name.value = library?.name ?? ''
+  owner.value = session.user.value?.id ?? ''
+  clearRefusal()
+})
+
+async function choose(chosen: Folder) {
+  folder.value = chosen
+  name.value = chosen.path.split('/').at(-1) ?? ''
+  clearRefusal()
+  await nextTick()
+  nameInput.value?.focus()
+}
+
+async function chooseAnother() {
+  folder.value = null
+  await nextTick()
+  picker.value?.resume()
+}
+
+async function refuse(answer: PageAnswer<unknown>) {
+  // There is nothing left to rename: the list, read anew, is where the administrator carries on.
+  if (answer.error?.code === 'not_found') {
+    toasts.error(reasonOf(answer))
+    open.value = false
+    await reload()
+    emit('gone')
+
+    return
+  }
+
+  errors.value = fieldErrors(answer.error)
+  const refused = errors.value.name
+    ? nameInput.value
+    : errors.value.owner_id
+      ? ownerSelect.value
+      : null
+  if (!refused) {
+    failure.value = errors.value.path ?? reasonOf(answer)
+
+    return
+  }
+  await focusRefused(
+    () => form.value,
+    () => refused,
+  )
+}
+
+async function save() {
+  if (busy.value) {
+    return
+  }
+
+  busy.value = true
+  clearRefusal()
+  const mine = showing
+  const renamed = library
+  const body = { name: name.value }
+  const path = folder.value?.path ?? ''
+  const answer: PageAnswer<unknown> = await ask<unknown>(() =>
+    renamed
+      ? api.PATCH('/api/v1/admin/libraries/{id}', { params: { path: { id: renamed.id } }, body })
+      : api.POST('/api/v1/admin/libraries', { body: { ...body, owner_id: owner.value, path } }),
+  )
+
+  if (answer.response?.ok) {
+    toasts.success(
+      renamed
+        ? 'The library is renamed.'
+        : 'The folder is connected. Its first reading starts in a moment; refresh the list to see how it goes.',
+    )
+    if (mine === showing) {
+      open.value = false
+    }
+    await reload()
+  } else if (answer.response?.status === 401) {
+    open.value = false
+    await sessionEnded()
+  } else if (
+    !toldElsewhere(
+      answer,
+      renamed ? 'Renaming the library failed.' : 'Connecting the folder failed.',
+      { closed: mine !== showing },
+    )
+  ) {
+    await refuse(answer)
+  }
+  busy.value = false
+  if (mine === showing) {
+    await focusAfterAction(() => button.value)
+  }
+}
+</script>
+
+<template>
+  <DetailDialog
+    v-model:open="open"
+    :title="library ? `Rename ${library.name}` : 'Connect a folder'"
+  >
+    <div class="flex max-w-2xl flex-col gap-4">
+      <!-- Kept while the form is shown, so that choosing another folder goes on where it was. -->
+      <FolderPicker v-if="!library" v-show="!folder" ref="picker" @choose="choose" />
+
+      <form
+        v-if="library || folder"
+        ref="form"
+        class="flex flex-col gap-4"
+        novalidate
+        @submit.prevent="save"
+      >
+        <p v-if="failure" role="alert" :class="alertVariants({ variant: 'destructive' })">
+          {{ failure }}
+        </p>
+
+        <template v-if="folder">
+          <p>
+            <span class="font-semibold">Folder</span><br />
+            <span data-folder class="break-all">{{ folder.path }}</span>
+          </p>
+          <div>
+            <button
+              v-unavailable="busy"
+              type="button"
+              :class="buttonVariants({ variant: 'outline' })"
+              @click="chooseAnother"
+            >
+              Choose another folder
+            </button>
+          </div>
+        </template>
+
+        <div class="flex flex-col gap-1">
+          <label :for="ids.name" class="font-semibold"
+            >Name<span aria-hidden="true" class="font-normal"> (required)</span></label
+          >
+          <input
+            :id="ids.name"
+            ref="nameInput"
+            v-model="name"
+            name="name"
+            type="text"
+            autocomplete="off"
+            required
+            :class="inputClass"
+            :readonly="busy"
+            :aria-invalid="errors.name ? 'true' : undefined"
+            :aria-describedby="errors.name ? ids.nameError : undefined"
+          />
+          <p v-if="errors.name" :id="ids.nameError" class="text-destructive">{{ errors.name }}</p>
+        </div>
+
+        <div v-if="!library" class="flex flex-col gap-1">
+          <label :for="ids.owner" class="font-semibold"
+            >User<span aria-hidden="true" class="font-normal"> (required)</span></label
+          >
+          <p :id="ids.ownerHint" data-hint class="text-sm text-muted-foreground">
+            Only this user gets to see what is in the folder.
+          </p>
+          <select
+            :id="ids.owner"
+            ref="ownerSelect"
+            v-model="owner"
+            name="owner"
+            required
+            :class="selectClass"
+            :aria-invalid="errors.owner_id ? 'true' : undefined"
+            :aria-describedby="
+              errors.owner_id ? `${ids.ownerError} ${ids.ownerHint}` : ids.ownerHint
+            "
+          >
+            <option v-for="user in users" :key="user.id" :value="user.id">
+              {{ user.display_name }} ({{ user.email }})
+            </option>
+          </select>
+          <p v-if="errors.owner_id" :id="ids.ownerError" class="text-destructive">
+            {{ errors.owner_id }}
+          </p>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button ref="button" v-unavailable="busy" type="submit" :class="buttonVariants()">
+            {{ library ? 'Save name' : 'Connect folder' }}
+          </button>
+          <button type="button" :class="buttonVariants({ variant: 'ghost' })" @click="open = false">
+            Cancel
+          </button>
+        </div>
+      </form>
+    </div>
+  </DetailDialog>
+</template>

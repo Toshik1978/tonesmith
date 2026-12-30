@@ -871,6 +871,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/library-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the folders of the server that can be connected
+         * @description One level at a time, by name; names of folders only, never of files. Without parent, the folders that the operator opened (LIBRARY_ROOTS) and that are there. Left out are links, names that begin with an underscore or a dot, and connected folders with what is below them. A parent that is not there, is not in an opened folder or belongs to a library is 404 not_found, one that the service has no right to read 422 folder_unreadable.
+         */
+        get: operations["adminListLibraryFolders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/libraries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the libraries
+         * @description Every library, whoever it belongs to, by name, with state and counts and without a name of a file.
+         */
+        get: operations["adminListLibraries"];
+        put?: never;
+        /**
+         * Connect a folder as the library of a user
+         * @description Its first reading starts by itself. A name, an owner or a folder that cannot be is 422 invalid_library naming the field, a folder that the service has no right to read 422 folder_unreadable, and one that is connected, or is inside or around a connected one, 409 folder_taken.
+         */
+        post: operations["adminCreateLibrary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/libraries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect a library
+         * @description Removes its entries with their corrections, but for books added by hand and entries that also have files of another library. The files in the folder stay.
+         */
+        delete: operations["adminDeleteLibrary"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a library
+         * @description A name that cannot be one is 422 invalid_library.
+         */
+        patch: operations["adminUpdateLibrary"];
+        trace?: never;
+    };
+    "/api/v1/admin/libraries/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a reading of a library
+         * @description When the library already waits to be read, or is being read, nothing is added, and the answer is the same.
+         */
+        post: operations["adminReadLibrary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -884,7 +972,7 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "admin_identity_required" | "authenticator_exists" | "busy" | "cross_site_request" | "email_taken" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "admin_identity_required" | "authenticator_exists" | "busy" | "cross_site_request" | "email_taken" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_library" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
             correlation_id: string;
             errors?: {
                 field: string;
@@ -1223,6 +1311,58 @@ export interface components {
             events: components["schemas"]["SecurityEvent"][];
             next_cursor?: string | null;
         };
+        LibraryFolder: {
+            /** @description The name of the folder; for one that the operator opened its path */
+            name: string;
+            /** @description What names the folder in a request */
+            path: string;
+        };
+        LibraryWrite: {
+            /**
+             * Format: uuid
+             * @description The user whose library it will be
+             */
+            owner_id: string;
+            name: string;
+            /** @description As LibraryFolder.path */
+            path: string;
+        };
+        LibraryUpdate: {
+            name: string;
+        };
+        /** @description A library as administrators see it, which holds no name of a file. */
+        AdminLibrary: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The user whose library it is
+             */
+            owner_id: string;
+            name: string;
+            /** @description The connected folder */
+            path: string;
+            /**
+             * @description new before the first reading, reading during one, ready after a complete one, unreachable when the folder could not be reached, and failed after another failure. The hourly reading tries again in any state.
+             * @enum {string}
+             */
+            state: "new" | "reading" | "ready" | "unreachable" | "failed";
+            /**
+             * Format: date-time
+             * @description When the last complete reading ended; null before the first
+             */
+            last_read_at: string | null;
+            /**
+             * Format: int64
+             * @description How many files are there and known
+             */
+            files: number;
+            /**
+             * Format: int64
+             * @description How many files could not be read. It includes files that are not among files, as the last complete reading could not open them; a folder that it could not open counts as one.
+             */
+            unreadable_files: number;
+        };
     };
     responses: {
         /** @description An error, as a problem document; Problem.code says which. */
@@ -1281,7 +1421,7 @@ export interface components {
         };
     };
     parameters: {
-        /** @description The id of the user, invite, identity or provider that the path names. */
+        /** @description The id of the user, invite, identity, provider or library that the path names. */
         Id: string;
         /** @description The slug of the identity provider, as its Provider.slug. */
         ProviderSlug: string;
@@ -1882,7 +2022,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity or provider that the path names. */
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -1912,7 +2052,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity or provider that the path names. */
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2157,7 +2297,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity or provider that the path names. */
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2354,7 +2494,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity or provider that the path names. */
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2384,7 +2524,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity or provider that the path names. */
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2418,7 +2558,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity or provider that the path names. */
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2450,7 +2590,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity or provider that the path names. */
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2480,7 +2620,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity or provider that the path names. */
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2510,7 +2650,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity or provider that the path names. */
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2572,7 +2712,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity or provider that the path names. */
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2659,7 +2799,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity or provider that the path names. */
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2694,7 +2834,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity or provider that the path names. */
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2884,6 +3024,187 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminListLibraryFolders: {
+        parameters: {
+            query?: {
+                /** @description The path of the folder to look into, as LibraryFolder.path. */
+                parent?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Folders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFolder"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminListLibraries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Libraries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLibrary"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminCreateLibrary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryWrite"];
+            };
+        };
+        responses: {
+            /** @description Connected */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLibrary"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminDeleteLibrary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminUpdateLibrary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryUpdate"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminReadLibrary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider or library that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reading is asked for; AdminLibrary.state says how it goes */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
             421: components["responses"]["MisdirectedRequest"];
             default: components["responses"]["Problem"];
         };

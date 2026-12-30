@@ -12,6 +12,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -234,11 +236,54 @@ func checkMetricsListener(t *testing.T, base string) {
 		t.Errorf("metrics = %d, want 200 counting the requests served:\n%s", status, body)
 	}
 
-	for _, kind := range []string{jobs.CleanupKind, jobs.ReencryptKind} {
+	for _, kind := range []string{
+		jobs.CleanupKind, jobs.ReencryptKind, jobs.ReadLibrariesKind, jobs.ReadLibraryKind,
+	} {
 		for _, state := range []string{"queued", "running", "failed"} {
 			if series := `jobs{kind="` + kind + `",state="` + state + `"} `; !strings.Contains(body, series) {
 				t.Errorf("metrics do not report %s:\n%s", series, body)
 			}
+		}
+	}
+}
+
+// A library root that is not there, such as a share that is not mounted yet, does not stop the service. The log names
+// it by its position in the list, never by its path (003/FR-027).
+func TestRunStartsWithALibraryRootThatIsMissingAndLogsItsPosition(t *testing.T) {
+	t.Parallel()
+
+	present := t.TempDir()
+	missing := filepath.Join(present, "unmounted-share")
+	file := filepath.Join(present, "not-a-folder")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := testConfig(testutil.ScratchDatabase(t))
+	cfg.LibraryRoots = []string{present, missing, file}
+
+	r := start(t, cfg)
+	r.waitListening(t)
+
+	var positions []any
+
+	for _, entry := range r.logs.Entries() {
+		if entry["msg"] == "library root is not a folder the service can reach" {
+			if entry["level"] != "WARN" {
+				t.Errorf("level = %v, want WARN", entry["level"])
+			}
+
+			positions = append(positions, entry["position"])
+		}
+	}
+
+	if !slices.Equal(positions, []any{2.0, 3.0}) {
+		t.Errorf("positions = %v, want those of the missing folder and of the file, 2 and 3", positions)
+	}
+
+	for _, name := range []string{present, "unmounted-share", "not-a-folder"} {
+		if r.logs.Contains(name) {
+			t.Errorf("the logs show a path of the library roots:\n%s", r.logs.String())
 		}
 	}
 }

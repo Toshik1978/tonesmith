@@ -74,6 +74,8 @@ const kindLabels: Record<string, string> = {
   passkey_added: 'Passkey added',
   passkey_removed: 'Passkey removed',
   password_removed: 'Password removed',
+  library_connected: 'Library connected',
+  library_disconnected: 'Library disconnected',
 }
 
 function kindLabel(kind: string): string {

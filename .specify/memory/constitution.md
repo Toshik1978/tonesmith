@@ -26,7 +26,10 @@ costly and often invisible without tests.
 ### II. Respect for Rights, Honest Output
 
 - Files a user adds (tabs, books, backing tracks) are private to that user. ToneSmith MUST NOT
-  share, publish, or redistribute them, to other users of the instance included.
+  share, publish, or redistribute them, to other users of the instance included. The one
+  exception: an administrator may share a connected folder with every user of the instance after
+  confirming that they have the right to share all of it; ToneSmith warns, records who confirmed it,
+  and never claims to have checked it.
 - External catalogues are linked to, or searched through interfaces whose terms permit it.
   ToneSmith MUST NOT scrape a site against its terms, circumvent access control or copy
   protection, or store a copy of third-party content the user did not add.
@@ -44,9 +47,12 @@ clearly on the right side of that; a player who follows a made-up "original" rig
 ### III. User-Owned Library
 
 - Users own what they add and write: files, catalogue entries, notes, practice records, and rigs.
-  ToneSmith is the master copy and MUST NOT change or delete it without the user's action.
+  ToneSmith is the master copy of what users write and upload and MUST NOT change or delete it
+  without the user's action.
 - An uploaded file MUST be kept byte for byte as it was uploaded. Derived data (extracted text,
-  previews, metadata) is stored apart from it and can be rebuilt.
+  previews, metadata) is stored apart from it and can be rebuilt. The files of a connected folder
+  belong to that folder, which is their master copy: ToneSmith MUST NOT write to it, and keeps what
+  the user adds about them apart.
 - What the user wrote MUST stay distinguishable from what was imported or generated, and an import
   or a generation MUST NOT overwrite it silently.
 - Users MUST be able to export all of their data in documented, open formats and to delete it.
@@ -218,4 +224,4 @@ Rationale: self-hosters debug from logs alone; structured, consistent logs make 
 - Compliance is checked at plan time (Constitution Check), during code review, and by
   `/speckit-analyze` before implementation. Unjustified violations block merge.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-26 | **Last Amended**: 2026-12-27
+**Version**: 1.2.0 | **Ratified**: 2026-12-26 | **Last Amended**: 2026-12-30

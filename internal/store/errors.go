@@ -75,7 +75,10 @@ func referencesUser(constraint string) bool {
 		"authenticators_user_id_fkey",
 		"recovery_codes_user_id_fkey",
 		"started_sign_ins_user_id_fkey",
-		"passkeys_user_id_fkey":
+		"passkeys_user_id_fkey",
+		"libraries_owner_id_fkey",
+		"libraries_shared_by_fkey",
+		"entries_owner_id_fkey":
 		return true
 	default:
 		return false

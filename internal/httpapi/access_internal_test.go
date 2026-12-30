@@ -20,6 +20,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
+	"github.com/Toshik1978/tonesmith/internal/library"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
@@ -240,6 +241,7 @@ func getVersionWith(t *testing.T, logger *slog.Logger) *httptest.ResponseRecorde
 		Passkeys:        &passkey.Passkeys{},
 		Providers:       &oidc.Providers{},
 		Flows:           &oidc.Flows{},
+		Libraries:       &library.Libraries{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

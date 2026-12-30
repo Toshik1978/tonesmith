@@ -10,6 +10,7 @@ import (
 	"net/mail"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,7 +81,23 @@ func (c Config) validate(failed map[string]bool) error {
 		errs = append(errs, emailErrors("ADMIN_EMAILS", c.AdminEmails)...)
 	}
 
+	errs = append(errs, libraryRootErrors(c.LibraryRoots)...)
+
 	return errors.Join(append(errs, c.externalAuthErrors(failed)...)...)
+}
+
+// libraryRootErrors requires absolute paths. Whether a folder is there is not checked: a share that is not mounted yet
+// must not keep the service from starting.
+func libraryRootErrors(roots []string) []error {
+	var errs []error
+
+	for i, root := range roots {
+		if !filepath.IsAbs(root) {
+			errs = append(errs, fmt.Errorf("%sLIBRARY_ROOTS entry %d must be an absolute path", prefix, i+1))
+		}
+	}
+
+	return errs
 }
 
 // externalAuthErrors checks the settings of the external login, when there is one. They are for the whole login, so
@@ -229,6 +246,16 @@ func trimEntries(entries []string) []string {
 	}
 
 	return trimmed
+}
+
+// cleanPaths trims and cleans the paths of a setting, and drops empty entries.
+func cleanPaths(entries []string) []string {
+	paths := trimEntries(entries)
+	for i, path := range paths {
+		paths[i] = filepath.Clean(path)
+	}
+
+	return paths
 }
 
 // parseTrustedProxies parses TRUSTED_PROXIES: comma-separated CIDRs.

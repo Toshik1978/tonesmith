@@ -265,6 +265,8 @@ rather than writing the markup again.
 | `DetailDialog` | The large dialog for one thing and what can be done to it. | `title`; `v-model:open`; default slot: the content. |
 | `admin/UserDialog` | The dialog of one account: its facts and what an administrator can do with it. | `user`, `passwordSignIn`, `reload`; `v-model:open`. |
 | `admin/ProviderDialog` | The dialog that adds an identity provider or changes one. | `provider`, `knownAddress`, `reload`; `v-model:open`; event `gone` (the provider is no more, and with it what opened the dialog). |
+| `admin/LibraryDialog` | The dialog that connects a folder of the server, first the folder and then its name and user, or renames a library. | `library`, `users`, `reload`; `v-model:open`; event `gone` (the library is no more, and with it what opened the dialog). |
+| `admin/FolderPicker` | The folders of the server, one level at a time, each to open or to choose. In `LibraryDialog` only. | Event `choose(folder)`; exposes `focus()`. |
 | `admin/RedirectAddress` | The address to register at an identity provider, with a button to copy it. | `url`, `describedBy`. |
 | `admin/PasswordSignIn` | The switch of password sign-in under Instance settings: a button and a question, not a toggle, as turning it off locks people out. | None. |
 | `admin/ShownOnceLink` | A one-time link the server has just issued, with a button to copy it. | `kind`, `label`, `url`, `expiresAt`, `dismissible`; event `dismiss`; default slot: the start of the sentence that says what it is for. |
@@ -363,7 +365,7 @@ button that is `disabled` or `aria-disabled` (`v-unavailable`) looks the same: `
   `role="alert"` at the top of the form. After a refusal the focus goes to the first refused field.
 - **Inputs**: the constants of `components/ui/field.ts`, each for the native element: `inputClass`, `textareaClass`,
   `selectClass`, `fileInputClass`, `checkboxClass` and `radioClass`. `autocomplete` names what the browser may fill,
-  `off` otherwise. No page has a textarea, a select or a file input yet.
+  `off` otherwise. No page has a textarea or a file input yet.
 - **Checkboxes** are for a choice that is saved with the form; the label wraps the box and its text:
   `<label class="flex min-h-11 items-center gap-2"><input type="checkbox" :class="checkboxClass" />…</label>`.
 - **Toggles** are for a switch that takes effect at once. No page has one yet, and there is no recipe for it.
@@ -469,6 +471,9 @@ failure a toast.
   needs no role. `web/src/listRoles.test.ts` checks it.
 - **Lists of things** are `<ul>` of blocks (the card of [Page structure](#page-structure)), each with its own heading or
   title, labelled by the page heading (`aria-labelledby`). A `<dl>` inside a block gives the facts.
+- **A list to choose from**, such as the folders in `admin/FolderPicker.vue`, is a `<ul>` of rows
+  (`flex flex-wrap items-center gap-2 border-b border-border py-2`): the name (`font-semibold wrap-anywhere`), and
+  beside it, or below where both do not fit, its `outline` buttons.
 - **Tables** only for data in columns. The table is inside a `<section>` with `aria-label="… table"`, `tabindex="0"`,
   `overflow-x-auto` and the focus ring classes: the only kind of box that may scroll sideways at 360 px, and one the
   keyboard can reach and scroll. Headers are `<th scope="col">`. The table is `w-full text-left text-sm`, its cells

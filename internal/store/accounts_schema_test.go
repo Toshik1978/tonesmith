@@ -430,6 +430,7 @@ func TestSecurityEventsAcceptOnlyKnownKinds(t *testing.T) {
 		"password_removed", "display_name_changed", "user_disabled", "user_enabled", "user_deleted", "account_deleted", "identity_linked",
 		"identity_unlinked", "instance_setting_changed", "provider_changed", "data_exported", "authenticator_added",
 		"authenticator_removed", "recovery_codes_created", "recovery_code_used", "passkey_added", "passkey_removed",
+		"library_connected", "library_disconnected",
 	} {
 		if err := insertRow(pool, "security_events", event(kind)); err != nil {
 			t.Errorf("kind %q: %v", kind, err)

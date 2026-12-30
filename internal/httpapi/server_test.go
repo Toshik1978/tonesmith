@@ -26,6 +26,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/httpapimock"
+	"github.com/Toshik1978/tonesmith/internal/library"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
@@ -98,6 +99,7 @@ func newHarness(t *testing.T, adjust func(opts *httpapi.Options)) harness {
 		Passkeys:        &passkey.Passkeys{},
 		Providers:       &oidc.Providers{},
 		Flows:           &oidc.Flows{},
+		Libraries:       &library.Libraries{},
 	}
 
 	if adjust != nil {
@@ -258,6 +260,7 @@ func TestNewHandlerRejectsIncompleteOptions(t *testing.T) {
 		"no passkey service":             func(opts *httpapi.Options) { opts.Passkeys = nil },
 		"no identity provider service":   func(opts *httpapi.Options) { opts.Providers = nil },
 		"no linked sign-in service":      func(opts *httpapi.Options) { opts.Flows = nil },
+		"no library service":             func(opts *httpapi.Options) { opts.Libraries = nil },
 		"empty public URL":               func(opts *httpapi.Options) { opts.PublicURL = "" },
 		"relative public URL":            func(opts *httpapi.Options) { opts.PublicURL = "/tonesmith" },
 		"non-HTTP public URL":            func(opts *httpapi.Options) { opts.PublicURL = "ftp://tonesmith.example.com" },

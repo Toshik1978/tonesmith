@@ -344,7 +344,7 @@ administrator who does it.
 
 The button with your name, in the top bar of every page, opens the account menu: whose account it is, **Settings**, the
 theme and **Sign out**. Under Settings an administrator also finds **Users**, **Identity providers**, **Instance
-settings** and **Security events**. Signing out ends the session of this
+settings**, **Libraries** and **Security events**. Signing out ends the session of this
 browser; sessions of other devices go on. When it fails, the menu says so and you stay signed in.
 
 A page that was left open learns of a change with its next request, such as **Sign out**:
@@ -449,5 +449,6 @@ can read the events.
 | `authenticator_added`, `authenticator_removed` | An authenticator app was set up or removed. |
 | `recovery_codes_created`, `recovery_code_used` | New recovery codes were made, or one was used to sign in. |
 | `passkey_added`, `passkey_removed` | A passkey was added or removed. |
+| `library_connected`, `library_disconnected` | An administrator connected a folder as the library of a user, or disconnected it. |
 
 What anybody can repeat without an account is recorded in bounded number, not one by one. Events are kept for 180 days.

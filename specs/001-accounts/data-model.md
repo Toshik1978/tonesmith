@@ -103,6 +103,7 @@ Kinds: `sign_in_succeeded`, `sign_in_failed`, `signed_out`, `sessions_ended`, `i
 `display_name_changed`, `user_disabled`, `user_enabled`, `user_deleted`, `account_deleted`, `identity_linked`,
 `identity_unlinked`, `instance_setting_changed`, `provider_changed`, `data_exported`, `authenticator_added`,
 `authenticator_removed`, `recovery_codes_created`, `recovery_code_used`, `passkey_added`, `passkey_removed`.
+The library adds kinds of its own ([its contracts](../003-library/contracts/README.md#security-events)).
 
 ## auth_throttle, recorded_refusals
 

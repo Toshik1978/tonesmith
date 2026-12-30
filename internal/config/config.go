@@ -81,6 +81,9 @@ type Config struct {
 	// ExternalAuthUsers are the email addresses of everyone who may use the service, administrators included,
 	// lower-cased and de-duplicated.
 	ExternalAuthUsers []string `env:"EXTERNAL_AUTH_USERS"`
+	// LibraryRoots are the folders of the server below which an administrator may connect libraries, as cleaned
+	// absolute paths; empty, the default, and no folder can be connected.
+	LibraryRoots []string `env:"LIBRARY_ROOTS"`
 	// Dev enables development mode: an HTTP public URL.
 	Dev bool `env:"DEV" envDefault:"false"`
 }
@@ -124,6 +127,7 @@ func load(environ []string) (Config, error) {
 	cfg.AdminEmails = normalizeEmails(cfg.AdminEmails)
 	cfg.ExternalAuthUsers = normalizeEmails(cfg.ExternalAuthUsers)
 	cfg.ExternalAuthAudience = strings.TrimSpace(cfg.ExternalAuthAudience)
+	cfg.LibraryRoots = cleanPaths(cfg.LibraryRoots)
 
 	if err := errors.Join(append(errs, cfg.validate(failed))...); err != nil {
 		return Config{}, fmt.Errorf("invalid configuration:\n%w", err)

@@ -469,6 +469,25 @@ func adminOperations() map[string]adminOperation {
 		"adminListSecurityEvents": {send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
 			return request(http.MethodGet, securityEventsPath, "")(c)
 		}},
+		"adminListLibraryFolders": {send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodGet, foldersPath, "")(c)
+		}},
+		"adminListLibraries": {send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodGet, librariesPath, "")(c)
+		}},
+		"adminCreateLibrary": {changes: true, send: func(c *testutil.Contract, id uuid.UUID, _ string) *http.Request {
+			return request(http.MethodPost, librariesPath,
+				`{"owner_id":"`+id.String()+`","name":"Eve","path":"/srv/eve"}`)(c)
+		}},
+		"adminUpdateLibrary": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodPatch, librariesPath+"/"+unknownID, `{"name":"Eve"}`)(c)
+		}},
+		"adminDeleteLibrary": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodDelete, librariesPath+"/"+unknownID, "")(c)
+		}},
+		"adminReadLibrary": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, _ string) *http.Request {
+			return request(http.MethodPost, librariesPath+"/"+unknownID+"/read", "")(c)
+		}},
 		"adminRevokeInvite": {changes: true, send: func(c *testutil.Contract, _ uuid.UUID, id string) *http.Request {
 			return request(http.MethodDelete, invitesPath+"/"+id, "")(c)
 		}},
@@ -487,6 +506,7 @@ func (a *administration) state(t *testing.T) string {
 		(SELECT string_agg(id::text, ',' ORDER BY id) FROM sessions),
 		(SELECT string_agg(user_id::text, ',' ORDER BY user_id) FROM authenticators),
 		(SELECT string_agg(slug, ',' ORDER BY slug) FROM identity_providers),
+		(SELECT string_agg(name, ',' ORDER BY name) FROM libraries),
 		(SELECT string_agg(concat_ws('/', key, value), ',' ORDER BY key) FROM settings),
 		(SELECT count(*) FROM security_events))`).Scan(&state)
 	if err != nil {

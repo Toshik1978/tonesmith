@@ -7,6 +7,8 @@ to 12,500 entries for the search. No name or content of that collection is in th
 
 - **Decision**: the operator names folders in `TONESMITH_LIBRARY_ROOTS`; an administrator connects a folder below one of
   them. Files are opened through `os.Root` for reading only, and links that lead out of a library are not followed.
+  Reading a folder lists no link at all, also none that stays inside: what it leads to is listed where it lies, or is
+  outside or ignored on purpose.
 - **Rationale**: the owner's files already lie on the server and are maintained there. `os.Root` refuses to leave the
   folder, also when a link changes between the check and the opening. The documented mount is read-only.
 - **Alternatives considered**: uploading in the browser gives a second copy and has to be repeated after each change. A
@@ -22,8 +24,9 @@ to 12,500 entries for the search. No name or content of that collection is in th
 
 ## 3. Recognising a renamed file
 
-- **Decision**: the identity of a file is the SHA-256 of its size and its first and last 64 KiB. A file that is gone and a
-  new one are taken for the same only when that identity is unique on both sides.
+- **Decision**: the identity of a file is the SHA-256 of its size and its first and last 64 KiB (up to 128 KiB,
+  of the whole file). A file that is gone and a new one are taken for the same only when that identity is unique on
+  both sides.
 - **Rationale**: a few thousand files took 1.2 s, against reading several gigabytes. The trial found one pair of different files with the
   same identity, so uniqueness is required; without it the old file is missing and the new one is new, which the user
   sees and can put right.

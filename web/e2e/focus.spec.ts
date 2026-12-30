@@ -59,6 +59,18 @@ const provider = {
   client_secret_set: true,
   redirect_uri: 'https://tones.example.com/auth/oidc/example/callback',
 }
+const library = {
+  id: '9a6f1f0c-51f0-4a3b-8a6e-2f7f3c0d4b11',
+  owner_id: me.id,
+  name: 'Guitar',
+  path: '/srv/music',
+  state: 'ready',
+  last_read_at: '2026-01-02T03:04:05Z',
+  files: 3,
+  unreadable_files: 0,
+}
+const renameLibrary = `PATCH /api/v1/admin/libraries/${library.id}`
+
 const saveProvider = `PUT /api/v1/admin/identity-providers/${provider.id}`
 
 // open answers the requests of the page at path, and opens it. A request that routes does not name is answered like a
@@ -72,6 +84,7 @@ async function open(page: Page, path: string, routes: Record<string, Responder> 
     }),
     'GET /api/v1/admin/users': () => ({ json: { users: [], invites: [invite] } }),
     'GET /api/v1/admin/identity-providers': () => ({ json: [provider] }),
+    'GET /api/v1/admin/libraries': () => ({ json: [library] }),
     ...routes,
   }
   const received: string[] = []
@@ -118,6 +131,7 @@ const openLink = (purpose: 'invite' | 'reset') => ({
 const named = (name: string) => (page: Page) => page.getByRole('button', { name, exact: true })
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
 const editProvider = (page: Page) => named('Edit')(page).click()
+const startRename = (page: Page) => named('Rename')(page).click()
 
 interface Action {
   name: string
@@ -167,6 +181,20 @@ const actions: Action[] = [
     prepare: editProvider,
     button: 'Save provider',
     request: saveProvider,
+  },
+  {
+    name: 'having a library read',
+    path: '/settings/admin/libraries',
+    button: 'Read now',
+    request: `POST /api/v1/admin/libraries/${library.id}/read`,
+    accepted: done,
+  },
+  {
+    name: 'renaming a library',
+    path: '/settings/admin/libraries',
+    prepare: startRename,
+    button: 'Save name',
+    request: renameLibrary,
   },
   {
     name: 'completing an invite link',
@@ -249,6 +277,14 @@ const refusedFields: RefusedField[] = [
     prepare: editProvider,
     button: 'Save provider',
     field: 'New client secret',
+  },
+  {
+    name: 'a refused name of a library',
+    path: '/settings/admin/libraries',
+    routes: { [renameLibrary]: () => problem(422, 'invalid_library', ['name', 'Enter a name.']) },
+    prepare: startRename,
+    button: 'Save name',
+    field: 'Name',
   },
   {
     name: 'a weak password on a link',

@@ -31,11 +31,11 @@ expected reason, then write the code (constitution, principle I).
 
 **Purpose**: The rules, the setting and the tables
 
-- [ ] T001 Amendment 1.2.0 in `.specify/memory/constitution.md`, by `/speckit-constitution`
+- [x] T001 Amendment 1.2.0 in `.specify/memory/constitution.md`, by `/speckit-constitution`
   - The two changes of research.md, decision 9, with version, date and reason. `docs/SECURITY.md` and `docs/THREAT-MODEL.md` follow where they say that files are never shared or that ToneSmith holds the master copy.
-- [ ] T002 [P] `TONESMITH_LIBRARY_ROOTS` in `internal/config/config.go`, `internal/config/validate.go`, `.env.example` and `docs/CONFIGURATION.md`
+- [x] T002 [P] `TONESMITH_LIBRARY_ROOTS` in `internal/config/config.go`, `internal/config/validate.go`, `.env.example` and `docs/CONFIGURATION.md`
   - contracts/README.md "Configuration". An entry that is not absolute is refused at start; one that is missing is not.
-- [ ] T003 Migration `internal/store/migrations/00004_library.sql` and queries `internal/store/queries/library.sql`
+- [x] T003 Migration `internal/store/migrations/00004_library.sql` and queries `internal/store/queries/library.sql`
   - The tables `libraries`, `files`, `entries` and `placements` of data-model.md, with their cascades and generated search columns.
   - Checks and keys for these fields as data-model.md defines them: `libraries.kind`, `libraries.state`, `libraries.path`, `libraries.shared_at`; `files.path`, `files.identity`, `files.kind`, `files.facts_state`; `entries.kind`, `entries.own_kind`, `entries.by_hand`, `entries.calibre_uuid`; `placements.choice`, `placements.entry_id`.
 
@@ -49,17 +49,17 @@ expected reason, then write the code (constitution, principle I).
 
 **⚠️ CRITICAL**: No user story can begin until this phase is complete
 
-- [ ] T004 [P] Walk and identity in `internal/library/scan/`
+- [x] T004 [P] Walk and identity in `internal/library/scan/`
   - Lists files with path, size and time of change through `os.Root`; names that begin with `_` or `.` are skipped (FR-010); links out of the folder are not followed; a folder that cannot be opened is an error of its own kind (FR-009).
   - The identity of data-model.md `files.identity` (research.md, decision 3).
-- [ ] T005 [P] Layout in `internal/library/layout/`
+- [x] T005 [P] Layout in `internal/library/layout/`
   - A pure function from paths to entries and to what waits (contracts/README.md "Layout of a folder"; FR-012). Kinds of files by their endings (data-model.md `files.kind`), kinds of entries as FR-011 has them. Tables of cases, odd names included; a generated folder in the layout is filed without anything left to sort (SC-005).
-- [ ] T006 Libraries in `internal/library/libraries.go`
+- [x] T006 Libraries in `internal/library/libraries.go`
   - Connect, list, change and disconnect for one user's folder (FR-001, FR-005), with data-model.md `libraries.name`, `libraries.path` and `libraries.kind`; a folder outside the roots, inside or around another library is refused (FR-002). Folders to choose from, one level at a time. Security events of contracts/README.md. Sharing waits for T027 and is refused until then.
-- [ ] T007 Reading in `internal/library/read.go` and `internal/jobs/libraries.go`
+- [x] T007 Reading in `internal/library/read.go` and `internal/jobs/libraries.go`
   - Steps 1, 2 and 4 of data-model.md "Reading" with the states of `libraries.state`; the jobs of contracts/README.md "Jobs" (FR-007) with a time limit of their own; a stop in the middle loses nothing. New, changed and gone files only; following renamed ones comes with T025.
   - One log entry per reading: counts and duration.
-- [ ] T008 Administration in `api/openapi.yaml`, `internal/httpapi/admin_libraries.go` and `web/src/pages/admin/Libraries.vue`
+- [x] T008 Administration in `api/openapi.yaml`, `internal/httpapi/admin_libraries.go` and `web/src/pages/admin/Libraries.vue`
   - The administrator operations of contracts/README.md but for sharing; the page shows state, last reading and counts, never a file name (FR-006), and warns before disconnecting (FR-005).
 
 **Checkpoint**: A connected folder of made-up files reaches `ready`, with the right counts.

@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -27,6 +28,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
 	"github.com/Toshik1978/tonesmith/internal/jobs"
+	"github.com/Toshik1978/tonesmith/internal/library"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
@@ -118,6 +120,7 @@ func (a *App) Run(ctx context.Context) error {
 	logger := a.deps.Logger
 	logger.InfoContext(ctx, "starting tonesmith",
 		slog.String("version", a.deps.Build.Version), slog.String("commit", a.deps.Build.Commit))
+	a.warnAboutLibraryRoots(ctx)
 
 	pool, err := store.Open(ctx, a.cfg.DatabaseURL.Reveal(), a.cfg.DBMaxConns)
 	if err != nil {
@@ -139,6 +142,18 @@ func (a *App) Run(ctx context.Context) error {
 	svc.wait(ctx)
 
 	return svc.stop(ctx)
+}
+
+// warnAboutLibraryRoots logs the library roots that are not folders the service can reach, such as a share that is not
+// mounted. That does not stop the service. A root is named by its position in the setting: logs hold no path of a
+// library.
+func (a *App) warnAboutLibraryRoots(ctx context.Context) {
+	for i, root := range a.cfg.LibraryRoots {
+		if info, err := os.Stat(root); err != nil || !info.IsDir() {
+			a.deps.Logger.WarnContext(ctx, "library root is not a folder the service can reach",
+				slog.Int("position", i+1))
+		}
+	}
 }
 
 // prepare brings the schema up to date and returns the encryption keys once they are checked against what it holds.
@@ -199,6 +214,15 @@ func (a *App) startJobs(ctx context.Context, svc *services, keyring *secrets.Key
 	err = jobs.RegisterReencryption(a.deps.Jobs, jobs.ReencryptConfig{
 		DB: svc.pool, Keyring: keyring, Clock: a.deps.Clock, Logger: a.deps.Logger,
 	})
+	if err != nil {
+		return fmt.Errorf("setting up the background jobs: %w", err)
+	}
+
+	db := store.NewDB(svc.pool)
+
+	err = jobs.RegisterLibraries(a.deps.Jobs, db, library.NewReadings(library.ReadingsConfig{
+		DB: db, Roots: a.cfg.LibraryRoots, Clock: a.deps.Clock, Logger: a.deps.Logger,
+	}))
 	if err != nil {
 		return fmt.Errorf("setting up the background jobs: %w", err)
 	}
@@ -418,6 +442,10 @@ func (a *App) startPublic(ctx context.Context, svc *services, keyring *secrets.K
 	if err := a.accountOptions(ctx, &opts, db, keyring); err != nil {
 		return err
 	}
+
+	opts.Libraries = library.NewLibraries(library.Config{
+		DB: db, Roots: a.cfg.LibraryRoots, Clock: a.deps.Clock, EnqueueReading: svc.jobs.EnqueueReading,
+	})
 
 	handler, err := httpapi.NewHandler(opts)
 	if err != nil {

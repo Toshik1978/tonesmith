@@ -129,7 +129,7 @@ func TestLoadAppliesDefaults(t *testing.T) {
 		"LISTEN_ADDR", "METRICS_ADDR", "LOG_LEVEL", "TRUSTED_PROXIES", "SESSION_IDLE_TIMEOUT",
 		"SESSION_ABSOLUTE_TIMEOUT", "INVITE_TTL", "RESET_LINK_TTL", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS",
 		"PASSWORD_CHECKS", "HSTS", "DEV", "EXTERNAL_AUTH", "EXTERNAL_AUTH_TEAM", "EXTERNAL_AUTH_AUDIENCE",
-		"EXTERNAL_AUTH_USERS",
+		"EXTERNAL_AUTH_USERS", "LIBRARY_ROOTS",
 	} {
 		empty[name] = ""
 	}
@@ -159,6 +159,7 @@ func TestLoadParsesEveryVariable(t *testing.T) {
 		"DB_MAX_CONNS", "25",
 		"PASSWORD_CHECKS", "2",
 		"HSTS", "false",
+		"LIBRARY_ROOTS", " /srv/library/ ,, /mnt/courses/./guitar ",
 		"EXTERNAL_AUTH", "cloudflare-access",
 		"EXTERNAL_AUTH_TEAM", "example-team",
 		"EXTERNAL_AUTH_AUDIENCE", "0a1b2c",
@@ -186,6 +187,7 @@ func TestLoadParsesEveryVariable(t *testing.T) {
 		PasswordChecks:         2,
 		Dev:                    true,
 		HSTS:                   false,
+		LibraryRoots:           []string{"/srv/library", "/mnt/courses/guitar"},
 		ExternalAuth:           config.ExternalAuthCloudflareAccess,
 		ExternalAuthTeam:       "example-team",
 		ExternalAuthAudience:   "0a1b2c",
@@ -423,6 +425,12 @@ func TestLoadBounds(t *testing.T) {
 		{"admin email not an address", []string{"ADMIN_EMAILS", "admin@example.com,admin"}, "ADMIN_EMAILS"},
 		{"admin email of 254 characters", []string{"ADMIN_EMAILS", strings.Repeat("a", 242) + "@example.com"}, ""},
 		{"admin email too long", []string{"ADMIN_EMAILS", strings.Repeat("a", 243) + "@example.com"}, "ADMIN_EMAILS"},
+		{
+			"library root that is not absolute",
+			[]string{"LIBRARY_ROOTS", "/srv/library,library"},
+			"LIBRARY_ROOTS entry 2",
+		},
+		{"library root that is missing", []string{"LIBRARY_ROOTS", "/nonexistent/library"}, ""},
 		{"key ID repeated", []string{"ENCRYPTION_KEYS", "k1:" + keyB64(1) + ",k1:" + keyB64(2)}, "ENCRYPTION_KEYS"},
 		{"key ID too long", []string{"ENCRYPTION_KEYS", strings.Repeat("k", 65) + ":" + keyB64(1)}, "ENCRYPTION_KEYS"},
 	}
@@ -525,6 +533,7 @@ func TestConfigLeavesAddressesOutOfWhatItPrints(t *testing.T) {
 	cfg := mustLoad(t, with(
 		"ADMIN_EMAILS", "admin@example.com,ops@example.com",
 		"EXTERNAL_AUTH_USERS", "admin@example.com,ops@example.com,user@example.com",
+		"LIBRARY_ROOTS", "/srv/library,/mnt/courses",
 	))
 
 	var jsonLog bytes.Buffer
@@ -543,6 +552,11 @@ func TestConfigLeavesAddressesOutOfWhatItPrints(t *testing.T) {
 
 	if !strings.Contains(jsonLog.String(), `"external_auth_users":3`) {
 		t.Errorf("log %s, want the number of users of the external login", jsonLog.String())
+	}
+
+	// Nor does it hold the paths of the folders of the library (003/FR-027).
+	if got := jsonLog.String(); !strings.Contains(got, `"library_roots":2`) || strings.Contains(got, "/srv/library") {
+		t.Errorf("log %s, want the number of library roots and no path", got)
 	}
 }
 

@@ -19,6 +19,8 @@ type Querier interface {
 	// passes as whether password sign-in is on; a passkey; or an identity whose provider is enabled. It is the one
 	// definition of a way to sign in.
 	CanSignIn(ctx context.Context, arg CanSignInParams) (bool, error)
+	// CompleteLibraryReading records a complete reading, after which the library is ready.
+	CompleteLibraryReading(ctx context.Context, arg CompleteLibraryReadingParams) error
 	// ConfirmAuthenticator confirms the waiting setup of a user and returns how many rows changed: 0 without one. The
 	// caller checks the first code in the same transaction.
 	ConfirmAuthenticator(ctx context.Context, arg ConfirmAuthenticatorParams) (int64, error)
@@ -43,12 +45,18 @@ type Querier interface {
 	CountSettingsToReencrypt(ctx context.Context, primaryKeyID string) (int64, error)
 	// CountUsersByEmail tells whether an email has an account, ignoring case (the same rule as the unique index).
 	CountUsersByEmail(ctx context.Context, lower string) (int64, error)
+	// CreateEntry stores an entry of the given owner, without one a shared entry. The caller takes the owner from the
+	// library that is read, or from the session for a book that is added by hand.
+	CreateEntry(ctx context.Context, arg CreateEntryParams) error
 	// CreateExternalIdentity links an identity to a user. The unique constraints refuse one that is linked already and a
 	// second one of a provider. The caller has locked the user's row.
 	CreateExternalIdentity(ctx context.Context, arg CreateExternalIdentityParams) error
 	// CreateIdentityProvider adds a provider; created_at and updated_at both start at the given time. The client secret is
 	// not stored here.
 	CreateIdentityProvider(ctx context.Context, arg CreateIdentityProviderParams) (IdentityProvider, error)
+	// CreateLibrary connects a folder, for the administration. The unique constraint on the path refuses one that is
+	// connected already.
+	CreateLibrary(ctx context.Context, arg CreateLibraryParams) (Library, error)
 	// CreateOidcFlow stores a flow as it starts, unless max_open flows of its source are open at the given time: then it
 	// returns 0. One without a source is always stored. The caller has locked the source.
 	CreateOidcFlow(ctx context.Context, arg CreateOidcFlowParams) (int64, error)
@@ -79,9 +87,20 @@ type Querier interface {
 	// DeleteAuthenticator removes the authenticator of a user, a waiting setup included, and returns whether it was
 	// confirmed; no row when there was none.
 	DeleteAuthenticator(ctx context.Context, userID uuid.UUID) (bool, error)
+	// DeleteEmptyEntriesForReading deletes the entries of an owner, without one the shared entries, that have no file, not
+	// even a missing one, and about which the user said nothing. A book made by hand or known from Calibre needs no file.
+	DeleteEmptyEntriesForReading(ctx context.Context, ownerID *uuid.UUID) error
 	// DeleteEndedRecordedRefusals removes the marks of the refusals whose period has ended at the given time. It skips
 	// those that somebody else holds, instead of waiting for them or deadlocking over them.
 	DeleteEndedRecordedRefusals(ctx context.Context, now time.Time) (int64, error)
+	// DeleteEntriesOnlyInLibrary deletes the entries of a library that is about to be disconnected, corrections included,
+	// except those that also have a file of another library or were made by hand. It comes before the deletion of the
+	// library, which would take away what tells its entries.
+	DeleteEntriesOnlyInLibrary(ctx context.Context, libraryID uuid.UUID) error
+	// DeleteEntry deletes an entry of the given user, or a shared one for an administrator, and returns how many rows were
+	// deleted. The caller judges whether it may go, and deletes its missing files first: files that are left stay without an
+	// entry.
+	DeleteEntry(ctx context.Context, arg DeleteEntryParams) (int64, error)
 	// DeleteExpiredOidcFlows removes the sign-in flows that are past their expiry at the given time. It skips those that
 	// somebody else holds, instead of waiting for them or deadlocking over them.
 	DeleteExpiredOidcFlows(ctx context.Context, now time.Time) (int64, error)
@@ -102,6 +121,9 @@ type Querier interface {
 	// DeleteIdentityProvider deletes a provider and, through the cascading references, the identities linked through it
 	// and its sign-ins in progress. The caller has locked the provider.
 	DeleteIdentityProvider(ctx context.Context, id uuid.UUID) error
+	// DeleteLibraryOfAnyOwner disconnects a library, for the administration. Its files and placements go with it, its
+	// entries stay: the caller deletes those that would have no file left before it, in the same transaction.
+	DeleteLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) (int64, error)
 	// DeleteOneTimeLinksForEmail removes every setup link and invite for the address, whatever its state.
 	DeleteOneTimeLinksForEmail(ctx context.Context, email string) error
 	// DeleteOtherSessionsForUser ends every session of a user but the one given, and the sign-ins that wait for a code.
@@ -111,6 +133,9 @@ type Querier interface {
 	DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (int64, error)
 	// DeletePasswordCredential removes a user's password. The caller has locked the user's row.
 	DeletePasswordCredential(ctx context.Context, userID uuid.UUID) error
+	// DeletePlacement takes back the decision about a folder or a file of a library of the given user, or of a shared one
+	// for an administrator, and returns how many rows were deleted.
+	DeletePlacement(ctx context.Context, arg DeletePlacementParams) (int64, error)
 	// DeleteQuietAuthThrottles removes the buckets that no longer count: those whose window started, and whose last block
 	// (if any) ended, at or before window_cutoff (now minus the window length). A row inside a block, or within a window
 	// length after one, stays, as the next block is longer because of it.
@@ -151,6 +176,8 @@ type Querier interface {
 	GetAuthThrottles(ctx context.Context, buckets []string) ([]AuthThrottle, error)
 	// GetAuthenticatorConfirmedAt returns when a user confirmed their authenticator; no row without a confirmed one.
 	GetAuthenticatorConfirmedAt(ctx context.Context, userID uuid.UUID) (time.Time, error)
+	// GetEntry returns an entry of the given user or a shared one; no row for one of another user.
+	GetEntry(ctx context.Context, arg GetEntryParams) (GetEntryRow, error)
 	// GetExternalIdentityByIssuerSubject finds the identity a provider proved, by issuer and subject exactly, never by
 	// email.
 	GetExternalIdentityByIssuerSubject(ctx context.Context, arg GetExternalIdentityByIssuerSubjectParams) (ExternalIdentity, error)
@@ -158,6 +185,9 @@ type Querier interface {
 	GetIdentityProviderBySlug(ctx context.Context, slug string) (IdentityProvider, error)
 	// GetInviteEmail returns the address of an invite, whatever its state; no row for any other link.
 	GetInviteEmail(ctx context.Context, id uuid.UUID) (string, error)
+	// GetLibraryOfAnyOwner returns a library, whoever owns it: for the administration and the reading, never for the request
+	// of a user who is not an administrator.
+	GetLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) (Library, error)
 	// GetOneTimeLinkByTokenHash returns the link whatever its state; the caller judges it against its clock.
 	GetOneTimeLinkByTokenHash(ctx context.Context, tokenHash []byte) (OneTimeLink, error)
 	// GetPasskeyByCredentialID returns the passkey that a device names, when it is one of the given user's.
@@ -196,14 +226,26 @@ type Querier interface {
 	// ListExternalIdentitiesForUser returns the identities of a user, with the slug and name of their provider, in the
 	// order they were linked.
 	ListExternalIdentitiesForUser(ctx context.Context, userID uuid.UUID) ([]ListExternalIdentitiesForUserRow, error)
+	// ListFilesForReading returns the files of a library, missing ones included, to compare them with the folder.
+	ListFilesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListFilesForReadingRow, error)
 	// ListIdentityProviders returns every provider, disabled ones included, oldest first.
 	ListIdentityProviders(ctx context.Context) ([]IdentityProvider, error)
 	// ListKeyChecks returns every stored key check, in key ID order.
 	ListKeyChecks(ctx context.Context) ([]KeyCheck, error)
+	// ListLibrariesOfAnyOwner returns every library by name, for the administration, with the number of its files that are
+	// there and of what could not be read: those among them whose facts could not, and what the last complete reading had to
+	// skip. It tells no names of files.
+	ListLibrariesOfAnyOwner(ctx context.Context) ([]ListLibrariesOfAnyOwnerRow, error)
+	// ListLibraryIDsForReading returns the ids of all libraries, whoever owns them, each of which is to be read.
+	ListLibraryIDsForReading(ctx context.Context) ([]uuid.UUID, error)
+	// ListLibraryPathsOfAnyOwner returns the folders of all libraries, for the administration.
+	ListLibraryPathsOfAnyOwner(ctx context.Context) ([]string, error)
 	// ListOpenInvites returns the invites that are open at the given time, oldest first.
 	ListOpenInvites(ctx context.Context, now time.Time) ([]ListOpenInvitesRow, error)
 	// ListPasskeys returns the passkeys of a user, the first added first.
 	ListPasskeys(ctx context.Context, userID uuid.UUID) ([]Passkey, error)
+	// ListPlacementsForReading returns what was decided about the folders and files of a library, by path.
+	ListPlacementsForReading(ctx context.Context, libraryID uuid.UUID) ([]ListPlacementsForReadingRow, error)
 	// ListSecurityEvents returns the newest security events first, the first page of the list that administrators read.
 	// The actor and the target are the addresses of the users that still exist, and the IDs of deleted ones too; an event about somebody without an account
 	// carries their address in its own target_email. The index on (occurred_at, id) serves the order.
@@ -262,6 +304,12 @@ type Querier interface {
 	// may sign in through it meanwhile. It returns no row for a provider that is disabled or gone. The caller locks the
 	// user's row first, as a change of a provider does.
 	LockIdentityProviderForSignIn(ctx context.Context, id uuid.UUID) (IdentityProvider, error)
+	// LockLibraryOfAnyOwner returns a library, whoever owns it, and locks its row until the transaction ends, for a change
+	// by the administration and for the filing by a reading, so that neither happens during the other.
+	LockLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) (Library, error)
+	// LockLibraryPaths is taken by each transaction that connects a folder, so that of two that connect folders inside each
+	// other the later one sees what the earlier one stored.
+	LockLibraryPaths(ctx context.Context) error
 	// LockOneTimeLinkTarget takes a transaction-scoped lock on a name, so that issuing links for one target is
 	// serialised: of two concurrent issues the later one revokes the earlier one's link instead of colliding with it
 	// on the open-link unique index.
@@ -294,6 +342,12 @@ type Querier interface {
 	// that their ways to sign in cannot change until the transaction ends. It returns their IDs and whether their accounts
 	// are active.
 	LockUsersLinkedThrough(ctx context.Context, providerID uuid.UUID) ([]LockUsersLinkedThroughRow, error)
+	// MarkFilesFoundForReading takes back that files of a library are missing: they are there again as they were, so what is
+	// known about them stays.
+	MarkFilesFoundForReading(ctx context.Context, arg MarkFilesFoundForReadingParams) error
+	// MarkFilesMissingForReading marks files of a library as missing and returns how many are newly so: one that was
+	// missing before keeps its time.
+	MarkFilesMissingForReading(ctx context.Context, arg MarkFilesMissingForReadingParams) (int64, error)
 	// MarkOneTimeLinkUsed completes a link: it changes a row only while the link is open (not used, not revoked, not
 	// expired at the given time), and then for exactly one of the callers that try.
 	MarkOneTimeLinkUsed(ctx context.Context, arg MarkOneTimeLinkUsedParams) (int64, error)
@@ -309,6 +363,10 @@ type Querier interface {
 	MarkRefusalsRecorded(ctx context.Context, arg MarkRefusalsRecordedParams) (int64, error)
 	// Ping runs the cheapest round trip to the database; the readiness check uses it.
 	Ping(ctx context.Context) (int32, error)
+	// PutPlacement stores the decision about a folder or a file, in place of an earlier one, and returns how many rows it
+	// stored: 0 unless the library is the given user's, or shared and the user an administrator, and the entry, if there is
+	// one, has the same owner as the library.
+	PutPlacement(ctx context.Context, arg PutPlacementParams) (int64, error)
 	// RecordAuthFailures counts one failed sign-in against each of the given buckets in a single statement and returns
 	// each bucket's new row, which says what an attempt has to undo should it turn out to be no failure. The buckets
 	// must be distinct (a statement may not update a row twice) and should be sorted, so concurrent calls lock the rows
@@ -353,9 +411,17 @@ type Querier interface {
 	// RevokeUnusedResetLink revokes the reset link of a user that is still unused, to make room for a new one. An expired
 	// link counts too: it would otherwise still occupy the unique index.
 	RevokeUnusedResetLink(ctx context.Context, arg RevokeUnusedResetLinkParams) error
+	// SetEntryCorrections replaces all corrections of an entry, NULL for none, and whether there is a paper copy. It changes
+	// an entry of the given user, or a shared one for an administrator, and returns how many rows changed.
+	SetEntryCorrections(ctx context.Context, arg SetEntryCorrectionsParams) (int64, error)
+	// SetEntryOfFilesForReading makes files of a library part of an entry. The caller has locked the row of the library, so
+	// that it is not disconnected meanwhile, which would leave the entry without files.
+	SetEntryOfFilesForReading(ctx context.Context, arg SetEntryOfFilesForReadingParams) error
 	// SetExternalIdentityLastUsed records a sign-in with an identity of the given user. The caller has locked the user's
 	// row.
 	SetExternalIdentityLastUsed(ctx context.Context, arg SetExternalIdentityLastUsedParams) error
+	// SetLibraryStateForReading records that a reading started or failed; CompleteLibraryReading records its success.
+	SetLibraryStateForReading(ctx context.Context, arg SetLibraryStateForReadingParams) error
 	// SetPasskeyUsed stores the record of the library, with the new counter, and the time of a sign-in with a passkey of the
 	// given user. The caller has locked the user's row.
 	SetPasskeyUsed(ctx context.Context, arg SetPasskeyUsedParams) error
@@ -388,9 +454,17 @@ type Querier interface {
 	// The previous block had ended when the attempt was admitted. It is restored and not cleared, because an ended block
 	// keeps the window going, and a success must not start a guesser's escalation afresh.
 	UncountAuthFailure(ctx context.Context, arg UncountAuthFailureParams) error
+	// UpdateEntryForReading stores what was read about an entry. The corrections stay.
+	UpdateEntryForReading(ctx context.Context, arg UpdateEntryForReadingParams) error
 	// UpdateIdentityProvider replaces a provider's configuration but its issuer, which is set when the provider is added,
 	// and returns it. The caller has locked the provider.
 	UpdateIdentityProvider(ctx context.Context, arg UpdateIdentityProviderParams) (IdentityProvider, error)
+	// UpdateLibraryOfAnyOwner changes the name and the tag of a library, for the administration; no row when it is gone.
+	// Another tag empties the fingerprint, so that the next reading does not skip the library as unchanged.
+	UpdateLibraryOfAnyOwner(ctx context.Context, arg UpdateLibraryOfAnyOwnerParams) (Library, error)
+	// UpsertFileForReading stores a file that is new, has changed or is there again, and returns its ID, which is the given
+	// one only for a new file. Its facts wait to be read; until then it keeps those of before, and it keeps its entry.
+	UpsertFileForReading(ctx context.Context, arg UpsertFileForReadingParams) (uuid.UUID, error)
 	// UpsertPasswordCredential sets a user's password hash, whether or not they had a password.
 	UpsertPasswordCredential(ctx context.Context, arg UpsertPasswordCredentialParams) error
 	// UpsertSetting stores a setting, replacing the stored one of the same identity. Exactly one of value and ciphertext

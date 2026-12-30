@@ -107,6 +107,8 @@ A signed-in user downloads the archive of their own data in the web app, under *
 | `user_deleted` | An administrator deleted an account. |
 | `instance_setting_changed` | A setting of the instance was changed. |
 | `provider_changed` | An administrator added, changed or removed an identity provider. |
+| `library_connected` | An administrator connected a folder as a library. |
+| `library_disconnected` | An administrator disconnected a library. |
 | `data_exported` | An export of a user's data. |
 
 A later release may add setting types, kinds of event, keys of `detail` and values of them, so a reader should accept

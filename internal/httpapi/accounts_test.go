@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
+	"github.com/Toshik1978/tonesmith/internal/library"
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
@@ -52,6 +54,10 @@ type accountsFixture struct {
 	sessions *auth.Sessions
 	// browsers marks the browsers of signed-in users; nil marks none.
 	browsers *auth.KnownBrowsers
+	// libraryRoot is the folder below which libraries can be connected, and enqueued takes the libraries of which a
+	// reading was asked for: nothing reads them.
+	libraryRoot string
+	enqueued    chan uuid.UUID
 }
 
 func newAccountsFixture(t *testing.T) *accountsFixture {
@@ -63,6 +69,11 @@ func newAccountsFixture(t *testing.T) *accountsFixture {
 	}
 
 	testutil.RegisterSecret(t, goodPassword, wrongPassword)
+
+	libraryRoot, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolving the folder of the test: %v", err)
+	}
 
 	pool := testutil.MigratedPool(t)
 	fakeClock := clock.NewFakeClock(startedAt())
@@ -78,6 +89,8 @@ func newAccountsFixture(t *testing.T) *accountsFixture {
 			DB: store.NewDB(pool), Clock: fakeClock, Random: clock.RealRandom{},
 			IdleTimeout: 14 * 24 * time.Hour, AbsoluteTimeout: absoluteTimeout,
 		}),
+		libraryRoot: libraryRoot,
+		enqueued:    make(chan uuid.UUID, 10),
 	}
 }
 
@@ -151,6 +164,15 @@ func (f *accountsFixture) harnessWith(t *testing.T, adjust func(*httpapi.Options
 		opts.Flows = oidc.NewFlows(oidc.FlowsConfig{
 			DB: store.NewDB(f.pool), Providers: opts.Providers, Settings: settingsService, Sessions: f.sessions,
 			Links: opts.Links, Clock: f.clock, Random: clock.RealRandom{},
+		})
+
+		opts.Libraries = library.NewLibraries(library.Config{
+			DB: store.NewDB(f.pool), Roots: []string{f.libraryRoot}, Clock: f.clock,
+			EnqueueReading: func(_ context.Context, _ store.Tx, id uuid.UUID) error {
+				f.enqueued <- id
+
+				return nil
+			},
 		})
 
 		if adjust != nil {

@@ -74,6 +74,7 @@ const pages = [
   { path: '/settings/admin/users', heading: 'Users', controls: fieldsAndButtons },
   { path: '/settings/admin/providers', heading: 'Identity providers', controls: fieldsAndButtons },
   { path: '/settings/admin/instance', heading: 'Instance settings', controls: fieldsAndButtons },
+  { path: '/settings/admin/libraries', heading: 'Libraries', controls: fieldsAndButtons },
   {
     path: '/settings/admin/security-events',
     heading: 'Security events',
@@ -373,6 +374,75 @@ for (const width of [360, 1280]) {
     await expectNoViolations(page, { within: 'dialog[open]' })
     await page.keyboard.press('Escape')
     await expect(off).toBeFocused()
+  })
+}
+
+// The libraries with a long path and name. The answers are made up, as the service of these tests has no folder open.
+for (const width of [360, 1280]) {
+  test(`the libraries page, the choice of a folder and the question fit ${width} px and are accessible`, async ({
+    page,
+  }) => {
+    const parent = '/srv/music/maximiliane-alexandra-featherstonehaugh-worthington'
+    const folder = 'Transcriptions_of_everything_that_was_ever_played_on_twelve_strings'
+    await page.route('**/api/v1/admin/libraries', async (route) => {
+      const { id } = await (await page.request.get('/api/v1/me')).json()
+      await route.fulfill({
+        json: [
+          {
+            id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
+            owner_id: id,
+            name: folder,
+            path: `${parent}/${folder}`,
+            state: 'unreachable',
+            last_read_at: '2026-01-02T03:04:05Z',
+            files: 1234567,
+            unreadable_files: 12,
+          },
+        ],
+      })
+    })
+    await page.route('**/api/v1/admin/library-folders*', (route) =>
+      route.fulfill({
+        json: new URL(route.request().url()).searchParams.has('parent')
+          ? [{ name: folder, path: `${parent}/${folder}` }]
+          : [{ name: parent, path: parent }],
+      }),
+    )
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/settings/admin/libraries')
+    await expect(page.getByRole('heading', { name: folder })).toBeVisible()
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+
+    // By keyboard alone, from the folders that are open to the form.
+    const connect = page.getByRole('button', { name: 'Connect a folder' })
+    await connect.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Connect a folder' })
+    await dialog.getByRole('button', { name: 'Open' }).press('Enter')
+    await expect(dialog.getByRole('heading', { name: `Folders in ${parent}` })).toBeFocused()
+    await expectToFit(page, width, dialog.locator('button:visible'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    for (const button of ['Back up', 'Open', 'Choose']) {
+      await page.keyboard.press('Tab')
+      await expect(dialog.getByRole('button', { name: button })).toBeFocused()
+    }
+    await page.keyboard.press('Enter')
+    await expect(dialog.getByRole('textbox', { name: 'Name' })).toBeFocused()
+    await expectToFit(page, width, dialog.locator('button:visible, input:visible, select:visible'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await dialog.getByRole('button', { name: 'Choose another folder' }).press('Enter')
+    await expect(dialog.getByRole('heading', { name: `Folders in ${parent}` })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(connect).toBeFocused()
+
+    const disconnect = page.getByRole('button', { name: 'Disconnect' })
+    await disconnect.click()
+    const question = page.getByRole('alertdialog')
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await expectToFit(page, width, question.locator('button'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await page.keyboard.press('Escape')
+    await expect(disconnect).toBeFocused()
   })
 }
 

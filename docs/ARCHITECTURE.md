@@ -58,12 +58,15 @@ a restart, a failed one is retried, and of several instances one does it.
 | Job | When | What it does |
 |---|---|---|
 | `cleanup_expired` | At start and every hour | Removes what has expired: sessions past their idle or absolute expiry, one-time links, sign-in flows, sign-ins that wait for a code and passkey ceremonies past theirs, sign-in throttle rows 15 minutes after both their window began and their block ended, marks of refusals whose period has ended, and security events older than 180 days. |
+| `read_libraries` | At start and every hour | Enqueues a `read_library` for each connected library that has none waiting or running. |
+| `read_library` | Enqueued by `read_libraries`, when a library is connected and when an administrator asks for it | Compares the folder with what is stored and files new, changed, gone and returned files, in one transaction. A folder that cannot be reached is a result, not a failure. |
 | `reencrypt_secrets` | At a start that finds secrets under a key other than the primary one | Encrypts them under the primary key ([Encryption keys](ENCRYPTION-KEYS.md#rotating-a-key)). |
 
 A run of the cleanup removes each kind by itself, so a failure for one does not keep the others. It then fails as a
 whole and is tried up to five times; after that the next hour's run does the work. An attempt of a job is cancelled
-after one minute unless its worker sets another limit. A job that a stop abandons stays `running` until River rescues
-it, about an hour later; until then a new start does not run the cleanup at once.
+after one minute unless its worker sets another limit; the reading of a library has 30 minutes. A job that a stop
+abandons stays `running` until River rescues it, about an hour later; until then a new start does not run the cleanup, or
+read that library, at once.
 
 ## A request
 
@@ -198,6 +201,7 @@ may use another name for an icon or a script.
 | `internal/httpapi` | The handlers of the API, the middleware and the delivery of the web app. |
 | `internal/jobs` | The runner of background jobs, on the River queue in PostgreSQL, its jobs and its metrics. |
 | `internal/keyset` | The cursors of the lists that are read page by page. |
+| `internal/library` | The libraries: the folders of the server that administrators connect, and the reading that files what is in them. Below it, `scan` walks a folder and identifies its files, and `layout` tells from their paths what they belong to. |
 | `internal/names` | The rule for a name that a person types, such as a display name or the name of a passkey. |
 | `internal/observability` | Logs, correlation IDs and metrics. |
 | `internal/oidc` | Sign-in through an OpenID Connect provider: discovery, the authorization URL, the exchange of a code and the check of the ID token. Also the providers that administrators manage, with their client secrets, and what keeps a provider that somebody needs to sign in from being disabled or deleted. Also the flows that sign a person in through a provider, link an identity to their account or let an invitee join, and the unlinking of identities. |

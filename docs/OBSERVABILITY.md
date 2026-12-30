@@ -95,6 +95,8 @@ that enqueued it.
 | `secret left under its key` | `warn` | A secret could not be decrypted: `scope`, `setting_key`, `user_id`, `key_id`, `reason`. |
 | `reencryption deferred` | `info` | The job is for another primary key and was put back: `job_primary_key_id`, `primary_key_id`, `waited`. |
 | `reencryption cancelled` | `warn` | No instance with the job's primary key took it in 30 minutes: the same attributes. |
+| `library read` | `info` | A library was read: `library_id`, `files` that are there now, and of this reading `new`, `changed`, `missing`, `returned`, `skipped` (could not be read) and `duration`. |
+| `library unreachable` | `warn` | The folder of `library_id` cannot be reached. Logged when it becomes so, not in each reading. |
 | `background job failed` | `error` | An attempt returned an error: `job_kind`, `attempt`, `max_attempts`, `error`. |
 | `background job panicked` | `error` | An attempt panicked: the same, with `panic` and `trace`. |
 | `reading the background jobs for the metrics failed` | `warn` | A scrape could not read the jobs. |

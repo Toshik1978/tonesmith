@@ -41,8 +41,8 @@ tags:
     description: The signed-in user's own account and linked identities.
   - name: admin
     description: >
-      What administrators do to users, invites, reset links, identity providers, instance settings and password
-      sign-in.
+      What administrators do to users, invites, reset links, identity providers, instance settings, password sign-in
+      and libraries.
 
 paths:
   /healthz/live:
@@ -1222,6 +1222,138 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/library-folders:
+    get:
+      tags: [admin]
+      operationId: adminListLibraryFolders
+      summary: List the folders of the server that can be connected
+      description: >
+        One level at a time, by name; names of folders only, never of files. Without parent, the folders that the
+        operator opened (LIBRARY_ROOTS) and that are there. Left out are links, names that begin with an underscore or
+        a dot, and connected folders with what is below them. A parent that is not there, is not in an opened folder
+        or belongs to a library is 404 not_found, one that the service has no right to read 422 folder_unreadable.
+      parameters:
+        - name: parent
+          in: query
+          description: The path of the folder to look into, as LibraryFolder.path.
+          schema: { type: string, maxLength: 4096 }
+      responses:
+        "200":
+          description: Folders
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LibraryFolder" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/libraries:
+    get:
+      tags: [admin]
+      operationId: adminListLibraries
+      summary: List the libraries
+      description: Every library, whoever it belongs to, by name, with state and counts and without a name of a file.
+      responses:
+        "200":
+          description: Libraries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AdminLibrary" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [admin]
+      operationId: adminCreateLibrary
+      summary: Connect a folder as the library of a user
+      description: >
+        Its first reading starts by itself. A name, an owner or a folder that cannot be is 422 invalid_library naming
+        the field, a folder that the service has no right to read 422 folder_unreadable, and one that is connected, or
+        is inside or around a connected one, 409 folder_taken.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LibraryWrite" }
+      responses:
+        "201":
+          description: Connected
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminLibrary" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/libraries/{id}:
+    patch:
+      tags: [admin]
+      operationId: adminUpdateLibrary
+      summary: Rename a library
+      description: A name that cannot be one is 422 invalid_library.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LibraryUpdate" }
+      responses:
+        "204": { description: Renamed }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [admin]
+      operationId: adminDeleteLibrary
+      summary: Disconnect a library
+      description: >
+        Removes its entries with their corrections, but for books added by hand and entries that also have files of
+        another library. The files in the folder stay.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: Disconnected }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/admin/libraries/{id}/read:
+    post:
+      tags: [admin]
+      operationId: adminReadLibrary
+      summary: Start a reading of a library
+      description: When the library already waits to be read, or is being read, nothing is added, and the answer is the same.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: The reading is asked for; AdminLibrary.state says how it goes }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
 
 components:
   securitySchemes:
@@ -1234,7 +1366,7 @@ components:
       name: id
       in: path
       required: true
-      description: The id of the user, invite, identity or provider that the path names.
+      description: The id of the user, invite, identity, provider or library that the path names.
       schema: { type: string, format: uuid }
     ProviderSlug:
       name: provider
@@ -1327,11 +1459,14 @@ components:
             - external_sign_in
             - external_sign_in_required
             - external_sign_in_unavailable
+            - folder_taken
+            - folder_unreadable
             - forbidden
             - internal_error
             - invalid_code
             - invalid_credentials
             - invalid_display_name
+            - invalid_library
             - invalid_provider
             - invalid_request
             - invalid_setting
@@ -1752,3 +1887,50 @@ components:
       properties:
         events: { type: array, items: { $ref: "#/components/schemas/SecurityEvent" } }
         next_cursor: { type: string, nullable: true }
+    LibraryFolder:
+      type: object
+      required: [name, path]
+      properties:
+        name: { type: string, description: The name of the folder; for one that the operator opened its path }
+        path: { type: string, description: What names the folder in a request }
+    LibraryWrite:
+      type: object
+      additionalProperties: false
+      required: [owner_id, name, path]
+      properties:
+        owner_id: { type: string, format: uuid, description: The user whose library it will be }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        path: { type: string, minLength: 1, maxLength: 4096, description: As LibraryFolder.path }
+    LibraryUpdate:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+    AdminLibrary:
+      type: object
+      description: A library as administrators see it, which holds no name of a file.
+      required: [id, owner_id, name, path, state, last_read_at, files, unreadable_files]
+      properties:
+        id: { type: string, format: uuid }
+        owner_id: { type: string, format: uuid, description: The user whose library it is }
+        name: { type: string }
+        path: { type: string, description: The connected folder }
+        state:
+          type: string
+          description: >
+            new before the first reading, reading during one, ready after a complete one, unreachable when the folder
+            could not be reached, and failed after another failure. The hourly reading tries again in any state.
+          enum: [new, reading, ready, unreachable, failed]
+        last_read_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the last complete reading ended; null before the first
+        files: { type: integer, format: int64, description: How many files are there and known }
+        unreadable_files:
+          type: integer
+          format: int64
+          description: >
+            How many files could not be read. It includes files that are not among files, as the last complete reading
+            could not open them; a folder that it could not open counts as one.

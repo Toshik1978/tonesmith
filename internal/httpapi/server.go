@@ -18,6 +18,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/export"
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
+	"github.com/Toshik1978/tonesmith/internal/library"
 	"github.com/Toshik1978/tonesmith/internal/observability"
 	"github.com/Toshik1978/tonesmith/internal/oidc"
 	"github.com/Toshik1978/tonesmith/internal/passkey"
@@ -94,6 +95,8 @@ type Options struct {
 	// Settings reads and changes the settings of the signed-in user and, for administrators, of the instance. It needs
 	// the guard of the password sign-in switch ([oidc.PasswordSignInGuard]) to turn password sign-in off.
 	Settings *settings.Service
+	// Libraries carries out what administrators do to libraries.
+	Libraries *library.Libraries
 	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
 	SignInMetrics *observability.SignInMetrics
 	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
@@ -177,8 +180,8 @@ type accountAPI struct {
 	external bool
 }
 
-// adminAPI is what administrators do to users, invites, reset links, identity providers and the instance settings, and
-// their reading of the security events. The session middleware lets only an administrator reach it.
+// adminAPI is what administrators do to users, invites, reset links, identity providers, the instance settings and
+// libraries, and their reading of the security events. The session middleware lets only an administrator reach it.
 type adminAPI struct {
 	admins         accounts.Admins
 	userAdmin      *accounts.UserAdmin
@@ -186,6 +189,7 @@ type adminAPI struct {
 	adminProviders *oidc.Providers
 	adminSettings  *settings.Service
 	events         *securitylog.Reader
+	libraries      *library.Libraries
 }
 
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
@@ -305,7 +309,7 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 		passkeys: opts.Passkeys, accountLog: opts.Logger, external: opts.External != nil,
 
 		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links, adminProviders: opts.Providers,
-		adminSettings: opts.Settings, events: opts.SecurityEvents,
+		adminSettings: opts.Settings, events: opts.SecurityEvents, libraries: opts.Libraries,
 
 		providers: opts.Providers, inviteCookie: auth.NewInviteCookie(opts.Dev),
 
@@ -360,6 +364,7 @@ func missingDependency(opts Options) string {
 		{"passkey service", opts.Passkeys == nil},
 		{"identity provider service", opts.Providers == nil},
 		{"linked sign-in service", opts.Flows == nil},
+		{"library service", opts.Libraries == nil},
 	}
 
 	for _, dependency := range dependencies {

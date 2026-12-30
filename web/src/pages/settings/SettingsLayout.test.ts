@@ -68,6 +68,7 @@ describe('settings layout', () => {
       'Users -> /settings/admin/users',
       'Identity providers -> /settings/admin/providers',
       'Instance settings -> /settings/admin/instance',
+      'Libraries -> /settings/admin/libraries',
       'Security events -> /settings/admin/security-events',
     ])
     expect(links(wrapper)[0]!.attributes('aria-current')).toBe('page')
@@ -100,7 +101,7 @@ describe('settings layout behind a login in front of the service', () => {
     const { wrapper } = await settingsAt('/settings', true, true)
 
     const labels = wrapper.findAll('nav[aria-label="Settings sections"] a').map((a) => a.text())
-    expect(labels).toEqual(['Account', 'Users', 'Security events'])
+    expect(labels).toEqual(['Account', 'Users', 'Libraries', 'Security events'])
   })
 })
 

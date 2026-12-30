@@ -101,4 +101,12 @@ var operationAccess = map[string]access{
 	"AdminPutSetting":          accessAdmin,
 	"AdminDeleteSetting":       accessAdmin,
 	"AdminGetPasswordSignIn":   accessAdmin,
+
+	// The libraries of all users, and the folders that can become one.
+	"AdminListLibraryFolders": accessAdmin,
+	"AdminListLibraries":      accessAdmin,
+	"AdminCreateLibrary":      accessAdmin,
+	"AdminUpdateLibrary":      accessAdmin,
+	"AdminDeleteLibrary":      accessAdmin,
+	"AdminReadLibrary":        accessAdmin,
 }

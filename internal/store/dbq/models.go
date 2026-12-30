@@ -47,6 +47,22 @@ type KeyCheck struct {
 	CreatedAt time.Time
 }
 
+type Library struct {
+	ID           uuid.UUID
+	CreatedAt    time.Time
+	OwnerID      *uuid.UUID
+	Name         string
+	Kind         string
+	Path         string
+	Tag          string
+	State        string
+	LastReadAt   *time.Time
+	Fingerprint  string
+	SkippedFiles int64
+	SharedBy     *uuid.UUID
+	SharedAt     *time.Time
+}
+
 type OidcFlow struct {
 	ID           uuid.UUID
 	ProviderID   uuid.UUID
