@@ -144,6 +144,16 @@
   overflow-wrap: anywhere;
 }
 
+/* The arrow of a select, as far from the border as its text. An image cannot take a colour of the theme, so it has one
+   grey that shows on the ground of both. */
+@utility select-arrow {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23737b8a' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 0.75rem center;
+  background-repeat: no-repeat;
+  background-size: 1.25rem;
+}
+
 /* The page behind a dialog, which is modal, does not scroll. The dialog cannot dim the place of the scrollbar: the
    page's own background does, and the body keeps its colour under the dimming of the dialog. */
 :root:has(dialog[open]) {

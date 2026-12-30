@@ -54,7 +54,8 @@ function isCutOff(element: Locator) {
 // reports that as incomplete, not as a violation, so it would pass without a word. axe does not notice a text behind an
 // empty box. covered names the part that an open menu lies over, whose text nobody can read until the menu is closed.
 //
-// Two reasons are let through: an empty field has no text, and the columns of a table that scrolls by itself on a
+// Three reasons are let through: an empty field has no text, the arrow of a select is an image that stands beside its
+// text (themes.test.ts computes the contrast of these colours), and the columns of a table that scrolls by itself on a
 // phone are cut off at the edge of its box. Where the table fits its box every text has to be measured, so a page with
 // one is checked on a wide screen too.
 export async function violationsOf(
@@ -83,6 +84,10 @@ export async function violationsOf(
     const target = node.target.join(' ')
     const expected =
       why === 'emptyValue' ||
+      (why === 'bgImage' &&
+        (await page
+          .locator(target)
+          .evaluate((element) => element.matches('select.select-arrow')))) ||
       (why === 'elmPartiallyObscured' && (await isCutOff(page.locator(target)))) ||
       (why === 'bgOverlap' &&
         covered !== undefined &&

@@ -404,8 +404,10 @@ How the fields look:
 - A text field, textarea, select and file input is at least 44 px high, as wide as its place, with text of 1rem (a phone
   zooms in on a smaller field), the border `input` and, with `aria-invalid="true"`, `destructive`. A placeholder is
   `muted-foreground`. A `readonly` text field or textarea stands on `muted`, and so does a select that is `disabled` while its form is sent.
-- The browser draws the checkbox, the radio and the arrow of a select. A checkbox and a radio take `primary` as their
-  `accent-color` and are smaller than 44 px, so the label around one is the target.
+- The browser draws the checkbox and the radio. They take `primary` as their `accent-color` and are smaller than 44 px,
+  so the label around one is the target.
+- The arrow of a select is ours (`select-arrow` in `style.css`), as far from the border as the text: that of the browser
+  touches the border.
 - The focus is the outline in `ring` that a button shows.
 
 ### Tabs

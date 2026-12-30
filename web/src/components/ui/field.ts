@@ -4,18 +4,19 @@
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
 // What every field that is a box has. Its text is 1rem: a phone zooms in on a field with smaller text.
-const box = `min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-base text-foreground aria-invalid:border-destructive ${focus}`
+const box = `min-h-11 w-full min-w-0 rounded-md border border-input bg-background py-2 text-base text-foreground aria-invalid:border-destructive ${focus}`
 
 // A box that takes a text. Only here is read-only: asked: to CSS a select and a file input are always read only.
-const text = `${box} placeholder:text-muted-foreground read-only:bg-muted`
+const text = `${box} px-3 placeholder:text-muted-foreground read-only:bg-muted`
 
 export const inputClass = text
 export const textareaClass = text
+// The arrow that a browser draws stands at the border, whatever the padding, so select-arrow (style.css) draws one.
 // A select cannot be read-only: while its form is sent it is disabled, and looks as a read-only field.
-export const selectClass = `${box} cursor-pointer disabled:cursor-default disabled:bg-muted disabled:opacity-100`
+export const selectClass = `${box} select-arrow pr-10 pl-3 cursor-pointer disabled:cursor-default disabled:bg-muted disabled:opacity-100`
 
 // file: draws the button that the browser puts in the field.
-export const fileInputClass = `${box} cursor-pointer file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-0.5 file:text-sm file:font-semibold file:text-foreground`
+export const fileInputClass = `${box} px-3 cursor-pointer file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-0.5 file:text-sm file:font-semibold file:text-foreground`
 
 // The browser draws a checkbox and a radio well in both themes, in the colour that accent- gives it. They are smaller
 // than a finger: the label around one is the 44 px target.

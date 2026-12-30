@@ -75,6 +75,13 @@ describe('a text that is read only', () => {
   })
 })
 
+describe('the select recipe', () => {
+  // The arrow of the browser stands at the border, whatever the padding.
+  it('draws its own arrow and keeps the text clear of it', () => {
+    expect(classes(selectClass)).toEqual(expect.arrayContaining(['select-arrow', 'pl-3', 'pr-10']))
+  })
+})
+
 describe('the text recipes', () => {
   it.each([inputClass, textareaClass])('draw a placeholder in muted-foreground', (recipe) => {
     expect(classes(recipe)).toContain('placeholder:text-muted-foreground')
