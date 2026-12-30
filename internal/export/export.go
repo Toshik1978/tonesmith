@@ -1,10 +1,11 @@
 // Package export builds the archive of what the service stores about one user, in the format of docs/DATA-EXPORT.md:
-// a ZIP of JSON files with the account, its sessions, linked identities and passkeys, the user's settings and the
-// security events by or about them.
+// a ZIP of JSON files with the account, its sessions, linked identities and passkeys, the user's settings, their own
+// libraries with entries and decisions, and the security events by or about them.
 //
 // The archive holds nothing that would let anyone act as the user or read what is kept secret: no password hash, no
 // session or link token or the hash of one, and a secret setting only as set or not set. Nor does it hold other
-// people's data: a security event says whether another person acted or was acted upon, never who.
+// people's data: a security event says whether another person acted or was acted upon, never who. Shared libraries are
+// left out, and the files of a library are named, not included.
 package export
 
 import (
@@ -41,6 +42,7 @@ const (
 	identitiesFile     = "identities.json"
 	passkeysFile       = "passkeys.json"
 	settingsFile       = "settings.json"
+	libraryFile        = "library.json"
 	securityEventsFile = "security-events.json"
 )
 
@@ -164,6 +166,11 @@ func (b *Builder) collect(ctx context.Context, tx store.Tx, req Request, now tim
 		return nil, err
 	}
 
+	userLibrary, err := readLibrary(ctx, queries, req.UserID)
+	if err != nil {
+		return nil, err
+	}
+
 	events, err := readSecurityEvents(ctx, queries, req.UserID, user.Email)
 	if err != nil {
 		return nil, err
@@ -175,6 +182,7 @@ func (b *Builder) collect(ctx context.Context, tx store.Tx, req Request, now tim
 		{name: identitiesFile, data: identities},
 		{name: passkeysFile, data: passkeys},
 		{name: settingsFile, data: userSettings},
+		{name: libraryFile, data: userLibrary},
 		{name: securityEventsFile, data: events},
 	}
 

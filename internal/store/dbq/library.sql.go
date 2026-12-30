@@ -672,6 +672,61 @@ func (q *Queries) ListEntriesForReading(ctx context.Context, libraryID uuid.UUID
 	return items, nil
 }
 
+const listEntriesToExport = `-- name: ListEntriesToExport :many
+SELECT id, kind, title, person, description, own_kind, own_title, own_person, own_description, paper, by_hand
+FROM entries
+WHERE owner_id = $1::uuid
+ORDER BY id
+`
+
+type ListEntriesToExportRow struct {
+	ID             uuid.UUID
+	Kind           string
+	Title          string
+	Person         string
+	Description    string
+	OwnKind        *string
+	OwnTitle       *string
+	OwnPerson      *string
+	OwnDescription *string
+	Paper          bool
+	ByHand         bool
+}
+
+// ListEntriesToExport returns the entries of the given user, no shared one, those that are set aside included, in the
+// order in which they were made.
+func (q *Queries) ListEntriesToExport(ctx context.Context, userID uuid.UUID) ([]ListEntriesToExportRow, error) {
+	rows, err := q.db.Query(ctx, listEntriesToExport, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEntriesToExportRow{}
+	for rows.Next() {
+		var i ListEntriesToExportRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Title,
+			&i.Person,
+			&i.Description,
+			&i.OwnKind,
+			&i.OwnTitle,
+			&i.OwnPerson,
+			&i.OwnDescription,
+			&i.Paper,
+			&i.ByHand,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilesForReading = `-- name: ListFilesForReading :many
 SELECT id, path, size, modified_at, identity, kind, title, person, facts_state, facts_version, missing_since, entry_id,
     left_out, former_entry_id
@@ -791,6 +846,54 @@ func (q *Queries) ListFilesOfEntry(ctx context.Context, arg ListFilesOfEntryPara
 	return items, nil
 }
 
+const listFilesToExport = `-- name: ListFilesToExport :many
+SELECT files.library_id, files.path, files.size, files.missing_since, files.entry_id, files.former_entry_id,
+    files.left_out
+FROM files JOIN libraries ON libraries.id = files.library_id
+WHERE libraries.owner_id = $1::uuid
+ORDER BY files.library_id, files.path COLLATE "C"
+`
+
+type ListFilesToExportRow struct {
+	LibraryID     uuid.UUID
+	Path          string
+	Size          int64
+	MissingSince  *time.Time
+	EntryID       *uuid.UUID
+	FormerEntryID *uuid.UUID
+	LeftOut       bool
+}
+
+// ListFilesToExport returns the files of the libraries of the given user, of no shared one, missing ones included, by
+// library as ListLibrariesToExport has them and then by path, in the order of its bytes whatever the database sorts by.
+func (q *Queries) ListFilesToExport(ctx context.Context, userID uuid.UUID) ([]ListFilesToExportRow, error) {
+	rows, err := q.db.Query(ctx, listFilesToExport, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilesToExportRow{}
+	for rows.Next() {
+		var i ListFilesToExportRow
+		if err := rows.Scan(
+			&i.LibraryID,
+			&i.Path,
+			&i.Size,
+			&i.MissingSince,
+			&i.EntryID,
+			&i.FormerEntryID,
+			&i.LeftOut,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilesToReadFacts = `-- name: ListFilesToReadFacts :many
 SELECT id, path FROM files
 WHERE library_id = $1 AND missing_since IS NULL AND (facts_state = 'waiting' OR facts_version < $2)
@@ -872,6 +975,45 @@ func (q *Queries) ListLibrariesOfAnyOwner(ctx context.Context) ([]ListLibrariesO
 			&i.Library.SharedAt,
 			&i.Files,
 			&i.UnreadableFiles,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLibrariesToExport = `-- name: ListLibrariesToExport :many
+SELECT id, name, kind, created_at, last_read_at FROM libraries WHERE owner_id = $1::uuid ORDER BY id
+`
+
+type ListLibrariesToExportRow struct {
+	ID         uuid.UUID
+	Name       string
+	Kind       string
+	CreatedAt  time.Time
+	LastReadAt *time.Time
+}
+
+// ListLibrariesToExport returns the libraries of the given user, no shared one, in the order in which they were connected.
+func (q *Queries) ListLibrariesToExport(ctx context.Context, userID uuid.UUID) ([]ListLibrariesToExportRow, error) {
+	rows, err := q.db.Query(ctx, listLibrariesToExport, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLibrariesToExportRow{}
+	for rows.Next() {
+		var i ListLibrariesToExportRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.CreatedAt,
+			&i.LastReadAt,
 		); err != nil {
 			return nil, err
 		}

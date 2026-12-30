@@ -512,6 +512,7 @@ func TestExportMyDataDownloadsTheUsersOwnArchive(t *testing.T) {
 	want := []string{
 		"account.json",
 		"identities.json",
+		"library.json",
 		"manifest.json",
 		"passkeys.json",
 		"security-events.json",

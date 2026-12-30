@@ -515,7 +515,8 @@ func TestTheArchiveHoldsTheUsersDataInTheDocumentedFormat(t *testing.T) {
 
 	files, names := unzip(t, archive.Content)
 	dataFiles := []string{
-		"account.json", "sessions.json", "identities.json", "passkeys.json", "settings.json", "security-events.json",
+		"account.json", "sessions.json", "identities.json", "passkeys.json", "settings.json", "library.json",
+		"security-events.json",
 	}
 
 	if want := append([]string{"manifest.json"}, dataFiles...); !slices.Equal(names, want) {
@@ -734,7 +735,7 @@ func TestTheArchiveIsReadFromOneSnapshot(t *testing.T) {
 
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// The export waits for the settings, which it reads before the security events.
+	// The export waits for the settings, which it reads before the library and the security events.
 	if _, err = tx.Exec(ctx, "LOCK TABLE settings IN ACCESS EXCLUSIVE MODE"); err != nil {
 		t.Fatalf("locking the settings: %v", err)
 	}
@@ -759,6 +760,12 @@ func TestTheArchiveIsReadFromOneSnapshot(t *testing.T) {
 		t.Fatalf("Record: %v", err)
 	}
 
+	_, err = tx.Exec(ctx, `INSERT INTO entries (id, owner_id, kind, title, guessed, by_hand)
+		VALUES ($1, $2, 'book', 'Added Meanwhile', false, true)`, uuid.NewV7(), ada)
+	if err != nil {
+		t.Fatalf("adding a book: %v", err)
+	}
+
 	if err = tx.Commit(ctx); err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
@@ -769,6 +776,12 @@ func TestTheArchiveIsReadFromOneSnapshot(t *testing.T) {
 
 	files, _ := unzip(t, archive.Content)
 	requireEqualJSON(t, "security-events.json", files["security-events.json"], []any{})
+	requireEqualJSON(t, "library.json", files["library.json"], emptyLibrary())
+}
+
+// emptyLibrary is library.json of a user who has nothing in the Library.
+func emptyLibrary() map[string]any {
+	return map[string]any{"libraries": []any{}, "entries": []any{}, "placements": []any{}}
 }
 
 func TestAUserWithLittleDataGetsEmptyListsAndNoPassword(t *testing.T) {
@@ -795,6 +808,8 @@ func TestAUserWithLittleDataGetsEmptyListsAndNoPassword(t *testing.T) {
 	} {
 		requireEqualJSON(t, name, files[name], []any{})
 	}
+
+	requireEqualJSON(t, "library.json", files["library.json"], emptyLibrary())
 }
 
 func TestAnUnknownUserHasNoExportAndNothingIsRecorded(t *testing.T) {

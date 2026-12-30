@@ -471,6 +471,7 @@ test.describe('a user and their own account', () => {
     const documented = [
       'account.json',
       'identities.json',
+      'library.json',
       'manifest.json',
       'passkeys.json',
       'security-events.json',

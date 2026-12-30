@@ -229,4 +229,5 @@ or video plays also depends on your browser. If it does not, the player says so;
 - A file whose name has characters that ToneSmith cannot read, as on files from very old systems, is not listed, only
   counted as one that could not be read. Rename it.
 
-Back up the folders yourself: a backup of the database does not hold the files.
+The [export of your data](DATA-EXPORT.md) holds your entries, corrections and decisions, and the names of the files, but
+not the files. Back up the folders yourself: a backup of the database does not hold them.

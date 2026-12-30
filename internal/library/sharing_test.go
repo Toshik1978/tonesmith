@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"testing"
 	"time"
 	"uuid"
 
+	"github.com/Toshik1978/tonesmith/internal/accounts"
 	"github.com/Toshik1978/tonesmith/internal/library"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
@@ -504,4 +506,49 @@ func (f *fixture) awaitWaitersForTheLibrary(t *testing.T, n int) {
 	}
 
 	t.Fatalf("%d transactions never waited for the library together", n)
+}
+
+// Who deletes their account takes everything about their library along but not one file (003/FR-003), and leaves what
+// they shared to the others, without a name on it (003/FR-026).
+func TestADeletedAccountLeavesTheFolderAndWhatWasShared(t *testing.T) {
+	t.Parallel()
+
+	f, own := ownRead(t, bookFile, audioFile, songFile, "Old/riff.gp")
+	f.decide(t, own, "Old", library.ChoiceSingle)
+	f.exec(t, `UPDATE entries SET own_title = 'Mine'`)
+
+	f.write(t, "../Everyone/"+songFile, songFile)
+
+	shared := f.connect(t, f.path("Everyone")).ID
+	if err := f.readings.Read(t.Context(), shared); err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+
+	f.share(t, shared)
+
+	before, at := snapshot(t, f.root), connectedAt()
+	deletion := accounts.NewAccountDeletion(accounts.AccountDeletionConfig{
+		DB: store.NewDB(f.pool), Admins: accounts.NewAdmins(nil), Clock: f.clock, WithoutReconfirmation: true,
+	})
+
+	err := deletion.Delete(t.Context(), accounts.DeleteAccountInput{
+		UserID: f.admin, Confirmation: accounts.DeletionConfirmation,
+	})
+	if err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	if after := snapshot(t, f.root); !maps.Equal(after, before) {
+		t.Errorf("the folders are %v, want them as before: %v", after, before)
+	}
+
+	// The administration shows a sharing without a user as that of a deleted one.
+	if got, want := f.audience(t, shared), fmt.Sprint(uuid.Nil(), uuid.Nil(), &at); got != want {
+		t.Errorf("audience of the shared library = %s, want %s", got, want)
+	}
+
+	requireNames(t, "libraries", f.rows(t, `SELECT id::text FROM libraries`), shared.String())
+	requireNames(t, "files", f.rows(t, `SELECT path FROM files`), songFile)
+	requireNames(t, "entries", f.entries(t), "tab|The Placeholders|Long Road|"+songFile)
+	requireNames(t, "decisions", f.rows(t, `SELECT path FROM placements`))
 }

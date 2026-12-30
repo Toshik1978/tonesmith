@@ -12,6 +12,7 @@ The format is `tonesmith-export`, version 1.
 | `identities.json` | The linked identities of identity providers. |
 | `passkeys.json` | The passkeys. |
 | `settings.json` | The user's settings. |
+| `library.json` | The user's own libraries, with their entries, corrections, decisions and the names of the files. |
 | `security-events.json` | The security events by or about the user. |
 
 The files are read from one snapshot of the database, so they agree with each other. Times are in UTC, written as
@@ -47,6 +48,32 @@ A signed-in user downloads the archive of their own data in the web app, under *
   - `value`: the value in effect, the stored one or else the default: text for `string` and `choice`, `true` or `false`
     for `boolean`, a number for `integer`. It is `null` when there is none, and always for a secret.
   - `updated_at`: when the stored value was last changed, `null` when none is stored.
+- `library.json`: an object with three lists, of what belongs to the user alone. A library that is shared with everyone,
+  its entries and the decisions about it are not in it, not even for an administrator who shared it. A `library_id` is
+  the `id` of one of the `libraries`, and a `path` is relative to the folder of its library, with `/` between folders.
+  - `libraries`: the user's libraries, the first connected first. Each has:
+    - `id` and `name`. `kind`: `folder`, which is read by the layout of its folders, or `calibre`, a library of Calibre.
+    - `connected_at`: when an administrator connected it. `last_read_at`: when the last complete reading ended, `null`
+      before the first.
+    - `files_without_entry`: its files that belong to no entry, by path. Each has `path`, `size` and `missing_since` as
+      below, and `left_out`: whether the user decided to leave it out. Else it waits to be sorted, unless it is missing
+      or is no entry by itself.
+  - `entries`: the books, courses, tabs, tracks, videos and documents, in the order in which they were first stored.
+    Each has:
+    - `id`, and `kind`: `book`, `course`, `tab`, `track`, `video` or `document`.
+    - `title`, `person` (the author, teacher or artist) and `description`: as the app shows them, the last two empty
+      when there is none.
+    - `corrected`: which of `kind`, `title`, `person` and `description` are the user's correction of what was read.
+    - `own_paper`: whether the user said that they own a paper copy. `by_hand`: whether they added it as a paper book.
+      What they wrote about such a book is no correction, so `corrected` is empty.
+    - `files`: its files, by library and path. Each has `library_id`, `path`, `size` in bytes, and `missing_since`: when
+      a reading first did not find it any more, `null` while it is there.
+    - `returning_files`: the `library_id` and `path` of files that a decision took out of the entry, so that they are
+      not in `files`, and that go back to it when no decision is about them any more. An entry with such files and no
+      others is not shown in the app; it is kept with its corrections until they return.
+  - `placements`: what the user decided about folders and files, by library and path. Each has `library_id`, `path` and
+    `choice`: `book` or `course` (it is a new one), `entry` (it is part of another entry), `single` (each file is an
+    entry of its own) or `left_out`. `entry_id` is the entry that was made or joined, `null` for the last two.
 - `security-events.json`: a list, oldest first. Events that named the user by email address before they had an
   account, such as their invite, are among them. Each entry has:
   - `id` and `occurred_at`.
@@ -122,6 +149,9 @@ The archive holds no password or password hash, no session or link token or the 
 authenticator app, no recovery code or the hash of one, no public key or credential ID of a passkey, nothing of a
 sign-in in progress at an identity provider, no client secret of a provider, and no secret setting in any form, neither
 its value nor its encrypted form.
+
+Of a library it holds no file, only the names. It does not say where on the server the library is, what a file says
+about itself, what the user's corrections replaced, or the fingerprints by which files are recognised.
 
 ## Record and versions
 

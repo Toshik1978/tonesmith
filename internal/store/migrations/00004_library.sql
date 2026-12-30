@@ -128,8 +128,9 @@ CREATE INDEX files_entry_id_idx ON files (entry_id);
 CREATE INDEX files_former_entry_id_idx ON files (former_entry_id) WHERE former_entry_id IS NOT NULL;
 CREATE INDEX files_search_idx ON files USING gin (search);
 
--- The entries that decisions left without a file, but that files can go back to. No answer has them. They are few, so a
--- query leaves them out as one list instead of looking for the files of each entry that it finds.
+-- The entries that decisions left without a file, but that files can go back to. No answer has them, only the export of
+-- their user. They are few, so a query leaves them out as one list instead of looking for the files of each entry that it
+-- finds.
 CREATE VIEW entries_set_aside AS
 SELECT former.former_entry_id AS id
 FROM files AS former

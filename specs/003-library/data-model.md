@@ -107,9 +107,9 @@ What the user decided about a folder or a file: `library_id`, `path` (both the k
   that. When no decision is about the file any more, it goes back there, and the field is emptied. So the entry has its
   corrections, its paper copy and what was joined to it as before.
 - An entry without files that is the former entry of one is set aside: it is in no answer (search, words for misspelt
-  queries, entry, joining, export) until a file comes to it. Only a decision that joins files to it still names it. It is
-  deleted when its last such file goes: with its library, with a deleted entry, or by the next reading. The view
-  `entries_set_aside` lists these entries.
+  queries, entry, joining) but the [export](#export) until a file comes to it. Only a decision that joins files to it
+  still names it. It is deleted when its last such file goes: with its library, with a deleted entry, or by the next
+  reading. The view `entries_set_aside` lists these entries.
 - Any other entry that a decision leaves without files is deleted with its corrections, unless it was made by hand or is
   a book of Calibre. A decision that names it goes too: a new book whose files all got decisions of their own is no
   more. With corrections or a paper copy on it, the decision is refused and nothing changes, until the user says that
@@ -185,5 +185,11 @@ files.
 
 ## Export
 
-`library.json` in the archive: the libraries of the user, their entries with corrections, files as paths, and placements.
-Shared libraries are not in it.
+`library.json` in the archive has the libraries of the user, their entries and their placements; `docs/DATA-EXPORT.md`
+describes every field. Nothing of a shared library is in it, for administrators either.
+
+- Entries are as they are shown, with which fields are corrected. One that is set aside is among them, so that no
+  correction is missing. Each has the files that would go back to it: those whose `former_entry_id` names it while they
+  are not in it. A decision also remembers the entry of a file that it leaves there; that file is only one of its files.
+- Files are named by library and path, with size and `missing_since`; those without an entry are listed with their library.
+- Not in it: the contents of files, their `identity`, what they say about themselves, and where a library is on the server.

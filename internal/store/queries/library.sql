@@ -625,3 +625,24 @@ FROM page LEFT JOIN files AS matching ON matching.id = CASE page.place WHEN 2 TH
     LIMIT 1
 )) END
 ORDER BY page.place, page.partial, page.sort_title, page.id;
+
+-- name: ListLibrariesToExport :many
+-- ListLibrariesToExport returns the libraries of the given user, no shared one, in the order in which they were connected.
+SELECT id, name, kind, created_at, last_read_at FROM libraries WHERE owner_id = @user_id::uuid ORDER BY id;
+
+-- name: ListEntriesToExport :many
+-- ListEntriesToExport returns the entries of the given user, no shared one, those that are set aside included, in the
+-- order in which they were made.
+SELECT id, kind, title, person, description, own_kind, own_title, own_person, own_description, paper, by_hand
+FROM entries
+WHERE owner_id = @user_id::uuid
+ORDER BY id;
+
+-- name: ListFilesToExport :many
+-- ListFilesToExport returns the files of the libraries of the given user, of no shared one, missing ones included, by
+-- library as ListLibrariesToExport has them and then by path, in the order of its bytes whatever the database sorts by.
+SELECT files.library_id, files.path, files.size, files.missing_since, files.entry_id, files.former_entry_id,
+    files.left_out
+FROM files JOIN libraries ON libraries.id = files.library_id
+WHERE libraries.owner_id = @user_id::uuid
+ORDER BY files.library_id, files.path COLLATE "C";

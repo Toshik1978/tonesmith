@@ -93,7 +93,7 @@ func NewPlacements(db *store.DB) *Placements { return &Placements{db: db} }
 func (p *Placements) List(
 	ctx context.Context, user uuid.UUID, isAdmin bool, cursor string, size int,
 ) (PlacementPage, error) {
-	placements, err := p.placements(ctx, user, isAdmin)
+	placements, err := ListPlacements(ctx, dbq.New(p.db), user, isAdmin)
 	if err != nil {
 		return PlacementPage{}, err
 	}
@@ -129,7 +129,7 @@ func (p *Placements) Decide(
 		return Placement{}, fmt.Errorf("deciding about a folder or file: %w", err)
 	}
 
-	placements, err := p.placements(ctx, user, isAdmin)
+	placements, err := ListPlacements(ctx, dbq.New(p.db), user, isAdmin)
 	if err != nil {
 		return Placement{}, err
 	}
@@ -185,9 +185,10 @@ func (p *Placements) Undo(
 	return nil
 }
 
-// placements returns all decisions that user may take back, in no order.
-func (p *Placements) placements(ctx context.Context, user uuid.UUID, isAdmin bool) ([]Placement, error) {
-	rows, err := dbq.New(p.db).ListPlacements(ctx, dbq.ListPlacementsParams{UserID: user, IsAdmin: isAdmin})
+// ListPlacements returns, in no order, all decisions about the libraries of user, and for an administrator about the
+// shared ones, too.
+func ListPlacements(ctx context.Context, queries *dbq.Queries, user uuid.UUID, isAdmin bool) ([]Placement, error) {
+	rows, err := queries.ListPlacements(ctx, dbq.ListPlacementsParams{UserID: user, IsAdmin: isAdmin})
 	if err != nil {
 		return nil, fmt.Errorf("listing the decisions: %w", err)
 	}

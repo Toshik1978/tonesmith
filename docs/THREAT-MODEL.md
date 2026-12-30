@@ -70,7 +70,8 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
   sign-ins, also when another website makes a visitor do it, or one IPv6 /64 of many. Reason: no account or data is
   reached, and the limit for each account holds. Source: owner, 2026-12-27.
 - N8 Load that a signed-in user causes on purpose: the password checks, open passkey additions, the size of their own
-  export while it holds account data only. Reason: invited people, no account or data is reached. Source: owner, 2026-12-27.
+  export, their Library included. Reason: invited people, no account or data is reached. Source: owner, 2026-12-27 and
+  2026-12-30.
 - N9 Load that a provider configured by an administrator causes with its answers. Reason: it can sign in as its linked
   users anyway. Source: owner, 2026-12-27.
 - N10 Many provider sign-ins that wait for a slow provider at once. Reason: see N2. Source: owner, 2026-12-27.

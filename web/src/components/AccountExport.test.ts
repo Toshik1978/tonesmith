@@ -83,7 +83,7 @@ describe('data export', () => {
 
     expect(wrapper.get('h4').text()).toBe('Export your data')
     expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
-      'your account, your passkeys, your linked identities, your active sessions, your settings and your security events',
+      'your account, your passkeys, your linked identities, your active sessions, your settings, your security events and what is yours in the Library, with your corrections. Files are named in it, not included.',
     )
     expect(wrapper.get('button').text()).toBe('Download my data')
     expect(wrapper.get('[role="status"]').text()).toBe('')

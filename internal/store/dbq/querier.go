@@ -269,6 +269,9 @@ type Querier interface {
 	// files in all libraries, missing ones included. own says that there is more to one than its files tell: corrections, a
 	// paper copy, or that it was made by hand or is a book of Calibre. Those two need no file, as in DeleteEmptyEntries.
 	ListEntriesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListEntriesForReadingRow, error)
+	// ListEntriesToExport returns the entries of the given user, no shared one, those that are set aside included, in the
+	// order in which they were made.
+	ListEntriesToExport(ctx context.Context, userID uuid.UUID) ([]ListEntriesToExportRow, error)
 	// ListExternalIdentitiesForUser returns the identities of a user, with the slug and name of their provider, in the
 	// order they were linked.
 	ListExternalIdentitiesForUser(ctx context.Context, userID uuid.UUID) ([]ListExternalIdentitiesForUserRow, error)
@@ -277,6 +280,9 @@ type Querier interface {
 	// ListFilesOfEntry returns the files of an entry of the given user or of a shared one, missing ones included, with
 	// their libraries, in no order; no row for an entry of another user.
 	ListFilesOfEntry(ctx context.Context, arg ListFilesOfEntryParams) ([]ListFilesOfEntryRow, error)
+	// ListFilesToExport returns the files of the libraries of the given user, of no shared one, missing ones included, by
+	// library as ListLibrariesToExport has them and then by path, in the order of its bytes whatever the database sorts by.
+	ListFilesToExport(ctx context.Context, userID uuid.UUID) ([]ListFilesToExportRow, error)
 	// ListFilesToReadFacts returns the files of a library that are there and whose facts wait to be read or were read by a
 	// reader older than the given version.
 	ListFilesToReadFacts(ctx context.Context, arg ListFilesToReadFactsParams) ([]ListFilesToReadFactsRow, error)
@@ -288,6 +294,8 @@ type Querier interface {
 	// there and of what could not be read: those among them whose facts could not, and what the last complete reading had to
 	// skip. It tells no names of files.
 	ListLibrariesOfAnyOwner(ctx context.Context) ([]ListLibrariesOfAnyOwnerRow, error)
+	// ListLibrariesToExport returns the libraries of the given user, no shared one, in the order in which they were connected.
+	ListLibrariesToExport(ctx context.Context, userID uuid.UUID) ([]ListLibrariesToExportRow, error)
 	// ListLibraryIDsForReading returns the ids of all libraries, whoever owns them, each of which is to be read.
 	ListLibraryIDsForReading(ctx context.Context) ([]uuid.UUID, error)
 	// ListLibraryPathsOfAnyOwner returns the folders of all libraries, for the administration.

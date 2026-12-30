@@ -186,7 +186,7 @@ error; another user finds nothing.
 
 ## Phase 10: Polish & Cross-Cutting Concerns
 
-- [ ] T029 [P] Export in `internal/export/export.go` and `docs/DATA-EXPORT.md`: `library.json` of data-model.md "Export" (FR-028); the deletion of an account leaves the folder as it was
+- [x] T029 [P] Export in `internal/export/export.go` and `docs/DATA-EXPORT.md`: `library.json` of data-model.md "Export" (FR-028); the deletion of an account leaves the folder as it was
 - [x] T030 [P] `docs/LIBRARY.md`: the recommended layout with an example, connecting, Calibre, sharing and its responsibility; `docs/DEPLOYMENT.md` with the read-only mount; `docs/README.md` and `scripts/test-docs.sh` know the new document
 - [ ] T031 End-to-end tests in `web/e2e/library.spec.ts` with a library that the run generates: find, open, play, sort, share; the checks of every page at 360 px and in both themes; the folder is byte for byte the same afterwards (SC-006)
 - [ ] T032 Measure SC-003 and SC-004 on 10,000 generated files, and note the figures in `specs/003-library/research.md`

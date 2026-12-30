@@ -49,19 +49,6 @@ type Entry struct {
 	Unreachable []UnreachableLibrary
 }
 
-// The fields of an entry that a user can correct, by their names in the API.
-const (
-	FieldKind        = "kind"
-	FieldTitle       = "title"
-	FieldPerson      = "person"
-	FieldDescription = "description"
-)
-
-// EntryTexts are the kind of an entry and the texts about it.
-type EntryTexts struct {
-	Kind, Title, Person, Description string
-}
-
 // EntryFolder is a folder with files of an entry.
 type EntryFolder struct {
 	// LibraryID and Library are the ID and the name of the library.
@@ -131,13 +118,16 @@ func (e *Entries) Entry(ctx context.Context, user, id uuid.UUID) (Entry, error) 
 		return Entry{}, err
 	}
 
+	read := EntryTexts{Kind: row.Kind, Title: row.Title, Person: row.Person, Description: row.Description}
+	shown, fields := EntryCorrections{
+		Kind: row.OwnKind, Title: row.OwnTitle, Person: row.OwnPerson, Description: row.OwnDescription,
+	}.Apply(read)
+
 	entry := Entry{
-		ID: id, Kind: corrected(row.OwnKind, row.Kind), Title: corrected(row.OwnTitle, row.Title),
-		Person: corrected(row.OwnPerson, row.Person), Description: corrected(row.OwnDescription, row.Description),
-		Read:      EntryTexts{Kind: row.Kind, Title: row.Title, Person: row.Person, Description: row.Description},
-		Corrected: correctedFields(row),
-		Guessed:   row.Guessed && (row.OwnTitle == nil || (row.OwnPerson == nil && row.Person != "")),
-		Shared:    row.OwnerID == nil, ByHand: row.ByHand, OwnPaper: row.Paper, Unreachable: unreachable,
+		ID: id, Kind: shown.Kind, Title: shown.Title, Person: shown.Person, Description: shown.Description,
+		Read: read, Corrected: fields,
+		Guessed: row.Guessed && (row.OwnTitle == nil || (row.OwnPerson == nil && row.Person != "")),
+		Shared:  row.OwnerID == nil, ByHand: row.ByHand, OwnPaper: row.Paper, Unreachable: unreachable,
 	}
 
 	isBook := entry.Kind == string(layout.Book)
@@ -212,36 +202,6 @@ func (e *Entries) lookUp(ctx context.Context, user, id uuid.UUID) (dbq.GetEntryR
 	}
 
 	return row, nil
-}
-
-// corrected returns the correction, or without one what was read.
-func corrected(correction *string, read string) string {
-	if correction != nil {
-		return *correction
-	}
-
-	return read
-}
-
-// correctedFields returns the names of the fields that are corrected.
-func correctedFields(row dbq.GetEntryRow) []string {
-	var fields []string
-
-	for _, field := range []struct {
-		name       string
-		correction *string
-	}{
-		{FieldKind, row.OwnKind},
-		{FieldTitle, row.OwnTitle},
-		{FieldPerson, row.OwnPerson},
-		{FieldDescription, row.OwnDescription},
-	} {
-		if field.correction != nil {
-			fields = append(fields, field.name)
-		}
-	}
-
-	return fields
 }
 
 // foldersOf groups the files of an entry, which it sorts, by library and folder. isAlone is as for [addPlaces].
