@@ -1,4 +1,13 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { crc32 } from 'node:zlib'
@@ -17,6 +26,31 @@ test.use({ storageState: environment('TONESMITH_E2E_SESSION') })
 const root = environment('TONESMITH_LIBRARY_ROOTS')
 const folder = join(root, 'ada')
 const book = 'Books/Jane Example - Guitar Care at Home'
+
+// inFolders says of everything in the folder that the service has open what it is, when it was changed last and what it
+// holds.
+function inFolders() {
+  const found: Record<string, string> = {}
+  for (const name of readdirSync(root, { encoding: 'utf8', recursive: true }).sort()) {
+    const path = join(root, name)
+    const { mode, mtimeNs } = lstatSync(path, { bigint: true })
+    const holds = lstatSync(path).isFile()
+      ? createHash('sha256').update(readFileSync(path)).digest('hex')
+      : ''
+    found[name] = `${mode} ${mtimeNs} ${holds}`
+  }
+
+  return found
+}
+
+// 003/SC-006: nothing that the service does changes a folder. The tests change something on the disk with onDisk alone,
+// so that what is there before each change, and at the end, has to be what the change before it left.
+let left = inFolders()
+function onDisk(change: () => void) {
+  expect(inFolders(), 'the service changed a connected folder').toEqual(left)
+  change()
+  left = inFolders()
+}
 
 const paperBook = 'Kitchen Table Chords'
 
@@ -111,10 +145,12 @@ const files = [
 
 test.beforeAll(async ({ browser }) => {
   contents[`${tunes}/CD/00 Clip.webm`] = await film(browser)
-  for (const file of [...files, ...Object.keys(contents)]) {
-    mkdirSync(dirname(join(folder, file)), { recursive: true })
-    writeFileSync(join(folder, file), contents[file] ?? 'made up')
-  }
+  onDisk(() => {
+    for (const file of [...files, ...Object.keys(contents)]) {
+      mkdirSync(dirname(join(folder, file)), { recursive: true })
+      writeFileSync(join(folder, file), contents[file] ?? 'made up')
+    }
+  })
 })
 
 test.afterAll(async ({ browser }) => {
@@ -143,7 +179,7 @@ test.afterAll(async ({ browser }) => {
     await expect(page.getByRole('heading', { name: 'No library yet' })).toBeVisible()
   }
   await page.close()
-  rmSync(folder, { recursive: true, force: true })
+  onDisk(() => rmSync(folder, { recursive: true, force: true }))
 })
 
 const field = (page: Page) => page.getByRole('searchbox', { name: 'Search' })
@@ -488,9 +524,7 @@ test('says that a file is missing when it is opened or downloaded', async ({ pag
   await (await download).path()
   await expect(said).toHaveCount(0)
 
-  for (const file of [sheet, riff]) {
-    renameSync(file, `${file} away`)
-  }
+  onDisk(() => [sheet, riff].forEach((file) => renameSync(file, `${file} away`)))
   try {
     await page.getByRole('link', { name: 'Download 04 Riff.gp' }).click()
     await expect(said).toHaveCount(1)
@@ -503,9 +537,7 @@ test('says that a file is missing when it is opened or downloaded', async ({ pag
     await expect(said.last()).toContainText('Little Tunes.pdf is missing')
     await expect(page.getByRole('heading', { name: 'Little Tunes', level: 2 })).toBeVisible()
   } finally {
-    for (const file of [sheet, riff]) {
-      renameSync(`${file} away`, file)
-    }
+    onDisk(() => [sheet, riff].forEach((file) => renameSync(`${file} away`, file)))
   }
 })
 
@@ -712,10 +744,12 @@ test('sorts by hand what the layout has no place for', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Nothing to sort' })).toBeVisible()
   await expectNoViolations(page)
 
-  for (const file of unfiled) {
-    mkdirSync(dirname(join(folder, file)), { recursive: true })
-    writeFileSync(join(folder, file), 'made up')
-  }
+  onDisk(() => {
+    for (const file of unfiled) {
+      mkdirSync(dirname(join(folder, file)), { recursive: true })
+      writeFileSync(join(folder, file), 'made up')
+    }
+  })
   await readAgain(page)
   await page.goto('/library/to-sort')
   await expect(items(page)).toHaveCount(5)
@@ -841,8 +875,10 @@ test('corrects a title, which stays, and goes back to what the files say', async
 test('says what is missing, and removes an entry whose files are gone', async ({ page }) => {
   const song = 'Songs/The Placeholders/Careful Road.gp'
   const sheet = 'humidity_chart_for_every_month_of_the_year_with_all_the_measurements.png'
-  rmSync(join(folder, song))
-  rmSync(join(folder, book, sheet))
+  onDisk(() => {
+    rmSync(join(folder, song))
+    rmSync(join(folder, book, sheet))
+  })
   await readAgain(page)
   const row = results(page).filter({ hasText: 'Careful Road' })
   await expect(async () => {
@@ -893,7 +929,7 @@ test('says what is missing, and removes an entry whose files are gone', async ({
 
 test('says that a folder cannot be reached, of which nothing becomes missing', async ({ page }) => {
   const note = page.getByText(/^The library .* cannot be reached at the moment\. Its last good/)
-  renameSync(folder, `${folder} away`)
+  onDisk(() => renameSync(folder, `${folder} away`))
   try {
     await readAgain(page, 'unreachable')
     await page.goto('/library?q=evenings')
@@ -919,7 +955,7 @@ test('says that a folder cannot be reached, of which nothing becomes missing', a
       await expectNoViolations(page)
     }
   } finally {
-    renameSync(`${folder} away`, folder)
+    onDisk(() => renameSync(`${folder} away`, folder))
   }
 
   await readAgain(page)
@@ -1073,11 +1109,13 @@ const database = `
 `
 
 test('connects a Calibre library by a tag, changes it and disconnects', async ({ page }) => {
-  mkdirSync(join(calibre, 'Iris Sample/Warm Hands (1)'), { recursive: true })
-  writeFileSync(join(calibre, 'Iris Sample/Warm Hands (1)/Warm Hands.pdf'), '%PDF-1.4\n%%EOF\n')
-  const db = new DatabaseSync(join(calibre, 'metadata.db'))
-  db.exec(database)
-  db.close()
+  onDisk(() => {
+    mkdirSync(join(calibre, 'Iris Sample/Warm Hands (1)'), { recursive: true })
+    writeFileSync(join(calibre, 'Iris Sample/Warm Hands (1)/Warm Hands.pdf'), '%PDF-1.4\n%%EOF\n')
+    const db = new DatabaseSync(join(calibre, 'metadata.db'))
+    db.exec(database)
+    db.close()
+  })
 
   const card = page.getByRole('listitem').filter({ hasText: calibre })
   // finds waits until the search for Iris has these books and no others.
@@ -1130,7 +1168,7 @@ test('connects a Calibre library by a tag, changes it and disconnects', async ({
       await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
       await expect(card).toHaveCount(0)
     }
-    rmSync(calibre, { recursive: true, force: true })
+    onDisk(() => rmSync(calibre, { recursive: true, force: true }))
   }
   await finds()
 })
@@ -1217,9 +1255,11 @@ test('an e-book and its discs in another library are one book, until they are se
 }) => {
   const discs = join(root, 'discs')
   const ebooks = join(root, 'ebooks')
-  mkdirSync(join(discs, 'Books/Olga Example - Slow Mornings/CD'), { recursive: true })
-  writeFileSync(join(discs, 'Books/Olga Example - Slow Mornings/CD/01 Dew.mp3'), 'made up')
-  mkdirSync(join(ebooks, 'Books'), { recursive: true })
+  onDisk(() => {
+    mkdirSync(join(discs, 'Books/Olga Example - Slow Mornings/CD'), { recursive: true })
+    writeFileSync(join(discs, 'Books/Olga Example - Slow Mornings/CD/01 Dew.mp3'), 'made up')
+    mkdirSync(join(ebooks, 'Books'), { recursive: true })
+  })
 
   const heading = page.getByRole('heading', { name: 'Slow mornings', exact: true })
   const cover = page.locator('[data-cover] img')
@@ -1235,9 +1275,12 @@ test('an e-book and its discs in another library are one book, until they are se
   }
   try {
     await page.goto('/library')
-    writeFileSync(
-      join(ebooks, 'Books/mornings.epub'),
-      epub('Slow mornings', 'Olga Example', await drawnCover(page)),
+    const drawn = await drawnCover(page)
+    onDisk(() =>
+      writeFileSync(
+        join(ebooks, 'Books/mornings.epub'),
+        epub('Slow mornings', 'Olga Example', drawn),
+      ),
     )
     await connectFolder(page, 'discs')
     await finds(1)
@@ -1293,7 +1336,7 @@ test('an e-book and its discs in another library are one book, until they are se
         await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
         await expect(card).toHaveCount(0)
       }
-      rmSync(path, { recursive: true, force: true })
+      onDisk(() => rmSync(path, { recursive: true, force: true }))
     }
   }
 })

@@ -20,4 +20,6 @@ Needs a development database (`task db:up`) and a folder of made-up files in the
 9. Add a paper book by hand and find it by its description.
 10. Compare the folder with a copy made before step 1. **Expected**: apart from your own changes it is the same.
 
-Automated: `task check`, `task test:e2e`. The time of SC-003 and SC-004 is measured once on generated files.
+Automated: `task check`, `task test:e2e`. SC-003 and SC-004 were measured once on generated
+files ([research](./research.md#10-measured-speed)), and for SC-001 and SC-002 the steps were counted and
+the times estimated ([research](./research.md#11-time-to-find-and-to-play)).

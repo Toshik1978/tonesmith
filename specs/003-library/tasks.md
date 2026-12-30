@@ -188,9 +188,9 @@ error; another user finds nothing.
 
 - [x] T029 [P] Export in `internal/export/export.go` and `docs/DATA-EXPORT.md`: `library.json` of data-model.md "Export" (FR-028); the deletion of an account leaves the folder as it was
 - [x] T030 [P] `docs/LIBRARY.md`: the recommended layout with an example, connecting, Calibre, sharing and its responsibility; `docs/DEPLOYMENT.md` with the read-only mount; `docs/README.md` and `scripts/test-docs.sh` know the new document
-- [ ] T031 End-to-end tests in `web/e2e/library.spec.ts` with a library that the run generates: find, open, play, sort, share; the checks of every page at 360 px and in both themes; the folder is byte for byte the same afterwards (SC-006)
-- [ ] T032 Measure SC-003 and SC-004 on 10,000 generated files, and note the figures in `specs/003-library/research.md`
-- [ ] T033 Close the feature: `quickstart.md` by hand, with the times of SC-001 and SC-002, the item out of `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `README.md`, then `task check` and `task test:e2e`
+- [x] T031 End-to-end tests in `web/e2e/library.spec.ts` with a library that the run generates: find, open, play, sort, share; the checks of every page at 360 px and in both themes; the folder is byte for byte the same afterwards (SC-006)
+- [x] T032 Measure SC-003 and SC-004 on 10,000 generated files, and note the figures in `specs/003-library/research.md`
+- [x] T033 Close the feature: `quickstart.md` by hand, with the times of SC-001 and SC-002, the item out of `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `README.md`, then `task check` and `task test:e2e`
 
 ---
 
@@ -211,3 +211,8 @@ error; another user finds nothing.
 - **Minimum**: phases 1 to 3: everything can be found by name, tabs and tracks by title and artist.
 - **What the feature is for**: phases 4 to 6. Then US4 to US6, each usable by itself.
 - If `ebook` is not released when phase 5 ends, go on with phases 7 to 9 and come back to phase 6.
+
+## Phase 11: Convergence
+
+- [x] T034 Say on the page that a file is missing, or that its folder is out of reach, when a PDF or a download is pressed and the server answers `file_missing`, in `web/src/components/library/FileControls.vue` per spec: Edge Cases, "A file disappears between the search and the tap" (partial)
+- [x] T035 State in `specs/003-library/spec.md` and `docs/LIBRARY.md` that a typing error is forgiven in titles, persons and names of files, but not in a word that only a description has per FR-019 (partial)

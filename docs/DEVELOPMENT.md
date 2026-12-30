@@ -175,10 +175,12 @@ It is for tests only: the image build context leaves `internal/testutil` out, an
 release. Also after a failure, the spec leaves the instance with password sign-in on and no provider, as the specs after
 it expect.
 
-`web/e2e/library.spec.ts` connects a folder, searches it, opens an entry, plays, opens and downloads files, takes files and the folder away, and sorts
-and corrects by hand. The script opens an empty folder of its scratch directory to the service
-(`TONESMITH_LIBRARY_ROOTS`), and the spec fills it with made-up files. It disconnects the folder afterwards, so that the
-specs after it find the Library empty.
+`web/e2e/library.spec.ts` connects a folder, searches it, opens an entry, plays, opens and downloads files, sorts and
+corrects by hand, takes files and the folder away, shares the folder, connects a Calibre library, and joins an e-book
+with its discs in another library. It also checks that the service changes nothing in the folders: a test that changes a
+file on the disk does it with `onDisk`, which compares everything there with what the last such change left. The script
+opens an empty folder of its scratch directory to the service (`TONESMITH_LIBRARY_ROOTS`), and the spec fills it with
+made-up files. It disconnects the folder afterwards, so that the specs after it find the Library empty.
 
 `web/e2e/shell.spec.ts` opens each page at the widths of a phone and a desktop and checks it there in both themes.
 `web/e2e/focus.spec.ts` follows the keyboard focus through the main actions, accepted and refused; it answers the API
