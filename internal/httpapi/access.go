@@ -102,6 +102,9 @@ var operationAccess = map[string]access{
 	"AdminDeleteSetting":       accessAdmin,
 	"AdminGetPasswordSignIn":   accessAdmin,
 
+	// What the signed-in user finds in their own libraries and in the shared ones.
+	"ListLibraryEntries": accessUser,
+
 	// The libraries of all users, and the folders that can become one.
 	"AdminListLibraryFolders": accessAdmin,
 	"AdminListLibraries":      accessAdmin,

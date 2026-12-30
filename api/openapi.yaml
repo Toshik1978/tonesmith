@@ -43,6 +43,8 @@ tags:
     description: >
       What administrators do to users, invites, reset links, identity providers, instance settings, password sign-in
       and libraries.
+  - name: library
+    description: What a user finds in their own libraries and in the shared ones.
 
 paths:
   /healthz/live:
@@ -1354,6 +1356,46 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/library/entries:
+    get:
+      tags: [library]
+      operationId: listLibraryEntries
+      summary: Search or browse the library
+      description: >
+        Only what is in the user's own libraries and in the shared ones. A result is an entry, or a file that has no
+        entry. Without q, or with a blank one, all entries by title. With q, what has every word of it, itself or in
+        one of its files: a word matches what begins with it, one that matches nothing is replaced by the closest
+        words, and no character is an operator; only the first 12 words count. Results that match by name come first,
+        then those that match by a file, then by the description.
+      parameters:
+        - name: q
+          in: query
+          description: What the user typed.
+          allowEmptyValue: true
+          schema: { type: string, maxLength: 200 }
+        - name: kind
+          in: query
+          description: Only results of this kind.
+          schema: { $ref: "#/components/schemas/LibraryEntryKind" }
+        - name: cursor
+          in: query
+          description: >
+            The next_cursor of the page before, of a request with the same q and kind; without it, the first results.
+            One that the server did not issue is 400 invalid_request.
+          schema: { type: string }
+        - name: limit
+          in: query
+          description: How many results the page holds at most.
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: A page of results
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibraryResultPage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
 
 components:
   securitySchemes:
@@ -1934,3 +1976,48 @@ components:
           description: >
             How many files could not be read. It includes files that are not among files, as the last complete reading
             could not open them; a folder that it could not open counts as one.
+    LibraryEntryKind:
+      type: string
+      enum: [book, course, tab, track, video, document]
+    LibraryResultPage:
+      type: object
+      required: [results, has_libraries]
+      properties:
+        results: { type: array, items: { $ref: "#/components/schemas/LibraryResult" } }
+        next_cursor: { type: string, nullable: true, description: Null on the last page }
+        has_libraries:
+          type: boolean
+          description: >
+            Whether there is a library that the user sees, their own or a shared one, whatever the search finds.
+    LibraryResult:
+      type: object
+      description: An entry, or a file that has no entry.
+      required: [entry_id, kind, title, person, guessed, shared, reason, file]
+      properties:
+        entry_id: { type: string, format: uuid, nullable: true, description: Null for a file without an entry }
+        kind:
+          type: string
+          description: >
+            That of the entry. A file without an entry has its own, which can also be other; an e-book is a book.
+          enum: [book, course, tab, track, video, document, other]
+        title: { type: string }
+        person: { type: string, description: "The author, teacher or artist; empty when unknown" }
+        guessed: { type: boolean, description: Some of title and person was only taken from a name }
+        shared: { type: boolean, description: Every user sees it }
+        reason:
+          type: string
+          nullable: true
+          description: >
+            Where the last of the words was found: name when title and person have them all, else file, else
+            description. Null when browsing.
+          enum: [name, file, description]
+        file: { $ref: "#/components/schemas/LibraryMatchedFile" }
+    LibraryMatchedFile:
+      type: object
+      nullable: true
+      description: The file that matches best when the reason is file; else null
+      required: [id, path, kind]
+      properties:
+        id: { type: string, format: uuid }
+        path: { type: string, description: Relative to the folder of the library }
+        kind: { type: string, enum: [tab, track, video, document, ebook, other] }

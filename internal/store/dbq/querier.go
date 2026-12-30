@@ -15,12 +15,16 @@ type Querier interface {
 	// AdvanceUserLastSignIn records a sign-in of an active user like SetUserLastSignIn, unless one of the same time or later
 	// is recorded: every request of a sign-in outside the service names its time, and only the first of them is news.
 	AdvanceUserLastSignIn(ctx context.Context, arg AdvanceUserLastSignInParams) (int64, error)
+	// BrowseEntries returns the entries that the given user may see, by title, after a position in that order; an empty
+	// title and a zero ID are before the first.
+	BrowseEntries(ctx context.Context, arg BrowseEntriesParams) ([]BrowseEntriesRow, error)
 	// CanSignIn returns whether a user has a way to sign in: a password while @passwords_count is true, which the caller
 	// passes as whether password sign-in is on; a passkey; or an identity whose provider is enabled. It is the one
 	// definition of a way to sign in.
 	CanSignIn(ctx context.Context, arg CanSignInParams) (bool, error)
-	// CompleteLibraryReading records a complete reading, after which the library is ready.
-	CompleteLibraryReading(ctx context.Context, arg CompleteLibraryReadingParams) error
+	// CompleteLibraryReading records a complete reading, after which the library is ready, and returns how many rows
+	// changed: 0 when the library was disconnected meanwhile.
+	CompleteLibraryReading(ctx context.Context, arg CompleteLibraryReadingParams) (int64, error)
 	// ConfirmAuthenticator confirms the waiting setup of a user and returns how many rows changed: 0 without one. The
 	// caller checks the first code in the same transaction.
 	ConfirmAuthenticator(ctx context.Context, arg ConfirmAuthenticatorParams) (int64, error)
@@ -212,6 +216,8 @@ type Querier interface {
 	// GetUserByEmail returns the account of an email, disabled or not, ignoring case.
 	GetUserByEmail(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
+	// HasLibraries tells whether there is a library that the given user may see.
+	HasLibraries(ctx context.Context, userID uuid.UUID) (bool, error)
 	// InsertKeyCheck stores the canary of a key unless that key already has one: when several instances start at once,
 	// the first canary wins and the others verify it.
 	InsertKeyCheck(ctx context.Context, arg InsertKeyCheckParams) error
@@ -228,6 +234,9 @@ type Querier interface {
 	ListExternalIdentitiesForUser(ctx context.Context, userID uuid.UUID) ([]ListExternalIdentitiesForUserRow, error)
 	// ListFilesForReading returns the files of a library, missing ones included, to compare them with the folder.
 	ListFilesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListFilesForReadingRow, error)
+	// ListFilesToReadFacts returns the files of a library that are there and whose facts wait to be read or were read by a
+	// reader older than the given version.
+	ListFilesToReadFacts(ctx context.Context, arg ListFilesToReadFactsParams) ([]ListFilesToReadFactsRow, error)
 	// ListIdentityProviders returns every provider, disabled ones included, oldest first.
 	ListIdentityProviders(ctx context.Context) ([]IdentityProvider, error)
 	// ListKeyChecks returns every stored key check, in key ID order.
@@ -246,6 +255,9 @@ type Querier interface {
 	ListPasskeys(ctx context.Context, userID uuid.UUID) ([]Passkey, error)
 	// ListPlacementsForReading returns what was decided about the folders and files of a library, by path.
 	ListPlacementsForReading(ctx context.Context, libraryID uuid.UUID) ([]ListPlacementsForReadingRow, error)
+	// ListSearchVocabulary returns the words of the titles, persons and names of files that the given user may see, to
+	// compare a word with them that matches nothing.
+	ListSearchVocabulary(ctx context.Context, userID uuid.UUID) ([]string, error)
 	// ListSecurityEvents returns the newest security events first, the first page of the list that administrators read.
 	// The actor and the target are the addresses of the users that still exist, and the IDs of deleted ones too; an event about somebody without an account
 	// carries their address in its own target_email. The index on (occurred_at, id) serves the order.
@@ -272,6 +284,9 @@ type Querier interface {
 	// cannot be re-encrypted does not hold up the rows behind it. Start with an empty scope, the nil owner and an empty
 	// key. The order and the cursor are the identity index settings_identity_key (00003_accounts.sql).
 	ListSettingsToReencrypt(ctx context.Context, arg ListSettingsToReencryptParams) ([]Setting, error)
+	// ListUnmatchedSearchWords returns those of the given words, each quoted as a tsquery has it, with which no word begins
+	// in an entry or a file that the given user may see. A missing file is seen only with its entry.
+	ListUnmatchedSearchWords(ctx context.Context, arg ListUnmatchedSearchWordsParams) ([]string, error)
 	// ListUsers returns every user, disabled ones included, oldest first, each with whether they have a confirmed
 	// authenticator and the end of their reset link that is open at the given time (not used, not revoked, not expired), if
 	// any. A unique index keeps at most one unused reset link per user, and a user has one authenticator at most, so no
@@ -361,6 +376,10 @@ type Querier interface {
 	// behind does not record again what another recorded. Without it any other end is new: a successful sign-in clears a
 	// block but not its mark, and the blocks that follow start short again, so one may end earlier than the marked one.
 	MarkRefusalsRecorded(ctx context.Context, arg MarkRefusalsRecordedParams) (int64, error)
+	// NameEntryOfFileForReading names the tab or track that a file of a library is. An entry that has another file too, even
+	// a missing one, or is of another kind keeps its names, and corrections always stay. The caller has locked the row of
+	// the library, so that the file is not joined to another entry meanwhile.
+	NameEntryOfFileForReading(ctx context.Context, arg NameEntryOfFileForReadingParams) error
 	// Ping runs the cheapest round trip to the database; the readiness check uses it.
 	Ping(ctx context.Context) (int32, error)
 	// PutPlacement stores the decision about a folder or a file, in place of an earlier one, and returns how many rows it
@@ -411,6 +430,14 @@ type Querier interface {
 	// RevokeUnusedResetLink revokes the reset link of a user that is still unused, to make room for a new one. An expired
 	// link counts too: it would otherwise still occupy the unique index.
 	RevokeUnusedResetLink(ctx context.Context, arg RevokeUnusedResetLinkParams) error
+	// SearchLibrary returns the entries, and the files without an entry, that the given user may see and that have every
+	// searched word, itself or in one of their files; a word matches what begins with it. words are the words, quoted as a
+	// tsquery has them, and numbers says which of them stand for the same searched word, of which there are word_count.
+	//
+	// place is the last place that is needed to find all words: 1 the title and person, 2 the files, 3 the description.
+	// The results are ordered by it, then those that have the words as a whole there, then by title. They begin after a
+	// position in that order; a zero one is before the first. The file is the one with the most of the words, for place 2.
+	SearchLibrary(ctx context.Context, arg SearchLibraryParams) ([]SearchLibraryRow, error)
 	// SetEntryCorrections replaces all corrections of an entry, NULL for none, and whether there is a paper copy. It changes
 	// an entry of the given user, or a shared one for an administrator, and returns how many rows changed.
 	SetEntryCorrections(ctx context.Context, arg SetEntryCorrectionsParams) (int64, error)
@@ -420,6 +447,9 @@ type Querier interface {
 	// SetExternalIdentityLastUsed records a sign-in with an identity of the given user. The caller has locked the user's
 	// row.
 	SetExternalIdentityLastUsed(ctx context.Context, arg SetExternalIdentityLastUsedParams) error
+	// SetFactsOfFilesForReading stores what files of a library say about themselves, which is nothing when they are
+	// unreadable or of a kind without a reader, and the version of the reader.
+	SetFactsOfFilesForReading(ctx context.Context, arg SetFactsOfFilesForReadingParams) error
 	// SetLibraryStateForReading records that a reading started or failed; CompleteLibraryReading records its success.
 	SetLibraryStateForReading(ctx context.Context, arg SetLibraryStateForReadingParams) error
 	// SetPasskeyUsed stores the record of the library, with the new counter, and the time of a sign-in with a passkey of the
@@ -438,6 +468,9 @@ type Querier interface {
 	// SharePasswordSignInSwitch is taken by each transaction that creates an account with a password, many at once, so
 	// that the setting it reads afterwards cannot change before the account is stored.
 	SharePasswordSignInSwitch(ctx context.Context) error
+	// SplitSearchText returns the different words of what a user typed, in their order. It splits and writes them as the
+	// search columns of entries and files do, so that they can be compared.
+	SplitSearchText(ctx context.Context, arg SplitSearchTextParams) ([]string, error)
 	// StartAuthenticator starts the setup of a user's authenticator, or starts a waiting one again, and returns how many
 	// rows it stored: 0 while the user has a confirmed one, which stays as it is.
 	StartAuthenticator(ctx context.Context, arg StartAuthenticatorParams) (int64, error)
@@ -454,8 +487,6 @@ type Querier interface {
 	// The previous block had ended when the attempt was admitted. It is restored and not cleared, because an ended block
 	// keeps the window going, and a success must not start a guesser's escalation afresh.
 	UncountAuthFailure(ctx context.Context, arg UncountAuthFailureParams) error
-	// UpdateEntryForReading stores what was read about an entry. The corrections stay.
-	UpdateEntryForReading(ctx context.Context, arg UpdateEntryForReadingParams) error
 	// UpdateIdentityProvider replaces a provider's configuration but its issuer, which is set when the provider is added,
 	// and returns it. The caller has locked the provider.
 	UpdateIdentityProvider(ctx context.Context, arg UpdateIdentityProviderParams) (IdentityProvider, error)

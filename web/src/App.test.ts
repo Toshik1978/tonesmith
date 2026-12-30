@@ -18,6 +18,7 @@ async function appFor(path: string, me = () => meResponse(), version = versionRe
   const { client } = stubApi({
     'GET /api/v1/me': () => server.me(),
     'GET /api/v1/version': version,
+    'GET /api/v1/library/entries': () => Response.json({ results: [], has_libraries: false }),
   })
   const toasts = createToasts()
   const session = createSession(client)
@@ -40,15 +41,12 @@ async function appFor(path: string, me = () => meResponse(), version = versionRe
 }
 
 describe('App', () => {
-  it('says on the start page that there are no songs yet, and offers nothing to do', async () => {
+  it('opens on the Library', async () => {
     const { wrapper } = await appFor('/')
 
     expect(wrapper.get('header h1').text()).toBe('ToneSmith')
-    expect(wrapper.get('main h2').text()).toBe('No songs yet')
-    expect(wrapper.get('main p').text()).toBe(
-      'Your songs will appear here, each with its tabs, lessons and rigs.',
-    )
-    expect(wrapper.find('main :is(a, button)').exists()).toBe(false)
+    expect(wrapper.get('main h2').text()).toBe('Library')
+    expect(wrapper.findAll('nav a').map((link) => link.text())).toEqual(['Library'])
   })
 
   // The page of a link tells a signed-in user to sign out first, which the menu is there for.
@@ -103,7 +101,7 @@ describe('App behind a login in front of the service', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain(message)
     expect(wrapper.get('[data-action="reload"]').text()).toBe('Reload the page')
-    expect(wrapper.get('main h2').text()).toBe('No songs yet')
+    expect(wrapper.get('main h2').text()).toBe('Library')
   })
 
   it('takes the message away once the user signed in again in another tab', async () => {

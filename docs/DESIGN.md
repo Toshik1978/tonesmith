@@ -55,8 +55,8 @@ confirms a loss, with `destructive-foreground` (`#ffffff`, dark `#2a0a0a`) on it
 | `info` | `#075985` | `#38bdf8` | `#f0f9ff` | `#10283a` |
 
 Each kind of material has a fill (`kind-tab`), the text on it (`kind-tab-foreground`) and the line of a dashed outline
-(`kind-tab-line`). No page uses them yet; [Rules for later features](#rules-for-later-features-no-page-uses-them-yet)
-says how they are used.
+(`kind-tab-line`). The Library uses the first two for the label of a [result](#a-search-and-its-results);
+[Rules for later features](#rules-for-later-features-no-page-uses-them-yet) says how else they are used.
 
 | Kind | Fill, light | Fill, dark | Text on it, light | Text on it, dark | Line, light | Line, dark |
 |---|---|---|---|---|---|---|
@@ -263,6 +263,7 @@ rather than writing the markup again.
 | `LoadFailure` | The content of a page or part could not be loaded; offers Try again. | `message`, `retry` (default true), `busy`, `told`; event `retry(button)`. |
 | `LoadingMessage` | Says that something loads, until the page takes it away. | `text`. |
 | `DetailDialog` | The large dialog for one thing and what can be done to it. | `title`; `v-model:open`; default slot: the content. |
+| `library/ResultRow` | One [result](#a-search-and-its-results) of the Library, an `<li>`. The names and colours of the kinds are in `library/kinds.ts`. | `result`. |
 | `admin/UserDialog` | The dialog of one account: its facts and what an administrator can do with it. | `user`, `passwordSignIn`, `reload`; `v-model:open`. |
 | `admin/ProviderDialog` | The dialog that adds an identity provider or changes one. | `provider`, `knownAddress`, `reload`; `v-model:open`; event `gone` (the provider is no more, and with it what opened the dialog). |
 | `admin/LibraryDialog` | The dialog that connects a folder of the server, first the folder and then its name and user, or renames a library. | `library`, `users`, `reload`; `v-model:open`; event `gone` (the library is no more, and with it what opened the dialog). |
@@ -486,6 +487,32 @@ failure a toast.
 - **Dates** are `<time :datetime>` with `Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })`, and
   where the time is shown also `timeStyle: 'short'` (the security events: `'medium'`).
 
+### A search and its results
+
+`pages/Library.vue` is the pattern.
+
+- **The form** is a `<form role="search">` with a labelled field of `type="search"` and, beside it from `md`, a native
+  select "Kind" whose first option is "All kinds". There is no button: the search starts 300 ms after the typing stops,
+  at once on Enter and with the choice of a kind. The focus stays where it is.
+- **The address** has the words and the kind (`?q=&kind=`), and the page shows what its address says. Typing replaces
+  the entry of the history, choosing a kind adds one.
+- **Until the answer comes** the results of the search before stay, below the line that says what they are. An answer
+  that a newer search has overtaken is dropped (`latestLoad`). A search that fails takes them away.
+- **A line above the results** says what is listed ("The first 50 books for “care”"). It is a `role="status"` that is
+  always in the page and changes only with an answer. Where nothing is listed, an `EmptyState` says the same to the
+  eye, names the kind and has a button back to all kinds, which gives the focus to the select.
+- **Results** are the rows of one bordered list (`rounded-lg border border-border`, each row with `border-b` and `p-4`),
+  not blocks: hundreds of filled blocks cannot be read. A row has the name of the kind in a small filled label
+  (`rounded-md px-2 py-0.5 text-sm font-semibold` in the colour of the kind), above the text or from `sm` in a column
+  beside it, then the title (`font-semibold`) and the person. Below them `text-sm` says why it matched, where that
+  cannot be seen: the path of the file, which breaks and is never cut, or "Found in the description." Last, in
+  `muted-foreground`, come "Guessed from the name" and "Shared with everyone".
+- **The colours of the label**: `book` for a book, `lesson` for a course and a video, `tab` for a tab, `track` for a
+  track, `note` for a document and any other file.
+- **More results** come with a button "Show more" (`outline`) below the list, never by scrolling. It keeps the focus; with
+  the last results it goes, and the focus goes to the first new row (`tabindex="-1"`). A failure is an alert above the
+  button, which is the other try.
+
 ### Icons
 
 The icon set is Lucide, through `@lucide/vue`: each icon is imported by its name, has `aria-hidden="true"` (the
@@ -511,7 +538,7 @@ close sign is `<span aria-hidden="true">&times;</span>` inside a button whose `a
 | Somebody is locked out, or something cannot be undone: disabling an account, ending sessions, revoking a link | Ask first with `ConfirmDialog`, which says what will happen. |
 | Something is sent to another service (a wish or a note to an AI provider) | No page does this yet. Only when the user starts it; ask for consent the first time with `ConfirmDialog` and `consent`, which says what is sent and to whom. |
 | Something was made by an AI | No page shows such a thing yet. It is marked as generated wherever it is shown. |
-| Editing a document or an entry | Explicit save: the form is saved whole with Save. Typing is never sent by itself. |
+| Editing a document or an entry | Explicit save: the form is saved whole with Save. Typing is never sent by itself, but for a [search](#a-search-and-its-results), which changes nothing. |
 | What the screen shows after a change | What the server answered, never a guess: no optimistic update. |
 | A request runs | The button that started it gets `v-unavailable="busy"` and keeps the focus; text fields get `readonly`. A status says what runs where it takes time ("Saving…"). |
 | The server is throttling or busy | The codes `throttled` and `busy` get a sentence that says when to try again, from the `Retry-After` header (`composables/pageRequest.ts`). |
@@ -575,7 +602,7 @@ How it is tested:
 | axe, both themes | `expectNoViolations(page, { within })` of `web/e2e/helpers.ts` | Also fails on text whose contrast axe could not measure. `within` checks an open dialog. |
 | 360 px and 44 px | `expectToFit(page, 360)` of `web/e2e/helpers.ts` | The page is no wider than the screen; every control of a form fits and is at least 44 px high. |
 | Every screen | `web/e2e/shell.spec.ts` | Opens each screen at 360 and 1280 px in both themes and runs axe. No screen, menu or dialog there may ask another site for anything or break the Content-Security-Policy. A new screen is added to its `pages` list, or to that of the signed-out screens. |
-| What a user does from start to end | `web/e2e/accounts.spec.ts`, `providers.spec.ts`, `security.spec.ts` | Against the built service, signed up with `web/e2e/signUp.ts`. |
+| What a user does from start to end | `web/e2e/accounts.spec.ts`, `library.spec.ts`, `providers.spec.ts`, `security.spec.ts` | Against the built service, signed up with `web/e2e/signUp.ts`. |
 | Focus after an action | `web/e2e/focus.spec.ts` | Presses the button of a main action, accepted and refused, with the API answered by the test. A new form is added to its tables. |
 | Dialogs, focus, the top layer, toasts, the bar of the sections, the rules for later features | `web/e2e/components.spec.ts` on the harness pages `/__harness/dialog`, `/__harness/navigation` and `/__harness/song` (`web/src/pages/dev/`) | For what jsdom does not model and no feature test reaches; see [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-page-for-a-component-test). |
 
@@ -587,7 +614,8 @@ End-to-end tests run with `task test:e2e` against the built service.
 2. Add the route to `web/src/router.ts`: no dot in the last segment. The component goes into `web/src/pages/`, in a
    folder for its area. A page that is a new section of the app has `meta.section: { label, icon }` in its route, with
    an icon from `@lucide/vue` (`NOTICE` has the entry for them). The navigation lists the sections in the order of the
-   routes: Songs, Library, Rigs, To sort. With the second section, `pages/dev/NavigationHarness.vue` goes, and the
+   routes. Library is the only one so far, and `/` leads to it; To sort comes after it. Songs is not listed until it is
+   built, and then comes first. With the second section, `pages/dev/NavigationHarness.vue` goes, and the
    tests that expect one section and no bar change.
 3. Write the unit test first, next to the page, with `stubApi`.
 4. Build the page as a `<section aria-labelledby>` with its `<h2>`, load it with `usePageLoad` (or, where it needs
@@ -611,8 +639,10 @@ the sample page goes then.
 
 ### Kinds of material
 
-- A kind is tab, lesson, rig, track, book or note. Its colour always stands with the name of the kind, and is used for
-  nothing else. A status beside it is told apart by its form and its words, not by its colour.
+- A kind is tab, lesson, rig, track, book or note. In a long list it is a label of a row ([A search and its
+  results](#a-search-and-its-results)); the rules below are for the few things of a song. Its colour always stands with
+  the name of the kind, and is used for nothing else. A status beside it is told apart by its form and its words, not by
+  its colour.
 - **What exists is a filled block**: `flex flex-col gap-1 rounded-lg p-4` with `bg-kind-tab text-kind-tab-foreground`
   (for its kind), the name of the kind above (`text-sm font-semibold`) and the title below (`title-sub`). Where the
   block leads somewhere, its title is the link: 44 px high, underlined, in the text colour of the block. It does not use

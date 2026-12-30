@@ -1,5 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { Library, Music } from '@lucide/vue'
+import { Library, LibraryBig } from '@lucide/vue'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
@@ -153,10 +153,11 @@ describe('useSections', () => {
 describe('the sections of the application', () => {
   it.each([
     ['/', true],
+    ['/library?q=setup', true],
     ['/settings/account', false],
     ['/settings/admin/users', false],
     ['/no/such/page', false],
-  ])('are the songs alone on %s, current: %s', async (path, current) => {
+  ])('are the Library alone on %s, current: %s', async (path, current) => {
     const { session } = await sessionOf()
 
     const sections = await sectionsOn(
@@ -165,6 +166,8 @@ describe('the sections of the application', () => {
       session,
     )
 
-    expect(sections.value).toEqual([{ name: 'home', label: 'Songs', icon: Music, current }])
+    expect(sections.value).toEqual([
+      { name: 'library', label: 'Library', icon: LibraryBig, current },
+    ])
   })
 })

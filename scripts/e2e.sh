@@ -105,6 +105,9 @@ export TONESMITH_ENCRYPTION_KEYS
 export TONESMITH_ADMIN_EMAILS=admin@example.com,second@example.com,spare@example.com
 export TONESMITH_LISTEN_ADDR="127.0.0.1:${listen_port}"
 export TONESMITH_METRICS_ADDR="127.0.0.1:${metrics_port}"
+# The folder that library.spec.ts fills with made-up files and connects.
+export TONESMITH_LIBRARY_ROOTS="${work}/library"
+mkdir "$TONESMITH_LIBRARY_ROOTS"
 # The tests run the operator's commands of the same binary (web/e2e/global-setup.ts) and keep the session that they
 # make in the scratch directory.
 export TONESMITH_E2E_BINARY="$binary"

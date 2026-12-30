@@ -9,6 +9,7 @@ import {
   START_LOCATION,
 } from 'vue-router'
 
+import { isEntryKind } from './components/library/kinds'
 import { keepReturnPath, keptReturnPath, returnPath } from './composables/returnPath'
 import { appSession, type Session } from './composables/useSession'
 import IdentityProviders from './pages/admin/IdentityProviders.vue'
@@ -16,6 +17,7 @@ import InstanceSettings from './pages/admin/InstanceSettings.vue'
 import Libraries from './pages/admin/Libraries.vue'
 import SecurityEvents from './pages/admin/SecurityEvents.vue'
 import Users from './pages/admin/Users.vue'
+import Library from './pages/Library.vue'
 import LinkComplete from './pages/LinkComplete.vue'
 import NotFound from './pages/NotFound.vue'
 import Account from './pages/settings/Account.vue'
@@ -24,7 +26,6 @@ import Security from './pages/settings/Security.vue'
 import Sessions from './pages/settings/Sessions.vue'
 import SettingsLayout from './pages/settings/SettingsLayout.vue'
 import SignIn from './pages/SignIn.vue'
-import StartPage from './pages/StartPage.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -45,7 +46,7 @@ declare module 'vue-router' {
 // toSignIn sends a signed-out visitor to sign in, and back to the page they asked for, to, afterwards. The start page
 // is where a sign-in leads anyway, so asking for it, with nothing after it, leaves no return address.
 function toSignIn(to: RouteLocationNormalized): RouteLocationRaw {
-  return to.fullPath === '/'
+  return to.redirectedFrom?.fullPath === '/'
     ? { name: 'sign-in' }
     : { name: 'sign-in', query: { redirect: to.fullPath } }
 }
@@ -71,11 +72,18 @@ export function createAppRouter(
     // The last segment of a client route must not contain a dot: the service answers such a path with 404 when it is
     // loaded directly, not with the app. A value that may contain a dot goes into the query.
     routes: [
+      // The start page is the Library until the songs are built. The router leads on before its guards run: they see the
+      // Library, redirected from home.
+      { path: '/', name: 'home', redirect: { name: 'library' } },
       {
-        path: '/',
-        name: 'home',
-        component: StartPage,
-        meta: { section: { label: 'Songs', icon: Music } },
+        path: '/library',
+        name: 'library',
+        component: Library,
+        props: ({ query: { q, kind } }) => ({
+          q: typeof q === 'string' ? q.trim() : '',
+          kind: isEntryKind(kind) ? kind : '',
+        }),
+        meta: { section: { label: 'Library', icon: LibraryBig } },
       },
       {
         path: '/sign-in',
@@ -177,9 +185,9 @@ export function createAppRouter(
             // only when the application was opened there, so that no other page lists them.
             ...(history.location.startsWith('/__harness/navigation')
               ? [
-                  { path: '/__harness/navigation', redirect: '/__harness/navigation/library' },
+                  { path: '/__harness/navigation', redirect: '/__harness/navigation/songs' },
                   ...[
-                    { slug: 'library', label: 'Library', icon: LibraryBig },
+                    { slug: 'songs', label: 'Songs', icon: Music },
                     { slug: 'rigs', label: 'Rigs', icon: SlidersHorizontal },
                     { slug: 'to-sort', label: 'To sort', icon: Inbox },
                   ].map(({ slug, label, icon }) => ({
@@ -228,7 +236,7 @@ export function createAppRouter(
 
     // The service ends every sign-in through a provider on the start page, which loads the application anew. The
     // visitor goes on to the page they signed in for, if the sign-in page kept one.
-    if (from === START_LOCATION && to.name === 'home' && kept !== null) {
+    if (from === START_LOCATION && to.redirectedFrom?.name === 'home' && kept !== null) {
       const path = returnPath(router, kept)
       if (path !== '/') {
         return path

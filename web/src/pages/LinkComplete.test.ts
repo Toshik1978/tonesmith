@@ -201,7 +201,7 @@ describe('the page of a one-time link', () => {
       password,
     })
     expect(session.isSignedIn.value).toBe(true)
-    expect(router.currentRoute.value.name).toBe('home')
+    expect(router.currentRoute.value.name).toBe('library')
   })
 
   it('says so when the account cannot be read afterwards, and tries again', async () => {
@@ -222,7 +222,7 @@ describe('the page of a one-time link', () => {
     await wrapper.get('[data-action="retry"]').trigger('click')
     await flushPromises()
 
-    expect(router.currentRoute.value.name).toBe('home')
+    expect(router.currentRoute.value.name).toBe('library')
   })
 
   it.each([
@@ -400,7 +400,7 @@ describe('the page of a one-time link', () => {
 
     expect(await requestBody(fetch, '/api/v1/links/complete')).toEqual({ token, password })
     expect(session.isSignedIn.value).toBe(true)
-    expect(router.currentRoute.value.name).toBe('home')
+    expect(router.currentRoute.value.name).toBe('library')
   })
 
   it('says that the password is set when the account cannot be read afterwards', async () => {
@@ -471,7 +471,7 @@ describe('a reset link for an account with an authenticator app', () => {
     await giveCode(page)
 
     expect(page.session.isSignedIn.value).toBe(true)
-    expect(page.router.currentRoute.value.fullPath).toBe('/')
+    expect(page.router.currentRoute.value.fullPath).toBe('/library')
   })
 
   it('leads to the sign-in page when the step has expired, as the link is used up', async () => {
@@ -496,7 +496,7 @@ describe('a reset link for an account with an authenticator app', () => {
     expect(page.wrapper.text()).toContain('7 recovery codes left')
     expect(page.session.isSignedIn.value).toBe(true)
     await page.router.push('/')
-    expect(page.router.currentRoute.value.name).toBe('home')
+    expect(page.router.currentRoute.value.name).toBe('library')
   })
 
   it.each([
@@ -533,7 +533,7 @@ describe('a reset link for an account with an authenticator app', () => {
     expect(page.wrapper.get('h2').text()).toBe('Your password is set')
     broken = false
     await press('Try again')
-    expect(page.router.currentRoute.value.name).toBe('home')
+    expect(page.router.currentRoute.value.name).toBe('library')
   })
 })
 
@@ -595,7 +595,7 @@ describe('a reset link for an account with passkeys', () => {
 
     await press(page, 'Continue')
 
-    expect(page.router.currentRoute.value.name).toBe('home')
+    expect(page.router.currentRoute.value.name).toBe('library')
   })
 
   it('shows them after the code of the authenticator app too', async () => {

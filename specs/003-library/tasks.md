@@ -73,16 +73,16 @@ expected reason, then write the code (constitution, principle I).
 **Independent Test**: Connect a folder with made-up tabs, tracks and books; find each by title, person and with a typing
 error; another user finds nothing.
 
-- [ ] T009 [P] [US1] Facts of tabs in `internal/library/facts/gp.go`
+- [x] T009 [P] [US1] Facts of tabs in `internal/library/facts/gp.go`
   - Title, artist and tuning of `.gp` files (research.md, decision 5) with limits of size; locked, damaged and older files end as data-model.md `files.facts_state` says.
-- [ ] T010 [P] [US1] Facts of tracks in `internal/library/facts/id3.go`
+- [x] T010 [P] [US1] Facts of tracks in `internal/library/facts/id3.go`
   - Title and artist from ID3v2.3 and 2.4 in all their text encodings; a wrong length never reads past the tag.
-- [ ] T011 [US1] Facts in the reading, `internal/library/read.go`
+- [x] T011 [US1] Facts in the reading, `internal/library/read.go`
   - Step 3 of data-model.md "Reading": each stored by itself; what a file says is stronger than its name, and `entries.guessed` says which it is (FR-013, FR-014).
-- [ ] T012 [US1] Search in `internal/library/search.go`
+- [x] T012 [US1] Search in `internal/library/search.go`
   - research.md, decision 4: all words, prefixes, the closest words for one that matches nothing, the order of the results, why each matched, a book or course once with the matching file (FR-018 to FR-021). The words compared are only those that the user may see. Without a query: by title, page by page.
-- [ ] T013 [US1] `GET /library/entries` in `api/openapi.yaml` and `internal/httpapi/library.go`
-- [ ] T014 [US1] Page `web/src/pages/Library.vue`, `web/src/components/library/`, `web/src/router.ts`
+- [x] T013 [US1] `GET /library/entries` in `api/openapi.yaml` and `internal/httpapi/library.go`
+- [x] T014 [US1] Page `web/src/pages/Library.vue`, `web/src/components/library/`, `web/src/router.ts`
   - Search, kinds, results with the reason, and what a user without a library sees (US1, scenario 6). The section Library is in the navigation, `/` leads there, Songs is not listed (FR-029). `StartPage.vue` and the harness for four sections go where `docs/DESIGN.md` says so.
 
 **Checkpoint**: User Story 1 works for tabs, tracks and everything by its name.

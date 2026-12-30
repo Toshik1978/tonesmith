@@ -959,6 +959,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search or browse the library
+         * @description Only what is in the user's own libraries and in the shared ones. A result is an entry, or a file that has no entry. Without q, or with a blank one, all entries by title. With q, what has every word of it, itself or in one of its files: a word matches what begins with it, one that matches nothing is replaced by the closest words, and no character is an operator; only the first 12 words count. Results that match by name come first, then those that match by a file, then by the description.
+         */
+        get: operations["listLibraryEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1363,6 +1383,50 @@ export interface components {
              */
             unreadable_files: number;
         };
+        /** @enum {string} */
+        LibraryEntryKind: "book" | "course" | "tab" | "track" | "video" | "document";
+        LibraryResultPage: {
+            results: components["schemas"]["LibraryResult"][];
+            /** @description Null on the last page */
+            next_cursor?: string | null;
+            /** @description Whether there is a library that the user sees, their own or a shared one, whatever the search finds. */
+            has_libraries: boolean;
+        };
+        /** @description An entry, or a file that has no entry. */
+        LibraryResult: {
+            /**
+             * Format: uuid
+             * @description Null for a file without an entry
+             */
+            entry_id: string | null;
+            /**
+             * @description That of the entry. A file without an entry has its own, which can also be other; an e-book is a book.
+             * @enum {string}
+             */
+            kind: "book" | "course" | "tab" | "track" | "video" | "document" | "other";
+            title: string;
+            /** @description The author, teacher or artist; empty when unknown */
+            person: string;
+            /** @description Some of title and person was only taken from a name */
+            guessed: boolean;
+            /** @description Every user sees it */
+            shared: boolean;
+            /**
+             * @description Where the last of the words was found: name when title and person have them all, else file, else description. Null when browsing.
+             * @enum {string|null}
+             */
+            reason: "name" | "file" | "description" | null;
+            file: components["schemas"]["LibraryMatchedFile"];
+        };
+        /** @description The file that matches best when the reason is file; else null */
+        LibraryMatchedFile: {
+            /** Format: uuid */
+            id: string;
+            /** @description Relative to the folder of the library */
+            path: string;
+            /** @enum {string} */
+            kind: "tab" | "track" | "video" | "document" | "ebook" | "other";
+        } | null;
     };
     responses: {
         /** @description An error, as a problem document; Problem.code says which. */
@@ -3205,6 +3269,38 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listLibraryEntries: {
+        parameters: {
+            query?: {
+                /** @description What the user typed. */
+                q?: string;
+                /** @description Only results of this kind. */
+                kind?: components["schemas"]["LibraryEntryKind"];
+                /** @description The next_cursor of the page before, of a request with the same q and kind; without it, the first results. One that the server did not issue is 400 invalid_request. */
+                cursor?: string;
+                /** @description How many results the page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of results */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryResultPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
             421: components["responses"]["MisdirectedRequest"];
             default: components["responses"]["Problem"];
         };

@@ -9,8 +9,9 @@ intent, its size and its open questions are settled; [CONTRIBUTING](../CONTRIBUT
 follows from it. Every record of these items belongs to a user of the accounts that there are.
 
 The navigation's sections are, in this order, Songs (the start page), Library, Rigs and To sort; each link appears when
-its section is built. [DESIGN](DESIGN.md#rules-for-later-features-no-page-uses-them-yet) says how their pages show the
-kinds of material, what is missing, knobs and files to sort.
+its section is built. Until there are Songs, the app opens on the Library.
+[DESIGN](DESIGN.md#rules-for-later-features-no-page-uses-them-yet) says how their pages show the kinds of material, what
+is missing, knobs and files to sort.
 
 ## Direction
 

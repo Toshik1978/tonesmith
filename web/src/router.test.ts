@@ -17,7 +17,7 @@ function routerFor(user: 'signed-out' | 'signed-in') {
 
 describe('the routes of the application', () => {
   it.each([
-    ['/', 'home'],
+    ['/library', 'library'],
     ['/no/such/page', 'not-found'],
   ])('opens %s as %s for a signed-in user', async (path, name) => {
     const { router } = routerFor('signed-in')
@@ -26,6 +26,17 @@ describe('the routes of the application', () => {
 
     expect(router.currentRoute.value.name).toBe(name)
     expect(router.currentRoute.value.fullPath).toBe(path)
+  })
+
+  it.each([
+    ['/', '/library'],
+    ['/?q=setup#top', '/library?q=setup#top'],
+  ])('leads from %s to %s', async (path, library) => {
+    const { router } = routerFor('signed-in')
+
+    await router.push(path)
+
+    expect(router.currentRoute.value.fullPath).toBe(library)
   })
 
   // The service answers a path whose last segment has a dot with 404, not with the app.
@@ -64,13 +75,13 @@ describe('router guards', () => {
 
     await router.push('/?sort=name#top')
 
-    expect(router.currentRoute.value.query).toEqual({ redirect: '/?sort=name#top' })
+    expect(router.currentRoute.value.query).toEqual({ redirect: '/library?sort=name#top' })
   })
 
   it.each([
-    ['/no/such/page', '/'],
-    ['//evil.example.com', '/'],
-    ['/?from=mail#top', '/?from=mail#top'],
+    ['/no/such/page', '/library'],
+    ['//evil.example.com', '/library'],
+    ['/?from=mail#top', '/library?from=mail#top'],
   ])(
     'sends a signed-in user who opens the sign-in page with the return address %s to %s',
     async (redirect, path) => {
@@ -104,7 +115,7 @@ describe('router guards', () => {
 
     await router.push('/sign-in')
 
-    expect(router.currentRoute.value.name).toBe('home')
+    expect(router.currentRoute.value.name).toBe('library')
   })
 
   it('asks the server who is signed in once, not on every navigation', async () => {
@@ -131,7 +142,7 @@ describe('coming back from an identity provider', () => {
     expect(keptReturnPath()).toBeNull()
 
     await router.push('/')
-    expect(router.currentRoute.value.name).toBe('home')
+    expect(router.currentRoute.value.name).toBe('library')
   })
 
   it.each(['//evil.example.com/', '/auth/oidc/corp/start?intent=link', '/no/such/page'])(
@@ -142,7 +153,7 @@ describe('coming back from an identity provider', () => {
 
       await router.push('/')
 
-      expect(router.currentRoute.value.fullPath).toBe('/')
+      expect(router.currentRoute.value.fullPath).toBe('/library')
     },
   )
 
@@ -192,7 +203,7 @@ describe('a kept return address and a later way to the start page', () => {
     await session.refresh()
     await router.push('/')
 
-    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(router.currentRoute.value.fullPath).toBe('/library')
   })
 })
 
@@ -211,15 +222,15 @@ describe('router guards behind a login in front of the service', () => {
 
     await router.push(path)
 
-    expect(router.currentRoute.value.name).toBe('home')
+    expect(router.currentRoute.value.name).toBe('library')
   })
 })
 
 describe('the sections of the harness page of the navigation', () => {
   it.each([
-    ['/__harness/navigation', ['Songs', 'Library', 'Rigs', 'To sort']],
-    ['/__harness/dialog', ['Songs']],
-    ['/', ['Songs']],
+    ['/__harness/navigation', ['Library', 'Songs', 'Rigs', 'To sort']],
+    ['/__harness/dialog', ['Library']],
+    ['/', ['Library']],
   ])('are, when the application was opened at %s, %j', (opened, labels) => {
     const history = createMemoryHistory()
     history.replace(opened)

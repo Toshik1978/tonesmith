@@ -34,8 +34,11 @@ func TestALibraryIsCreatedChangedAndDeleted(t *testing.T) {
 	requireNoError(t, "UpdateLibraryOfAnyOwner", err)
 	requireNoError(t, "SetLibraryStateForReading", queries.SetLibraryStateForReading(ctx,
 		dbq.SetLibraryStateForReadingParams{ID: created.ID, State: "reading"}))
-	requireNoError(t, "CompleteLibraryReading", queries.CompleteLibraryReading(ctx,
-		dbq.CompleteLibraryReadingParams{ID: created.ID, LastReadAt: schemaNow(), Fingerprint: "f1"}))
+
+	completed, err := queries.CompleteLibraryReading(ctx,
+		dbq.CompleteLibraryReadingParams{ID: created.ID, LastReadAt: schemaNow(), Fingerprint: "f1"})
+	requireNoError(t, "CompleteLibraryReading", err)
+	requireEqual(t, "libraries completed", completed, 1)
 
 	got, err := queries.GetLibraryOfAnyOwner(ctx, created.ID)
 	requireNoError(t, "GetLibraryOfAnyOwner", err)
@@ -234,16 +237,19 @@ func TestAReadingKeepsTheCorrectionsOfAnEntry(t *testing.T) {
 	pool := testutil.MigratedPool(t)
 	queries, ctx := dbq.New(pool), t.Context()
 	userID := newUser(t, pool)
-	id := createEntry(t, pool, &userID)
+	id := stored(t, pool, "entries", entryRow(userID).with(row{"kind": "tab", "description": "Frets", "guessed": true}))
+	libraryID := stored(t, pool, "libraries", libraryRow(userID))
+	fileID := stored(t, pool, "files", fileRow(libraryID).with(row{"entry_id": id}))
 
 	corrections := dbq.SetEntryCorrectionsParams{
 		ID: id, UserID: userID, OwnKind: new("course"), OwnTitle: new("Mine"), OwnPerson: new(""), Paper: true,
 	}
 	_, err := queries.SetEntryCorrections(ctx, corrections)
 	requireNoError(t, "SetEntryCorrections", err)
-	requireNoError(t, "UpdateEntryForReading", queries.UpdateEntryForReading(ctx, dbq.UpdateEntryForReadingParams{
-		ID: id, Kind: "book", Title: "Guitar Setup", Person: "Jane Example", Description: "Frets",
-	}))
+	requireNoError(t, "NameEntryOfFileForReading", queries.NameEntryOfFileForReading(ctx,
+		dbq.NameEntryOfFileForReadingParams{
+			LibraryID: libraryID, FileID: fileID, Title: "Guitar Setup", Person: "Jane Example",
+		}))
 
 	got, err := queries.GetEntry(ctx, dbq.GetEntryParams{ID: id, UserID: userID})
 	requireNoError(t, "GetEntry", err)
@@ -262,6 +268,48 @@ func TestAReadingKeepsTheCorrectionsOfAnEntry(t *testing.T) {
 	got, err = queries.GetEntry(ctx, dbq.GetEntryParams{ID: id, UserID: userID})
 	requireNoError(t, "GetEntry", err)
 	requireEqual(t, "the corrected title is taken back", got.OwnTitle == nil, true)
+}
+
+// An entry is named by its file only while it is a tab or a track with no other file, not even a missing one.
+func TestOnlyTheEntryOfASingleFileIsNamedByIt(t *testing.T) {
+	t.Parallel()
+
+	pool := testutil.MigratedPool(t)
+	queries, ctx := dbq.New(pool), t.Context()
+	userID := newUser(t, pool)
+	libraryID, elsewhere := stored(t, pool, "libraries", libraryRow(userID)), uuid.NewV7()
+
+	for name, tc := range map[string]struct {
+		kind      string
+		libraryID uuid.UUID
+		others    []row
+		want      string
+	}{
+		"a tab":                     {"tab", libraryID, nil, "Said"},
+		"a track":                   {"track", libraryID, nil, "Said"},
+		"a video":                   {"video", libraryID, nil, "Setup"},
+		"a book":                    {"book", libraryID, nil, "Setup"},
+		"a track with another file": {"track", libraryID, []row{{}}, "Setup"},
+		"a track with a missing file": {
+			"track", libraryID, []row{{"missing_since": schemaNow()}}, "Setup",
+		},
+		"a file of another library": {"track", elsewhere, nil, "Setup"},
+	} {
+		id := stored(t, pool, "entries", entryRow(userID).with(row{"kind": tc.kind}))
+		fileID := stored(t, pool, "files", fileRow(libraryID).with(row{"entry_id": id}))
+
+		for _, other := range tc.others {
+			mustInsert(t, pool, "files", fileRow(libraryID).with(row{"entry_id": id}).with(other))
+		}
+
+		requireNoError(t, name, queries.NameEntryOfFileForReading(ctx, dbq.NameEntryOfFileForReadingParams{
+			LibraryID: tc.libraryID, FileID: fileID, Title: "Said",
+		}))
+
+		got, err := queries.GetEntry(ctx, dbq.GetEntryParams{ID: id, UserID: userID})
+		requireNoError(t, name+": GetEntry", err)
+		requireEqual(t, name+": title", got.Title, tc.want)
+	}
 }
 
 // A placement is made, replaced and deleted only by who may change the library, and never names an entry of another

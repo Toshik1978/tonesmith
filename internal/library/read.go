@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/library/facts"
 	"github.com/Toshik1978/tonesmith/internal/library/layout"
 	"github.com/Toshik1978/tonesmith/internal/library/scan"
 	"github.com/Toshik1978/tonesmith/internal/store"
@@ -22,6 +24,12 @@ const (
 	stateReading     = "reading"
 	stateUnreachable = "unreachable"
 	stateFailed      = "failed"
+)
+
+// What became of the facts of a file that no longer waits.
+const (
+	factsRead       = "read"
+	factsUnreadable = "unreadable"
 )
 
 // giveUpTimeout bounds the note about a reading that failed or was stopped. It is shorter than what a stop of the
@@ -62,6 +70,9 @@ type changes struct {
 
 	// created, changed and returned count files for the log, and skipped what could not be read.
 	created, changed, returned, skipped int
+
+	// factsRead and factsUnreadable count the files whose facts a reader read, and those that are damaged or locked.
+	factsRead, factsUnreadable int
 }
 
 // identified is a file of a folder with its identity.
@@ -104,8 +115,9 @@ func (c *changes) add(folder *scan.Folder, file scan.File, row *dbq.ListFilesFor
 }
 
 // Read reads the library id: it compares the folder with what is stored, and stores and files the difference in one
-// transaction, so that a reading which is stopped or fails leaves everything as it was. At most one reading of a
-// library may run at a time.
+// transaction. Then it reads what new and changed files say about themselves, and stores that file by file. A reading
+// that is stopped or fails before the transaction ends leaves everything as it was; after that, the next reading goes
+// on with the files that still wait. At most one reading of a library may run at a time.
 //
 // A folder that cannot be reached is a result and no error: the library is then unreachable, which is logged when it
 // becomes so. A library that is disconnected, also during the reading, is nothing to report. For any other failure the
@@ -142,6 +154,8 @@ func (r *Readings) Read(ctx context.Context, id uuid.UUID) error {
 		slog.Int("missing", len(found.gone)),
 		slog.Int("returned", found.returned),
 		slog.Int("skipped", found.skipped),
+		slog.Int("facts_read", found.factsRead),
+		slog.Int("facts_unreadable", found.factsUnreadable),
 		slog.Duration("duration", r.clock.Now().Sub(started)),
 	)
 
@@ -173,8 +187,15 @@ func (r *Readings) read(ctx context.Context, row dbq.Library) (changes, int, err
 	}
 
 	files, err := r.store(ctx, row.ID, found)
+	if err != nil {
+		return changes{}, 0, err
+	}
 
-	return found, files, err
+	if err := r.readFacts(ctx, folder, row.ID, &found); err != nil {
+		return changes{}, 0, err
+	}
+
+	return found, files, r.complete(ctx, row.ID, found.skipped)
 }
 
 // compare walks the folder of the library id and compares it with the files that are stored. It reads new and changed
@@ -210,8 +231,8 @@ func (r *Readings) compare(ctx context.Context, folder *scan.Folder, id uuid.UUI
 	return found, nil
 }
 
-// store stores what was found in the folder of the library id, files it, and completes the reading, all in one
-// transaction. It returns how many files are there now, or [ErrLibraryNotFound].
+// store stores what was found in the folder of the library id and files it, all in one transaction. It returns how many
+// files are there now, or [ErrLibraryNotFound].
 func (r *Readings) store(ctx context.Context, id uuid.UUID, found changes) (int, error) {
 	var files int
 
@@ -237,13 +258,6 @@ func (r *Readings) store(ctx context.Context, id uuid.UUID, found changes) (int,
 			return fmt.Errorf("deleting the empty entries: %w", txErr)
 		}
 
-		txErr = queries.CompleteLibraryReading(ctx, dbq.CompleteLibraryReadingParams{
-			ID: id, LastReadAt: r.clock.Now(), SkippedFiles: int64(found.skipped),
-		})
-		if txErr != nil {
-			return fmt.Errorf("completing the reading: %w", txErr)
-		}
-
 		return nil
 	})
 	if err != nil {
@@ -251,6 +265,115 @@ func (r *Readings) store(ctx context.Context, id uuid.UUID, found changes) (int,
 	}
 
 	return files, nil
+}
+
+// readFacts reads what the files of the library id that wait for it say about themselves, stores that for each file by
+// itself, and adds to the counts of found. A file that cannot be opened or read is skipped and still waits, for that is
+// no damage of the file. It returns [ErrLibraryNotFound] when the library was disconnected meanwhile.
+func (r *Readings) readFacts(ctx context.Context, folder *scan.Folder, id uuid.UUID, found *changes) error {
+	waiting, err := r.waitingForFacts(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	for _, file := range waiting {
+		if ctx.Err() != nil {
+			return fmt.Errorf("reading the facts of the files: %w", ctx.Err())
+		}
+
+		said, state := factsOf(folder, file.Path)
+
+		switch state {
+		case factsRead:
+			found.factsRead++
+		case factsUnreadable:
+			found.factsUnreadable++
+		default:
+			found.skipped++
+
+			continue
+		}
+
+		if err := r.storeFacts(ctx, id, file, said, state); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// waitingForFacts returns the files of the library id whose facts are to be read. Those of a kind without a reader say
+// nothing, which it stores at once.
+func (r *Readings) waitingForFacts(ctx context.Context, id uuid.UUID) ([]dbq.ListFilesToReadFactsRow, error) {
+	queries := dbq.New(r.db)
+
+	files, err := queries.ListFilesToReadFacts(ctx, dbq.ListFilesToReadFactsParams{
+		LibraryID: id, Version: facts.Version,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing the files whose facts wait: %w", err)
+	}
+
+	var (
+		silent  []uuid.UUID
+		waiting []dbq.ListFilesToReadFactsRow
+	)
+
+	for _, file := range files {
+		if facts.ReaderOf(file.Path) == nil {
+			silent = append(silent, file.ID)
+		} else {
+			waiting = append(waiting, file)
+		}
+	}
+
+	return waiting, setFacts(ctx, queries, id, silent, facts.Facts{}, factsRead)
+}
+
+// storeFacts stores what a file of the library id says about itself, and names the entry that is this file by it.
+func (r *Readings) storeFacts(
+	ctx context.Context,
+	id uuid.UUID,
+	file dbq.ListFilesToReadFactsRow,
+	said facts.Facts,
+	state string,
+) error {
+	err := r.db.InTx(ctx, func(tx store.Tx) error {
+		queries := dbq.New(tx)
+
+		// Files are joined to other entries under the same lock.
+		if _, txErr := lockLibrary(ctx, queries, id); txErr != nil {
+			return txErr
+		}
+
+		if txErr := setFacts(ctx, queries, id, []uuid.UUID{file.ID}, said, state); txErr != nil {
+			return txErr
+		}
+
+		return nameEntry(ctx, queries, id, file, said)
+	})
+	if err != nil {
+		return fmt.Errorf("storing the facts of a file: %w", err)
+	}
+
+	return nil
+}
+
+// complete records that the library id was read, and how many files and folders were skipped. It returns
+// [ErrLibraryNotFound] when the library was disconnected meanwhile.
+func (r *Readings) complete(ctx context.Context, id uuid.UUID, skipped int) error {
+	completed, err := dbq.New(r.db).CompleteLibraryReading(ctx, dbq.CompleteLibraryReadingParams{
+		ID: id, LastReadAt: r.clock.Now(), SkippedFiles: int64(skipped),
+	})
+	if err != nil {
+		return fmt.Errorf("completing the reading: %w", err)
+	}
+
+	if completed == 0 {
+		return ErrLibraryNotFound
+	}
+
+	return nil
 }
 
 // unreachable records that the folder of the library row cannot be reached, and logs it unless it was so before.
@@ -445,4 +568,75 @@ func createEntry(
 	}
 
 	return &id, nil
+}
+
+// factsOf reads what the file at path, for which there is a reader, says about itself. It returns that with the state
+// of the facts, which is empty when the file could not be opened or read. The error is dropped: it can name the file.
+func factsOf(folder *scan.Folder, path string) (facts.Facts, string) {
+	file, size, err := folder.OpenFile(path)
+	if err != nil {
+		return facts.Facts{}, ""
+	}
+	defer file.Close()
+
+	said, err := facts.ReaderOf(path)(file, size)
+
+	switch {
+	case errors.Is(err, facts.ErrUnreadable):
+		return facts.Facts{}, factsUnreadable
+	case err != nil:
+		return facts.Facts{}, ""
+	}
+
+	return said, factsRead
+}
+
+// setFacts stores that files of the library id say this about themselves, with the state of their facts.
+func setFacts(
+	ctx context.Context,
+	queries *dbq.Queries,
+	id uuid.UUID,
+	files []uuid.UUID,
+	said facts.Facts,
+	state string,
+) error {
+	err := queries.SetFactsOfFilesForReading(ctx, dbq.SetFactsOfFilesForReadingParams{
+		LibraryID: id, Ids: files, Title: said.Title, Person: said.Person, Tuning: said.Tuning,
+		FactsState: state, Version: facts.Version,
+	})
+	if err != nil {
+		return fmt.Errorf("storing facts: %w", err)
+	}
+
+	return nil
+}
+
+// nameEntry names the entry that is the file and nothing else: title and person are each what the file says, or else
+// what the layout has for its path. They count as guessed unless the file says all that is shown.
+func nameEntry(
+	ctx context.Context,
+	queries *dbq.Queries,
+	library uuid.UUID,
+	file dbq.ListFilesToReadFactsRow,
+	said facts.Facts,
+) error {
+	var guess layout.Entry
+	if entries := layout.File([]string{file.Path}).Entries; len(entries) > 0 {
+		guess = entries[0]
+	}
+
+	title, person := cmp.Or(said.Title, guess.Title), cmp.Or(said.Person, guess.Person)
+	if title == "" { // the layout has no place for the file, and the file does not say
+		return nil
+	}
+
+	err := queries.NameEntryOfFileForReading(ctx, dbq.NameEntryOfFileForReadingParams{
+		LibraryID: library, FileID: file.ID, Title: title, Person: person,
+		Guessed: title != said.Title || person != said.Person,
+	})
+	if err != nil {
+		return fmt.Errorf("naming the entry of a file: %w", err)
+	}
+
+	return nil
 }

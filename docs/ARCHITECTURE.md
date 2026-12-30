@@ -59,7 +59,7 @@ a restart, a failed one is retried, and of several instances one does it.
 |---|---|---|
 | `cleanup_expired` | At start and every hour | Removes what has expired: sessions past their idle or absolute expiry, one-time links, sign-in flows, sign-ins that wait for a code and passkey ceremonies past theirs, sign-in throttle rows 15 minutes after both their window began and their block ended, marks of refusals whose period has ended, and security events older than 180 days. |
 | `read_libraries` | At start and every hour | Enqueues a `read_library` for each connected library that has none waiting or running. |
-| `read_library` | Enqueued by `read_libraries`, when a library is connected and when an administrator asks for it | Compares the folder with what is stored and files new, changed, gone and returned files, in one transaction. A folder that cannot be reached is a result, not a failure. |
+| `read_library` | Enqueued by `read_libraries`, when a library is connected and when an administrator asks for it | Compares the folder with what is stored and files new, changed, gone and returned files, in one transaction. Then reads what tabs and tracks say about themselves, each stored by itself, so that the next reading goes on where one was stopped. A folder that cannot be reached is a result, not a failure. |
 | `reencrypt_secrets` | At a start that finds secrets under a key other than the primary one | Encrypts them under the primary key ([Encryption keys](ENCRYPTION-KEYS.md#rotating-a-key)). |
 
 A run of the cleanup removes each kind by itself, so a failure for one does not keep the others. It then fails as a
@@ -146,11 +146,12 @@ the login there is no sign-in page: a notice above the page says that the access
 the top bar shows whose account is signed in and signs out. It leads to the settings, where everybody has the pages of
 their account; the pages of administration the app opens to administrators only.
 
-The pages are in `web/src/pages`, and `web/src/router.ts` lists their routes. A route that carries a `section` (a label
-and an icon) is a section of the app, and one navigation, `SectionNav.vue`, lists the sections that the routes declare:
-in the top bar, or in a narrow window at the bottom once there are two. The look is made of the colour, font and shape
-tokens of `web/src/style.css` and of class recipes in `web/src/components/ui`, which go on native elements; the shared
-components are in `web/src/components`. [DESIGN](DESIGN.md) has the rules.
+The pages are in `web/src/pages`, and `web/src/router.ts` lists their routes. `/` leads to the Library, whose search is
+in the address of the page. A route that carries a `section` (a label and an icon) is a section of the app, and one
+navigation, `SectionNav.vue`, lists the sections that the routes declare: in the top bar, or in a narrow window at the
+bottom once there are two. The look is made of the colour, font and shape tokens of `web/src/style.css` and of class
+recipes in `web/src/components/ui`, which go on native elements; the shared components are in `web/src/components`.
+[DESIGN](DESIGN.md) has the rules.
 
 The token of a link is in the fragment of its address, which a browser sends to no server. The page takes it out of the
 address bar and the history entry as soon as it has read it, keeps it in memory and sends it only in the body of its
@@ -201,7 +202,7 @@ may use another name for an icon or a script.
 | `internal/httpapi` | The handlers of the API, the middleware and the delivery of the web app. |
 | `internal/jobs` | The runner of background jobs, on the River queue in PostgreSQL, its jobs and its metrics. |
 | `internal/keyset` | The cursors of the lists that are read page by page. |
-| `internal/library` | The libraries: the folders of the server that administrators connect, and the reading that files what is in them. Below it, `scan` walks a folder and identifies its files, and `layout` tells from their paths what they belong to. |
+| `internal/library` | The libraries: the folders of the server that administrators connect, the reading that files what is in them, and the search over what a user may see. Below it, `scan` walks a folder and identifies its files, `layout` tells from their paths what they belong to, and `facts` reads what a file says about itself. |
 | `internal/names` | The rule for a name that a person types, such as a display name or the name of a passkey. |
 | `internal/observability` | Logs, correlation IDs and metrics. |
 | `internal/oidc` | Sign-in through an OpenID Connect provider: discovery, the authorization URL, the exchange of a code and the check of the ID token. Also the providers that administrators manage, with their client secrets, and what keeps a provider that somebody needs to sign in from being disabled or deleted. Also the flows that sign a person in through a provider, link an identity to their account or let an invitee join, and the unlinking of identities. |

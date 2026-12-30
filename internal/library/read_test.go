@@ -1,6 +1,8 @@
 package library_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -19,7 +21,8 @@ import (
 )
 
 // The tests in this file prove the reading of a connected folder: that it finds new, changed, gone and returned files
-// and files them (003/FR-009, 003/FR-012), writes nothing into the folder (003/FR-003), and logs no name (003/FR-027).
+// and files them (003/FR-009, 003/FR-012), names them by what they say (003/FR-013, 003/FR-014), writes nothing into
+// the folder (003/FR-003), and logs no name (003/FR-027).
 
 const (
 	songFile  = "Songs/The Placeholders/Long Road.gp"
@@ -28,13 +31,49 @@ const (
 	looseFile = "Old stuff/riff.gp"
 )
 
-// newReadFixture returns a fixture with a connected folder "Ada" that holds the four files above.
+// gp returns a tab that says this about itself.
+func gp(t *testing.T, title, artist string) string {
+	t.Helper()
+
+	var tab bytes.Buffer
+
+	archive := zip.NewWriter(&tab)
+
+	score, err := archive.Create("Content/score.gpif")
+	if err != nil {
+		t.Fatalf("making a tab: %v", err)
+	}
+
+	_, err = fmt.Fprintf(score, `<GPIF><Score><Title>%s</Title><Artist>%s</Artist></Score><Tracks><Track><Properties>`+
+		`<Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property></Properties></Track></Tracks></GPIF>`,
+		title, artist)
+	if err = errors.Join(err, archive.Close()); err != nil {
+		t.Fatalf("making a tab: %v", err)
+	}
+
+	return tab.String()
+}
+
+// mp3 returns the start of a track that says this about itself, in less than 100 characters each.
+func mp3(title, artist string) string {
+	frame := func(id, text string) string {
+		return id + "\x00\x00\x00" + string(rune(len(text)+1)) + "\x00\x00\x03" + text
+	}
+	frames := frame("TIT2", title) + frame("TPE1", artist)
+
+	return "ID3\x04\x00\x00\x00\x00" + string([]byte{byte(len(frames) >> 7), byte(len(frames) & 0x7f)}) + frames
+}
+
+// newReadFixture returns a fixture with a connected folder "Ada" that holds the four files above, which say nothing
+// about their names.
 func newReadFixture(t *testing.T) (*fixture, uuid.UUID) {
 	t.Helper()
 
 	f := newFixture(t, "Ada")
-	for _, file := range []string{songFile, bookFile, audioFile, looseFile} {
-		f.write(t, file, file)
+	for file, content := range map[string]string{
+		songFile: gp(t, "", ""), looseFile: gp(t, "", ""), bookFile: bookFile, audioFile: audioFile,
+	} {
+		f.write(t, file, content)
 	}
 
 	return f, f.connect(t, f.path("Ada")).ID
@@ -170,8 +209,8 @@ func TestTheFirstReadingFilesWhatItFinds(t *testing.T) {
 	requireNames(t, "files without an entry", f.rows(t, `SELECT path FROM files WHERE entry_id IS NULL`), looseFile)
 	requireNames(t, "owners and guesses",
 		f.rows(t, `SELECT DISTINCT owner_id::text || ' ' || guessed FROM entries`), f.owner.String()+" true")
-	requireNames(t, "kinds, waiting for their facts", f.rows(t, `SELECT kind || ' ' || facts_state FROM files`),
-		"document waiting", "tab waiting", "tab waiting", "track waiting")
+	requireNames(t, "kinds and facts", f.rows(t, `SELECT kind || ' ' || facts_state FROM files`),
+		"document read", "tab read", "tab read", "track read")
 
 	if got := f.list(t)[0]; got.LastReadAt == nil || !got.LastReadAt.Equal(connectedAt()) || got.Files != 4 {
 		t.Errorf("library = %+v, want 4 files read at %v", got, connectedAt())
@@ -188,7 +227,7 @@ func TestTheFirstReadingFilesWhatItFinds(t *testing.T) {
 
 	for key, want := range map[string]any{
 		"library_id": id.String(), "files": 4.0, "new": 4.0, "changed": 0.0, "missing": 0.0, "returned": 0.0,
-		"skipped": 0.0,
+		"skipped": 0.0, "facts_read": 3.0, "facts_unreadable": 0.0,
 	} {
 		if entries[0][key] != want {
 			t.Errorf("log %s = %v, want %v", key, entries[0][key], want)
@@ -239,14 +278,14 @@ func TestNewChangedGoneAndReturnedFiles(t *testing.T) {
 	identity := `SELECT encode(identity, 'hex') FROM files WHERE path = '` + songFile + `'`
 	oldIdentity := f.rows(t, identity)
 
-	f.exec(t, `UPDATE files SET facts_state = 'read', facts_version = 1`)
+	f.exec(t, `UPDATE files SET tuning = 'of before'`)
 	f.write(t, songFile, "another content")
 	f.write(t, "Tracks/Slow Blues.mp3", "new")
 	f.move(t, "Books", "_hidden")
 	f.read(t, id, "ready")
 
 	requireNames(t, "missing", f.missing(t), audioFile, bookFile)
-	requireNames(t, "files to read", f.rows(t, `SELECT path FROM files WHERE facts_state = 'waiting'`),
+	requireNames(t, "files whose facts were read", f.rows(t, `SELECT path FROM files WHERE tuning <> 'of before'`),
 		songFile, "Tracks/Slow Blues.mp3")
 	requireNames(t, "entries", f.entries(t),
 		"book|Grace Example|Chords|"+audioFile+", "+bookFile,
@@ -264,7 +303,7 @@ func TestNewChangedGoneAndReturnedFiles(t *testing.T) {
 
 	requireNames(t, "still missing", f.missing(t), audioFile)
 	requireNames(t, "facts of the returned file",
-		f.rows(t, `SELECT facts_state FROM files WHERE path = '`+bookFile+`'`), "read")
+		f.rows(t, `SELECT tuning FROM files WHERE path = '`+bookFile+`'`), "of before")
 	requireNames(t, "files of the book", f.rows(t, `SELECT path FROM files
 		WHERE entry_id = (SELECT id FROM entries WHERE kind = 'book')`),
 		audioFile, bookFile, "Books/Grace Example - Chords/Cover.jpg")
@@ -289,7 +328,7 @@ func TestWhatCannotBeReadStaysAsItIs(t *testing.T) {
 	f.read(t, id, "ready")
 	before := f.versions(t)
 
-	f.write(t, songFile, "another content")
+	f.write(t, songFile, gp(t, "Another", ""))
 	f.write(t, "Tracks/Slow Blues.mp3", "new")
 	lock(t, f.file(songFile))
 	lock(t, f.file("Tracks/Slow Blues.mp3"))
@@ -447,26 +486,32 @@ func TestANewEmptyFolderIsReady(t *testing.T) {
 func TestAReadingEndsQuietlyWhenTheLibraryIsDisconnected(t *testing.T) {
 	t.Parallel()
 
-	f, id := newReadFixture(t)
+	for name, moment := range map[string]string{
+		"before anything is stored": `UPDATE ON libraries FOR EACH ROW WHEN (NEW.state = 'reading')`,
+		"while the facts are read":  `UPDATE ON files FOR EACH ROW WHEN (NEW.facts_state = 'read')`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	// The library goes as soon as its reading has begun, before anything is stored.
-	f.exec(t, `CREATE FUNCTION disconnect() RETURNS trigger LANGUAGE plpgsql AS
-		$$ BEGIN DELETE FROM libraries WHERE id = NEW.id; RETURN NULL; END $$`)
-	f.exec(t, `CREATE TRIGGER disconnect AFTER UPDATE ON libraries FOR EACH ROW
-		WHEN (NEW.state = 'reading') EXECUTE FUNCTION disconnect()`)
+			f, id := newReadFixture(t)
+			f.exec(t, `CREATE FUNCTION disconnect() RETURNS trigger LANGUAGE plpgsql AS
+				$$ BEGIN DELETE FROM entries; DELETE FROM libraries; RETURN NULL; END $$`)
+			f.exec(t, `CREATE TRIGGER disconnect AFTER `+moment+` EXECUTE FUNCTION disconnect()`)
 
-	for range 2 { // the second time it is gone from the start
-		if err := f.readings.Read(t.Context(), id); err != nil {
-			t.Errorf("Read = %v, want none", err)
-		}
-	}
+			for range 2 { // the second time it is gone from the start
+				if err := f.readings.Read(t.Context(), id); err != nil {
+					t.Errorf("Read = %v, want none", err)
+				}
+			}
 
-	if list, entries := f.list(t), f.entries(t); len(list) != 0 || len(entries) != 0 {
-		t.Errorf("libraries %+v and entries %q, want none", list, entries)
-	}
+			if list, entries := f.list(t), f.entries(t); len(list) != 0 || len(entries) != 0 {
+				t.Errorf("libraries %+v and entries %q, want none", list, entries)
+			}
 
-	if log := f.capture.String(); log != "" {
-		t.Errorf("log = %s, want nothing", log)
+			if log := f.capture.String(); log != "" {
+				t.Errorf("log = %s, want nothing", log)
+			}
+		})
 	}
 }
 
@@ -559,5 +604,208 @@ func TestALibraryWhoseReadingCannotBeEnqueuedIsNotConnected(t *testing.T) {
 	}, adminClient())
 	if err == nil || len(f.list(t)) != 0 {
 		t.Errorf("Connect = %v with %d libraries, want an error and none", err, len(f.list(t)))
+	}
+}
+
+// named returns the entries with what names them and whether that is a guess.
+func (f *fixture) named(t *testing.T) []string {
+	t.Helper()
+
+	return f.rows(t, `SELECT concat_ws('|', kind, person, title, guessed) FROM entries`)
+}
+
+func TestWhatAFileSaysIsStrongerThanItsName(t *testing.T) {
+	t.Parallel()
+
+	f, id := newReadFixture(t)
+	f.write(t, "Songs/Folder/Both.gp", gp(t, "Said Both", "Said Artist"))
+	f.write(t, "Songs/Folder/Half.gp", gp(t, "Said Half", "")) // the folder names the artist
+	f.write(t, "Songs/Folder/Other half.mp3", mp3("", "Said Artist"))
+	f.write(t, "Tracks/Alone.MP3", mp3("Said Alone", "")) // nothing names an artist
+	f.write(t, "Songs/Folder/Damaged.gp", "damaged")
+	f.write(t, "Songs/Folder/Old.gp5", "no reader")
+	f.write(t, looseFile, gp(t, "Said Loose", ""))
+	f.write(t, audioFile, mp3("Said Audio", "Said Artist"))
+
+	f.read(t, id, "ready")
+
+	requireNames(t, "entries", f.named(t),
+		"book|Grace Example|Chords|t",
+		"tab|Folder|Damaged|t",
+		"tab|Folder|Old|t",
+		"tab|Folder|Said Half|t",
+		"tab|Said Artist|Said Both|f",
+		"tab|The Placeholders|Long Road|t",
+		"track|Said Artist|Other half|t",
+		"track||Said Alone|f")
+
+	const tuning = "E A D G B E"
+
+	requireNames(t, "facts of the files", f.rows(t, `SELECT concat_ws('|', path, title, person, tuning, facts_state,
+		facts_version) FROM files`),
+		audioFile+"|Said Audio|Said Artist||read|1",
+		bookFile+"||||read|1",
+		looseFile+"|Said Loose||"+tuning+"|read|1",
+		"Songs/Folder/Both.gp|Said Both|Said Artist|"+tuning+"|read|1",
+		"Songs/Folder/Damaged.gp||||unreadable|1",
+		"Songs/Folder/Half.gp|Said Half||"+tuning+"|read|1",
+		"Songs/Folder/Old.gp5||||read|1",
+		"Songs/Folder/Other half.mp3||Said Artist||read|1",
+		songFile+"|||"+tuning+"|read|1",
+		"Tracks/Alone.MP3|Said Alone|||read|1")
+
+	log := f.logged("library read")[0]
+	if log["facts_read"] != 7.0 || log["facts_unreadable"] != 1.0 || log["skipped"] != 0.0 {
+		t.Errorf("log = %v, want the facts of 7 files read, 1 unreadable and none skipped", log)
+	}
+
+	if got := f.list(t)[0].UnreadableFiles; got != 1 {
+		t.Errorf("unreadable files = %d, want 1", got)
+	}
+
+	f.requireNoNamesInTheLog(t)
+
+	for _, name := range []string{"Said", "Folder", "Damaged"} {
+		if f.capture.Contains(name) {
+			t.Errorf("the log holds %q:\n%s", name, f.capture.String())
+		}
+	}
+}
+
+// Files are read again when they change or a newer reader is there, and then named anew. Corrections stay.
+func TestTheFactsOfAFileAreReadAgain(t *testing.T) {
+	t.Parallel()
+
+	f, id := newReadFixture(t)
+	f.write(t, songFile, gp(t, "Said", "Said Artist"))
+	f.write(t, "Tracks/Damaged.gp", "damaged")
+	f.read(t, id, "ready")
+	f.exec(t, `UPDATE entries SET own_title = 'Mine' WHERE title = 'Said'`)
+
+	// It no longer says anything.
+	f.write(t, songFile, gp(t, "", ""))
+	f.read(t, id, "ready")
+
+	song := `SELECT concat_ws('|', person, title, guessed, own_title) FROM entries WHERE kind = 'tab' AND own_title <> ''`
+	requireNames(t, "the song", f.rows(t, song), "The Placeholders|Long Road|t|Mine")
+
+	if log := f.logged("library read")[1]; log["facts_read"] != 1.0 || log["facts_unreadable"] != 0.0 {
+		t.Errorf("log = %v, want only the changed file read, and the damaged one left alone", log)
+	}
+
+	f.exec(t, `UPDATE files SET facts_version = 0`)
+	f.read(t, id, "ready")
+
+	if log := f.logged("library read")[2]; log["facts_read"] != 3.0 || log["facts_unreadable"] != 1.0 {
+		t.Errorf("log = %v, want all files read by the newer reader", log)
+	}
+}
+
+// A file names only an entry that is this file and nothing else.
+func TestAFileDoesNotNameAnEntryWithOtherFiles(t *testing.T) {
+	t.Parallel()
+
+	f, id := newReadFixture(t)
+	f.write(t, "Tracks/One.mp3", "1")
+	f.write(t, "Tracks/Two.mp3", "2")
+	f.read(t, id, "ready")
+	f.exec(t, `UPDATE files SET entry_id = (SELECT id FROM entries WHERE title = 'One') WHERE path = 'Tracks/Two.mp3'`)
+
+	f.write(t, "Tracks/Two.mp3", mp3("Said", "Said Artist"))
+	f.read(t, id, "ready")
+
+	requireNames(t, "tracks", f.rows(t, `SELECT title FROM entries WHERE kind = 'track'`), "One")
+	requireNames(t, "the file", f.rows(t, `SELECT title FROM files WHERE path = 'Tracks/Two.mp3'`), "Said")
+}
+
+// A disk that fails is no damage of the file, so the next reading tries again.
+func TestAFileThatCannotBeOpenedForItsFactsWaits(t *testing.T) {
+	t.Parallel()
+
+	f, id := newReadFixture(t)
+	f.read(t, id, "ready")
+	f.exec(t, `UPDATE files SET facts_state = 'waiting', facts_version = 0`)
+	lock(t, f.file(songFile))
+
+	f.read(t, id, "ready")
+
+	waiting := `SELECT path FROM files WHERE facts_state = 'waiting'`
+	requireNames(t, "waiting", f.rows(t, waiting), songFile)
+
+	if log := f.logged("library read")[1]; log["skipped"] != 1.0 || log["facts_read"] != 2.0 {
+		t.Errorf("log = %v, want 1 skipped and the facts of 2 files read", log)
+	}
+
+	if got := f.list(t)[0].UnreadableFiles; got != 1 {
+		t.Errorf("unreadable files = %d, want 1", got)
+	}
+
+	if err := os.Chmod(f.file(songFile), 0o600); err != nil {
+		t.Fatalf("giving the rights back: %v", err)
+	}
+
+	f.read(t, id, "ready")
+	requireNames(t, "waiting after the rights are there", f.rows(t, waiting))
+	f.requireNoNamesInTheLog(t)
+}
+
+func TestAReadingThatIsStoppedBetweenFactsGoesOnNextTime(t *testing.T) {
+	t.Parallel()
+
+	f, id := newReadFixture(t)
+	f.read(t, id, "ready")
+	f.exec(t, `UPDATE files SET facts_state = 'waiting', facts_version = 0`)
+	f.clock.Advance(time.Hour)
+
+	// The facts of the last file by path cannot be stored, so the reading is stopped there.
+	tx, err := f.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+
+	defer func() { _ = tx.Rollback(t.Context()) }() // for a test that ends early
+
+	if _, err = tx.Exec(t.Context(), `SELECT FROM files WHERE path = $1 FOR UPDATE`, songFile); err != nil {
+		t.Fatalf("locking a file: %v", err)
+	}
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	done := make(chan error, 1)
+	go func() { done <- f.readings.Read(ctx, id) }()
+
+	waiting := `SELECT path FROM files WHERE facts_state = 'waiting'`
+
+	for deadline := time.Now().Add(10 * time.Second); len(f.rows(t, waiting)) != 1; {
+		if time.Now().After(deadline) {
+			t.Fatal("the facts of the other files were not stored")
+		}
+
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	f.requireState(t, "reading")
+	stop()
+
+	if err = <-done; err == nil {
+		t.Error("the stopped reading reports success, so it would not be done again")
+	}
+
+	f.requireState(t, "ready")
+
+	if got := f.list(t)[0].LastReadAt; got == nil || !got.Equal(connectedAt()) {
+		t.Errorf("last read at %v, want still the time of the complete reading", got)
+	}
+
+	if err = tx.Rollback(t.Context()); err != nil {
+		t.Fatalf("Rollback: %v", err)
+	}
+
+	f.read(t, id, "ready")
+	requireNames(t, "waiting", f.rows(t, waiting))
+
+	if log := f.logged("library read")[1]; log["facts_read"] != 1.0 {
+		t.Errorf("log = %v, want only the facts of the last file read", log)
 	}
 }

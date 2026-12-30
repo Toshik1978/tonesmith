@@ -94,21 +94,30 @@ func (f *Folder) Walk(ctx context.Context) (Listing, error) {
 	return listing, nil
 }
 
-// Identity is a SHA-256 of the size of the file at path and of its first and last 64 KiB, which recognises the file
-// under another name without reading all of it. A file of up to 128 KiB is read as a whole.
-func (f *Folder) Identity(path string) ([]byte, error) {
+// OpenFile opens the file at path for reading and returns it with its size. The caller closes it.
+func (f *Folder) OpenFile(path string) (*os.File, int64, error) {
 	file, err := f.root.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("open file: %w", err)
+		return nil, 0, fmt.Errorf("open file: %w", err)
 	}
-	defer file.Close()
 
 	info, err := file.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("stat file: %w", err)
+		return nil, 0, fmt.Errorf("stat file: %w", errors.Join(err, file.Close()))
 	}
 
-	size := info.Size()
+	return file, info.Size(), nil
+}
+
+// Identity is a SHA-256 of the size of the file at path and of its first and last 64 KiB, which recognises the file
+// under another name without reading all of it. A file of up to 128 KiB is read as a whole.
+func (f *Folder) Identity(path string) ([]byte, error) {
+	file, size, err := f.OpenFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
 	head := min(size, identityPart)
 	tail := max(head, size-identityPart)
 

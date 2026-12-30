@@ -332,7 +332,7 @@ test.describe('toasts', () => {
 
 // The navigation of the sections with four of them, on its harness page (src/pages/dev/NavigationHarness.vue). The
 // API is answered here with a made-up user: nobody signs in.
-const sections = ['Songs', 'Library', 'Rigs', 'To sort']
+const sections = ['Library', 'Songs', 'Rigs', 'To sort']
 const longName = 'Maximiliane Alexandra Featherstonehaugh-Worthington'
 
 async function openSignedIn(page: Page, path: string, displayName = 'Ada Example') {
@@ -351,6 +351,9 @@ async function openSignedIn(page: Page, path: string, displayName = 'Ada Example
         created_at: '2026-01-02T03:04:05Z',
       },
     }),
+  )
+  await page.route('**/api/v1/library/entries*', (route) =>
+    route.fulfill({ json: { results: [], next_cursor: null, has_libraries: false } }),
   )
   await page.route('**/api/v1/version', (route) =>
     route.fulfill({ json: { version: '1.2.3', commit: 'abc', built_at: '' } }),
@@ -460,7 +463,7 @@ test.describe('navigation', () => {
       const clear = height - bar
 
       await expectSectionsWhole(page)
-      await expectCurrent(page, 'Library')
+      await expectCurrent(page, 'Songs')
       const place = await boxOf(nav(page))
       if (bar) {
         expect(place.height).toBe(bar)
@@ -490,7 +493,7 @@ test.describe('navigation', () => {
       await expect(account(page)).toBeVisible()
       // The role of a hidden element cannot be asked for.
       const main = page.locator('nav[aria-label="Main"]')
-      await expect(main.locator('a')).toHaveText(['Songs'])
+      await expect(main.locator('a')).toHaveText(['Library'])
       await expect(main).toBeHidden()
       await expect(page.locator('main')).toHaveCSS('padding-bottom', '16px')
     })
@@ -539,7 +542,7 @@ test.describe('navigation', () => {
       expect(await boxOf(nav(page))).toEqual(place)
       await expectNoViolations(page)
 
-      for (const section of ['Rigs', 'To sort', 'Library', 'Songs']) {
+      for (const section of ['Rigs', 'To sort', 'Songs', 'Library']) {
         await nav(page).getByRole('link', { name: section }).click()
         await expectCurrent(page, section)
       }

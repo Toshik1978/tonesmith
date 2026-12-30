@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -300,5 +301,24 @@ func TestIdentityOfAFileThatIsNotThereFails(t *testing.T) {
 
 	if _, err := open(t, t.TempDir()).Identity("gone"); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Identity = %v, want os.ErrNotExist", err)
+	}
+}
+
+func TestAnOpenedFileComesWithItsSize(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, dir, "Tracks/a.mp3", []byte("content"))
+
+	file, size, err := open(t, dir).OpenFile("Tracks/a.mp3")
+	check(t, err)
+
+	defer file.Close()
+
+	content, err := io.ReadAll(file)
+	check(t, err)
+
+	if string(content) != "content" || size != 7 {
+		t.Errorf("content = %q of %d bytes, want %q of 7", content, size, "content")
 	}
 }

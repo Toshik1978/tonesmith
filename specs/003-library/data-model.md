@@ -84,14 +84,20 @@ What the user decided about a folder or a file: `library_id`, `path` (both the k
 1. Walk the folder and compare. Changed files get a new identity; gone files are matched with new ones, else they get
    `missing_since`.
 2. File everything by placements and layout, in one transaction. From here on it can be found.
-3. Read the facts of files that are `waiting`, each stored by itself, so that a stop loses nothing.
-4. Join books of equal author and title, delete empty entries, store the time and the fingerprint.
+3. Read the facts of files that are `waiting` or were read by an older version of the reader, each stored by itself, so
+   that a stop loses nothing. A file of a kind without a reader is `read` and says nothing.
+4. Join books of equal author and title, store the time and the fingerprint.
 
-Steps 1 and 2 store nothing until all is compared, and then in one transaction with the row of the library locked. A file or
-folder that is there but cannot be read, such as one without the right to it, is neither new nor missing. An entry is found
-again by its known files, the missing ones included.
+Steps 1 and 2 store nothing until all is compared, and then in one transaction with the row of the library locked, which
+also deletes empty entries. A file or folder that is there but cannot be read, such as one without the right to it, is
+neither new nor missing. An entry is found again by its known files, the missing ones included.
 
-A file whose reading fails is `unreadable` until it changes or the version of the reader rises.
+A file that is damaged or locked is `unreadable` until it changes or the version of the reader rises. One that cannot be
+opened or read in step 3, as when a disk goes away, stays `waiting` for the next reading and counts into `skipped_files`.
+
+A tab or track that is one file and nothing else takes title and person from it, each by itself, and what the file does not
+say from the layout. `guessed` is false only when the file says all that is shown: the title, and the person if there is one.
+Every other entry keeps its names; what its files say stays with the files.
 
 ## What each user may reach
 

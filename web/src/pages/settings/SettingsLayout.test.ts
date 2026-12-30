@@ -90,7 +90,7 @@ describe('settings layout', () => {
     async (path) => {
       const { wrapper, router } = await settingsAt(path, false)
 
-      expect(router.currentRoute.value.name).toBe('home')
+      expect(router.currentRoute.value.name).toBe('library')
       expect(wrapper.find('nav[aria-label="Settings sections"]').exists()).toBe(false)
     },
   )

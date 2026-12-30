@@ -12,7 +12,77 @@ import (
 	"uuid"
 )
 
-const completeLibraryReading = `-- name: CompleteLibraryReading :exec
+const browseEntries = `-- name: BrowseEntries :many
+SELECT id, kind::text AS kind, title::text AS title, person::text AS person, guessed::boolean AS guessed,
+    (owner_id IS NULL)::boolean AS shared, lower(title)::text AS sort_title
+FROM (
+    SELECT entries.id, entries.owner_id, coalesce(own_kind, entries.kind) AS kind,
+        coalesce(own_title, entries.title) AS title, coalesce(own_person, entries.person) AS person,
+        entries.guessed AND (own_title IS NULL OR (own_person IS NULL AND entries.person <> '')) AS guessed
+    FROM entries
+) AS shown
+WHERE (owner_id = $1::uuid OR owner_id IS NULL)
+    AND ($2::text IS NULL OR kind = $2::text)
+    AND (lower(title), id) > ($3::text, $4::uuid)
+ORDER BY lower(title), id
+LIMIT $5
+`
+
+type BrowseEntriesParams struct {
+	UserID     uuid.UUID
+	OnlyKind   *string
+	AfterTitle string
+	AfterID    uuid.UUID
+	PageSize   int32
+}
+
+type BrowseEntriesRow struct {
+	ID        uuid.UUID
+	Kind      string
+	Title     string
+	Person    string
+	Guessed   bool
+	Shared    bool
+	SortTitle string
+}
+
+// BrowseEntries returns the entries that the given user may see, by title, after a position in that order; an empty
+// title and a zero ID are before the first.
+func (q *Queries) BrowseEntries(ctx context.Context, arg BrowseEntriesParams) ([]BrowseEntriesRow, error) {
+	rows, err := q.db.Query(ctx, browseEntries,
+		arg.UserID,
+		arg.OnlyKind,
+		arg.AfterTitle,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BrowseEntriesRow{}
+	for rows.Next() {
+		var i BrowseEntriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Title,
+			&i.Person,
+			&i.Guessed,
+			&i.Shared,
+			&i.SortTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const completeLibraryReading = `-- name: CompleteLibraryReading :execrows
 UPDATE libraries SET state = 'ready', last_read_at = $1::timestamptz, fingerprint = $2,
     skipped_files = $3
 WHERE id = $4
@@ -25,15 +95,19 @@ type CompleteLibraryReadingParams struct {
 	ID           uuid.UUID
 }
 
-// CompleteLibraryReading records a complete reading, after which the library is ready.
-func (q *Queries) CompleteLibraryReading(ctx context.Context, arg CompleteLibraryReadingParams) error {
-	_, err := q.db.Exec(ctx, completeLibraryReading,
+// CompleteLibraryReading records a complete reading, after which the library is ready, and returns how many rows
+// changed: 0 when the library was disconnected meanwhile.
+func (q *Queries) CompleteLibraryReading(ctx context.Context, arg CompleteLibraryReadingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, completeLibraryReading,
 		arg.LastReadAt,
 		arg.Fingerprint,
 		arg.SkippedFiles,
 		arg.ID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const createEntry = `-- name: CreateEntry :exec
@@ -300,6 +374,18 @@ func (q *Queries) GetLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) (Libra
 	return i, err
 }
 
+const hasLibraries = `-- name: HasLibraries :one
+SELECT EXISTS (SELECT 1 FROM libraries WHERE owner_id = $1::uuid OR owner_id IS NULL)
+`
+
+// HasLibraries tells whether there is a library that the given user may see.
+func (q *Queries) HasLibraries(ctx context.Context, userID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasLibraries, userID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listFilesForReading = `-- name: ListFilesForReading :many
 SELECT id, path, size, modified_at, identity, kind, facts_state, facts_version, missing_since, entry_id
 FROM files
@@ -342,6 +428,44 @@ func (q *Queries) ListFilesForReading(ctx context.Context, libraryID uuid.UUID) 
 			&i.MissingSince,
 			&i.EntryID,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFilesToReadFacts = `-- name: ListFilesToReadFacts :many
+SELECT id, path FROM files
+WHERE library_id = $1 AND missing_since IS NULL AND (facts_state = 'waiting' OR facts_version < $2)
+ORDER BY path
+`
+
+type ListFilesToReadFactsParams struct {
+	LibraryID uuid.UUID
+	Version   int32
+}
+
+type ListFilesToReadFactsRow struct {
+	ID   uuid.UUID
+	Path string
+}
+
+// ListFilesToReadFacts returns the files of a library that are there and whose facts wait to be read or were read by a
+// reader older than the given version.
+func (q *Queries) ListFilesToReadFacts(ctx context.Context, arg ListFilesToReadFactsParams) ([]ListFilesToReadFactsRow, error) {
+	rows, err := q.db.Query(ctx, listFilesToReadFacts, arg.LibraryID, arg.Version)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilesToReadFactsRow{}
+	for rows.Next() {
+		var i ListFilesToReadFactsRow
+		if err := rows.Scan(&i.ID, &i.Path); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -487,6 +611,79 @@ func (q *Queries) ListPlacementsForReading(ctx context.Context, libraryID uuid.U
 	return items, nil
 }
 
+const listSearchVocabulary = `-- name: ListSearchVocabulary :many
+SELECT words.lexeme::text FROM entries, unnest(entries.search) AS words
+WHERE 'A' = ANY(words.weights) AND (entries.owner_id = $1::uuid OR entries.owner_id IS NULL)
+UNION
+SELECT words.lexeme::text FROM files JOIN libraries ON libraries.id = files.library_id, unnest(files.search) AS words
+WHERE (libraries.owner_id = $1::uuid OR libraries.owner_id IS NULL)
+    AND (files.entry_id IS NOT NULL OR files.missing_since IS NULL)
+`
+
+// ListSearchVocabulary returns the words of the titles, persons and names of files that the given user may see, to
+// compare a word with them that matches nothing.
+func (q *Queries) ListSearchVocabulary(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listSearchVocabulary, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var words_lexeme string
+		if err := rows.Scan(&words_lexeme); err != nil {
+			return nil, err
+		}
+		items = append(items, words_lexeme)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnmatchedSearchWords = `-- name: ListUnmatchedSearchWords :many
+SELECT word::text FROM unnest($1::text[]) AS word
+WHERE NOT EXISTS (
+        SELECT 1 FROM entries
+        WHERE entries.search @@ (word || ':*')::tsquery
+            AND (entries.owner_id = $2::uuid OR entries.owner_id IS NULL)
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM files JOIN libraries ON libraries.id = files.library_id
+        WHERE files.search @@ (word || ':*')::tsquery
+            AND (libraries.owner_id = $2::uuid OR libraries.owner_id IS NULL)
+            AND (files.entry_id IS NOT NULL OR files.missing_since IS NULL)
+    )
+`
+
+type ListUnmatchedSearchWordsParams struct {
+	Words  []string
+	UserID uuid.UUID
+}
+
+// ListUnmatchedSearchWords returns those of the given words, each quoted as a tsquery has it, with which no word begins
+// in an entry or a file that the given user may see. A missing file is seen only with its entry.
+func (q *Queries) ListUnmatchedSearchWords(ctx context.Context, arg ListUnmatchedSearchWordsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listUnmatchedSearchWords, arg.Words, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var word string
+		if err := rows.Scan(&word); err != nil {
+			return nil, err
+		}
+		items = append(items, word)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockLibraryOfAnyOwner = `-- name: LockLibraryOfAnyOwner :one
 SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at FROM libraries WHERE id = $1 FOR UPDATE
 `
@@ -563,6 +760,36 @@ func (q *Queries) MarkFilesMissingForReading(ctx context.Context, arg MarkFilesM
 	return result.RowsAffected(), nil
 }
 
+const nameEntryOfFileForReading = `-- name: NameEntryOfFileForReading :exec
+UPDATE entries SET title = $1, person = $2, guessed = $3
+FROM files
+WHERE files.id = $4 AND files.library_id = $5 AND entries.id = files.entry_id
+    AND entries.kind IN ('tab', 'track')
+    AND NOT EXISTS (SELECT 1 FROM files AS others WHERE others.entry_id = entries.id AND others.id <> files.id)
+`
+
+type NameEntryOfFileForReadingParams struct {
+	Title     string
+	Person    string
+	Guessed   bool
+	FileID    uuid.UUID
+	LibraryID uuid.UUID
+}
+
+// NameEntryOfFileForReading names the tab or track that a file of a library is. An entry that has another file too, even
+// a missing one, or is of another kind keeps its names, and corrections always stay. The caller has locked the row of
+// the library, so that the file is not joined to another entry meanwhile.
+func (q *Queries) NameEntryOfFileForReading(ctx context.Context, arg NameEntryOfFileForReadingParams) error {
+	_, err := q.db.Exec(ctx, nameEntryOfFileForReading,
+		arg.Title,
+		arg.Person,
+		arg.Guessed,
+		arg.FileID,
+		arg.LibraryID,
+	)
+	return err
+}
+
 const putPlacement = `-- name: PutPlacement :execrows
 INSERT INTO placements (library_id, path, choice, entry_id)
 SELECT libraries.id, $1::text, $2::text, $3::uuid
@@ -601,6 +828,153 @@ func (q *Queries) PutPlacement(ctx context.Context, arg PutPlacementParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const searchLibrary = `-- name: SearchLibrary :many
+WITH words AS MATERIALIZED (
+    SELECT unnest($1::integer[]) AS number, unnest($2::text[]) AS word
+), hits AS MATERIALIZED (
+    SELECT words.number, 1 AS place, entries.search @@ (words.word || ':A')::tsquery AS whole,
+        entries.id AS entry_id, NULL::uuid AS file_id
+    FROM words JOIN entries ON entries.search @@ (words.word || ':*A')::tsquery
+    WHERE entries.owner_id = $3::uuid OR entries.owner_id IS NULL
+    UNION ALL
+    SELECT words.number, 2, files.search @@ words.word::tsquery, files.entry_id, files.id
+    FROM words JOIN files ON files.search @@ (words.word || ':*')::tsquery
+        JOIN libraries ON libraries.id = files.library_id
+    WHERE (libraries.owner_id = $3::uuid OR libraries.owner_id IS NULL)
+        AND (files.entry_id IS NOT NULL OR files.missing_since IS NULL)
+    UNION ALL
+    SELECT words.number, 3, entries.search @@ (words.word || ':C')::tsquery, entries.id, NULL
+    FROM words JOIN entries ON entries.search @@ (words.word || ':*C')::tsquery
+    WHERE entries.owner_id = $3::uuid OR entries.owner_id IS NULL
+), found AS (
+    -- The first place of each word, and the first that has it as a whole.
+    SELECT entry_id, CASE WHEN entry_id IS NULL THEN file_id END AS file_id, min(place) AS place,
+        coalesce(min(place) FILTER (WHERE whole), 4) AS whole_place
+    FROM hits
+    GROUP BY 1, 2, number
+), matches AS (
+    SELECT entry_id, file_id, max(place) AS place, max(whole_place) > max(place) AS partial
+    FROM found
+    GROUP BY 1, 2
+    HAVING count(*) = $4::bigint
+), results AS (
+    SELECT matches.entry_id, matches.file_id, matches.place, matches.partial, coalesce(own_kind, kind) AS kind, coalesce(own_title, title) AS title,
+        coalesce(own_person, person) AS person,
+        guessed AND (own_title IS NULL OR (own_person IS NULL AND person <> '')) AS guessed, owner_id IS NULL AS shared
+    FROM matches JOIN entries ON entries.id = matches.entry_id
+    WHERE owner_id = $3::uuid OR owner_id IS NULL
+    UNION ALL
+    -- A file without a title of its own shows its name, without the ending unless nothing would be left.
+    SELECT matches.entry_id, matches.file_id, matches.place, matches.partial, CASE files.kind WHEN 'ebook' THEN 'book' ELSE files.kind END,
+        CASE files.title WHEN '' THEN regexp_replace(regexp_replace(files.path, '^.*/', ''), '(.)\.[^.]*$', '\1')
+            ELSE files.title END,
+        files.person, files.title = '', libraries.owner_id IS NULL
+    FROM matches JOIN files ON files.id = matches.file_id JOIN libraries ON libraries.id = files.library_id
+), page AS (
+    SELECT entry_id, file_id, place, partial, kind, title, person, guessed, shared, coalesce(entry_id, file_id) AS id, lower(title) AS sort_title
+    FROM results
+    WHERE ($5::text IS NULL OR kind = $5::text)
+        AND (place, partial, lower(title), coalesce(entry_id, file_id))
+            > ($6::integer, $7::boolean, $8::text, $9::uuid)
+    ORDER BY place, partial, lower(title), coalesce(entry_id, file_id)
+    LIMIT $10
+)
+SELECT page.id::uuid AS id, (page.entry_id IS NULL)::boolean AS loose, page.place::integer AS place,
+    page.partial::boolean AS partial, page.kind::text AS kind, page.title::text AS title, page.person::text AS person,
+    page.guessed::boolean AS guessed, page.shared::boolean AS shared, page.sort_title::text AS sort_title,
+    matching.id AS file_id, matching.path AS file_path, matching.kind AS file_kind
+FROM page LEFT JOIN files AS matching ON matching.id = CASE page.place WHEN 2 THEN coalesce(page.file_id, (
+    SELECT files.id FROM hits JOIN files ON files.id = hits.file_id
+    WHERE hits.entry_id = page.entry_id
+    GROUP BY files.id
+    ORDER BY count(DISTINCT hits.number) DESC, count(DISTINCT hits.number) FILTER (WHERE hits.whole) DESC,
+        files.missing_since IS NOT NULL, files.path, files.id
+    LIMIT 1
+)) END
+ORDER BY page.place, page.partial, page.sort_title, page.id
+`
+
+type SearchLibraryParams struct {
+	Numbers      []int32
+	Words        []string
+	UserID       uuid.UUID
+	WordCount    int64
+	OnlyKind     *string
+	AfterPlace   int32
+	AfterPartial bool
+	AfterTitle   string
+	AfterID      uuid.UUID
+	PageSize     int32
+}
+
+type SearchLibraryRow struct {
+	ID        uuid.UUID
+	Loose     bool
+	Place     int32
+	Partial   bool
+	Kind      string
+	Title     string
+	Person    string
+	Guessed   bool
+	Shared    bool
+	SortTitle string
+	FileID    *uuid.UUID
+	FilePath  *string
+	FileKind  *string
+}
+
+// SearchLibrary returns the entries, and the files without an entry, that the given user may see and that have every
+// searched word, itself or in one of their files; a word matches what begins with it. words are the words, quoted as a
+// tsquery has them, and numbers says which of them stand for the same searched word, of which there are word_count.
+//
+// place is the last place that is needed to find all words: 1 the title and person, 2 the files, 3 the description.
+// The results are ordered by it, then those that have the words as a whole there, then by title. They begin after a
+// position in that order; a zero one is before the first. The file is the one with the most of the words, for place 2.
+func (q *Queries) SearchLibrary(ctx context.Context, arg SearchLibraryParams) ([]SearchLibraryRow, error) {
+	rows, err := q.db.Query(ctx, searchLibrary,
+		arg.Numbers,
+		arg.Words,
+		arg.UserID,
+		arg.WordCount,
+		arg.OnlyKind,
+		arg.AfterPlace,
+		arg.AfterPartial,
+		arg.AfterTitle,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchLibraryRow{}
+	for rows.Next() {
+		var i SearchLibraryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Loose,
+			&i.Place,
+			&i.Partial,
+			&i.Kind,
+			&i.Title,
+			&i.Person,
+			&i.Guessed,
+			&i.Shared,
+			&i.SortTitle,
+			&i.FileID,
+			&i.FilePath,
+			&i.FileKind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setEntryCorrections = `-- name: SetEntryCorrections :execrows
@@ -657,6 +1031,37 @@ func (q *Queries) SetEntryOfFilesForReading(ctx context.Context, arg SetEntryOfF
 	return err
 }
 
+const setFactsOfFilesForReading = `-- name: SetFactsOfFilesForReading :exec
+UPDATE files
+SET title = $1, person = $2, tuning = $3, facts_state = $4, facts_version = $5
+WHERE library_id = $6 AND id = ANY($7::uuid[])
+`
+
+type SetFactsOfFilesForReadingParams struct {
+	Title      string
+	Person     string
+	Tuning     string
+	FactsState string
+	Version    int32
+	LibraryID  uuid.UUID
+	Ids        []uuid.UUID
+}
+
+// SetFactsOfFilesForReading stores what files of a library say about themselves, which is nothing when they are
+// unreadable or of a kind without a reader, and the version of the reader.
+func (q *Queries) SetFactsOfFilesForReading(ctx context.Context, arg SetFactsOfFilesForReadingParams) error {
+	_, err := q.db.Exec(ctx, setFactsOfFilesForReading,
+		arg.Title,
+		arg.Person,
+		arg.Tuning,
+		arg.FactsState,
+		arg.Version,
+		arg.LibraryID,
+		arg.Ids,
+	)
+	return err
+}
+
 const setLibraryStateForReading = `-- name: SetLibraryStateForReading :exec
 UPDATE libraries SET state = $1 WHERE id = $2
 `
@@ -672,31 +1077,37 @@ func (q *Queries) SetLibraryStateForReading(ctx context.Context, arg SetLibraryS
 	return err
 }
 
-const updateEntryForReading = `-- name: UpdateEntryForReading :exec
-UPDATE entries SET kind = $1, title = $2, person = $3, description = $4, guessed = $5
-WHERE id = $6
+const splitSearchText = `-- name: SplitSearchText :many
+SELECT lexeme::text FROM unnest(to_tsvector('simple', translate(normalize($1::text, NFC), '/\._-<>', '       ')))
+ORDER BY positions[1]
+LIMIT $2
 `
 
-type UpdateEntryForReadingParams struct {
-	Kind        string
-	Title       string
-	Person      string
-	Description string
-	Guessed     bool
-	ID          uuid.UUID
+type SplitSearchTextParams struct {
+	Query    string
+	MaxWords int32
 }
 
-// UpdateEntryForReading stores what was read about an entry. The corrections stay.
-func (q *Queries) UpdateEntryForReading(ctx context.Context, arg UpdateEntryForReadingParams) error {
-	_, err := q.db.Exec(ctx, updateEntryForReading,
-		arg.Kind,
-		arg.Title,
-		arg.Person,
-		arg.Description,
-		arg.Guessed,
-		arg.ID,
-	)
-	return err
+// SplitSearchText returns the different words of what a user typed, in their order. It splits and writes them as the
+// search columns of entries and files do, so that they can be compared.
+func (q *Queries) SplitSearchText(ctx context.Context, arg SplitSearchTextParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, splitSearchText, arg.Query, arg.MaxWords)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var lexeme string
+		if err := rows.Scan(&lexeme); err != nil {
+			return nil, err
+		}
+		items = append(items, lexeme)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateLibraryOfAnyOwner = `-- name: UpdateLibraryOfAnyOwner :one

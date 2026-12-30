@@ -58,7 +58,7 @@ test.describe('the first administrator', () => {
     await page.getByLabel('Password').fill(password)
     await page.getByRole('button', { name: 'Create account' }).click()
 
-    await expect(heading(page, 'No songs yet')).toBeVisible()
+    await expect(heading(page, 'Library')).toBeVisible()
     await accountButton(page).click()
     await expect(page.locator('[data-menu]')).toContainText(name)
     await expect(page.locator('[data-menu]')).toContainText(own)
@@ -90,7 +90,7 @@ test.describe('the first administrator', () => {
 
     await signIn(page, own, password)
     await expect(accountButton(page)).toBeVisible()
-    await expect(page).toHaveURL(`${publicURL}/?from=bookmark#top`)
+    await expect(page).toHaveURL(`${publicURL}/library?from=bookmark#top`)
   })
 
   test('a signed-in user is told to sign out before a link, and can do both there', async () => {
@@ -141,7 +141,7 @@ test.describe('the first administrator', () => {
       await expectNoViolations(page)
     }
     await signIn(page, own, password)
-    await expect(page).toHaveURL(`${publicURL}/?tab=first`)
+    await expect(page).toHaveURL(`${publicURL}/library?tab=first`)
   })
 
   test('a page does not sign out the user who signed in after it was opened', async () => {
@@ -272,8 +272,8 @@ test.describe('an administrator and another account', () => {
 
     for (const path of ['/settings/admin', '/settings/admin/users']) {
       await personPage.goto(path)
-      await expect(personPage).toHaveURL(`${publicURL}/`)
-      await expect(heading(personPage, 'No songs yet')).toBeVisible()
+      await expect(personPage).toHaveURL(`${publicURL}/library`)
+      await expect(heading(personPage, 'Library')).toBeVisible()
     }
     expect((await personPage.request.get('/api/v1/admin/users')).status()).toBe(403)
   })

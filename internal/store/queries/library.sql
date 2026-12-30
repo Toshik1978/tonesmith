@@ -66,8 +66,9 @@ WHERE NOT by_hand
 -- SetLibraryStateForReading records that a reading started or failed; CompleteLibraryReading records its success.
 UPDATE libraries SET state = @state WHERE id = @id;
 
--- name: CompleteLibraryReading :exec
--- CompleteLibraryReading records a complete reading, after which the library is ready.
+-- name: CompleteLibraryReading :execrows
+-- CompleteLibraryReading records a complete reading, after which the library is ready, and returns how many rows
+-- changed: 0 when the library was disconnected meanwhile.
 UPDATE libraries SET state = 'ready', last_read_at = @last_read_at::timestamptz, fingerprint = @fingerprint,
     skipped_files = @skipped_files
 WHERE id = @id;
@@ -106,6 +107,20 @@ WHERE library_id = @library_id AND id = ANY(@ids::uuid[]) AND missing_since IS N
 -- that it is not disconnected meanwhile, which would leave the entry without files.
 UPDATE files SET entry_id = @entry_id::uuid WHERE library_id = @library_id AND id = ANY(@ids::uuid[]);
 
+-- name: ListFilesToReadFacts :many
+-- ListFilesToReadFacts returns the files of a library that are there and whose facts wait to be read or were read by a
+-- reader older than the given version.
+SELECT id, path FROM files
+WHERE library_id = @library_id AND missing_since IS NULL AND (facts_state = 'waiting' OR facts_version < @version)
+ORDER BY path;
+
+-- name: SetFactsOfFilesForReading :exec
+-- SetFactsOfFilesForReading stores what files of a library say about themselves, which is nothing when they are
+-- unreadable or of a kind without a reader, and the version of the reader.
+UPDATE files
+SET title = @title, person = @person, tuning = @tuning, facts_state = @facts_state, facts_version = @version
+WHERE library_id = @library_id AND id = ANY(@ids::uuid[]);
+
 -- name: CreateEntry :exec
 -- CreateEntry stores an entry of the given owner, without one a shared entry. The caller takes the owner from the
 -- library that is read, or from the session for a book that is added by hand.
@@ -121,10 +136,15 @@ SELECT id, owner_id, kind, title, person, description, guessed, own_kind, own_ti
 FROM entries
 WHERE id = @id AND (owner_id = @user_id::uuid OR owner_id IS NULL);
 
--- name: UpdateEntryForReading :exec
--- UpdateEntryForReading stores what was read about an entry. The corrections stay.
-UPDATE entries SET kind = @kind, title = @title, person = @person, description = @description, guessed = @guessed
-WHERE id = @id;
+-- name: NameEntryOfFileForReading :exec
+-- NameEntryOfFileForReading names the tab or track that a file of a library is. An entry that has another file too, even
+-- a missing one, or is of another kind keeps its names, and corrections always stay. The caller has locked the row of
+-- the library, so that the file is not joined to another entry meanwhile.
+UPDATE entries SET title = @title, person = @person, guessed = @guessed
+FROM files
+WHERE files.id = @file_id AND files.library_id = @library_id AND entries.id = files.entry_id
+    AND entries.kind IN ('tab', 'track')
+    AND NOT EXISTS (SELECT 1 FROM files AS others WHERE others.entry_id = entries.id AND others.id <> files.id);
 
 -- name: DeleteEmptyEntriesForReading :exec
 -- DeleteEmptyEntriesForReading deletes the entries of an owner, without one the shared entries, that have no file, not
@@ -176,3 +196,129 @@ DELETE FROM placements
 USING libraries
 WHERE placements.library_id = @library_id AND placements.path = @path AND libraries.id = placements.library_id
     AND (libraries.owner_id = @user_id::uuid OR (libraries.owner_id IS NULL AND @is_admin::boolean));
+
+-- name: HasLibraries :one
+-- HasLibraries tells whether there is a library that the given user may see.
+SELECT EXISTS (SELECT 1 FROM libraries WHERE owner_id = @user_id::uuid OR owner_id IS NULL);
+
+-- name: SplitSearchText :many
+-- SplitSearchText returns the different words of what a user typed, in their order. It splits and writes them as the
+-- search columns of entries and files do, so that they can be compared.
+SELECT lexeme::text FROM unnest(to_tsvector('simple', translate(normalize(@query::text, NFC), '/\._-<>', '       ')))
+ORDER BY positions[1]
+LIMIT @max_words;
+
+-- name: ListUnmatchedSearchWords :many
+-- ListUnmatchedSearchWords returns those of the given words, each quoted as a tsquery has it, with which no word begins
+-- in an entry or a file that the given user may see. A missing file is seen only with its entry.
+SELECT word::text FROM unnest(@words::text[]) AS word
+WHERE NOT EXISTS (
+        SELECT 1 FROM entries
+        WHERE entries.search @@ (word || ':*')::tsquery
+            AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM files JOIN libraries ON libraries.id = files.library_id
+        WHERE files.search @@ (word || ':*')::tsquery
+            AND (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL)
+            AND (files.entry_id IS NOT NULL OR files.missing_since IS NULL)
+    );
+
+-- name: ListSearchVocabulary :many
+-- ListSearchVocabulary returns the words of the titles, persons and names of files that the given user may see, to
+-- compare a word with them that matches nothing.
+SELECT words.lexeme::text FROM entries, unnest(entries.search) AS words
+WHERE 'A' = ANY(words.weights) AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+UNION
+SELECT words.lexeme::text FROM files JOIN libraries ON libraries.id = files.library_id, unnest(files.search) AS words
+WHERE (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL)
+    AND (files.entry_id IS NOT NULL OR files.missing_since IS NULL);
+
+-- name: BrowseEntries :many
+-- BrowseEntries returns the entries that the given user may see, by title, after a position in that order; an empty
+-- title and a zero ID are before the first.
+SELECT id, kind::text AS kind, title::text AS title, person::text AS person, guessed::boolean AS guessed,
+    (owner_id IS NULL)::boolean AS shared, lower(title)::text AS sort_title
+FROM (
+    SELECT entries.id, entries.owner_id, coalesce(own_kind, entries.kind) AS kind,
+        coalesce(own_title, entries.title) AS title, coalesce(own_person, entries.person) AS person,
+        entries.guessed AND (own_title IS NULL OR (own_person IS NULL AND entries.person <> '')) AS guessed
+    FROM entries
+) AS shown
+WHERE (owner_id = @user_id::uuid OR owner_id IS NULL)
+    AND (sqlc.narg(only_kind)::text IS NULL OR kind = sqlc.narg(only_kind)::text)
+    AND (lower(title), id) > (@after_title::text, @after_id::uuid)
+ORDER BY lower(title), id
+LIMIT @page_size;
+
+-- name: SearchLibrary :many
+-- SearchLibrary returns the entries, and the files without an entry, that the given user may see and that have every
+-- searched word, itself or in one of their files; a word matches what begins with it. words are the words, quoted as a
+-- tsquery has them, and numbers says which of them stand for the same searched word, of which there are word_count.
+--
+-- place is the last place that is needed to find all words: 1 the title and person, 2 the files, 3 the description.
+-- The results are ordered by it, then those that have the words as a whole there, then by title. They begin after a
+-- position in that order; a zero one is before the first. The file is the one with the most of the words, for place 2.
+WITH words AS MATERIALIZED (
+    SELECT unnest(@numbers::integer[]) AS number, unnest(@words::text[]) AS word
+), hits AS MATERIALIZED (
+    SELECT words.number, 1 AS place, entries.search @@ (words.word || ':A')::tsquery AS whole,
+        entries.id AS entry_id, NULL::uuid AS file_id
+    FROM words JOIN entries ON entries.search @@ (words.word || ':*A')::tsquery
+    WHERE entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL
+    UNION ALL
+    SELECT words.number, 2, files.search @@ words.word::tsquery, files.entry_id, files.id
+    FROM words JOIN files ON files.search @@ (words.word || ':*')::tsquery
+        JOIN libraries ON libraries.id = files.library_id
+    WHERE (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL)
+        AND (files.entry_id IS NOT NULL OR files.missing_since IS NULL)
+    UNION ALL
+    SELECT words.number, 3, entries.search @@ (words.word || ':C')::tsquery, entries.id, NULL
+    FROM words JOIN entries ON entries.search @@ (words.word || ':*C')::tsquery
+    WHERE entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL
+), found AS (
+    -- The first place of each word, and the first that has it as a whole.
+    SELECT entry_id, CASE WHEN entry_id IS NULL THEN file_id END AS file_id, min(place) AS place,
+        coalesce(min(place) FILTER (WHERE whole), 4) AS whole_place
+    FROM hits
+    GROUP BY 1, 2, number
+), matches AS (
+    SELECT entry_id, file_id, max(place) AS place, max(whole_place) > max(place) AS partial
+    FROM found
+    GROUP BY 1, 2
+    HAVING count(*) = @word_count::bigint
+), results AS (
+    SELECT matches.*, coalesce(own_kind, kind) AS kind, coalesce(own_title, title) AS title,
+        coalesce(own_person, person) AS person,
+        guessed AND (own_title IS NULL OR (own_person IS NULL AND person <> '')) AS guessed, owner_id IS NULL AS shared
+    FROM matches JOIN entries ON entries.id = matches.entry_id
+    WHERE owner_id = @user_id::uuid OR owner_id IS NULL
+    UNION ALL
+    -- A file without a title of its own shows its name, without the ending unless nothing would be left.
+    SELECT matches.*, CASE files.kind WHEN 'ebook' THEN 'book' ELSE files.kind END,
+        CASE files.title WHEN '' THEN regexp_replace(regexp_replace(files.path, '^.*/', ''), '(.)\.[^.]*$', '\1')
+            ELSE files.title END,
+        files.person, files.title = '', libraries.owner_id IS NULL
+    FROM matches JOIN files ON files.id = matches.file_id JOIN libraries ON libraries.id = files.library_id
+), page AS (
+    SELECT *, coalesce(entry_id, file_id) AS id, lower(title) AS sort_title
+    FROM results
+    WHERE (sqlc.narg(only_kind)::text IS NULL OR kind = sqlc.narg(only_kind)::text)
+        AND (place, partial, lower(title), coalesce(entry_id, file_id))
+            > (@after_place::integer, @after_partial::boolean, @after_title::text, @after_id::uuid)
+    ORDER BY place, partial, lower(title), coalesce(entry_id, file_id)
+    LIMIT @page_size
+)
+SELECT page.id::uuid AS id, (page.entry_id IS NULL)::boolean AS loose, page.place::integer AS place,
+    page.partial::boolean AS partial, page.kind::text AS kind, page.title::text AS title, page.person::text AS person,
+    page.guessed::boolean AS guessed, page.shared::boolean AS shared, page.sort_title::text AS sort_title,
+    matching.id AS file_id, matching.path AS file_path, matching.kind AS file_kind
+FROM page LEFT JOIN files AS matching ON matching.id = CASE page.place WHEN 2 THEN coalesce(page.file_id, (
+    SELECT files.id FROM hits JOIN files ON files.id = hits.file_id
+    WHERE hits.entry_id = page.entry_id
+    GROUP BY files.id
+    ORDER BY count(DISTINCT hits.number) DESC, count(DISTINCT hits.number) FILTER (WHERE hits.whole) DESC,
+        files.missing_since IS NOT NULL, files.path, files.id
+    LIMIT 1
+)) END
+ORDER BY page.place, page.partial, page.sort_title, page.id;

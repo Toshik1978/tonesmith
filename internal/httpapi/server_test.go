@@ -100,6 +100,7 @@ func newHarness(t *testing.T, adjust func(opts *httpapi.Options)) harness {
 		Providers:       &oidc.Providers{},
 		Flows:           &oidc.Flows{},
 		Libraries:       &library.Libraries{},
+		Search:          &library.Search{},
 	}
 
 	if adjust != nil {

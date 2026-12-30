@@ -97,6 +97,8 @@ type Options struct {
 	Settings *settings.Service
 	// Libraries carries out what administrators do to libraries.
 	Libraries *library.Libraries
+	// Search finds what the signed-in user may see in the libraries.
+	Search *library.Search
 	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
 	SignInMetrics *observability.SignInMetrics
 	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
@@ -114,6 +116,7 @@ type server struct {
 	linkedSignInAPI
 	accountAPI
 	adminAPI
+	libraryAPI
 }
 
 // healthAPI tells the operator's probes and the web app about the process: whether it is alive and ready, and which
@@ -190,6 +193,11 @@ type adminAPI struct {
 	adminSettings  *settings.Service
 	events         *securitylog.Reader
 	libraries      *library.Libraries
+}
+
+// libraryAPI is what the signed-in user does with what is in their libraries and the shared ones.
+type libraryAPI struct {
+	search *library.Search
 }
 
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
@@ -311,6 +319,8 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links, adminProviders: opts.Providers,
 		adminSettings: opts.Settings, events: opts.SecurityEvents, libraries: opts.Libraries,
 
+		search: opts.Search,
+
 		providers: opts.Providers, inviteCookie: auth.NewInviteCookie(opts.Dev),
 
 		linkedLog: opts.Logger, warnings: observability.NewLogLimiter(opts.Clock), flows: opts.Flows,
@@ -365,6 +375,7 @@ func missingDependency(opts Options) string {
 		{"identity provider service", opts.Providers == nil},
 		{"linked sign-in service", opts.Flows == nil},
 		{"library service", opts.Libraries == nil},
+		{"library search service", opts.Search == nil},
 	}
 
 	for _, dependency := range dependencies {

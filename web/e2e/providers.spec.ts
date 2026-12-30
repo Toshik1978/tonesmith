@@ -382,7 +382,7 @@ test('an invitee joins through the provider', async () => {
 
   await link(theirs, `Join with ${providerName}`).click()
 
-  await expect(theirs).toHaveURL(/\/$/)
+  await expect(theirs).toHaveURL(/\/library$/)
   await theirs.goto('/settings/identities')
   await expect(theirs.getByRole('heading', { name: providerName, level: 4 })).toBeVisible()
   await invitee.close()

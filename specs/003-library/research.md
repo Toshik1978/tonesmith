@@ -38,8 +38,9 @@ to 12,500 entries for the search. No name or content of that collection is in th
 - **Decision**: PostgreSQL full-text search with the configuration `simple` and prefix matching; every word of the query
   must match. A word that matches nothing is replaced by the closest words of the titles, persons and file names that the
   user may see. The distance is counted in Go, a swap of neighbours as one error: up to 1 for words of 3 and 4 letters, 2
-  for 5 to 7, 3 from 8 on, and only the smallest distance found is used. An exact match ranks first, then names, then
-  descriptions.
+  for 5 to 7, 3 from 8 on, and only the smallest distance found is used. Names rank first, then files,
+  then descriptions, and in each the words that match whole before beginnings. An exact match cannot rank below a close
+  one, as a close word is looked for only when the typed one matches nothing.
 - **Rationale**: with 12,500 entries an exact search took under 1 ms, collecting the words 17 ms, and comparing eight
   misspelt words with them 26 ms. No extension of PostgreSQL and no table of words is needed. `simple` treats all
   languages alike; prefixes find most plurals.

@@ -553,7 +553,7 @@ describe('Security events page', () => {
   it('is refused by the router for a user who is not an administrator', async () => {
     const { router, fetch } = await opened({ isAdmin: false })
 
-    expect(router.currentRoute.value.name).toBe('home')
+    expect(router.currentRoute.value.name).toBe('library')
     expect(fetch.mock.calls.map(([r]) => new URL(r.url).pathname)).not.toContain(path)
   })
 

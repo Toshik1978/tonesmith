@@ -231,7 +231,9 @@ next to their own material.
 - **FR-018**: One search MUST cover titles, authors, artists, teachers, descriptions, names of files and names of
   folders, in all libraries that the user may see and in the books that they added by hand.
 - **FR-019**: The search MUST find a word with one typing error in it, two swapped letters included, and more errors in a
-  long word. It MUST rank an exact match above it.
+  long word. It MUST rank an exact match above it. This holds for a whole word of three letters or more, without a
+  digit, in a title, a person or a name of a file or folder, when no word that the user may see begins with what was
+  typed; a word that only a description has is found as it is written.
 - **FR-020**: Results MUST show the kind, the title, the person and why they matched, and MUST show a book or course
   once, with the matching file named, rather than each of its files.
 - **FR-021**: The user MUST be able to narrow results by kind, and to browse without a search.

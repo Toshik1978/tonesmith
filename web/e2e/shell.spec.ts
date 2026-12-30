@@ -16,7 +16,7 @@ const account = 'Account: Ada Admin'
 // button, such as those of the theme in the menu, is still pressed by its label.
 const fieldsAndButtons = (page: Page) =>
   page.locator(
-    'a:visible, button:visible, input:not([type="radio"]):visible, label:has(input):visible',
+    'a:visible, button:visible, select:visible, input:not([type="radio"]):visible, label:has(input):visible',
   )
 
 // The pages of the application need a session: that of the administrator that global-setup.ts made.
@@ -65,7 +65,7 @@ test.afterEach(async ({ context }) => {
 })
 
 const pages = [
-  { path: '/', heading: 'No songs yet', current: true },
+  { path: '/', heading: 'Library', controls: fieldsAndButtons, current: true },
   { path: '/no/such/page', heading: 'Page not found' },
   { path: '/settings', heading: 'Account', controls: fieldsAndButtons },
   { path: '/settings/security', heading: 'Security', controls: fieldsAndButtons },
@@ -92,18 +92,18 @@ for (const { path, heading, controls = controlsOf, current = false } of pages) {
       await page.setViewportSize({ width, height: 800 })
       await page.goto(path)
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
-      // Songs is the one section so far: listed in a wide window, where it is current on its own page only, and without
-      // a bar on a phone.
+      // The Library is the one section so far: listed in a wide window, where it is current on its own page only, and
+      // without a bar on a phone.
       const sections = page.getByRole('navigation', { name: 'Main', exact: true })
       if (width === 360) {
         await expect(sections).toBeHidden()
       } else {
-        const songs = sections.getByRole('link', { name: 'Songs' })
-        await expect(songs).toBeVisible()
+        const library = sections.getByRole('link', { name: 'Library' })
+        await expect(library).toBeVisible()
         if (current) {
-          await expect(songs).toHaveAttribute('aria-current', 'page')
+          await expect(library).toHaveAttribute('aria-current', 'page')
         } else {
-          await expect(songs).not.toHaveAttribute('aria-current')
+          await expect(library).not.toHaveAttribute('aria-current')
         }
       }
       await expectToFit(page, width, controls(page))
@@ -139,7 +139,7 @@ for (const width of [360, 1280]) {
 
     await expect(page.getByRole('alert')).toHaveText('Signing out failed. Try again.')
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeFocused()
-    await expectToFit(page, width)
+    await expectToFit(page, width, fieldsAndButtons(page))
     await expectNoViolations(page, { within: 'header' })
   })
 }
@@ -377,7 +377,7 @@ for (const width of [360, 1280]) {
   })
 }
 
-// The libraries with a long path and name. The answers are made up, as the service of these tests has no folder open.
+// The libraries with a long path and name. The answers are made up, so that nothing is left in the database.
 for (const width of [360, 1280]) {
   test(`the libraries page, the choice of a folder and the question fit ${width} px and are accessible`, async ({
     page,
@@ -607,16 +607,16 @@ test.describe('signed out', () => {
   test('signing in returns to the page asked for, with its query and fragment', async ({
     page,
   }) => {
-    // The start page is the one page there is to return to; its query and fragment tell it from the fallback.
-    await page.goto('/?from=bookmark#top')
+    // The query and the fragment tell the page that was asked for from the fallback.
+    await page.goto('/library?q=setup#top')
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 
     await page.getByLabel('Email').fill(administrators().shared)
     await page.getByLabel('Password').fill(adminPassword)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
-    await expect(page.getByRole('heading', { name: 'No songs yet' })).toBeVisible()
-    await expect(page).toHaveURL(`${publicURL}/?from=bookmark#top`)
+    await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible()
+    await expect(page).toHaveURL(`${publicURL}/library?q=setup#top`)
   })
 })
 

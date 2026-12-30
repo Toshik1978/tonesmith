@@ -7,7 +7,7 @@ cursor, but for those of administrators, which are short and come whole.
 
 | Operation | Class | Effect |
 |---|---|---|
-| `GET /api/v1/library/entries` | User | search (`q`), narrowed by `kind`; without `q` all entries by title. Each result has kind, title, person, shared, why it matched and the matching file |
+| `GET /api/v1/library/entries` | User | search (`q`), narrowed by `kind`; without `q` all entries by title; pages by `cursor` and `limit`. Each result has its entry (none for a file without one), kind, title, person, guessed, shared, why it matched and the matching file. `has_libraries` tells whether the user sees any library |
 | `POST /api/v1/library/entries` | User | adds a paper book by hand |
 | `GET /api/v1/library/entries/{id}` | User | the entry with its files, grouped by folder |
 | `PATCH /api/v1/library/entries/{id}` | User | corrects kind, title, person, description, paper; `null` takes a correction back |
@@ -26,6 +26,22 @@ cursor, but for those of administrators, which are short and come whole.
 - A user who is not an administrator and changes a shared entry gets `403`.
 - Sharing without `confirm_right_to_share: true` is refused with a code of its own.
 - `GET /admin/library-folders` returns names of folders, never of files, and none below a connected folder.
+
+## Search
+
+- A result is an entry, or a file that has no entry. Such a file has its own kind, an e-book that of a book; it is shown
+  by the title that it says or else by its name, comes only for a query, and not while it is missing.
+- PostgreSQL splits the query into words as it does the stored texts. No character is an operator. Only the first 200
+  characters and 12 words count. A blank query browses the entries by title; one of signs alone finds nothing.
+- Each word must match in the entry or in one of its files; different words may match in different places. A word matches
+  every word that begins with it.
+- A word that matches nothing the user may see, in any kind, is replaced by the closest words
+  ([research](../research.md#4-search)), which then match as if they had been typed. Words with a digit or shorter than 3
+  letters are not replaced.
+- Why it matched: `name` when title and person have all words, else `file` when the files have the rest, else
+  `description`. For `file` the result names the file that has the most of the words.
+- The order: `name`, `file`, `description`; in each the results that have the words whole first; then by title without
+  regard to case. A cursor is the position of the last result in that order; one that the server did not issue is refused.
 
 ## Configuration
 

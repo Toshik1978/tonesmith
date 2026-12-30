@@ -447,6 +447,8 @@ func (a *App) startPublic(ctx context.Context, svc *services, keyring *secrets.K
 		DB: db, Roots: a.cfg.LibraryRoots, Clock: a.deps.Clock, EnqueueReading: svc.jobs.EnqueueReading,
 	})
 
+	opts.Search = library.NewSearch(db)
+
 	handler, err := httpapi.NewHandler(opts)
 	if err != nil {
 		return fmt.Errorf("setting up the public listener: %w", err)
