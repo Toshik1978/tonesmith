@@ -318,9 +318,10 @@ service and Cloudflare agree on who the client is, which host is asked for and w
 - **Turn off what rewrites pages**, because the Content-Security-Policy of the service (no inline script, scripts from
   the instance only) blocks what they add and the app then fails or logs violations: Rocket Loader, Email Address
   Obfuscation, the automatic setup of Web Analytics (the beacon) and Zaraz.
-- **Cache nothing under `/api/` and `/auth/`.** The service marks those answers `Cache-Control: no-store` and Cloudflare
-  honours it by default; do not add a Cache Rule (for example "Cache Everything") that reaches them, because an answer
-  cached there is one user's data handed to another. The files of the web app under `/assets/` are fine to cache.
+- **Cache nothing under `/api/` and `/auth/`.** The service marks those answers `Cache-Control: no-store`, and the files
+  of a library `private, no-cache`; Cloudflare honours both by default. Do not add a Cache Rule (for example "Cache
+  Everything") that reaches them, because an answer cached there is one user's data handed to another. The files of the
+  web app under `/assets/` are fine to cache.
 - **Consider blocking `/healthz/*` and `/api/v1/version` at the edge** (a WAF custom rule that blocks those paths for
   every request that is not yours). The health probes answer without a session and at any host. The version needs no
   session either, unless Cloudflare Access is the login, and names the build of the service. The probes of a container

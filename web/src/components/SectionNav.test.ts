@@ -146,13 +146,13 @@ describe('navigation of the sections', () => {
   })
 
   // jsdom applies no styles, so these read them.
-  it('is low in px, and the focus outline is scrolled clear of the bar', () => {
+  it('is low in px, and the focus outline is scrolled clear of the bar and the player', () => {
     const styles = readFileSync('src/style.css', 'utf8')
 
     expect(styles).toContain(
       '@custom-variant short (@media (height < 480px) and (width >= 480px));',
     )
-    expect(styles).toContain('scroll-padding-bottom: calc(var(--bottom-bar) + 0.5rem);')
+    expect(styles).toContain('scroll-padding-bottom: calc(var(--bottom-space) + 0.5rem);')
   })
 
   it('stands at the bottom of a narrow window, and says so to the styles', async () => {

@@ -101,6 +101,8 @@ type Options struct {
 	Search *library.Search
 	// Entries shows and changes what the signed-in user may see and change in the libraries.
 	Entries *library.Entries
+	// Files opens the files that the signed-in user may see in the libraries.
+	Files *library.Files
 	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
 	SignInMetrics *observability.SignInMetrics
 	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
@@ -201,6 +203,7 @@ type adminAPI struct {
 type libraryAPI struct {
 	search  *library.Search
 	entries *library.Entries
+	files   *library.Files
 }
 
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
@@ -295,7 +298,7 @@ func operationMiddlewares(
 
 	middlewares = append(middlewares,
 		sessions.middleware, startedSignInToken(startedCookie), flowState(auth.NewFlowCookie(opts.Dev)),
-		inviteToken(auth.NewInviteCookie(opts.Dev)), tellOwnPage,
+		inviteToken(auth.NewInviteCookie(opts.Dev)), tellOwnPage, tellFileRequest,
 	)
 
 	if opts.External != nil {
@@ -322,7 +325,7 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 		admins: opts.Admins, userAdmin: opts.UserAdmin, adminLinks: opts.Links, adminProviders: opts.Providers,
 		adminSettings: opts.Settings, events: opts.SecurityEvents, libraries: opts.Libraries,
 
-		search: opts.Search, entries: opts.Entries,
+		search: opts.Search, entries: opts.Entries, files: opts.Files,
 
 		providers: opts.Providers, inviteCookie: auth.NewInviteCookie(opts.Dev),
 
@@ -380,6 +383,7 @@ func missingDependency(opts Options) string {
 		{"library service", opts.Libraries == nil},
 		{"library search service", opts.Search == nil},
 		{"library entry service", opts.Entries == nil},
+		{"library file service", opts.Files == nil},
 	}
 
 	for _, dependency := range dependencies {

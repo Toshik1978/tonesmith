@@ -1,7 +1,7 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-import { expect, test, type Page } from '@playwright/test'
+import { type Browser, expect, type Locator, test, type Page } from '@playwright/test'
 
 import { expectNoViolations, expectToFit } from './helpers'
 import { environment } from './signUp'
@@ -23,6 +23,70 @@ const evenings = 'Books/Nora Testwell - Twelve Evenings'
 const longFolder = 'Disc_3_with_everything_that_did_not_fit_on_the_first_two_discs'
 const trackName = (index: number) => `${String(index + 1).padStart(3, '0')} Etude.mp3`
 
+// tone makes a WAV file with a quiet tone of so many seconds.
+function tone(seconds: number, rate = 8000) {
+  const samples = Buffer.alloc(2 * rate * seconds)
+  for (let index = 0; index < rate * seconds; index++) {
+    samples.writeInt16LE(Math.round(3000 * Math.sin((2 * Math.PI * 220 * index) / rate)), 2 * index)
+  }
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0)
+  header.writeUInt32LE(36 + samples.length, 4)
+  header.write('WAVEfmt ', 8)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20) // PCM
+  header.writeUInt16LE(1, 22) // one channel
+  header.writeUInt32LE(rate, 24)
+  header.writeUInt32LE(2 * rate, 28)
+  header.writeUInt16LE(2, 32)
+  header.writeUInt16LE(16, 34)
+  header.write('data', 36)
+  header.writeUInt32LE(samples.length, 40)
+
+  return Buffer.concat([header, samples])
+}
+
+// film has the browser record a short video of a moving square, 640 x 360.
+async function film(browser: Browser) {
+  const page = await browser.newPage()
+  const recorded = await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 360 })
+    const context = canvas.getContext('2d')!
+    let step = 0
+    const drawing = setInterval(() => {
+      context.fillStyle = 'teal'
+      context.fillRect(0, 0, 640, 360)
+      context.fillStyle = 'white'
+      context.fillRect((step += 5) % 640, 150, 60, 60)
+    }, 40)
+    const recorder = new MediaRecorder(canvas.captureStream(25), { mimeType: 'video/webm' })
+    const parts: Blob[] = []
+    recorder.ondataavailable = ({ data }) => parts.push(data)
+    const stopped = new Promise((resolve) => (recorder.onstop = resolve))
+    recorder.start()
+    await new Promise((resolve) => setTimeout(resolve, 3000))
+    recorder.stop()
+    await stopped
+    clearInterval(drawing)
+
+    return [...new Uint8Array(await new Blob(parts).arrayBuffer())]
+  })
+  await page.close()
+
+  return Buffer.from(recorded)
+}
+
+// A book whose tracks really play. The first is long, so that the browser does not load it whole before a jump.
+const tunes = 'Books/Ida Placeholder - Little Tunes'
+const contents: Record<string, Buffer> = {
+  [`${tunes}/Little Tunes.pdf`]: Buffer.from('%PDF-1.4\n%%EOF\n'),
+  [`${tunes}/CD/01 Long tone.wav`]: tone(1800),
+  [`${tunes}/CD/02 Broken.mp3`]: Buffer.from('made up'),
+  [`${tunes}/CD/03 Short tone.wav`]: tone(20),
+  [`${tunes}/CD/04 Riff.gp`]: Buffer.from(Array.from({ length: 1024 }, (_, index) => index % 256)),
+  'Tracks/Drill 01.wav': tone(20),
+}
+
 const files = [
   `${book}/Guitar Care at Home.pdf`,
   `${book}/humidity_chart_for_every_month_of_the_year_with_all_the_measurements.png`,
@@ -31,8 +95,8 @@ const files = [
   'Songs/The Placeholders/Long Road/take.mp4',
   // More than the Library lists at once.
   ...Array.from(
-    { length: 60 },
-    (_, index) => `Tracks/Drill ${String(index + 1).padStart(2, '0')}.mp3`,
+    { length: 59 },
+    (_, index) => `Tracks/Drill ${String(index + 2).padStart(2, '0')}.mp3`,
   ),
   `${evenings}/Twelve Evenings.pdf`,
   `${evenings}/List_of_all_the_etudes_with_their_tempo_and_the_page_that_they_are_on.txt`,
@@ -43,10 +107,11 @@ const files = [
   `${evenings}/${longFolder}/Fast.mp3`,
 ]
 
-test.beforeAll(() => {
-  for (const file of files) {
+test.beforeAll(async ({ browser }) => {
+  contents[`${tunes}/CD/00 Clip.webm`] = await film(browser)
+  for (const file of [...files, ...Object.keys(contents)]) {
     mkdirSync(dirname(join(folder, file)), { recursive: true })
-    writeFileSync(join(folder, file), 'made up')
+    writeFileSync(join(folder, file), contents[file] ?? 'made up')
   }
 })
 
@@ -83,6 +148,9 @@ const field = (page: Page) => page.getByRole('searchbox', { name: 'Search' })
 const kind = (page: Page) => page.getByRole('combobox', { name: 'Kind' })
 const results = (page: Page) => page.getByRole('list', { name: 'Library' }).getByRole('listitem')
 const status = (page: Page) => page.locator('[data-found]')
+// seen are the controls that show without the focus.
+const seen = (page: Page) =>
+  page.locator('a:visible, button:visible:not(:text-is("Go to the player")), summary:visible')
 const controls = (page: Page) =>
   page.locator('a:visible, button:visible, input:visible, select:visible')
 
@@ -197,11 +265,13 @@ const folders = (page: Page) => page.locator('details')
 const openFolder = (page: Page) => page.locator('details[open]')
 
 // openEvenings opens the page of the book with hundreds of tracks from the results, by keyboard.
-async function openEvenings(page: Page) {
-  await page.goto('/library?q=evenings')
-  await page.getByRole('link', { name: 'Twelve Evenings' }).press('Enter')
+const openEvenings = (page: Page) => openBook(page, 'Twelve Evenings')
+
+async function openBook(page: Page, title: string) {
+  await page.goto(`/library?q=${title}`)
+  await page.getByRole('link', { name: title }).press('Enter')
   await expect(page).toHaveURL(/\/library\/entries\/[0-9a-f-]{36}$/)
-  await expect(page.getByRole('heading', { name: 'Twelve Evenings', level: 2 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: title, level: 2 })).toBeVisible()
 }
 
 test('opens a book, whose folders open one at a time', async ({ page }) => {
@@ -277,6 +347,235 @@ test('changes a paper book and deletes it', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Nothing found for “barres”' })).toBeVisible()
 })
 
+const player = (page: Page) => page.getByRole('region', { name: 'Player' })
+const audio = (page: Page) => player(page).locator('audio')
+const isPlaying = (page: Page) =>
+  audio(page).evaluate((element: HTMLAudioElement) => !element.paused && element.currentTime > 0)
+const secondsOf = (page: Page) =>
+  audio(page).evaluate((element: HTMLAudioElement) => element.currentTime)
+const jumpTo = (page: Page, seconds: number) =>
+  audio(page).evaluate((element: HTMLAudioElement, to) => (element.currentTime = to), seconds)
+// covered says whether the player stands over some of the element.
+const covered = async (page: Page, element: Locator) => {
+  const [box, over] = [(await element.boundingBox())!, (await player(page).boundingBox())!]
+
+  return box.y + box.height > over.y
+}
+
+test('plays a track, jumps in it, and goes on only when asked', async ({ page }) => {
+  await openBook(page, 'Little Tunes')
+  const starts: number[] = []
+  page.on('request', (request) => {
+    const range = /^bytes=(\d+)-/.exec(request.headers().range ?? '')
+    if (range) {
+      starts.push(Number(range[1]))
+    }
+  })
+  const first = page.getByRole('button', { name: 'Play 01 Long tone.wav' })
+  await first.press('Enter')
+
+  await expect.poll(() => isPlaying(page)).toBe(true)
+  await expect(first).toBeFocused()
+  await expect(first).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByRole('listitem').filter({ hasText: 'In the player' })).toHaveCount(1)
+
+  // To the middle, without the first half.
+  await jumpTo(page, 900)
+  await expect.poll(() => secondsOf(page)).toBeGreaterThan(900)
+  expect(Math.max(...starts)).toBeGreaterThan(10_000_000)
+
+  // At the end nothing else starts.
+  await jumpTo(page, 1799.5)
+  await expect
+    .poll(() => audio(page).evaluate((element: HTMLAudioElement) => element.ended))
+    .toBe(true)
+  await expect(player(page)).toContainText('01 Long tone.wav')
+
+  // The next one is broken, and says so with the download.
+  await player(page).getByRole('button', { name: 'Next: 02 Broken.mp3' }).press('Enter')
+  await expect(player(page).getByRole('alert')).toContainText('The browser cannot play this file')
+  await expect(player(page).getByRole('link', { name: 'Download 02 Broken.mp3' })).toBeVisible()
+
+  await player(page).getByRole('button', { name: 'Next: 03 Short tone.wav' }).press('Enter')
+  await expect.poll(() => isPlaying(page)).toBe(true)
+  await expect(player(page).getByRole('alert')).toHaveCount(0)
+  // There is no other: the focus is on the name in the player, and goes back to the file when that closes.
+  await expect(player(page).getByRole('button', { name: /^Next/ })).toHaveCount(0)
+  await expect(player(page).getByText('03 Short tone.wav')).toBeFocused()
+  await player(page).getByRole('button', { name: 'Close the player' }).press('Enter')
+  await expect(player(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Play 03 Short tone.wav' })).toBeFocused()
+})
+
+test('a video takes the place of a track that failed, or that fails later', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await openBook(page, 'Little Tunes')
+  const clip = page.getByRole('button', { name: 'Play 00 Clip.webm' })
+  const video = player(page).locator('video')
+  const plays = () =>
+    expect
+      .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
+      .toBeGreaterThan(0.5)
+
+  await page.getByRole('button', { name: 'Play 02 Broken.mp3' }).click()
+  await expect(player(page).getByRole('alert')).toBeVisible()
+  await clip.click()
+  await plays()
+  await expect(player(page).getByRole('alert')).toHaveCount(0)
+  const box = (await video.boundingBox())!
+  expect(box.x + box.width).toBeLessThanOrEqual(360)
+  expect(box.width / box.height).toBeCloseTo(16 / 9, 1)
+  expect(box.height).toBeLessThanOrEqual(400)
+
+  // A track whose failure comes only when the video plays.
+  const slow = await page
+    .getByRole('link', { name: 'Download 01 Long tone.wav' })
+    .evaluate((link: HTMLAnchorElement) => link.href.replace('?download=true', ''))
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  const asked = page.waitForRequest(slow)
+  await page.route(slow, async (route) => {
+    await answered
+    // The browser may have given the request up.
+    await route.fulfill({ status: 404 }).catch(() => {})
+  })
+  await page.getByRole('button', { name: 'Play 01 Long tone.wav' }).click()
+  await asked
+  await clip.click()
+  answer()
+  await plays()
+  await expect(player(page).getByRole('alert')).toHaveCount(0)
+  await expect(video).toBeVisible()
+})
+
+test('opens a PDF in a new tab and downloads files byte for byte', async ({ page, context }) => {
+  await openBook(page, 'Little Tunes')
+
+  const opened = context.waitForEvent('page')
+  const shown = context.waitForEvent('response', (response) => response.url().endsWith('/content'))
+  await page.getByRole('link', { name: 'Open Little Tunes.pdf in a new tab' }).click()
+  expect((await shown).headers()).toMatchObject({
+    'content-type': 'application/pdf',
+    'content-disposition': "inline; filename*=UTF-8''Little%20Tunes.pdf",
+  })
+  await (await opened).close()
+  await expect(page.getByRole('heading', { name: 'Little Tunes', level: 2 })).toBeVisible()
+
+  for (const name of ['04 Riff.gp', '03 Short tone.wav']) {
+    const download = page.waitForEvent('download')
+    await page.getByRole('link', { name: `Download ${name}` }).click()
+    const saved = await download
+    expect(saved.suggestedFilename()).toBe(name)
+    const same = readFileSync(await saved.path()).equals(contents[`${tunes}/CD/${name}`]!)
+    expect(same, name).toBe(true)
+  }
+})
+
+test('says that a file is missing when it is opened or downloaded', async ({ page, context }) => {
+  const sheet = join(folder, tunes, 'Little Tunes.pdf')
+  const riff = join(folder, tunes, 'CD/04 Riff.gp')
+  const said = page.locator('[data-toast]')
+  await openBook(page, 'Little Tunes')
+
+  // Of a file that is there the page asks for one byte, and says nothing.
+  const asked = page.waitForResponse((response) => response.request().headers().range !== undefined)
+  const download = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Download 04 Riff.gp' }).click()
+  expect((await asked).status()).toBe(206)
+  expect((await asked).headers()['content-length']).toBe('1')
+  await (await download).path()
+  await expect(said).toHaveCount(0)
+
+  for (const file of [sheet, riff]) {
+    renameSync(file, `${file} away`)
+  }
+  try {
+    await page.getByRole('link', { name: 'Download 04 Riff.gp' }).click()
+    await expect(said).toHaveCount(1)
+    await expect(said).toContainText('04 Riff.gp is missing')
+
+    const opened = context.waitForEvent('page')
+    await page.getByRole('link', { name: 'Open Little Tunes.pdf in a new tab' }).click()
+    await (await opened).close()
+    await expect(said).toHaveCount(2)
+    await expect(said.last()).toContainText('Little Tunes.pdf is missing')
+    await expect(page.getByRole('heading', { name: 'Little Tunes', level: 2 })).toBeVisible()
+  } finally {
+    for (const file of [sheet, riff]) {
+      renameSync(`${file} away`, file)
+    }
+  }
+})
+
+test('the player hides nothing of the page, among hundreds of files', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await openEvenings(page)
+  await folders(page).nth(0).locator('summary').click()
+  const track = page.getByRole('button', { name: `Play ${trackName(50)}` })
+  // At the bottom of the window, where the player comes over it.
+  await track.evaluate((element) => element.scrollIntoView({ block: 'end' }))
+  await track.focus()
+  await track.press('Enter')
+  await expect(player(page).getByRole('alert')).toBeVisible()
+  await expect.poll(() => covered(page, track)).toBe(false)
+  await expect(track).toBeInViewport()
+
+  // The files after it come above the player when they have the focus.
+  for (let press = 0; press < 12; press++) {
+    await page.keyboard.press('Tab')
+    expect(await covered(page, page.locator(':focus'))).toBe(false)
+  }
+
+  // Back at the file, one key leads to the player.
+  await track.focus()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Go to the player' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(player(page).getByText(trackName(50))).toBeFocused()
+
+  // Another folder does not take the player away, and the end of the page is above it.
+  await folders(page).nth(3).locator('summary').click()
+  await expect(player(page)).toContainText(trackName(50))
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  expect(await covered(page, folders(page).nth(3))).toBe(false)
+
+  // Its own folder is shut, so the focus goes there.
+  await player(page).getByRole('button', { name: 'Close the player' }).press('Enter')
+  await expect(folders(page).nth(0).locator('summary')).toBeFocused()
+})
+
+test('plays a track from the results', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/library?q=drill 0')
+  await page.getByRole('button', { name: 'Play Drill 01.wav' }).click()
+
+  await expect.poll(() => isPlaying(page)).toBe(true)
+  await expect(player(page).getByRole('button', { name: /^Next/ })).toHaveCount(0)
+  await expectToFit(page, 360, seen(page))
+  await expectNoViolations(page)
+
+  // It goes on during another search.
+  await field(page).fill('evenings')
+  await expect(results(page)).toHaveCount(1)
+  expect(await isPlaying(page)).toBe(true)
+})
+
+test('the player fits 360 px and is accessible in both themes', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await openBook(page, 'Little Tunes')
+  await page.getByRole('button', { name: 'Play 01 Long tone.wav' }).click()
+  await expect.poll(() => isPlaying(page)).toBe(true)
+
+  await expectToFit(page, 360, seen(page))
+  await expectNoViolations(page)
+
+  // What the browser cannot play.
+  await player(page).getByRole('button', { name: /^Next/ }).click()
+  await expect(player(page).getByRole('alert')).toBeVisible()
+  await expectToFit(page, 360, seen(page))
+  await expectNoViolations(page)
+})
+
 for (const width of [360, 1280]) {
   test(`the page of a book fits ${width} px and is accessible in both themes`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
@@ -287,7 +586,8 @@ for (const width of [360, 1280]) {
     await expectToFit(
       page,
       width,
-      page.locator('a:visible, button:visible, summary:visible, label:visible'),
+      // A few of the hundreds of rows, which are all alike.
+      page.locator('main :is(summary, label), main li:nth-child(-n + 5) :is(a, button):visible'),
     )
     await expectNoViolations(page)
   })
@@ -325,4 +625,33 @@ test('fits 360 px with the text of the browser at 200 %', async ({ page }) => {
   await openEvenings(page)
   await folders(page).nth(3).locator('summary').click()
   await expectToFit(page, 360, page.locator('summary:visible, label:visible'))
+  // The player leaves half of what the window shows to the page.
+  await openBook(page, 'Little Tunes')
+  await page.getByRole('button', { name: 'Play 01 Long tone.wav' }).click()
+  await expect.poll(() => isPlaying(page)).toBe(true)
+  await expectToFit(page, 360, seen(page))
+  expect((await player(page).boundingBox())!.height).toBeLessThan(400)
+  // Neither a low window nor a failure makes it take all of the window, or puts its name out of reach.
+  await player(page).getByRole('button', { name: /^Next/ }).click()
+  await expect(player(page).getByRole('alert')).toBeVisible()
+  const track = page.getByRole('button', { name: 'Play 02 Broken.mp3' })
+  for (const [width, height] of [
+    [360, 640],
+    [740, 360],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await expect
+      .poll(async () => (await player(page).boundingBox())!.y, `${width} x ${height}`)
+      .toBeGreaterThanOrEqual(150)
+    await page.getByRole('heading', { level: 2 }).focus()
+    await track.focus()
+    expect(await covered(page, track), `${width} x ${height}`).toBe(false)
+    for (const control of [
+      player(page).getByRole('link', { name: /^Download/ }),
+      player(page).getByRole('button', { name: 'Close the player' }),
+    ]) {
+      await control.focus()
+      await expect(control).toBeInViewport({ ratio: 1 })
+    }
+  }
 })

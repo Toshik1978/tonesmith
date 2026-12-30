@@ -7,6 +7,7 @@ import { fieldErrors } from '../api/problems'
 import type { components } from '../api/schema'
 import EmptyState from '../components/EmptyState.vue'
 import { entryKinds, pluralOf, type EntryKind } from '../components/library/kinds'
+import MediaPlayer from '../components/library/MediaPlayer.vue'
 import PaperBookForm from '../components/library/PaperBookForm.vue'
 import ResultRow from '../components/library/ResultRow.vue'
 import LoadFailure from '../components/LoadFailure.vue'
@@ -17,6 +18,7 @@ import { inputClass, selectClass } from '../components/ui/field'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { latestLoad } from '../composables/latestLoad'
 import { ask } from '../composables/pageRequest'
+import { provideFilePlayer } from '../composables/useFilePlayer'
 import { useRetryLoad } from '../composables/useRetryLoad'
 import { useSession } from '../composables/useSession'
 import { useSessionEnded } from '../composables/useSessionEnded'
@@ -49,6 +51,9 @@ const kindField = ref<HTMLSelectElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 const addButton = ref<HTMLElement | null>(null)
 const moreButton = ref<HTMLElement | null>(null)
+
+// What is played goes on while other words are searched.
+const { playing, play, close } = provideFilePlayer(() => heading.value)
 
 // null until the first answer, and after a failure.
 const found = shallowRef<Found | null>(null)
@@ -360,6 +365,7 @@ const summary = computed(() => {
       </div>
     </template>
 
+    <MediaPlayer v-if="playing" :file="playing" @play="play" @close="close" />
     <PaperBookForm v-model:open="adding" :reload="reload" />
   </section>
 </template>

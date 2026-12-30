@@ -10,6 +10,7 @@ import EntryFiles from '../components/library/EntryFiles.vue'
 import FileRow from '../components/library/FileRow.vue'
 import KindLabel from '../components/library/KindLabel.vue'
 import { notesOf } from '../components/library/kinds'
+import MediaPlayer from '../components/library/MediaPlayer.vue'
 import PaperBookForm from '../components/library/PaperBookForm.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
@@ -19,6 +20,7 @@ import { checkboxClass } from '../components/ui/field'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { latestLoad } from '../composables/latestLoad'
 import { ask, reasonOf, type PageAnswer } from '../composables/pageRequest'
+import { provideFilePlayer } from '../composables/useFilePlayer'
 import { useGoneRefusal } from '../composables/useGoneRefusal'
 import { useRetryLoad } from '../composables/useRetryLoad'
 import { useSession } from '../composables/useSession'
@@ -95,6 +97,22 @@ const restTitle = computed(() =>
   isBook.value ? 'What came with it' : entry.value?.kind === 'course' ? 'Files' : 'File',
 )
 
+const { playing, play, close } = provideFilePlayer(() => heading.value)
+
+// next is the file to go on with after the one in the player: the next one of its folder that plays and is there.
+const next = computed(() => {
+  for (const { files } of folders.value) {
+    const index = files.findIndex((file) => file.id === playing.value?.id)
+    if (index >= 0) {
+      return files
+        .slice(index + 1)
+        .find((file) => !file.missing && (file.opens_as === 'audio' || file.opens_as === 'video'))
+    }
+  }
+
+  return undefined
+})
+
 const mayChange = computed(
   () => entry.value && (!entry.value.shared || session.user.value?.is_admin === true),
 )
@@ -108,6 +126,7 @@ const failure = ref<{ at: 'paper' | 'actions'; reason: string } | null>(null)
 watch(
   () => props.id,
   () => {
+    void close()
     entry.value = null
     notFound.value = false
     loadError.value = ''
@@ -121,11 +140,11 @@ watch(
 
 // perform sends one change and has done go on from there when it was accepted. failed is what a toast says did not work
 // when the page shows something else by then.
-async function perform(
+async function perform<T>(
   at: 'paper' | 'actions',
-  send: () => Promise<PageAnswer<unknown>>,
+  send: () => Promise<PageAnswer<T>>,
   failed: string,
-  done: () => Promise<unknown>,
+  done: (data: T | undefined) => unknown,
 ) {
   if (busy.value) {
     return
@@ -136,7 +155,7 @@ async function perform(
   const { id } = props
   const answer = await ask(send)
   if (answer.response?.ok) {
-    await done()
+    await done(answer.data)
   } else if (answer.response?.status === 401) {
     await sessionEnded()
   } else if (!toldElsewhere(answer, failed, { closed: id !== props.id })) {
@@ -152,6 +171,7 @@ async function perform(
 // The box shows what was pressed until the answer comes, and then what the server has.
 async function ownPaper(event: Event) {
   const box = event.target as HTMLInputElement
+  const { id } = props
   await perform(
     'paper',
     () =>
@@ -160,7 +180,11 @@ async function ownPaper(event: Event) {
         body: { own_paper: box.checked },
       }),
     'Saving that you own a paper copy failed.',
-    load,
+    (changed) => {
+      if (changed && id === props.id) {
+        entry.value = changed
+      }
+    },
   )
   box.checked = entry.value?.own_paper ?? false
   await focusAfterAction(
@@ -188,6 +212,8 @@ async function remove() {
   await focusAfterAction(
     () => deleteButton.value,
     () => libraryLink.value?.$el,
+    // On the page of the Library, after the deletion.
+    () => document.getElementById('library-heading'),
   )
 }
 </script>
@@ -286,6 +312,8 @@ async function remove() {
           </button>
         </div>
       </template>
+
+      <MediaPlayer v-if="playing" :file="playing" :next="next" @play="play" @close="close" />
     </section>
 
     <!-- Outside the section: the form still says that its book is gone when the section goes with it. -->

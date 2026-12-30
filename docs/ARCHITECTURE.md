@@ -94,6 +94,10 @@ A request to the public listener passes these steps in this order:
     Access as the login the user is the one of step 7, and an operation of the built-in login is refused.
 12. The handler of the area answers.
 
+A file of a library is the one answer that may take longer than the write timeout of a minute: each part that is read
+from the disk gives the client that minute again, so a long video arrives, and a client that stopped reading is dropped.
+It replaces the Content-Security-Policy and `Cache-Control` of step 2 with [its own](SECURITY.md#headers).
+
 Steps 1 to 8 apply to the web app as well as to the API. A refusal at a later step still has the correlation ID and the
 security headers.
 
@@ -147,7 +151,9 @@ the top bar shows whose account is signed in and signs out. It leads to the sett
 their account; the pages of administration the app opens to administrators only.
 
 The pages are in `web/src/pages`, and `web/src/router.ts` lists their routes. `/` leads to the Library, whose search is
-in the address of the page. `/library/entries/:id` is the page of one entry, which the results link to. A route that
+in the address of the page. `/library/entries/:id` is the page of one entry, which the results link to. Both play audio
+and video in one player (`composables/useFilePlayer.ts`) with the controls of the browser, which asks the server for the
+parts of a file that it needs; the server says of each file whether it plays, opens or is downloaded. A route that
 carries a `section` (a label and an icon) is a section of the app, together with its child routes, and one navigation,
 `SectionNav.vue`, lists the sections that the routes declare: in the top bar, or in a narrow window at the bottom once
 there are two. The look is made of the colour, font and shape tokens of `web/src/style.css` and of class recipes in
@@ -203,7 +209,7 @@ may use another name for an icon or a script.
 | `internal/httpapi` | The handlers of the API, the middleware and the delivery of the web app. |
 | `internal/jobs` | The runner of background jobs, on the River queue in PostgreSQL, its jobs and its metrics. |
 | `internal/keyset` | The cursors of the lists that are read page by page. |
-| `internal/library` | The libraries: the folders of the server that administrators connect, the reading that files what is in them, the search over what a user may see, an entry with its files, and the paper books that users add by hand. Below it, `scan` walks a folder and identifies its files, `layout` tells from their paths what they belong to, and `facts` reads what a file says about itself. |
+| `internal/library` | The libraries: the folders of the server that administrators connect, the reading that files what is in them, the search over what a user may see, an entry with its files, the opening of a file for those who may see it, and the paper books that users add by hand. Below it, `scan` walks a folder and identifies its files, `layout` tells from their paths what they belong to, and `facts` reads what a file says about itself. |
 | `internal/names` | The rule for a name that a person types, such as a display name or the name of a passkey. |
 | `internal/observability` | Logs, correlation IDs and metrics. |
 | `internal/oidc` | Sign-in through an OpenID Connect provider: discovery, the authorization URL, the exchange of a code and the check of the ID token. Also the providers that administrators manage, with their client secrets, and what keeps a provider that somebody needs to sign in from being disabled or deleted. Also the flows that sign a person in through a provider, link an identity to their account or let an invitee join, and the unlinking of identities. |

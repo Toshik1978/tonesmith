@@ -162,17 +162,29 @@ func (r *Readings) Read(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// read does the steps of a reading and returns what was different and how many files are there now.
-func (r *Readings) read(ctx context.Context, row dbq.Library) (changes, int, error) {
-	// Links and roots change after a folder was connected. The path was stored with every link resolved, so one that
-	// now leads elsewhere is not the folder that was connected.
-	if path, err := resolveInRoots(r.roots, row.Path); err != nil || path != row.Path {
-		return changes{}, 0, scan.ErrUnreachable
+// openFolder opens the folder of a library, whose stored path is given, or returns [scan.ErrUnreachable] without the
+// cause, which names the path.
+//
+// Links and roots change after a folder was connected. The path was stored with every link resolved, so one that now
+// leads elsewhere is not the folder that was connected.
+func openFolder(roots []string, stored string) (*scan.Folder, error) {
+	if path, err := resolveInRoots(roots, stored); err != nil || path != stored {
+		return nil, scan.ErrUnreachable
 	}
 
-	folder, err := scan.Open(row.Path)
+	folder, err := scan.Open(stored)
 	if err != nil {
-		return changes{}, 0, scan.ErrUnreachable // without the cause, which names the path
+		return nil, scan.ErrUnreachable
+	}
+
+	return folder, nil
+}
+
+// read does the steps of a reading and returns what was different and how many files are there now.
+func (r *Readings) read(ctx context.Context, row dbq.Library) (changes, int, error) {
+	folder, err := openFolder(r.roots, row.Path)
+	if err != nil {
+		return changes{}, 0, err
 	}
 	defer folder.Close()
 
@@ -573,13 +585,13 @@ func createEntry(
 // factsOf reads what the file at path, for which there is a reader, says about itself. It returns that with the state
 // of the facts, which is empty when the file could not be opened or read. The error is dropped: it can name the file.
 func factsOf(folder *scan.Folder, path string) (facts.Facts, string) {
-	file, size, err := folder.OpenFile(path)
+	file, info, err := folder.OpenFile(path)
 	if err != nil {
 		return facts.Facts{}, ""
 	}
 	defer file.Close()
 
-	said, err := facts.ReaderOf(path)(file, size)
+	said, err := facts.ReaderOf(path)(file, info.Size())
 
 	switch {
 	case errors.Is(err, facts.ErrUnreadable):

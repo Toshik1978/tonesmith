@@ -19,6 +19,9 @@ import (
 // ErrUnreachable means that the folder is gone or cannot be opened or listed.
 var ErrUnreachable = errors.New("folder cannot be opened")
 
+// errNotRegular is returned for a folder, a link, a pipe or the like where a file was expected.
+var errNotRegular = errors.New("not a regular file")
+
 // identityPart is how much of the start and of the end of a file its identity reads.
 const identityPart = 64 << 10
 
@@ -94,30 +97,42 @@ func (f *Folder) Walk(ctx context.Context) (Listing, error) {
 	return listing, nil
 }
 
-// OpenFile opens the file at path for reading and returns it with its size. The caller closes it.
-func (f *Folder) OpenFile(path string) (*os.File, int64, error) {
+// OpenFile opens the file at path for reading and returns it with what is known about it. The caller closes it.
+// Like a walk, it takes only a regular file, no link to one.
+func (f *Folder) OpenFile(path string) (*os.File, fs.FileInfo, error) {
+	// Before it is opened: opening a pipe waits for somebody who writes into it.
+	found, err := f.root.Lstat(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("stat file: %w", err)
+	}
+
+	if !found.Mode().IsRegular() {
+		return nil, nil, errNotRegular
+	}
+
 	file, err := f.root.Open(path)
 	if err != nil {
-		return nil, 0, fmt.Errorf("open file: %w", err)
+		return nil, nil, fmt.Errorf("open file: %w", err)
 	}
 
 	info, err := file.Stat()
 	if err != nil {
-		return nil, 0, fmt.Errorf("stat file: %w", errors.Join(err, file.Close()))
+		return nil, nil, fmt.Errorf("stat file: %w", errors.Join(err, file.Close()))
 	}
 
-	return file, info.Size(), nil
+	return file, info, nil
 }
 
 // Identity is a SHA-256 of the size of the file at path and of its first and last 64 KiB, which recognises the file
 // under another name without reading all of it. A file of up to 128 KiB is read as a whole.
 func (f *Folder) Identity(path string) ([]byte, error) {
-	file, size, err := f.OpenFile(path)
+	file, info, err := f.OpenFile(path)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
 
+	size := info.Size()
 	head := min(size, identityPart)
 	tail := max(head, size-identityPart)
 

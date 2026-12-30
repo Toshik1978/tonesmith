@@ -385,6 +385,31 @@ func (q *Queries) GetEntry(ctx context.Context, arg GetEntryParams) (GetEntryRow
 	return i, err
 }
 
+const getFile = `-- name: GetFile :one
+SELECT libraries.path AS library_path, files.path
+FROM files JOIN libraries ON libraries.id = files.library_id
+WHERE files.id = $1 AND (libraries.owner_id = $2::uuid OR libraries.owner_id IS NULL)
+`
+
+type GetFileParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+type GetFileRow struct {
+	LibraryPath string
+	Path        string
+}
+
+// GetFile returns where a file of a library of the given user or of a shared one lies, with an entry or without; no row
+// for a file of another user.
+func (q *Queries) GetFile(ctx context.Context, arg GetFileParams) (GetFileRow, error) {
+	row := q.db.QueryRow(ctx, getFile, arg.ID, arg.UserID)
+	var i GetFileRow
+	err := row.Scan(&i.LibraryPath, &i.Path)
+	return i, err
+}
+
 const getLibraryOfAnyOwner = `-- name: GetLibraryOfAnyOwner :one
 SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at FROM libraries WHERE id = $1
 `
@@ -731,6 +756,54 @@ func (q *Queries) ListSearchVocabulary(ctx context.Context, userID uuid.UUID) ([
 			return nil, err
 		}
 		items = append(items, words_lexeme)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSingleFiles = `-- name: ListSingleFiles :many
+SELECT entries.id AS entry_id, min(files.id::text)::uuid AS file_id, min(files.path)::text AS path,
+    min(files.kind)::text AS kind
+FROM entries JOIN files ON files.entry_id = entries.id AND files.missing_since IS NULL
+WHERE entries.id = ANY($1::uuid[]) AND (entries.owner_id = $2::uuid OR entries.owner_id IS NULL)
+GROUP BY entries.id
+HAVING count(*) = 1
+`
+
+type ListSingleFilesParams struct {
+	Ids    []uuid.UUID
+	UserID uuid.UUID
+}
+
+type ListSingleFilesRow struct {
+	EntryID uuid.UUID
+	FileID  uuid.UUID
+	Path    string
+	Kind    string
+}
+
+// ListSingleFiles returns, for those of the given entries of which exactly one file is there, that file. It looks only at
+// entries of the given user and shared ones.
+func (q *Queries) ListSingleFiles(ctx context.Context, arg ListSingleFilesParams) ([]ListSingleFilesRow, error) {
+	rows, err := q.db.Query(ctx, listSingleFiles, arg.Ids, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSingleFilesRow{}
+	for rows.Next() {
+		var i ListSingleFilesRow
+		if err := rows.Scan(
+			&i.EntryID,
+			&i.FileID,
+			&i.Path,
+			&i.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -1491,6 +1491,47 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/library/files/{id}/content:
+    get:
+      tags: [library]
+      operationId: getLibraryFileContent
+      summary: Open or download a file
+      description: >
+        A file of the user's own libraries or of a shared one, byte for byte, also one without an entry. A PDF, and
+        audio and video of the types that browsers commonly play, go by the ending of the name and are to be shown in
+        the browser; every other file is an attachment of the type application/octet-stream. Content-Disposition holds
+        the name of the file. A single range (Range, If-Range) and a repeated request (If-Modified-Since) are answered
+        as RFC 9110 has it; of several ranges at once the whole file comes back. A file of another user is 404
+        not_found, as one that does not exist. One that the user may see, but that is not in its folder now or whose
+        folder cannot be reached, is 404 file_missing.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - name: download
+          in: query
+          description: Whether the file is always an attachment, whatever its type.
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: The file
+          content: &file
+            application/octet-stream:
+              schema: { type: string, format: binary }
+            application/pdf: {}
+            audio/*: {}
+            video/*: {}
+        "206":
+          description: The range of the file that was asked for, which Content-Range names
+          content: *file
+        "304": { description: The file has not changed since the time in If-Modified-Since }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "416":
+          description: The range lies outside the file, whose size Content-Range names. This is no problem document.
+          content:
+            text/plain:
+              schema: { type: string }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
 
 components:
   securitySchemes:
@@ -1503,7 +1544,7 @@ components:
       name: id
       in: path
       required: true
-      description: The id of the user, invite, identity, provider, library or entry that the path names.
+      description: The id of the user, invite, identity, provider, library, entry or file that the path names.
       schema: { type: string, format: uuid }
     ProviderSlug:
       name: provider
@@ -1597,6 +1638,7 @@ components:
             - external_sign_in
             - external_sign_in_required
             - external_sign_in_unavailable
+            - file_missing
             - folder_taken
             - folder_unreadable
             - forbidden
@@ -2089,7 +2131,7 @@ components:
     LibraryResult:
       type: object
       description: An entry, or a file that has no entry.
-      required: [entry_id, kind, title, person, guessed, shared, reason, file]
+      required: [entry_id, kind, title, person, guessed, shared, reason, file, single_file]
       properties:
         entry_id: { type: string, format: uuid, nullable: true, description: Null for a file without an entry }
         kind:
@@ -2109,6 +2151,7 @@ components:
             description. Null when browsing.
           enum: [name, file, description]
         file: { $ref: "#/components/schemas/LibraryMatchedFile" }
+        single_file: { $ref: "#/components/schemas/LibrarySingleFile" }
     LibraryMatchedFile:
       type: object
       nullable: true
@@ -2118,6 +2161,23 @@ components:
         id: { type: string, format: uuid }
         path: { type: string, description: Relative to the folder of the library }
         kind: { type: string, enum: [tab, track, video, document, ebook, other] }
+    LibrarySingleFile:
+      type: object
+      nullable: true
+      description: >
+        The file that the result is: that of a tab, track, video or document of which exactly one file is there, or the
+        file without an entry. Null for a book and a course, and when no file or more than one is there.
+      required: [id, name, opens_as]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, description: With its ending and without a folder }
+        opens_as: { $ref: "#/components/schemas/LibraryOpensAs" }
+    LibraryOpensAs:
+      type: string
+      description: >
+        What the browser is to do with the content of a file, by the ending of its name: play it as audio or video,
+        show it as a PDF, or download it.
+      enum: [audio, video, pdf, download]
     PaperBookWrite:
       type: object
       additionalProperties: false
@@ -2178,7 +2238,7 @@ components:
           items: { $ref: "#/components/schemas/LibraryEntryFile" }
     LibraryEntryFile:
       type: object
-      required: [id, name, kind, size, title, tuning, missing, reads_book]
+      required: [id, name, kind, size, title, tuning, missing, reads_book, opens_as]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, description: With its ending and without a folder }
@@ -2192,3 +2252,4 @@ components:
           description: >
             Whether the book can be read with it: an e-book, or a PDF directly in the folder with the empty path. False
             in an entry that is no book.
+        opens_as: { $ref: "#/components/schemas/LibraryOpensAs" }

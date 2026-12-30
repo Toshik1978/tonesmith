@@ -112,9 +112,9 @@ error; another user finds nothing.
 
 **Independent Test**: On a phone and a computer, play, jump, open a PDF, download a tab and compare it.
 
-- [ ] T018 [US3] `GET /library/files/{id}/content` in `api/openapi.yaml` and `internal/httpapi/library_files.go`
+- [x] T018 [US3] `GET /library/files/{id}/content` in `api/openapi.yaml` and `internal/httpapi/library_files.go`
   - research.md, decision 6: ranges, the list of types, attachment for the rest, the policy of the answer, the extended write deadline, file names of any script (FR-022 to FR-024). A missing file is a `404` with a code of its own.
-- [ ] T019 [US3] Player in `web/src/components/library/MediaPlayer.vue` and `web/src/pages/Entry.vue`
+- [x] T019 [US3] Player in `web/src/components/library/MediaPlayer.vue` and `web/src/pages/Entry.vue`
   - research.md, decision 7: one at a time, nothing starts by itself afterwards, the next track one press away; what the browser cannot play says so and offers the download. A tab, track, video or document can be opened from the results directly.
 
 **Checkpoint**: The minimum is usable for everything but e-books, PDF titles and Calibre.

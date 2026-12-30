@@ -88,11 +88,11 @@ const variants: Record<ToastKind, 'success' | 'info' | 'destructive'> = {
           {{ labels[toast.kind] }}: {{ toast.message }}
         </p>
       </div>
-      <!-- The stack in the bottom right corner, above the bottom bar where there is one. Without toasts it has no size,
-        so it takes no click from the page. -->
+      <!-- The stack in the bottom right corner, above the bottom bar and the player where there are any. Without toasts
+        it has no size, so it takes no click from the page. -->
       <div
         data-toasts
-        class="fixed right-4 bottom-[calc(var(--bottom-bar)+1rem)] z-50 flex w-max max-w-[min(24rem,calc(100%-2rem))] flex-col gap-2"
+        class="fixed right-4 bottom-[calc(var(--bottom-space)+1rem)] z-50 flex w-max max-w-[min(24rem,calc(100%-2rem))] flex-col gap-2"
         @focusin="enter"
       >
         <div

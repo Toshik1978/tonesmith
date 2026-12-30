@@ -51,6 +51,7 @@ const (
 	codeInvalidLibrary       = "invalid_library"
 	codeInvalidEntry         = "invalid_entry"
 	codeEntryNotChangeable   = "entry_not_changeable"
+	codeFileMissing          = "file_missing"
 	codeFolderUnreadable     = "folder_unreadable"
 	codeFolderTaken          = "folder_taken"
 	codeInvalidSetting       = "invalid_setting"

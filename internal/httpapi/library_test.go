@@ -113,16 +113,19 @@ func TestAUserSearchesAndBrowsesTheirLibrary(t *testing.T) {
 	book := w.storedEntry(t, mine, "book", "Jane Example", "Scales", "How to setup a guitar.")
 	notes := w.storedFile(t, mine, &book, "document", "Books/Jane Example - Scales/Notes.pdf")
 	tab := w.storedEntry(t, shared, "tab", "", "Blues", "")
+	blues := w.storedFile(t, shared, &tab, "tab", "Songs/Blues.gp")
 	loose := w.storedFile(t, mine, nil, "ebook", "Old stuff/Zebra.epub")
 
-	result := func(entry any, kind, title, person string, guessed, shared bool, reason, file any) map[string]any {
+	result := func(
+		entry any, kind, title, person string, guessed, shared bool, reason, file, single any,
+	) map[string]any {
 		return map[string]any{
 			"entry_id": entry, "kind": kind, "title": title, "person": person, "guessed": guessed, "shared": shared,
-			"reason": reason, "file": file,
+			"reason": reason, "file": file, "single_file": single,
 		}
 	}
 	bookFound := func(reason, file any) map[string]any {
-		return result(book.String(), "book", "Scales", "Jane Example", false, false, reason, file)
+		return result(book.String(), "book", "Scales", "Jane Example", false, false, reason, file, nil)
 	}
 
 	for name, tc := range map[string]struct {
@@ -130,7 +133,9 @@ func TestAUserSearchesAndBrowsesTheirLibrary(t *testing.T) {
 		want  []map[string]any
 	}{
 		"browsing": {url.Values{}, []map[string]any{
-			result(tab.String(), "tab", "Blues", "", false, true, nil, nil), bookFound(nil, nil),
+			result(tab.String(), "tab", "Blues", "", false, true, nil, nil, map[string]any{
+				"id": blues.String(), "name": "Blues.gp", "opens_as": "download",
+			}), bookFound(nil, nil),
 		}},
 		"a blank query": {url.Values{"q": {""}, "kind": {"book"}}, []map[string]any{bookFound(nil, nil)}},
 		"a name":        {url.Values{"q": {"scales"}}, []map[string]any{bookFound("name", nil)}},
@@ -141,7 +146,7 @@ func TestAUserSearchesAndBrowsesTheirLibrary(t *testing.T) {
 		"a file without an entry": {url.Values{"q": {"zebra"}}, []map[string]any{
 			result(nil, "book", "Zebra", "", true, false, "file", map[string]any{
 				"id": loose.String(), "path": "Old stuff/Zebra.epub", "kind": "ebook",
-			}),
+			}, map[string]any{"id": loose.String(), "name": "Zebra.epub", "opens_as": "download"}),
 		}},
 		"another kind":   {url.Values{"q": {"scales"}, "kind": {"tab"}}, []map[string]any{}},
 		"nothing there":  {url.Values{"q": {"xylophone"}}, []map[string]any{}},
@@ -319,11 +324,11 @@ func TestAUserOpensAnEntryWithItsFiles(t *testing.T) {
 		"folders": []any{
 			map[string]any{"library": "Guitar", "path": "", "files": []any{map[string]any{
 				"id": pdf.String(), "name": "Scales.pdf", "kind": "document", "size": 1.0, "title": "", "tuning": "",
-				"missing": false, "reads_book": true,
+				"missing": false, "reads_book": true, "opens_as": "pdf",
 			}}},
 			map[string]any{"library": "Guitar", "path": "Disc", "files": []any{map[string]any{
 				"id": tab.String(), "name": "1.gp", "kind": "tab", "size": 5e9, "title": "Warm-up", "tuning": "Drop D",
-				"missing": true, "reads_book": false,
+				"missing": true, "reads_book": false, "opens_as": "download",
 			}}},
 		},
 	}

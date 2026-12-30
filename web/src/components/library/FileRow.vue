@@ -2,13 +2,19 @@
 import { computed } from 'vue'
 
 import type { components } from '../../api/schema'
+import { useFilePlayer } from '../../composables/useFilePlayer'
+import FileControls from './FileControls.vue'
 
-// FileRow is one file of an entry in a list of them: its name, what it says about itself, and its size.
+// FileRow is one file of an entry in a list of them: its name, which plays, opens or downloads it unless it is missing,
+// what it says about itself, and its size. It says when the file is in the player.
 const { file, place = '' } = defineProps<{
   file: components['schemas']['LibraryEntryFile']
   // place says where the file is, in a list of files from several folders.
   place?: string
 }>()
+
+const { playing } = useFilePlayer()
+const current = computed(() => playing.value?.id === file.id)
 
 // sizeOf writes a size as people read it, in steps of 1000 as the names of the units mean.
 function sizeOf(bytes: number) {
@@ -35,10 +41,19 @@ const facts = computed(() => {
 </script>
 
 <template>
-  <li class="flex flex-col border-b border-border px-4 py-2 last:border-b-0">
-    <p data-file-name class="wrap-anywhere">{{ file.name }}</p>
-    <p class="text-sm wrap-anywhere text-muted-foreground">
-      <template v-if="file.missing"><span class="text-warning">Missing</span> · </template
+  <li
+    :class="[
+      'flex flex-col border-b border-border px-4 py-1 last:border-b-0',
+      current && 'bg-accent',
+    ]"
+  >
+    <p v-if="file.missing" data-file-name class="ps-6 pt-1 wrap-anywhere">{{ file.name }}</p>
+    <FileControls v-else :file="file" />
+    <!-- Below the name, which stands beside its sign. -->
+    <p class="ps-6 pb-1 text-sm wrap-anywhere text-muted-foreground">
+      <template v-if="file.missing"><span class="text-warning">Missing</span> · </template>
+      <template v-if="current"
+        ><span class="font-semibold text-foreground">In the player</span> · </template
       >{{ facts }}
     </p>
   </li>

@@ -67,11 +67,15 @@
   color-scheme: light dark;
 
   /* The space that the bar of the sections takes at the bottom of a narrow window (SectionNav.vue), with the area that
-     the system keeps for its gestures. The padding of the main area, the scroll padding and the toasts count it too. */
+     the system keeps for its gestures. */
   --bottom-bar: 0px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* The height of the player above it, which MediaPlayer.vue sets while it is there. */
+  --player: 0px;
+  /* What the two cover: the padding of the main area, the scroll padding and the toasts keep clear of it. */
+  --bottom-space: calc(var(--bottom-bar) + var(--player));
   /* And room for the focus outline of a control that is scrolled to the bar. */
-  scroll-padding-bottom: calc(var(--bottom-bar) + 0.5rem);
+  scroll-padding-bottom: calc(var(--bottom-space) + 0.5rem);
 
   /* The place of the scrollbar is always kept, so that nothing moves sideways when it goes behind a dialog. */
   scrollbar-gutter: stable;

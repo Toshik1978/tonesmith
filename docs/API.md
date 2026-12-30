@@ -39,7 +39,8 @@ A request body must be `application/json` and may have 1 MiB, and one with the a
 
 ## Errors
 
-An error of an operation is a problem document (RFC 9457) with the type `application/problem+json`:
+An error of an operation is a problem document (RFC 9457) with the type `application/problem+json`. The one exception is
+`416`, the answer to a range outside a file (`getLibraryFileContent`), which is plain text.
 
 ```json
 {

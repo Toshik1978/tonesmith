@@ -66,10 +66,13 @@ to 12,500 entries for the search. No name or content of that collection is in th
 
 - **Decision**: one operation returns a file, with ranges, by `http.ServeContent`. A short list of types is shown in the
   browser (common audio and video, PDF); anything else is an attachment of the type `application/octet-stream`. The type
-  comes from the list, never from the file. The answer has the policy `default-src 'none'; frame-ancestors 'none'` and
-  keeps `nosniff`. The write deadline of the server is extended while the file is being read.
-- **Rationale**: in a trial, Chromium showed a PDF under that policy with the other headers of the service. HTML and SVG are
-  never shown, so a file cannot run script in the app's origin. Firefox and Safari were not tried; the quickstart has them.
+  comes from the list, never from the file. The answer has the policy
+  `default-src 'none'; media-src 'self'; frame-ancestors 'none'` and keeps `nosniff`. The write deadline of the server is
+  extended while the file is being read.
+- **Rationale**: in a trial, Chromium showed a PDF with the other headers of the service, already without `media-src`. It
+  needs `media-src 'self'` to play audio and video that are opened at their own address: without it a WAV was blocked,
+  with it it played. HTML and SVG are never shown, and the policy allows no script, so a file cannot run script in the
+  app's origin. Firefox and Safari were not tried with a PDF; the quickstart has them.
 - **Alternatives considered**: a PDF viewer inside the app is a large dependency for what every browser has.
 
 ## 7. Playing

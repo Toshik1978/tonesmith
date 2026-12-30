@@ -310,7 +310,7 @@ func TestAnOpenedFileComesWithItsSize(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "Tracks/a.mp3", []byte("content"))
 
-	file, size, err := open(t, dir).OpenFile("Tracks/a.mp3")
+	file, info, err := open(t, dir).OpenFile("Tracks/a.mp3")
 	check(t, err)
 
 	defer file.Close()
@@ -318,7 +318,7 @@ func TestAnOpenedFileComesWithItsSize(t *testing.T) {
 	content, err := io.ReadAll(file)
 	check(t, err)
 
-	if string(content) != "content" || size != 7 {
-		t.Errorf("content = %q of %d bytes, want %q of 7", content, size, "content")
+	if string(content) != "content" || info.Size() != 7 {
+		t.Errorf("content = %q of %d bytes, want %q of 7", content, info.Size(), "content")
 	}
 }

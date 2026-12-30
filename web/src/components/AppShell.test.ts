@@ -25,7 +25,7 @@ describe('application shell', () => {
     ).toBeTruthy()
   })
 
-  it('leaves the space of the bottom bar free below the page', () => {
+  it('leaves the space of the bottom bar and the player free below the page', () => {
     const { client } = stubApi({ 'GET /api/v1/version': versionResponse })
     const wrapper = mount(AppShell, {
       global: { plugins: [shellRouter()], provide: { [apiKey as symbol]: client } },
@@ -35,6 +35,6 @@ describe('application shell', () => {
       .get('main')
       .classes()
       .filter((name) => /^p[xytrbl]?-/.test(name))
-    expect(padding).toEqual(['px-4', 'pt-4', 'pb-[calc(var(--bottom-bar)+1rem)]'])
+    expect(padding).toEqual(['px-4', 'pt-4', 'pb-[calc(var(--bottom-space)+1rem)]'])
   })
 })

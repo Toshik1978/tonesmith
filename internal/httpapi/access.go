@@ -109,6 +109,8 @@ var operationAccess = map[string]access{
 	"GetLibraryEntry":    accessUser,
 	"UpdateLibraryEntry": accessUser,
 	"DeleteLibraryEntry": accessUser,
+	// The files of these libraries.
+	"GetLibraryFileContent": accessUser,
 
 	// The libraries of all users, and the folders that can become one.
 	"AdminListLibraryFolders": accessAdmin,

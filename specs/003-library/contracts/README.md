@@ -7,13 +7,13 @@ cursor, but for those of administrators, which are short and come whole.
 
 | Operation | Class | Effect |
 |---|---|---|
-| `GET /api/v1/library/entries` | User | search (`q`), narrowed by `kind`; without `q` all entries by title; pages by `cursor` and `limit`. Each result has its entry (none for a file without one), kind, title, person, guessed, shared, why it matched and the matching file. `has_libraries` tells whether the user sees any library |
+| `GET /api/v1/library/entries` | User | search (`q`), narrowed by `kind`; without `q` all entries by title; pages by `cursor` and `limit`. Each result has its entry (none for a file without one), kind, title, person, guessed, shared, why it matched, the matching file and, when it is one file, that [file](#files). `has_libraries` tells whether the user sees any library |
 | `POST /api/v1/library/entries` | User | adds a paper book by hand, with `title`, `person` and `description`; answers it as `GET` does |
 | `GET /api/v1/library/entries/{id}` | User | the entry as it is shown, corrections in place of what was read, with its [files by folder](#entry) |
 | `PATCH /api/v1/library/entries/{id}` | User | changes `title`, `person` and `description` of a book added by hand in place, and `own_paper` of any book; what is left out stays; answers the entry. Corrections of kind, title, person and description of other entries, which `null` takes back, are refused until they are built |
 | `DELETE /api/v1/library/entries/{id}` | User | removes a book added by hand; an entry whose files are all missing is refused until that is built |
 | `GET /api/v1/library/entries/{id}/cover` | User | the cover; JPEG, PNG, GIF or WebP only |
-| `GET /api/v1/library/files/{id}/content` | User | the file, with ranges; `download=true` always as an attachment |
+| `GET /api/v1/library/files/{id}/content` | User | the [file](#files), also one without an entry, with ranges; `download=true` always as an attachment |
 | `GET /api/v1/library/unsorted` | User | what waits in To sort, with the total |
 | `PUT /api/v1/library/placements` | User | decides about a folder or file: new book, new course, join an entry, single entries, leave out |
 | `DELETE /api/v1/library/placements` | User | takes a decision back |
@@ -58,6 +58,20 @@ cursor, but for those of administrators, which are short and come whole.
   `CD` shows the folder `CD`. The path on the server is not told.
 - Folders are ordered by library, then by path, and files by name: without regard to case, numbers as numbers. Missing
   files are in the list and marked.
+
+## Files
+
+- `opens_as` tells what the browser does with a file, from the list below: `audio`, `video`, `pdf` or `download`. It is on
+  each file of an entry and on `single_file` of a result: the file of a tab, track, video or document of which exactly one
+  file is there, or the file without an entry. It is null for any other result.
+- Shown in the browser, by the ending of the name without regard to case: `pdf`; `mp3`, `m4a`, `aac`, `ogg`, `opus`,
+  `flac`, `wav`; `mp4`, `m4v`, `webm`, `mov`. Any other file is an attachment of the type `application/octet-stream`.
+- `Content-Disposition` has the name of the file, whole and in any script, as `filename*` alone.
+- `Cache-Control` is `private, no-cache`. `Last-Modified` is the time of the file on the disk, for `If-Modified-Since`
+  and `If-Range`. Several ranges at once are answered with the whole file, a range outside it with `416` in plain text.
+- A file that the user may see but that cannot be opened now, or whose library cannot be reached, is `404`
+  `file_missing`. One that the last reading missed but that is there again is delivered.
+- `HEAD` is refused with `405`, as for every operation.
 
 ## Configuration
 

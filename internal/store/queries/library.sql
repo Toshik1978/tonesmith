@@ -146,6 +146,23 @@ FROM files
     JOIN libraries ON libraries.id = files.library_id
 WHERE entries.id = @id AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL);
 
+-- name: ListSingleFiles :many
+-- ListSingleFiles returns, for those of the given entries of which exactly one file is there, that file. It looks only at
+-- entries of the given user and shared ones.
+SELECT entries.id AS entry_id, min(files.id::text)::uuid AS file_id, min(files.path)::text AS path,
+    min(files.kind)::text AS kind
+FROM entries JOIN files ON files.entry_id = entries.id AND files.missing_since IS NULL
+WHERE entries.id = ANY(@ids::uuid[]) AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+GROUP BY entries.id
+HAVING count(*) = 1;
+
+-- name: GetFile :one
+-- GetFile returns where a file of a library of the given user or of a shared one lies, with an entry or without; no row
+-- for a file of another user.
+SELECT libraries.path AS library_path, files.path
+FROM files JOIN libraries ON libraries.id = files.library_id
+WHERE files.id = @id AND (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL);
+
 -- name: NameEntryOfFileForReading :exec
 -- NameEntryOfFileForReading names the tab or track that a file of a library is. An entry that has another file too, even
 -- a missing one, or is of another kind keeps its names, and corrections always stay. The caller has locked the row of

@@ -1,5 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, RouterView } from 'vue-router'
 
@@ -10,6 +10,7 @@ import { createToasts, toastsKey } from '../composables/useToasts'
 import { createAppRouter } from '../router'
 import { meResponse, problem, stubApi } from '../testing/apiStub'
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
+import { installMediaStub } from '../testing/mediaStub'
 import { expectNewLook } from '../testing/newLook'
 
 // The page of an entry: how a book is read, what came with it, and what its user can change (US2 of
@@ -54,6 +55,7 @@ const file = (name: string, more: Partial<File> = {}): File => ({
   tuning: '',
   missing: false,
   reads_book: false,
+  opens_as: 'audio',
   ...more,
 })
 
@@ -63,7 +65,7 @@ const folder = (path: string, files: File[], library = 'Guitar'): Folder => ({
   files,
 })
 
-const pdf = file('Guitar Care.pdf', { kind: 'document', reads_book: true })
+const pdf = file('Guitar Care.pdf', { kind: 'document', reads_book: true, opens_as: 'pdf' })
 
 type Answer = () => Response | Promise<Response>
 
@@ -154,8 +156,13 @@ const tick = async (page: Page, checked: boolean) => {
   await flushPromises()
 }
 
+let media: ReturnType<typeof installMediaStub>
+beforeEach(() => {
+  media = installMediaStub()
+})
 enableAutoUnmount(afterEach)
 afterEach(() => {
+  media.restore()
   document.body.innerHTML = ''
 })
 
@@ -251,7 +258,6 @@ describe('the page of an entry', () => {
     expect(row).toContain('Tuning: E A D G B E')
     expect(row).toContain('4.2 MB')
     expect(row).not.toContain('Missing')
-    expect(page.wrapper.find('section section a').exists()).toBe(false)
   })
 
   it('does not repeat a title that the name of the file has, and marks a missing file', async () => {
@@ -363,6 +369,130 @@ describe('the folders of an entry', () => {
   })
 })
 
+describe('the files of an entry', () => {
+  const address = (name: string) => `/api/v1/library/files/${name}/content`
+  const control = (page: Page, name: string) =>
+    page.wrapper.findAll('[data-file-name]').find((found) => found.text() === name)!
+  const player = (page: Page) => page.wrapper.find('section[aria-label="Player"]')
+  const playing = (page: Page) => player(page).find('audio, video').attributes('src')
+  const play = async (page: Page, name: string) => {
+    const button = control(page, name)
+    ;(button.element as HTMLElement).focus()
+    await button.trigger('click')
+    await flushPromises()
+  }
+  const pressIn = async (page: Page, name: string) => {
+    const button = player(page).get<HTMLElement>(`[aria-label="${name}"]`)
+    button.element.focus()
+    await button.trigger('click')
+    await flushPromises()
+  }
+
+  const course = {
+    ...book,
+    kind: 'course' as const,
+    folders: [
+      folder('CD 1', [
+        file('01.mp3'),
+        file('02.mp3', { missing: true }),
+        file('Notes.pdf', { opens_as: 'pdf' }),
+        file('03.mp4', { opens_as: 'video' }),
+        file('Tab.gp', { opens_as: 'download' }),
+      ]),
+      folder('CD 2', [file('04.mp3')]),
+    ],
+  }
+
+  it('play, open or are downloaded by their names', async () => {
+    const page = await opened(answerWith(course))
+
+    expect(control(page, '01.mp3').element.tagName).toBe('BUTTON')
+    expect(control(page, '01.mp3').attributes('aria-label')).toBe('Play 01.mp3')
+    expect(control(page, '03.mp4').attributes('aria-label')).toBe('Play 03.mp4')
+    expect(control(page, 'Notes.pdf').attributes()).toMatchObject({
+      'aria-label': 'Open Notes.pdf in a new tab',
+      href: address('Notes.pdf'),
+      target: '_blank',
+      rel: 'noopener',
+    })
+    expect(control(page, 'Tab.gp').attributes()).toMatchObject({
+      'aria-label': 'Download Tab.gp',
+      href: `${address('Tab.gp')}?download=true`,
+    })
+    expect(control(page, 'Tab.gp').attributes('download')).toBeDefined()
+
+    // What plays or opens is downloaded beside its name; a missing file leads nowhere.
+    const downloads = page.wrapper.findAll('a').filter((link) => link.text() === 'Download')
+    expect(downloads.map((link) => link.attributes('href'))).toEqual(
+      ['01.mp3', 'Notes.pdf', '03.mp4', '04.mp3'].map((name) => `${address(name)}?download=true`),
+    )
+    expect(control(page, '02.mp3').element.tagName).toBe('P')
+    expect(player(page).exists()).toBe(false)
+    expectNewLook(page.wrapper)
+  })
+
+  it('play one at a time, and the row says which', async () => {
+    const page = await opened(answerWith(course))
+    const marked = () =>
+      page.wrapper.findAll('li').filter((row) => row.text().includes('In the player'))
+
+    await play(page, '01.mp3')
+    expect(playing(page)).toBe(address('01.mp3'))
+    expect(media.play).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(control(page, '01.mp3').element)
+    expect(marked()).toHaveLength(1)
+    expect(control(page, '01.mp3').attributes('aria-current')).toBe('true')
+
+    await play(page, '04.mp3')
+    expect(page.wrapper.findAll('audio, video')).toHaveLength(1)
+    expect(playing(page)).toBe(address('04.mp3'))
+    expect(marked()).toHaveLength(1)
+    expect(marked()[0]!.text()).toContain('04.mp3')
+    expect(control(page, '01.mp3').attributes('aria-current')).toBeUndefined()
+  })
+
+  it('go on with the next of the same folder that plays and is there', async () => {
+    const page = await opened(answerWith(course))
+    await play(page, '01.mp3')
+
+    await pressIn(page, 'Next: 03.mp4')
+
+    expect(playing(page)).toBe(address('03.mp4'))
+    expect(player(page).text()).not.toContain('Next')
+  })
+
+  it('lead by keyboard to the player, without the files between', async () => {
+    const page = await opened(answerWith(course))
+    await play(page, '01.mp3')
+
+    await press(page, 'Go to the player')
+
+    expect(player(page).element.contains(document.activeElement)).toBe(true)
+  })
+
+  it('get the focus back from the player that is closed', async () => {
+    const page = await opened(answerWith(course))
+    await play(page, '01.mp3')
+    await pressIn(page, 'Next: 03.mp4')
+    await pressIn(page, 'Close the player')
+
+    expect(player(page).exists()).toBe(false)
+    expect(document.activeElement).toBe(control(page, '03.mp4').element)
+  })
+
+  it('stop when the page goes on to another entry', async () => {
+    const page = await opened(answerWith(course))
+    page.server.other = answerWith({ ...course, id: otherId, title: 'Another Course' })
+    await play(page, '01.mp3')
+
+    await page.router.push(`/library/entries/${otherId}`)
+    await flushPromises()
+
+    expect(page.wrapper.get('h2').text()).toBe('Another Course')
+    expect(player(page).exists()).toBe(false)
+  })
+})
+
 describe('an entry that cannot be shown', () => {
   it.each([
     ['that is not there', `/library/entries/${id}`],
@@ -428,14 +558,16 @@ describe('owning a paper copy', () => {
     expect(box.element.labels![0]!.textContent!.trim()).toBe('I own a paper copy')
     expect(box.element.checked).toBe(false)
 
-    page.server.answer = answerWith({ ...withFile, paper: true, own_paper: true })
+    // The answer to the change is what is shown: no second request could fail.
+    page.server.answer = () => problem(500, 'internal_error')
+    page.server.change = answerWith({ ...withFile, paper: true, own_paper: true })
     await tick(page, true)
 
     expect(page.sent).toEqual([{ own_paper: true }])
     expect(box.element.checked).toBe(true)
     expect(page.section('How to read it')!.text()).toContain('On paper')
 
-    page.server.answer = answerWith(withFile)
+    page.server.change = answerWith(withFile)
     await tick(page, false)
     expect(page.sent.at(-1)).toEqual({ own_paper: false })
     expect(page.section('How to read it')!.text()).not.toContain('On paper')
@@ -451,6 +583,20 @@ describe('owning a paper copy', () => {
     expect(page.wrapper.get('[role="alert"]').text()).toBe(
       'Something went wrong on the server. Try again.',
     )
+  })
+
+  it('that is saved after the user went on to another entry does not bring the first one back', async () => {
+    const page = await opened(answerWith(withFile))
+    let late: (response: Response) => void = () => {}
+    page.server.change = () => new Promise((resolve) => (late = resolve))
+    await tick(page, true)
+    await page.router.push(`/library/entries/${otherId}`)
+    await flushPromises()
+
+    late(Response.json({ ...withFile, paper: true, own_paper: true }))
+    await flushPromises()
+
+    expect(page.wrapper.get('h2').text()).toBe('Another Book')
   })
 
   it('that fails after the user went on to another entry is told in a toast', async () => {
@@ -535,6 +681,7 @@ describe('a book that was added by hand', () => {
     expect(page.sent).toEqual(['delete'])
     expect(page.router.currentRoute.value.fullPath).toBe('/library')
     expect(page.messages()).toEqual(['success: Kitchen Table Chords is deleted.'])
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
   })
 
   it('stays when it could not be deleted, and the page says why', async () => {

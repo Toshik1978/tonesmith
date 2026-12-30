@@ -1011,6 +1011,26 @@ export interface paths {
         patch: operations["updateLibraryEntry"];
         trace?: never;
     };
+    "/api/v1/library/files/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open or download a file
+         * @description A file of the user's own libraries or of a shared one, byte for byte, also one without an entry. A PDF, and audio and video of the types that browsers commonly play, go by the ending of the name and are to be shown in the browser; every other file is an attachment of the type application/octet-stream. Content-Disposition holds the name of the file. A single range (Range, If-Range) and a repeated request (If-Modified-Since) are answered as RFC 9110 has it; of several ranges at once the whole file comes back. A file of another user is 404 not_found, as one that does not exist. One that the user may see, but that is not in its folder now or whose folder cannot be reached, is 404 file_missing.
+         */
+        get: operations["getLibraryFileContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1024,7 +1044,7 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "admin_identity_required" | "authenticator_exists" | "busy" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_library" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "admin_identity_required" | "authenticator_exists" | "busy" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_library" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
             correlation_id: string;
             errors?: {
                 field: string;
@@ -1449,6 +1469,7 @@ export interface components {
              */
             reason: "name" | "file" | "description" | null;
             file: components["schemas"]["LibraryMatchedFile"];
+            single_file: components["schemas"]["LibrarySingleFile"];
         };
         /** @description The file that matches best when the reason is file; else null */
         LibraryMatchedFile: {
@@ -1459,6 +1480,19 @@ export interface components {
             /** @enum {string} */
             kind: "tab" | "track" | "video" | "document" | "ebook" | "other";
         } | null;
+        /** @description The file that the result is: that of a tab, track, video or document of which exactly one file is there, or the file without an entry. Null for a book and a course, and when no file or more than one is there. */
+        LibrarySingleFile: {
+            /** Format: uuid */
+            id: string;
+            /** @description With its ending and without a folder */
+            name: string;
+            opens_as: components["schemas"]["LibraryOpensAs"];
+        } | null;
+        /**
+         * @description What the browser is to do with the content of a file, by the ending of its name: play it as audio or video, show it as a PDF, or download it.
+         * @enum {string}
+         */
+        LibraryOpensAs: "audio" | "video" | "pdf" | "download";
         PaperBookWrite: {
             title: string;
             /** @description The author */
@@ -1526,6 +1560,7 @@ export interface components {
             missing: boolean;
             /** @description Whether the book can be read with it: an e-book, or a PDF directly in the folder with the empty path. False in an entry that is no book. */
             reads_book: boolean;
+            opens_as: components["schemas"]["LibraryOpensAs"];
         };
     };
     responses: {
@@ -1585,7 +1620,7 @@ export interface components {
         };
     };
     parameters: {
-        /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+        /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
         Id: string;
         /** @description The slug of the identity provider, as its Provider.slug. */
         ProviderSlug: string;
@@ -2186,7 +2221,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2216,7 +2251,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2461,7 +2496,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2658,7 +2693,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2688,7 +2723,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2722,7 +2757,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2754,7 +2789,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2784,7 +2819,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2814,7 +2849,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2876,7 +2911,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2963,7 +2998,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2998,7 +3033,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3286,7 +3321,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3316,7 +3351,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3351,7 +3386,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3443,7 +3478,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3473,7 +3508,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3503,7 +3538,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library or entry that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3529,6 +3564,67 @@ export interface operations {
             409: components["responses"]["Conflict"];
             421: components["responses"]["MisdirectedRequest"];
             422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLibraryFileContent: {
+        parameters: {
+            query?: {
+                /** @description Whether the file is always an attachment, whatever its type. */
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "application/pdf": unknown;
+                    "audio/*": unknown;
+                    "video/*": unknown;
+                };
+            };
+            /** @description The range of the file that was asked for, which Content-Range names */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "application/pdf": unknown;
+                    "audio/*": unknown;
+                    "video/*": unknown;
+                };
+            };
+            /** @description The file has not changed since the time in If-Modified-Since */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Problem"];
+            /** @description The range lies outside the file, whose size Content-Range names. This is no problem document. */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            421: components["responses"]["MisdirectedRequest"];
             default: components["responses"]["Problem"];
         };
     };

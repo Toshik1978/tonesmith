@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/Toshik1978/tonesmith/internal/library/layout"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 )
@@ -72,9 +73,12 @@ type SearchResult struct {
 	Reason string
 	// File is the file that matches best, for [ReasonFile]; else nil.
 	File *SearchFile
+	// Single is the file that the result is: that of a tab, track, video or document of which exactly one file is
+	// there, or the file without an entry; else nil.
+	Single *SearchFile
 }
 
-// SearchFile is the file that a result was found by.
+// SearchFile is a file of a result.
 type SearchFile struct {
 	ID uuid.UUID
 	// Path is relative to the folder of the library.
@@ -114,20 +118,68 @@ func (s *Search) Find(ctx context.Context, user uuid.UUID, query SearchQuery) (S
 		return SearchPage{}, err
 	}
 
+	var page SearchPage
+
 	if strings.TrimSpace(query.Text) == "" {
-		return s.browse(ctx, user, query, after)
+		page, err = s.browse(ctx, user, query, after)
+	} else {
+		var words [][]string
+
+		words, err = s.words(ctx, user, query.Text)
+		if err != nil || len(words) == 0 {
+			return SearchPage{}, err
+		}
+
+		page, err = s.search(ctx, user, query, words, after)
 	}
 
-	words, err := s.words(ctx, user, query.Text)
 	if err != nil {
 		return SearchPage{}, err
 	}
 
-	if len(words) == 0 {
-		return SearchPage{}, nil
+	if err := s.addSingleFiles(ctx, user, page.Results); err != nil {
+		return SearchPage{}, err
 	}
 
-	return s.search(ctx, user, query, words, after)
+	return page, nil
+}
+
+// addSingleFiles names the file of each of the results that is one file. A file without an entry was found by itself.
+func (s *Search) addSingleFiles(ctx context.Context, user uuid.UUID, results []SearchResult) error {
+	var ids []uuid.UUID
+
+	for i := range results {
+		result := &results[i]
+
+		switch {
+		case result.EntryID == uuid.Nil():
+			result.Single = result.File
+		case result.Kind != string(layout.Book) && result.Kind != string(layout.Course):
+			ids = append(ids, result.EntryID)
+		}
+	}
+
+	if len(ids) == 0 {
+		return nil
+	}
+
+	rows, err := s.queries.ListSingleFiles(ctx, dbq.ListSingleFilesParams{Ids: ids, UserID: user})
+	if err != nil {
+		return fmt.Errorf("looking up the files of the results: %w", err)
+	}
+
+	files := make(map[uuid.UUID]*SearchFile, len(rows))
+	for _, row := range rows {
+		files[row.EntryID] = &SearchFile{ID: row.FileID, Path: row.Path, Kind: row.Kind}
+	}
+
+	for i := range results {
+		if file := files[results[i].EntryID]; file != nil {
+			results[i].Single = file
+		}
+	}
+
+	return nil
 }
 
 func (s *Search) browse(

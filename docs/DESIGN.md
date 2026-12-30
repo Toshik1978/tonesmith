@@ -40,7 +40,7 @@ makes the utilities (`bg-background`, `text-muted-foreground`). Each value is a 
 | `input` | `#6b7280` | `#8b93a3` | The border of fields and of outline buttons. |
 | `primary` | `#1d4ed8` | `#8ab4ff` | The blue: primary buttons, links, checkboxes and radios that are on. |
 | `primary-foreground` | `#ffffff` | `#0b1220` | Text on `primary`. |
-| `accent` | `#dbeafe` | `#1c3560` | The pale blue behind what is current (the section, the page of Settings) and, once a page has one, an `accent` badge, such as a count. |
+| `accent` | `#dbeafe` | `#1c3560` | The pale blue behind what is current (the section, the page of Settings, the file in the player) and, once a page has one, an `accent` badge, such as a count. |
 | `accent-foreground` | `#1e40af` | `#cfe0ff` | Text on `accent`. |
 | `ring` | `#1d4ed8` | `#8ab4ff` | The focus outline of buttons, fields and links on the page. A link on a [filled block](#kinds-of-material) has its own. |
 
@@ -97,9 +97,9 @@ a button or a link beside it, which moves below where both do not fit, and break
   `muted-foreground`, a colour that keeps the contrast, and most of it is smaller (`text-sm`).
 - `web/src/themes.test.ts` holds every pair of text and background in both themes at 4.5:1: `foreground`,
   `muted-foreground`, `primary` and each status on `background` and `muted`; `foreground` and each status on its pale
-  ground; `foreground` and `primary` on `accent`; each `…-foreground` on its fill. A new pair is added there first. It
-  also holds `input`, `ring` and the line of each kind at 3:1 on `background`, and the fills of any two kinds apart from
-  each other.
+  ground; `foreground`, `muted-foreground` and `primary` on `accent`; each `…-foreground` on its fill. A new pair is
+  added there first. It also holds `input`, `ring` and the line of each kind at 3:1 on `background`, and the fills of
+  any two kinds apart from each other.
 - A colour never carries meaning alone: an error also has words, a selected tab also has `aria-selected`, a current
   menu item also has `aria-current="page"`.
 
@@ -169,9 +169,10 @@ lists use `list-disc ps-6` or `list-decimal ps-6`.
   allow, the icon above the name (beside it in a window lower than 480 px and at least 480 px wide, the variant `short`,
   in px so that a large browser font does not make an upright phone low). The names stay whole in 360 px with text at
   200 %. There the focus outline is drawn inside the link, and with one section there is no bar. `--bottom-bar` of
-  `style.css` is the space the bar takes (0, 3 or 4 rem, plus the safe area; the scroll padding adds 0.5 rem): use it
-  for whatever stands at the bottom of the window.
-- **Main area**: `<main class="mx-auto max-w-[96rem] px-4 pt-4">`, with `--bottom-bar` plus 1 rem below. The page is at
+  `style.css` is the space the bar takes (0, 3 or 4 rem, plus the safe area), and `--bottom-space` that of the bar and
+  the [player](#files-and-the-player) above it (the scroll padding adds 0.5 rem): use it for whatever stands at the
+  bottom of the window.
+- **Main area**: `<main class="mx-auto max-w-[96rem] px-4 pt-4">`, with `--bottom-space` plus 1 rem below. The page is at
   most 96 rem (1536 px) wide, and its content fills that width. What is read, not filled in, keeps short lines: a rule
   of `style.css` holds every `<p>` of `<main>` at 65 characters, except an alert (`alertVariants` lifts the limit) and
   those of a dialog.
@@ -267,7 +268,9 @@ rather than writing the markup again.
 | `library/ResultRow` | One [result](#a-search-and-its-results) of the Library, an `<li>`. | `result`. |
 | `library/KindLabel` | The name of a kind in its colour, of a result or an [entry](#the-page-of-an-entry). Both are in `library/kinds.ts`. | `kind`. |
 | `library/EntryFiles` | The files of an [entry](#the-page-of-an-entry) by folder, one folder open at a time. | `folders`, `libraries` (whether to name them), `labelledby`. |
-| `library/FileRow` | One file of an entry, an `<li>`: its name, its title where the name does not have it, its tuning and its size, and whether it is missing. | `file`, `place`. |
+| `library/FileRow` | One file of an entry, an `<li>`: its name as its control, its title where the name does not have it, its tuning and its size, and whether it is missing or in the player. | `file`, `place`. |
+| `library/FileControls` | What can be done with a [file](#files-and-the-player): Play, Open or Download. Only on a page that calls `provideFilePlayer` (`composables/useFilePlayer.ts`). | `file`, `verb` (shows "Play" in place of the name). |
+| `library/MediaPlayer` | The [player](#files-and-the-player). One on a page, shown while `provideFilePlayer` has a file in it. | `file`, `next`; events `play(file)`, `close`. |
 | `library/PaperBookForm` | The dialog with the form that adds a paper book, or changes one that was added by hand. The focus starts on the title. | `book` (none: adds one), `reload`; `v-model:open`; event `gone` (the book is no more, and with it what opened the dialog). |
 | `admin/UserDialog` | The dialog of one account: its facts and what an administrator can do with it. | `user`, `passwordSignIn`, `reload`; `v-model:open`. |
 | `admin/ProviderDialog` | The dialog that adds an identity provider or changes one. | `provider`, `knownAddress`, `reload`; `v-model:open`; event `gone` (the provider is no more, and with it what opened the dialog). |
@@ -466,12 +469,13 @@ A toast looks like an alert: `alertVariants` with `success`, `info` or, for an e
 is `buttonVariants({ variant: 'ghost', size: 'icon' })`, with `aria-label` and
 `<span aria-hidden="true">&times;</span>`, and stays beside a long message. The message starts with its kind
 ("Success:", "Info:", "Error:"). The toasts stand one below the other in the bottom right corner, 1 rem from the right
-edge and 1 rem above the bottom edge or the bar of the sections, at most 24 rem wide, and appear without an animation.
+edge and 1 rem above the bottom edge, the bar of the sections or the player, at most 24 rem wide, and appear without an
+animation.
 
 Use a toast to confirm an action whose result is not otherwise announced, above all one after which the control is
 gone or the page changes. Show a failure next to what failed, as an alert or a field error, not as a toast: the user has
-to act on it there. Only when that place is gone by the time of the answer, such as a menu that was closed, is the
-failure a toast.
+to act on it there. The failure is a toast only when that place is gone by the time of the answer, such as a menu that
+was closed, or when a link leads to [a file that is missing](#files-and-the-player).
 
 ### Lists, cards and tables
 
@@ -520,7 +524,9 @@ failure a toast.
   beside it, then the title (`font-semibold`) and the person. The title is the link to the [page of the
   entry](#the-page-of-an-entry), a 44 px target (`linkClass`); that of a file without an entry is text. Below them
   `text-sm` says why it matched, where that cannot be seen: the path of the file, which breaks and is never cut, or
-  "Found in the description." Last, in `muted-foreground`, come "Guessed from the name" and "Shared with everyone".
+  "Found in the description." In `muted-foreground` come "Guessed from the name" and "Shared with everyone". Last, a
+  result that is one file has its Play, Open or Download ([Files and the player](#files-and-the-player)). A search for
+  other words does not stop what plays.
 - **The colours of the label**: `book` for a book, `lesson` for a course and a video, `tab` for a tab, `track` for a
   track, `note` for a document and any other file.
 - **More results** come with a button "Show more" (`outline`) below the list, never by scrolling. It keeps the focus; with
@@ -535,9 +541,9 @@ failure a toast.
   and "Shared with everyone". Below them the description, with its line breaks.
 - **Parts**, each with a section title: for a book "How to read it" ("On paper", and the files it is read with) and
   "What came with it" (all others); for a course "Files"; for anything else "File". A part without files is left out.
-- **Files** are rows of a bordered list (`rounded-lg border border-border`, each row with `border-b px-4 py-2`): the
-  name, which breaks, and below it in secondary text what else there is to say. "Missing" stands first, in
-  `text-warning`.
+- **Files** are rows of a bordered list (`rounded-lg border border-border`, each row with `border-b px-4 py-1`): the
+  name, which breaks and is the control of the [file](#files-and-the-player), and below it in secondary text what else
+  there is to say. "Missing" stands first, in `text-warning`; a missing file has no control.
 - **Folders** stand below the files that are in none, in one bordered box: native `<details>` with a common `name`, of
   which the browser keeps one open. The only folder is open from the start. A `<summary>` is a 44 px target with a
   chevron that turns, the path of the folder, which breaks, and the number of files; its focus outline is drawn inside.
@@ -545,17 +551,45 @@ failure a toast.
   when the files come from more than one.
 - **Changes**: "I own a paper copy" stands below "How to read it" for a book with a file to read; without one it is a
   paper book anyway. "Change" and "Delete" stand last, for a book that was added by hand. Neither is offered on a shared
-  entry to who is no administrator. After a deletion a toast says so on the Library page.
+  entry to who is no administrator. After a deletion a toast says so on the Library page, whose heading takes the focus.
 - **No entry at the address**, or one of another user: an `EmptyState` "Entry not found" in place of the page, with a
   link to the Library.
+
+### Files and the player
+
+The server says what a file opens as (`opens_as`), and `library/FileControls.vue` shows it.
+
+- **The control** is the name of the file, or in a result the word "Play", "Open" or "Download", as a link stands on its
+  own (`linkClass`), after a sign (`Play`, `ExternalLink`, `Download` of Lucide). Audio and video have a button that
+  plays, a PDF a link that opens a new tab, any other file a link that downloads. Its `aria-label` says both the verb and
+  the name. What plays or opens has a small link "Download" beside it.
+- **The player** (`library/MediaPlayer.vue`) is a region named "Player", fixed to the bottom of the window above the bar
+  of the sections, with a line on top: the name (two lines at most) and a close button, the `audio` or `video` element
+  with the controls of the browser, "Next" (`outline`) and "Download". A video is at most half as high as the window.
+  The player leaves at least 6 rem of the window to the page, and scrolls inside where it needs more, as with large text.
+  There is one player on a page. Opening another folder does not stop it; leaving the page ends it.
+- **A press on a file** starts it from its beginning. The focus stays on the file, which is brought back into sight when
+  the player comes over it. At the end nothing starts. "Next" plays the next file of the same folder that plays and is
+  there; without one, and in the results, there is no such button.
+- **The row of the file in the player** is on `accent`, says "In the player", and its control has `aria-current`. After
+  it Tab reaches "Go to the player", a button that shows only with the focus, as the player stands behind all files.
+- **Room**: the player gives its height to `--player` of `style.css`, so that the end of the page and a control with the
+  focus come above it.
+- **Closing** gives the focus to the file that was played, to its folder when that is shut, or else to the page title.
+- **What cannot be played** is an error alert in the player in place of the element, which says to download the file. The
+  player announces nothing else, as it would be heard over the music.
+- **A link to a file that is not there** is followed by the browser, which tells the page nothing. The page asks the
+  server with each press (`composables/useMissingFile.ts`) and says in an error toast that the file is missing, or its
+  folder out of reach. The link does not wait for it, and other failures are not told.
 
 ### Icons
 
 The icon set is Lucide, through `@lucide/vue`: each icon is imported by its name, has `aria-hidden="true"` (the
-component sets it) and always stands next to words that say the same. Buttons have words, not icons. The product icon
-`/icon.svg` has `alt=""` because the name stands next to it. `web/src/icons.test.ts` pins the icons and the manifest of
-`web/public`; [DEVELOPMENT.md](DEVELOPMENT.md#changing-the-logo-or-the-icons) says how they are made. The
-close sign is `<span aria-hidden="true">&times;</span>` inside a button whose `aria-label` names it.
+component sets it) and always stands next to words that say the same, or beside a name whose `aria-label` says it.
+Buttons have words, not icons. The product icon `/icon.svg` has `alt=""` because the name stands next to it.
+`web/src/icons.test.ts` pins the icons and the manifest of `web/public`;
+[DEVELOPMENT.md](DEVELOPMENT.md#changing-the-logo-or-the-icons) says how they are made. The close sign is
+`<span aria-hidden="true">&times;</span>` inside a button whose `aria-label` names it.
 
 ### Loading, empty and failure
 

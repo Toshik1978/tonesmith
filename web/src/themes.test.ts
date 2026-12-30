@@ -99,6 +99,7 @@ const textPairs: [string, string][] = [
   ]),
   ['foreground', 'accent'],
   ['primary', 'accent'],
+  ['muted-foreground', 'accent'],
   ...['primary', 'accent', 'destructive', ...kinds.map((kind) => `kind-${kind}`)].map(
     (fill): [string, string] => [`${fill}-foreground`, fill],
   ),

@@ -92,14 +92,20 @@ Every page and file of the web app and every answer of the API carries these hea
 
 | Header | What for |
 |---|---|
-| `Content-Security-Policy` | The page loads scripts, styles and data only from the instance itself, runs no inline script, and cannot be framed. Images may also be embedded in the styles. |
+| `Content-Security-Policy` | The page loads scripts, styles and data only from the instance itself, runs no inline script, and cannot be framed. Images may also be embedded in the styles. A file of a library has a policy of its own, see below. |
 | `X-Content-Type-Options` | The browser does not guess another type for a file. |
 | `X-Frame-Options` | No site can put the app in a frame, also in browsers that do not know the policy above. |
 | `Referrer-Policy` | Addresses of the app are not sent to other sites. |
 | `Cross-Origin-Opener-Policy` | A page of another site that opens the app, or is opened by it, gets no hold on its window. |
 | `Cross-Origin-Resource-Policy` | Other sites cannot embed files or answers of the instance. |
 | `Strict-Transport-Security` | The browser uses only HTTPS for this host for a year. It is sent only when `PUBLIC_URL` is HTTPS, `DEV` is off and `HSTS` is not `false`. |
-| `Cache-Control` | Answers of the API (`/api/`) and of the sign-in at a provider (`/auth/`) carry `no-store`, so a shared cache never keeps one user's data to give to another. The files of the web app carry their own caching. |
+| `Cache-Control` | Answers of the API (`/api/`) and of the sign-in at a provider (`/auth/`) carry `no-store`, so a shared cache never keeps one user's data to give to another. The files of a library carry `private, no-cache`: only the browser of the user keeps them, and it asks again before each use. The files of the web app carry their own caching. |
+
+A file of a library can hold anything, also a page with a script. PDF, and audio and video of the types that browsers
+commonly play, are shown in the browser; the type goes by the ending of the name, never by the content. Every other file
+is only downloaded, as `application/octet-stream`. Each is sent with the policy
+`default-src 'none'; media-src 'self'; frame-ancestors 'none'`, under which it runs no script in the origin of the app.
+It may load only audio and video of the instance, which a browser needs to play such a file at its own address.
 
 ## Records
 

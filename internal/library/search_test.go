@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"uuid"
@@ -283,7 +284,7 @@ func TestAResultShowsWhatItIs(t *testing.T) {
 		got := page.Results[0]
 
 		file := got.File
-		if got.File = nil; got != want {
+		if got.File, got.Single = nil, nil; got != want {
 			t.Errorf("%q = %+v, want %+v", query, got, want)
 		}
 
@@ -292,6 +293,73 @@ func TestAResultShowsWhatItIs(t *testing.T) {
 			query == "x2" && (file == nil || *file != library.SearchFile{ID: silent, Path: "Old/x2.zip", Kind: "other"}):
 			t.Errorf("the file of %q = %+v", query, file)
 		}
+	}
+}
+
+// Only what is one file can be opened from the results. A file that is missing cannot, and does not count.
+func TestAResultThatIsOneFileNamesIt(t *testing.T) {
+	t.Parallel()
+
+	s := newShelf(t)
+
+	for kind, title := range map[string]string{
+		"tab": "Blues tab", "track": "Blues track", "video": "Blues video", "document": "Blues document",
+		"book": "Blues book", "course": "Blues course",
+	} {
+		s.entry(t, s.mine, kind, "", title, "", "One/"+title+".x")
+	}
+
+	s.entry(t, s.shared, "track", "", "Blues shared", "", "Blues shared.mp3")
+	s.entry(t, s.mine, "track", "", "Blues twice", "", "Twice/1.mp3", "Twice/2.mp3")
+	s.entry(t, s.mine, "track", "", "Blues left", "", "Left/1.mp3", "Left/gone.mp3")
+	s.entry(t, s.mine, "track", "", "Blues away", "", "Away/gone.mp3")
+	s.entry(t, s.mine, "track", "", "Blues never", "")
+	s.exec(t, `UPDATE entries SET own_kind = 'document' WHERE id = $1`,
+		s.entry(t, s.mine, "book", "", "Blues corrected", "", "Corrected.pdf"))
+	s.exec(t, `UPDATE files SET missing_since = now() WHERE path LIKE '%gone.mp3'`)
+	s.loose(t, s.mine, "other", "Old/Blues disc.iso")
+
+	want := map[string]string{
+		"Blues tab": "Blues tab.x", "Blues track": "Blues track.x", "Blues video": "Blues video.x",
+		"Blues document": "Blues document.x", "Blues shared": "Blues shared.mp3", "Blues left": "1.mp3",
+		"Blues corrected": "Corrected.pdf", "Blues book": "", "Blues course": "", "Blues twice": "",
+		"Blues away": "", "Blues never": "",
+	}
+
+	for _, text := range []string{"", "blues"} {
+		if text != "" { // Browsing lists entries only.
+			want["Blues disc"] = "Blues disc.iso"
+		}
+
+		got := make(map[string]string)
+
+		for _, result := range s.find(t, s.owner, library.SearchQuery{Text: text}).Results {
+			got[result.Title] = ""
+
+			if file := result.Single; file != nil {
+				got[result.Title] = file.Path[strings.LastIndexByte(file.Path, '/')+1:]
+
+				requireRow(t, s, file.ID, file.Path)
+			}
+		}
+
+		if !maps.Equal(got, want) {
+			t.Errorf("the files of the results of %q are %v, want %v", text, got, want)
+		}
+	}
+}
+
+// requireRow requires that id is the file at this path.
+func requireRow(t *testing.T, s *shelf, id uuid.UUID, want string) {
+	t.Helper()
+
+	var path string
+	if err := s.pool.QueryRow(t.Context(), `SELECT path FROM files WHERE id = $1`, id).Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+
+	if path != want {
+		t.Errorf("the file %q has the ID of %q", want, path)
 	}
 }
 

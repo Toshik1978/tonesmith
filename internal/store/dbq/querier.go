@@ -189,6 +189,9 @@ type Querier interface {
 	// GetExternalIdentityByIssuerSubject finds the identity a provider proved, by issuer and subject exactly, never by
 	// email.
 	GetExternalIdentityByIssuerSubject(ctx context.Context, arg GetExternalIdentityByIssuerSubjectParams) (ExternalIdentity, error)
+	// GetFile returns where a file of a library of the given user or of a shared one lies, with an entry or without; no row
+	// for a file of another user.
+	GetFile(ctx context.Context, arg GetFileParams) (GetFileRow, error)
 	// GetIdentityProviderBySlug finds a provider by the slug in its redirect URI, whether or not it is enabled.
 	GetIdentityProviderBySlug(ctx context.Context, slug string) (IdentityProvider, error)
 	// GetInviteEmail returns the address of an invite, whatever its state; no row for any other link.
@@ -291,6 +294,9 @@ type Querier interface {
 	// cannot be re-encrypted does not hold up the rows behind it. Start with an empty scope, the nil owner and an empty
 	// key. The order and the cursor are the identity index settings_identity_key (00003_accounts.sql).
 	ListSettingsToReencrypt(ctx context.Context, arg ListSettingsToReencryptParams) ([]Setting, error)
+	// ListSingleFiles returns, for those of the given entries of which exactly one file is there, that file. It looks only at
+	// entries of the given user and shared ones.
+	ListSingleFiles(ctx context.Context, arg ListSingleFilesParams) ([]ListSingleFilesRow, error)
 	// ListUnmatchedSearchWords returns those of the given words, each quoted as a tsquery has it, with which no word begins
 	// in an entry or a file that the given user may see. A missing file is seen only with its entry.
 	ListUnmatchedSearchWords(ctx context.Context, arg ListUnmatchedSearchWordsParams) ([]string, error)

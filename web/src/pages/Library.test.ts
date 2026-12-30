@@ -10,6 +10,7 @@ import { createToasts, toastsKey } from '../composables/useToasts'
 import { createAppRouter } from '../router'
 import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiStub'
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
+import { installMediaStub } from '../testing/mediaStub'
 import { expectNewLook } from '../testing/newLook'
 
 // The search over everything that the user may see (US1 of specs/003-library/spec.md, FR-018 to FR-021), and the paper
@@ -27,6 +28,7 @@ const book: Result = {
   shared: false,
   reason: null,
   file: null,
+  single_file: null,
 }
 
 const titled = (title: string, more: Partial<Result> = {}): Result => ({ ...book, title, ...more })
@@ -125,13 +127,16 @@ const titlesOf = ({ wrapper }: Page) =>
 const button = ({ wrapper }: Page, name: string) =>
   wrapper.findAll('button').find((found) => found.text() === name)
 
+let media: ReturnType<typeof installMediaStub>
 beforeEach(() => {
+  media = installMediaStub()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 })
 
 enableAutoUnmount(afterEach)
 
 afterEach(() => {
+  media.restore()
   vi.useRealTimers()
   document.body.innerHTML = ''
 })
@@ -185,6 +190,72 @@ describe('Library page', () => {
     expect(link.attributes('href')).toBe(`/library/entries/${book.entry_id}`)
     expect(link.classes()).toContain('min-h-11')
     expect(titles[1]!.find('a').exists()).toBe(false)
+  })
+
+  it('plays, opens or downloads a result that is one file, in its row', async () => {
+    const single = (name: string, opens_as: 'audio' | 'pdf' | 'download') => ({
+      single_file: { id: name, name, opens_as },
+    })
+    const { wrapper } = await opened(
+      answerWith([
+        book,
+        titled('Slow Drill', { kind: 'track', ...single('drill.mp3', 'audio') }),
+        titled('Sheet', { kind: 'document', ...single('sheet.pdf', 'pdf') }),
+        titled('no entry', {
+          entry_id: null,
+          kind: 'other',
+          ...single('no entry.zip', 'download'),
+        }),
+      ]),
+    )
+    const rows = wrapper.findAll('[data-results] > li')
+    const controls = rows.map((row) =>
+      row.findAll('[data-file] a, [data-file] button').map((one) => one.attributes('aria-label')),
+    )
+    expect(controls).toEqual([
+      [],
+      ['Play drill.mp3', 'Download drill.mp3'],
+      ['Open sheet.pdf in a new tab', 'Download sheet.pdf'],
+      ['Download no entry.zip'],
+    ])
+    expect(rows[1]!.get('[data-title] a').text()).toBe('Slow Drill')
+
+    const play = rows[1]!.get<HTMLElement>('[aria-label="Play drill.mp3"]')
+    expect(play.text()).toBe('Play')
+    play.element.focus()
+    await play.trigger('click')
+
+    const player = wrapper.get('section[aria-label="Player"]')
+    expect(player.get('audio').attributes('src')).toBe('/api/v1/library/files/drill.mp3/content')
+    expect(media.play).toHaveBeenCalledTimes(1)
+    expect(player.text()).not.toContain('Next')
+    expect(rows[1]!.text()).toContain('In the player')
+    expectNewLook(wrapper)
+
+    const close = player.get<HTMLElement>('[aria-label="Close the player"]')
+    close.element.focus()
+    await close.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('audio').exists()).toBe(false)
+    expect(document.activeElement).toBe(play.element)
+  })
+
+  it('goes on playing while other words are searched', async () => {
+    const page = await opened(
+      answerWith([
+        titled('Drill', { single_file: { id: 'drill', name: 'drill.mp3', opens_as: 'audio' } }),
+      ]),
+    )
+    await page.wrapper.get('[aria-label="Play drill.mp3"]').trigger('click')
+    const audio = page.wrapper.get('audio').element
+
+    page.server.answer = answerWith([book])
+    await page.typed('guitar')
+    await pause()
+
+    expect(page.rows()).toHaveLength(1)
+    expect(page.wrapper.get('audio').element).toBe(audio)
+    expect(media.play).toHaveBeenCalledTimes(1)
   })
 
   it('says why a result matched where that cannot be seen, and what is guessed or shared', async () => {

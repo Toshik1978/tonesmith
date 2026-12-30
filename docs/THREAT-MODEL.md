@@ -7,8 +7,9 @@ whoever reviews a change or audits the code; what the service protects and what 
 
 ## System
 ToneSmith is a self-hosted, multi-user web application: one Go binary that serves a JSON API and an embedded Vue
-single-page app, with PostgreSQL as its only store. Today it holds accounts only: password, authenticator app (TOTP),
-passkeys, OpenID Connect sign-in, invites, reset links, sessions, administration, settings, export, security events.
+single-page app, with PostgreSQL as its only store. It holds accounts: password, authenticator app (TOTP), passkeys,
+OpenID Connect sign-in, invites, reset links, sessions, administration, settings, export, security events. It also reads
+the libraries, folders of the server that an administrator connects for a user, and delivers their files.
 It runs behind a TLS-terminating reverse proxy, or behind Cloudflare Access as the only login. One operator runs it.
 It may be reachable from the internet. It may later be a hosted multi-tenant service.
 Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
@@ -170,6 +171,19 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
   - I17 A release needs a successful CI run on the tagged commit. Enforced: `scripts/require-ci.sh`.
   - I26 Workflows name actions by commit. Enforced: `.github/workflows/*.yml`, review.
 - sinks: registry, GitHub release
+### S10 Libraries
+- paths: `internal/library/**`, `internal/httpapi/library*.go`
+- reached by: P4, P7
+- input: ids of entries and files, searches, texts of paper books, names and contents of the files in a library
+- invariants:
+  - I27 A user reaches only files of their own libraries and of shared ones; any other is as one that does not exist. Enforced: `internal/store/queries/library.sql` `GetFile`.
+  - I28 Only regular files within a connected folder below `LIBRARY_ROOTS` are opened, for reading, also when a link
+    changes meanwhile. Enforced: `internal/library/read.go` `openFolder`, `internal/library/scan/scan.go` `OpenFile`.
+  - I29 A file runs no script in the origin of the app: its type comes from a short list by its ending, anything else is
+    an attachment, and its policy allows only media of the instance. Enforced: `internal/httpapi/library_files.go`
+    `shownType`, `fileSecurityPolicy`.
+  - I30 Names and contents of files are not logged. Enforced: `internal/library/files.go` `Open`, `internal/httpapi/library_files.go` `sentContent`.
+- sinks: files of the server, answers in the origin of the app, logs
 
 ## Global invariants
 - G1 Passwords, tokens and secrets are not in logs, errors or answers, except where one is shown once. Enforced: `internal/config/secret.go`, `internal/oidc/verifier.go` `LogValue`, `internal/store/db.go` `ErrDatabaseURL`.

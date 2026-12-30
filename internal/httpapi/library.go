@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path"
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
@@ -229,6 +230,7 @@ func libraryEntryOf(entry *library.Entry) gen.LibraryEntry {
 			files[j] = gen.LibraryEntryFile{
 				Id: file.ID, Name: file.Name, Kind: gen.LibraryEntryFileKind(file.Kind), Size: file.Size,
 				Title: file.Title, Tuning: file.Tuning, Missing: file.Missing, ReadsBook: file.ReadsBook,
+				OpensAs: opensAs(file.Name),
 			}
 		}
 
@@ -258,6 +260,11 @@ func libraryResultOf(result *library.SearchResult) gen.LibraryResult {
 		described.File = &gen.LibraryMatchedFile{
 			Id: file.ID, Path: file.Path, Kind: gen.LibraryMatchedFileKind(file.Kind),
 		}
+	}
+
+	if file := result.Single; file != nil {
+		name := path.Base(file.Path)
+		described.SingleFile = &gen.LibrarySingleFile{Id: file.ID, Name: name, OpensAs: opensAs(name)}
 	}
 
 	return described
