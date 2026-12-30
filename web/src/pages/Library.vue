@@ -10,6 +10,7 @@ import { entryKinds, pluralOf, type EntryKind } from '../components/library/kind
 import MediaPlayer from '../components/library/MediaPlayer.vue'
 import EntryForm from '../components/library/EntryForm.vue'
 import ResultRow from '../components/library/ResultRow.vue'
+import UnreachableLibrary from '../components/library/UnreachableLibrary.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
 import { alertVariants } from '../components/ui/alert'
@@ -38,6 +39,7 @@ interface Found {
   // cursor is where the next results start; empty when there are no more.
   cursor: string
   hasLibraries: boolean
+  unreachable: components['schemas']['LibraryUnreachable'][]
 }
 
 const api = useApi()
@@ -95,6 +97,7 @@ const load = latestLoad(async () => {
           results: data.results,
           cursor: data.next_cursor ?? '',
           hasLibraries: data.has_libraries,
+          unreachable: data.unreachable_libraries,
         }
       : null
   }
@@ -214,16 +217,16 @@ const empty = computed(() => {
     }
   }
 
-  const things = kind && pluralOf(kind).toLowerCase()
+  const nothing = kind ? `No ${pluralOf(kind).toLowerCase()}` : 'Nothing'
   if (q) {
     return {
-      title: `${things ? `No ${things}` : 'Nothing'} found for “${q}”`,
+      title: `${nothing} found for “${q}”`,
       description: 'Check the words, or search for fewer of them.',
     }
   }
 
   return {
-    title: `${things ? `No ${things}` : 'Nothing'} in the Library${things ? '' : ' yet'}`,
+    title: `${nothing} in the Library${kind ? '' : ' yet'}`,
     description: hasLibraries
       ? 'ToneSmith may still be reading your folders. What it finds is here when you come back.'
       : 'What is in the folders that an administrator connects to your account appears here.',
@@ -244,8 +247,9 @@ const summary = computed(() => {
   const any = q ? ['result', 'results'] : ['entry', 'entries']
   const [single, several] = kind ? [kind, pluralOf(kind).toLowerCase()] : any
   const count = `${number.format(results.length)} ${one ? single : several}`
+  const query = q ? ` for “${q}”` : ''
 
-  return `${cursor ? 'The first ' : ''}${count}${q ? ` for “${q}”` : ''}`
+  return `${cursor ? 'The first ' : ''}${count}${query}`
 })
 </script>
 
@@ -307,6 +311,13 @@ const summary = computed(() => {
       @retry="retry"
     />
     <LoadingMessage v-else-if="!found && !wordsError" text="Loading the Library…" />
+
+    <!-- Two libraries can have one name, so a library has no key but its place. -->
+    <UnreachableLibrary
+      v-for="(library, index) in found?.unreachable"
+      :key="index"
+      :library="library"
+    />
 
     <!-- Always in the page, so that new words are read out. An empty list has them as its title. -->
     <p

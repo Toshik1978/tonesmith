@@ -14,7 +14,7 @@ import DetailDialog from '../DetailDialog.vue'
 import { alertVariants } from '../ui/alert'
 import { buttonVariants } from '../ui/button'
 import { inputClass, selectClass, textareaClass } from '../ui/field'
-import { entryKinds, kindLabels, type EntryKind } from './kinds'
+import { entryKinds, kindLabels, persons, type EntryKind } from './kinds'
 import WhatFilesSay from './WhatFilesSay.vue'
 
 type Entry = components['schemas']['LibraryEntry']
@@ -55,15 +55,6 @@ const kinds = computed(() => {
     ? entryKinds.filter((one) => one === 'book' || one === 'course' || one === entry?.kind)
     : entryKinds
 })
-
-const persons: Record<EntryKind, string> = {
-  book: 'Author',
-  course: 'Teacher',
-  tab: 'Artist',
-  track: 'Artist',
-  video: 'Teacher',
-  document: 'Author',
-}
 
 // isOffered says that a field is corrected and does not show what was read.
 const isOffered = (field: Field) =>
@@ -241,7 +232,14 @@ async function save() {
       </p>
       <div v-if="read" class="flex flex-col gap-1">
         <label :for="ids.kind" class="font-semibold">Kind</label>
-        <select :id="ids.kind" ref="kindSelect" v-model="kind" name="kind" :class="selectClass">
+        <select
+          :id="ids.kind"
+          ref="kindSelect"
+          v-model="kind"
+          name="kind"
+          :class="selectClass"
+          :disabled="busy"
+        >
           <option v-for="one in kinds" :key="one" :value="one">{{ kindLabels[one].name }}</option>
         </select>
         <WhatFilesSay

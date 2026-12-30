@@ -14,8 +14,8 @@ import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { installMediaStub } from '../testing/mediaStub'
 import { expectNewLook } from '../testing/newLook'
 
-// The page of an entry: how a book is read, what came with it, and what its user can change (US2 of
-// specs/003-library/spec.md, 003/FR-017 and 003/FR-030).
+// The page of an entry: how a book is read, what came with it, and what its user can change (003/US2, 003/FR-017 and
+// 003/FR-030), and what is missing of it or out of reach (003/US5, 003/FR-009).
 
 type Entry = components['schemas']['LibraryEntry']
 type File = components['schemas']['LibraryEntryFile']
@@ -39,6 +39,7 @@ const book: Entry = {
   paper: false,
   own_paper: false,
   folders: [],
+  unreachable_libraries: [],
 }
 
 const byHand: Entry = {
@@ -58,10 +59,14 @@ const file = (name: string, more: Partial<File> = {}): File => ({
   title: '',
   tuning: '',
   missing: false,
+  missing_since: null,
   reads_book: false,
   opens_as: 'audio',
   ...more,
 })
+
+const lost = (name: string, missing_since: string, more: Partial<File> = {}): File =>
+  file(name, { ...more, missing: true, missing_since })
 
 const folder = (path: string, files: File[], library = 'Guitar'): Folder => ({
   library_id: otherId,
@@ -98,7 +103,8 @@ async function opened(answer: Answer, { isAdmin = false, path = `/library/entrie
       server.signedIn ? meResponse({ is_admin: isAdmin }) : problem(401, 'unauthenticated'),
     'GET /api/v1/auth/options': () =>
       Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
-    'GET /api/v1/library/entries': () => Response.json({ results: [], has_libraries: true }),
+    'GET /api/v1/library/entries': () =>
+      Response.json({ results: [], has_libraries: true, unreachable_libraries: [] }),
     'GET /api/v1/library/entries/no-id': () => problem(400, 'invalid_request'),
     [`GET /api/v1/library/entries/${id}`]: () => server.answer(),
     [`GET /api/v1/library/entries/${otherId}`]: () => server.other(),
@@ -290,7 +296,7 @@ describe('the page of an entry', () => {
         folders: [
           folder('', [
             file('01 First steps.mp3', { title: 'First Steps', size: 12 }),
-            file('02.mp3', { missing: true, size: 34_567 }),
+            lost('02.mp3', '2026-12-01T09:30:00Z', { size: 34_567 }),
           ]),
         ],
       }),
@@ -417,7 +423,7 @@ describe('the files of an entry', () => {
     folders: [
       folder('CD 1', [
         file('01.mp3'),
-        file('02.mp3', { missing: true }),
+        lost('02.mp3', '2026-12-01T09:30:00Z'),
         file('Notes.pdf', { opens_as: 'pdf' }),
         file('03.mp4', { opens_as: 'video' }),
         file('Tab.gp', { opens_as: 'download' }),
@@ -647,6 +653,176 @@ describe('owning a paper copy', () => {
     const page = await opened(answerWith({ ...withFile, ...more }), { isAdmin })
 
     expect(page.paperCopy().exists()).toBe(isAdmin)
+  })
+})
+
+const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const said = (time: string) => dateTime.format(new Date(time)).replace(/\s+/g, ' ')
+const plain = (text: string) => text.replace(/\s+/g, ' ').trim()
+const early = '2026-12-01T09:30:00Z'
+const late = '2026-12-03T14:02:00Z'
+
+describe('an entry with a missing file', () => {
+  it('says at the file since when, and where it was last', async () => {
+    const page = await opened(
+      answerWith({
+        ...book,
+        folders: [
+          folder('Books/Care', [
+            { ...pdf, missing: true, missing_since: early },
+            file('01.mp3'),
+            lost('02.mp3', late),
+          ]),
+          folder('', [lost('03.mp3', late)]),
+        ],
+      }),
+    )
+
+    const reading = page.section('How to read it')!.get('li')
+    expect(plain(reading.text())).toContain(
+      `Missing since ${said(early)} · Last at Books/Care/Guitar Care.pdf`,
+    )
+    expect(reading.get('time').attributes('datetime')).toBe(early)
+    const rows = page.section('What came with it')!.findAll('li')
+    const texts = rows.map((row) => plain(row.text()))
+    expect(texts.find((text) => text.startsWith('01.mp3'))).not.toContain('Last at')
+    expect(texts.find((text) => text.startsWith('02.mp3'))).toContain('Last at Books/Care/02.mp3')
+    expect(texts.find((text) => text.startsWith('03.mp3'))).toContain('Last at 03.mp3')
+    // What is there keeps the entry, and there is nothing to remove.
+    expect(page.wrapper.find('[data-missing]').exists()).toBe(false)
+    expect(page.button('Remove from the Library')).toBeUndefined()
+  })
+})
+
+describe('an entry whose files are all missing', () => {
+  const away: Entry = {
+    ...book,
+    corrected: ['title', 'person'],
+    folders: [
+      folder('Books/Care', [{ ...pdf, missing: true, missing_since: early }]),
+      folder('Books/Care/CD', [lost('01.mp3', early), lost('02.mp3', late)]),
+    ],
+  }
+  const box = (page: Page) => page.wrapper.get('[data-missing]')
+
+  it('says so at the top, with where they were, and since when none is there', async () => {
+    const page = await opened(answerWith(away))
+
+    const text = plain(box(page).text())
+    expect(text).toContain('None of its files was found at the last reading.')
+    expect(text).toContain(`Missing since ${said(late)}`)
+    expect(text).toContain('comes back by itself')
+    expect(
+      box(page)
+        .findAll('li')
+        .map((place) => plain(place.text())),
+    ).toEqual(['Books/Care/Guitar Care.pdf', 'Books/Care/CD, 2 files'])
+    expect(page.button('Remove from the Library')).toBeDefined()
+  })
+
+  it('says it of a single file in the singular, with its library when there are several', async () => {
+    const one = await opened(
+      answerWith({ ...book, kind: 'track', folders: [folder('Tracks', [lost('1.mp3', early)])] }),
+    )
+    expect(plain(box(one).text())).toContain('Its file was not found at the last reading.')
+    expect(box(one).get('li').text()).toBe('Tracks/1.mp3')
+
+    const several = await opened(
+      answerWith({
+        ...book,
+        folders: [
+          folder('A', [lost('1.mp3', early)]),
+          { ...folder('A', [lost('1.mp3', early)], 'Disk'), library_id: id },
+        ],
+      }),
+    )
+    expect(
+      box(several)
+        .findAll('li')
+        .map((place) => plain(place.text())),
+    ).toEqual(['A/1.mp3 in the library Guitar', 'A/1.mp3 in the library Disk'])
+  })
+
+  it('is removed after a question that names the corrections, which leads to the Library', async () => {
+    const page = await opened(answerWith({ ...away, own_paper: true }))
+    await press(page, 'Remove from the Library')
+    const question = page.wrapper.get('[role="alertdialog"]')
+    expect(question.get('h2').text()).toBe('Remove Guitar Care at Home?')
+    expect(plain(question.text())).toContain(
+      'What you changed goes with it, and cannot be brought back: the title, the author and that you own a paper copy.',
+    )
+    expect(page.sent).toEqual([])
+
+    await confirm(page)
+
+    expect(page.sent).toEqual(['delete'])
+    expect(page.router.currentRoute.value.fullPath).toBe('/library')
+    expect(page.messages()).toEqual(['success: Guitar Care at Home is removed.'])
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+  })
+
+  it('has no word about corrections in the question when there are none', async () => {
+    const page = await opened(answerWith({ ...away, corrected: [] }))
+    await press(page, 'Remove from the Library')
+
+    expect(page.wrapper.get('[role="alertdialog"]').text()).not.toContain('What you changed')
+  })
+
+  it('stays when it could not be removed, and the box says why', async () => {
+    const page = await opened(answerWith(away))
+    page.server.remove = () => problem(409, 'entry_not_changeable', 'A file is there.')
+    await press(page, 'Remove from the Library')
+    await confirm(page)
+
+    expect(box(page).get('[role="alert"]').text()).toBe('A file is there.')
+    expect(document.activeElement).toBe(page.button('Remove from the Library')!.element)
+  })
+
+  it('added by hand has one button that deletes it, and the question says what goes', async () => {
+    const page = await opened(answerWith({ ...byHand, folders: away.folders }))
+    expect(page.button('Delete')).toBeUndefined()
+    await press(page, 'Remove from the Library')
+
+    expect(page.wrapper.get('[role="alertdialog"]').text()).toContain(
+      'with its title, author and description',
+    )
+  })
+
+  it.each([
+    [false, false],
+    [true, true],
+  ])('that is shared is removed by an administrator only: %s', async (isAdmin, offered) => {
+    const page = await opened(answerWith({ ...away, shared: true }), { isAdmin })
+
+    expect(box(page).text()).toContain('None of its files was found')
+    expect(page.button('Remove from the Library') !== undefined).toBe(offered)
+  })
+})
+
+describe('an entry in a library that cannot be reached', () => {
+  it('says it once for that library, with the time of its last good reading', async () => {
+    const page = await opened(
+      answerWith({
+        ...book,
+        folders: [
+          folder('', [file('01.mp3'), file('02.mp3')]),
+          folder('', [file('03.mp3')], 'Disk'),
+        ],
+        unreachable_libraries: [{ name: 'Disk', last_read_at: early }],
+      }),
+    )
+
+    const notes = page.wrapper.findAll('[data-unreachable]')
+    expect(notes.map((note) => plain(note.text()))).toEqual([
+      `The library Disk cannot be reached at the moment. Its last good reading was on ${said(early)}.`,
+    ])
+    expect(notes[0]!.get('time').attributes('datetime')).toBe(early)
+    // Nothing is missing by that, and it can be tried.
+    expect(page.text()).not.toContain('Missing')
+    expect(page.wrapper.findAll('[aria-label^="Play "]')).toHaveLength(3)
+    // Above the files.
+    const [note, files] = [notes[0]!.element, page.section('What came with it')!.element]
+    expect(note.compareDocumentPosition(files) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 

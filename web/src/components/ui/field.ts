@@ -11,7 +11,8 @@ const text = `${box} placeholder:text-muted-foreground read-only:bg-muted`
 
 export const inputClass = text
 export const textareaClass = text
-export const selectClass = `${box} cursor-pointer`
+// A select cannot be read-only: while its form is sent it is disabled, and looks as a read-only field.
+export const selectClass = `${box} cursor-pointer disabled:cursor-default disabled:bg-muted disabled:opacity-100`
 
 // file: draws the button that the browser puts in the field.
 export const fileInputClass = `${box} cursor-pointer file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-0.5 file:text-sm file:font-semibold file:text-foreground`

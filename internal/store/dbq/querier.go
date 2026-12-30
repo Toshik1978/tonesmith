@@ -136,6 +136,8 @@ type Querier interface {
 	// DeleteExternalIdentity unlinks an identity of the given user, and only theirs, and returns the slug of its provider;
 	// no row when they have no such identity. The caller has locked the user's row and keeps their last way to sign in.
 	DeleteExternalIdentity(ctx context.Context, arg DeleteExternalIdentityParams) (string, error)
+	// DeleteFilesForReading forgets files of a library that are gone and whose names other files have taken.
+	DeleteFilesForReading(ctx context.Context, arg DeleteFilesForReadingParams) error
 	// DeleteIdentityProvider deletes a provider and, through the cascading references, the identities linked through it
 	// and its sign-ins in progress. The caller has locked the provider.
 	DeleteIdentityProvider(ctx context.Context, id uuid.UUID) error
@@ -157,6 +159,8 @@ type Querier interface {
 	// DeletePlacement takes back the decision about a folder or a file of a library of the given user, or of a shared one
 	// for an administrator, and returns how many rows were deleted.
 	DeletePlacement(ctx context.Context, arg DeletePlacementParams) (int64, error)
+	// DeletePlacementsForReading forgets what was decided about files that DeleteFilesForReading forgets.
+	DeletePlacementsForReading(ctx context.Context, arg DeletePlacementsForReadingParams) error
 	// DeleteQuietAuthThrottles removes the buckets that no longer count: those whose window started, and whose last block
 	// (if any) ended, at or before window_cutoff (now minus the window length). A row inside a block, or within a window
 	// length after one, stays, as the next block is longer because of it.
@@ -251,6 +255,10 @@ type Querier interface {
 	ListActiveUserIDs(ctx context.Context) ([]uuid.UUID, error)
 	// ListEnabledIdentityProviders returns the slug and name of the enabled providers, by name.
 	ListEnabledIdentityProviders(ctx context.Context) ([]ListEnabledIdentityProvidersRow, error)
+	// ListEntriesForReading returns the entries that files of a library have or can go back to, with the number of their
+	// files in all libraries, missing ones included. own says that there is more to one than its files tell: corrections, a
+	// paper copy, or that it was made by hand or is a book of Calibre. Those two need no file, as in DeleteEmptyEntries.
+	ListEntriesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListEntriesForReadingRow, error)
 	// ListExternalIdentitiesForUser returns the identities of a user, with the slug and name of their provider, in the
 	// order they were linked.
 	ListExternalIdentitiesForUser(ctx context.Context, userID uuid.UUID) ([]ListExternalIdentitiesForUserRow, error)
@@ -274,8 +282,15 @@ type Querier interface {
 	ListLibraryIDsForReading(ctx context.Context) ([]uuid.UUID, error)
 	// ListLibraryPathsOfAnyOwner returns the folders of all libraries, for the administration.
 	ListLibraryPathsOfAnyOwner(ctx context.Context) ([]string, error)
+	// ListMissingEntries returns those of the given entries that have files of which none is there. It looks only at entries
+	// of the given user and shared ones.
+	ListMissingEntries(ctx context.Context, arg ListMissingEntriesParams) ([]uuid.UUID, error)
 	// ListOpenInvites returns the invites that are open at the given time, oldest first.
 	ListOpenInvites(ctx context.Context, now time.Time) ([]ListOpenInvitesRow, error)
+	// ListOtherFilesBelow returns the files, missing ones included, that lie below one of the given folders, each of the
+	// library at the same place in the other list, and belong to another entry than the given one. It looks only at
+	// libraries of the given user and shared ones.
+	ListOtherFilesBelow(ctx context.Context, arg ListOtherFilesBelowParams) ([]ListOtherFilesBelowRow, error)
 	// ListPasskeys returns the passkeys of a user, the first added first.
 	ListPasskeys(ctx context.Context, userID uuid.UUID) ([]Passkey, error)
 	// ListPlacements returns the decisions about the libraries that the given user decides about, their own and for an
@@ -326,6 +341,9 @@ type Querier interface {
 	// in an entry or a file that the given user may see. A missing file is seen only with its entry,
 	// and one that the user left out not at all.
 	ListUnmatchedSearchWords(ctx context.Context, arg ListUnmatchedSearchWordsParams) ([]string, error)
+	// ListUnreachableLibraries returns the libraries that the given user may see and that could not be reached at the last
+	// reading, by name.
+	ListUnreachableLibraries(ctx context.Context, userID uuid.UUID) ([]ListUnreachableLibrariesRow, error)
 	// ListUsers returns every user, disabled ones included, oldest first, each with whether they have a confirmed
 	// authenticator and the end of their reset link that is open at the given time (not used, not revoked, not expired), if
 	// any. A unique index keeps at most one unused reset link per user, and a user has one authenticator at most, so no
@@ -431,6 +449,12 @@ type Querier interface {
 	// behind does not record again what another recorded. Without it any other end is new: a successful sign-in clears a
 	// block but not its mark, and the blocks that follow start short again, so one may end earlier than the marked one.
 	MarkRefusalsRecorded(ctx context.Context, arg MarkRefusalsRecordedParams) (int64, error)
+	// MoveFilesForReading stores where files of a library are now that were renamed or moved. They keep their entries and,
+	// but for those that are said to wait, their facts.
+	MoveFilesForReading(ctx context.Context, arg MoveFilesForReadingParams) error
+	// MovePlacementsForReading makes decisions about folders and files of a library, whose paths were released, decisions
+	// about the paths that these have now.
+	MovePlacementsForReading(ctx context.Context, arg MovePlacementsForReadingParams) error
 	// NameEntryOfFileForReading names the tab or track that a file of a library is. An entry that has another file too, even
 	// a missing one, or is of another kind keeps its names, and corrections always stay. The caller has locked the row of
 	// the library, so that the file is not joined to another entry meanwhile.
@@ -469,9 +493,19 @@ type Querier interface {
 	// parameters, but only while the stored hash is still the one that was verified, so it never undoes a password change
 	// made meanwhile. It returns how many rows changed.
 	RehashPasswordCredential(ctx context.Context, arg RehashPasswordCredentialParams) (int64, error)
+	// ReleasePathsOfFiles takes the paths from files of a library that are about to get new ones with MoveFilesForReading,
+	// as they can take them from each other and a path is unique at every moment. No reading finds a file at the path that
+	// they have meanwhile.
+	ReleasePathsOfFiles(ctx context.Context, arg ReleasePathsOfFilesParams) error
+	// ReleasePathsOfPlacements does for decisions what ReleasePathsOfFiles does for files.
+	ReleasePathsOfPlacements(ctx context.Context, arg ReleasePathsOfPlacementsParams) error
 	// RememberEntryOfFiles keeps for files of a library which entry they have, before a first decision about them. The caller
 	// has locked the row of the library.
 	RememberEntryOfFiles(ctx context.Context, arg RememberEntryOfFilesParams) error
+	// RenameEntryForReading gives a book or course whose folder was renamed the kind and the names that the layout has for
+	// the new one; the corrections stay. The caller took the ID from the files of the library that it reads, and judged that
+	// the entry has the names of the old folder.
+	RenameEntryForReading(ctx context.Context, arg RenameEntryForReadingParams) error
 	// RenamePasskey renames a passkey of the given user, and only theirs; no row when they have no such passkey. The caller
 	// has locked the user's row.
 	RenamePasskey(ctx context.Context, arg RenamePasskeyParams) (Passkey, error)

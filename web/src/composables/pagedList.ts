@@ -3,16 +3,23 @@ import { ref, shallowRef } from 'vue'
 import { focusAfterAction } from './focusAfterAction'
 import { latestLoad } from './latestLoad'
 
+interface Page<T> {
+  items: T[]
+  cursor: string
+  commit?: () => void
+}
+
 type Focus = () => HTMLElement | null | undefined
 
 // pagedList is a list that the server gives page by page, with "Show more" (docs/DESIGN.md, "A search and its results").
 // fetchPage asks for the page at a cursor, without one for the first, and answers null when that failed; an empty cursor
-// says that there is no other. failed are the sentences for that.
+// says that there is no other. What else the page needs of an answer is written in its commit, which runs only when the
+// answer is taken: one that a newer load overtook changes nothing. failed are the sentences for a failure.
 //
 // load loads the list again after a change, as many items as it shows, so that the user stays where they are. items is
 // null until something was loaded, and stays when a later load fails.
 export function pagedList<T>(
-  fetchPage: (cursor?: string) => Promise<{ items: T[]; cursor: string } | null>,
+  fetchPage: (cursor?: string) => Promise<Page<T> | null>,
   failed: { load: string; more: string },
 ) {
   const items = shallowRef<T[] | null>(null)
@@ -25,6 +32,7 @@ export function pagedList<T>(
     const shown = items.value?.length ?? 0
     const loaded: T[] = []
     let next: string | undefined
+    let commit: Page<T>['commit']
     do {
       const page = await fetchPage(next)
       if (!page) {
@@ -34,9 +42,11 @@ export function pagedList<T>(
       }
       loaded.push(...page.items)
       next = page.cursor
+      commit = page.commit
     } while (next && loaded.length < shown)
 
     return () => {
+      commit?.()
       items.value = loaded
       cursor.value = next ?? ''
       loadError.value = ''
@@ -61,6 +71,7 @@ export function pagedList<T>(
     }
 
     if (page) {
+      page.commit?.()
       items.value = [...before, ...page.items]
       cursor.value = page.cursor
     } else {

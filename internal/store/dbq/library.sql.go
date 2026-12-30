@@ -364,6 +364,21 @@ func (q *Queries) DeleteEntry(ctx context.Context, arg DeleteEntryParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const deleteFilesForReading = `-- name: DeleteFilesForReading :exec
+DELETE FROM files WHERE library_id = $1 AND id = ANY($2::uuid[])
+`
+
+type DeleteFilesForReadingParams struct {
+	LibraryID uuid.UUID
+	Ids       []uuid.UUID
+}
+
+// DeleteFilesForReading forgets files of a library that are gone and whose names other files have taken.
+func (q *Queries) DeleteFilesForReading(ctx context.Context, arg DeleteFilesForReadingParams) error {
+	_, err := q.db.Exec(ctx, deleteFilesForReading, arg.LibraryID, arg.Ids)
+	return err
+}
+
 const deleteLibraryOfAnyOwner = `-- name: DeleteLibraryOfAnyOwner :execrows
 DELETE FROM libraries WHERE id = $1
 `
@@ -416,6 +431,21 @@ func (q *Queries) DeletePlacement(ctx context.Context, arg DeletePlacementParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deletePlacementsForReading = `-- name: DeletePlacementsForReading :exec
+DELETE FROM placements WHERE library_id = $1 AND path = ANY($2::text[])
+`
+
+type DeletePlacementsForReadingParams struct {
+	LibraryID uuid.UUID
+	Paths     []string
+}
+
+// DeletePlacementsForReading forgets what was decided about files that DeleteFilesForReading forgets.
+func (q *Queries) DeletePlacementsForReading(ctx context.Context, arg DeletePlacementsForReadingParams) error {
+	_, err := q.db.Exec(ctx, deletePlacementsForReading, arg.LibraryID, arg.Paths)
+	return err
 }
 
 const getEntry = `-- name: GetEntry :one
@@ -550,6 +580,61 @@ func (q *Queries) LeaveOutFiles(ctx context.Context, arg LeaveOutFilesParams) er
 	return err
 }
 
+const listEntriesForReading = `-- name: ListEntriesForReading :many
+SELECT id, kind, title, person,
+    (num_nonnulls(own_kind, own_title, own_person, own_description, calibre_library_id) > 0 OR paper OR by_hand
+    )::boolean AS own,
+    (by_hand OR calibre_library_id IS NOT NULL)::boolean AS needs_no_file,
+    (SELECT count(*) FROM files WHERE files.entry_id = entries.id) AS files
+FROM entries
+WHERE id IN (
+    SELECT files.entry_id FROM files WHERE files.library_id = $1
+    UNION
+    SELECT files.former_entry_id FROM files WHERE files.library_id = $1
+)
+`
+
+type ListEntriesForReadingRow struct {
+	ID          uuid.UUID
+	Kind        string
+	Title       string
+	Person      string
+	Own         bool
+	NeedsNoFile bool
+	Files       int64
+}
+
+// ListEntriesForReading returns the entries that files of a library have or can go back to, with the number of their
+// files in all libraries, missing ones included. own says that there is more to one than its files tell: corrections, a
+// paper copy, or that it was made by hand or is a book of Calibre. Those two need no file, as in DeleteEmptyEntries.
+func (q *Queries) ListEntriesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListEntriesForReadingRow, error) {
+	rows, err := q.db.Query(ctx, listEntriesForReading, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEntriesForReadingRow{}
+	for rows.Next() {
+		var i ListEntriesForReadingRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Title,
+			&i.Person,
+			&i.Own,
+			&i.NeedsNoFile,
+			&i.Files,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilesForReading = `-- name: ListFilesForReading :many
 SELECT id, path, size, modified_at, identity, kind, title, person, facts_state, facts_version, missing_since, entry_id,
     left_out, former_entry_id
@@ -613,7 +698,7 @@ func (q *Queries) ListFilesForReading(ctx context.Context, libraryID uuid.UUID) 
 
 const listFilesOfEntry = `-- name: ListFilesOfEntry :many
 SELECT files.id, files.library_id, libraries.name AS library_name, files.path, files.kind, files.size, files.title,
-    files.tuning, (files.missing_since IS NOT NULL)::boolean AS missing
+    files.tuning, files.missing_since
 FROM files
     JOIN entries ON entries.id = files.entry_id
     JOIN libraries ON libraries.id = files.library_id
@@ -626,15 +711,15 @@ type ListFilesOfEntryParams struct {
 }
 
 type ListFilesOfEntryRow struct {
-	ID          uuid.UUID
-	LibraryID   uuid.UUID
-	LibraryName string
-	Path        string
-	Kind        string
-	Size        int64
-	Title       string
-	Tuning      string
-	Missing     bool
+	ID           uuid.UUID
+	LibraryID    uuid.UUID
+	LibraryName  string
+	Path         string
+	Kind         string
+	Size         int64
+	Title        string
+	Tuning       string
+	MissingSince *time.Time
 }
 
 // ListFilesOfEntry returns the files of an entry of the given user or of a shared one, missing ones included, with
@@ -657,7 +742,7 @@ func (q *Queries) ListFilesOfEntry(ctx context.Context, arg ListFilesOfEntryPara
 			&i.Size,
 			&i.Title,
 			&i.Tuning,
-			&i.Missing,
+			&i.MissingSince,
 		); err != nil {
 			return nil, err
 		}
@@ -804,6 +889,92 @@ func (q *Queries) ListLibraryPathsOfAnyOwner(ctx context.Context) ([]string, err
 			return nil, err
 		}
 		items = append(items, path)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMissingEntries = `-- name: ListMissingEntries :many
+SELECT entries.id
+FROM entries JOIN files ON files.entry_id = entries.id
+WHERE entries.id = ANY($1::uuid[]) AND (entries.owner_id = $2::uuid OR entries.owner_id IS NULL)
+GROUP BY entries.id
+HAVING bool_and(files.missing_since IS NOT NULL)
+`
+
+type ListMissingEntriesParams struct {
+	Ids    []uuid.UUID
+	UserID uuid.UUID
+}
+
+// ListMissingEntries returns those of the given entries that have files of which none is there. It looks only at entries
+// of the given user and shared ones.
+func (q *Queries) ListMissingEntries(ctx context.Context, arg ListMissingEntriesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listMissingEntries, arg.Ids, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOtherFilesBelow = `-- name: ListOtherFilesBelow :many
+SELECT files.library_id, files.path
+FROM files JOIN libraries ON libraries.id = files.library_id
+WHERE files.entry_id <> $1::uuid
+    AND (libraries.owner_id = $2::uuid OR libraries.owner_id IS NULL)
+    AND EXISTS (
+        SELECT 1 FROM (SELECT unnest($3::uuid[]) AS library_id, unnest($4::text[]) AS folder) AS below
+        WHERE below.library_id = files.library_id AND starts_with(files.path, below.folder || '/')
+    )
+`
+
+type ListOtherFilesBelowParams struct {
+	EntryID    uuid.UUID
+	UserID     uuid.UUID
+	LibraryIds []uuid.UUID
+	Folders    []string
+}
+
+type ListOtherFilesBelowRow struct {
+	LibraryID uuid.UUID
+	Path      string
+}
+
+// ListOtherFilesBelow returns the files, missing ones included, that lie below one of the given folders, each of the
+// library at the same place in the other list, and belong to another entry than the given one. It looks only at
+// libraries of the given user and shared ones.
+func (q *Queries) ListOtherFilesBelow(ctx context.Context, arg ListOtherFilesBelowParams) ([]ListOtherFilesBelowRow, error) {
+	rows, err := q.db.Query(ctx, listOtherFilesBelow,
+		arg.EntryID,
+		arg.UserID,
+		arg.LibraryIds,
+		arg.Folders,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOtherFilesBelowRow{}
+	for rows.Next() {
+		var i ListOtherFilesBelowRow
+		if err := rows.Scan(&i.LibraryID, &i.Path); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1113,6 +1284,40 @@ func (q *Queries) ListUnmatchedSearchWords(ctx context.Context, arg ListUnmatche
 	return items, nil
 }
 
+const listUnreachableLibraries = `-- name: ListUnreachableLibraries :many
+SELECT id, name, last_read_at FROM libraries
+WHERE state = 'unreachable' AND (owner_id = $1::uuid OR owner_id IS NULL)
+ORDER BY lower(name), id
+`
+
+type ListUnreachableLibrariesRow struct {
+	ID         uuid.UUID
+	Name       string
+	LastReadAt *time.Time
+}
+
+// ListUnreachableLibraries returns the libraries that the given user may see and that could not be reached at the last
+// reading, by name.
+func (q *Queries) ListUnreachableLibraries(ctx context.Context, userID uuid.UUID) ([]ListUnreachableLibrariesRow, error) {
+	rows, err := q.db.Query(ctx, listUnreachableLibraries, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnreachableLibrariesRow{}
+	for rows.Next() {
+		var i ListUnreachableLibrariesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.LastReadAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockEntries = `-- name: LockEntries :exec
 SELECT 1 FROM entries WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE
 `
@@ -1366,6 +1571,62 @@ func (q *Queries) MarkFilesMissingForReading(ctx context.Context, arg MarkFilesM
 	return result.RowsAffected(), nil
 }
 
+const moveFilesForReading = `-- name: MoveFilesForReading :exec
+UPDATE files
+SET path = moves.path, size = moves.size, modified_at = moves.modified_at, kind = moves.kind, missing_since = NULL,
+    facts_state = CASE WHEN moves.waits THEN 'waiting' ELSE facts_state END
+FROM (
+    SELECT unnest($1::uuid[]) AS id, unnest($2::text[]) AS path, unnest($3::bigint[]) AS size,
+        unnest($4::timestamptz[]) AS modified_at, unnest($5::text[]) AS kind,
+        unnest($6::boolean[]) AS waits
+) AS moves
+WHERE files.library_id = $7::uuid AND files.id = moves.id
+`
+
+type MoveFilesForReadingParams struct {
+	Ids       []uuid.UUID
+	Paths     []string
+	Sizes     []int64
+	Modified  []time.Time
+	Kinds     []string
+	Waits     []bool
+	LibraryID uuid.UUID
+}
+
+// MoveFilesForReading stores where files of a library are now that were renamed or moved. They keep their entries and,
+// but for those that are said to wait, their facts.
+func (q *Queries) MoveFilesForReading(ctx context.Context, arg MoveFilesForReadingParams) error {
+	_, err := q.db.Exec(ctx, moveFilesForReading,
+		arg.Ids,
+		arg.Paths,
+		arg.Sizes,
+		arg.Modified,
+		arg.Kinds,
+		arg.Waits,
+		arg.LibraryID,
+	)
+	return err
+}
+
+const movePlacementsForReading = `-- name: MovePlacementsForReading :exec
+UPDATE placements SET path = moves.new_path
+FROM (SELECT unnest($1::text[]) AS old_path, unnest($2::text[]) AS new_path) AS moves
+WHERE placements.library_id = $3 AND placements.path = '_moving/' || moves.old_path
+`
+
+type MovePlacementsForReadingParams struct {
+	OldPaths  []string
+	NewPaths  []string
+	LibraryID uuid.UUID
+}
+
+// MovePlacementsForReading makes decisions about folders and files of a library, whose paths were released, decisions
+// about the paths that these have now.
+func (q *Queries) MovePlacementsForReading(ctx context.Context, arg MovePlacementsForReadingParams) error {
+	_, err := q.db.Exec(ctx, movePlacementsForReading, arg.OldPaths, arg.NewPaths, arg.LibraryID)
+	return err
+}
+
 const nameEntryOfFileForReading = `-- name: NameEntryOfFileForReading :exec
 UPDATE entries SET title = $1, person = $2, guessed = $3
 FROM files
@@ -1470,6 +1731,38 @@ func (q *Queries) RefileSingleEntry(ctx context.Context, arg RefileSingleEntryPa
 	return result.RowsAffected(), nil
 }
 
+const releasePathsOfFiles = `-- name: ReleasePathsOfFiles :exec
+UPDATE files SET path = '_moving/' || id WHERE library_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ReleasePathsOfFilesParams struct {
+	LibraryID uuid.UUID
+	Ids       []uuid.UUID
+}
+
+// ReleasePathsOfFiles takes the paths from files of a library that are about to get new ones with MoveFilesForReading,
+// as they can take them from each other and a path is unique at every moment. No reading finds a file at the path that
+// they have meanwhile.
+func (q *Queries) ReleasePathsOfFiles(ctx context.Context, arg ReleasePathsOfFilesParams) error {
+	_, err := q.db.Exec(ctx, releasePathsOfFiles, arg.LibraryID, arg.Ids)
+	return err
+}
+
+const releasePathsOfPlacements = `-- name: ReleasePathsOfPlacements :exec
+UPDATE placements SET path = '_moving/' || path WHERE library_id = $1 AND path = ANY($2::text[])
+`
+
+type ReleasePathsOfPlacementsParams struct {
+	LibraryID uuid.UUID
+	Paths     []string
+}
+
+// ReleasePathsOfPlacements does for decisions what ReleasePathsOfFiles does for files.
+func (q *Queries) ReleasePathsOfPlacements(ctx context.Context, arg ReleasePathsOfPlacementsParams) error {
+	_, err := q.db.Exec(ctx, releasePathsOfPlacements, arg.LibraryID, arg.Paths)
+	return err
+}
+
 const rememberEntryOfFiles = `-- name: RememberEntryOfFiles :exec
 UPDATE files SET former_entry_id = entry_id WHERE library_id = $1 AND id = ANY($2::uuid[])
 `
@@ -1483,6 +1776,31 @@ type RememberEntryOfFilesParams struct {
 // has locked the row of the library.
 func (q *Queries) RememberEntryOfFiles(ctx context.Context, arg RememberEntryOfFilesParams) error {
 	_, err := q.db.Exec(ctx, rememberEntryOfFiles, arg.LibraryID, arg.Ids)
+	return err
+}
+
+const renameEntryForReading = `-- name: RenameEntryForReading :exec
+UPDATE entries SET kind = $1, title = $2, person = $3
+WHERE id = $4 AND guessed AND NOT by_hand AND calibre_library_id IS NULL
+`
+
+type RenameEntryForReadingParams struct {
+	Kind   string
+	Title  string
+	Person string
+	ID     uuid.UUID
+}
+
+// RenameEntryForReading gives a book or course whose folder was renamed the kind and the names that the layout has for
+// the new one; the corrections stay. The caller took the ID from the files of the library that it reads, and judged that
+// the entry has the names of the old folder.
+func (q *Queries) RenameEntryForReading(ctx context.Context, arg RenameEntryForReadingParams) error {
+	_, err := q.db.Exec(ctx, renameEntryForReading,
+		arg.Kind,
+		arg.Title,
+		arg.Person,
+		arg.ID,
+	)
 	return err
 }
 

@@ -7,7 +7,7 @@ cursor, but for those of administrators, which are short and come whole.
 
 | Operation | Class | Effect |
 |---|---|---|
-| `GET /api/v1/library/entries` | User | search (`q`), narrowed by `kind`; without `q` all entries by title; pages by `cursor` and `limit`. Each result has its entry (none for a file without one), kind, title, person, guessed, shared, why it matched, the matching file and, when it is one file, that [file](#files). `has_libraries` tells whether the user sees any library |
+| `GET /api/v1/library/entries` | User | search (`q`), narrowed by `kind`; without `q` all entries by title; pages by `cursor` and `limit`. Each result has its entry (none for a file without one), kind, title, person, guessed, shared, whether it is [missing](#missing-and-out-of-reach), why it matched, the matching file and, when it is one file, that [file](#files). `has_libraries` tells whether the user sees any library, and `unreachable_libraries` which of them are [out of reach](#missing-and-out-of-reach) |
 | `POST /api/v1/library/entries` | User | adds a paper book by hand, with `title`, `person` and `description`; answers it as `GET` does |
 | `GET /api/v1/library/entries/{id}` | User | the entry as it is shown, corrections in place of what was read, with its [files by folder](#entry) |
 | `PATCH /api/v1/library/entries/{id}` | User | corrects `kind`, `title`, `person` and `description`, and `null` takes a correction back; for a book added by hand it changes the texts in place, and `kind` and `null` are refused. Sets `own_paper` of a book. What is left out stays; answers the entry |
@@ -63,6 +63,8 @@ cursor, but for those of administrators, which are short and come whole.
 - A decision, or taking one back, that would delete an entry on which the user corrected something or noted a paper copy
   is `409` `corrections_lost`, and nothing changes. With `lose_corrections: true`, in the body of `PUT` or the query of
   `DELETE`, it is done. An entry without corrections is deleted unasked, as it can be made again.
+- A decision goes along when its folder or file is renamed on the disk, and is listed with the new path after the next
+  reading ([data model](../data-model.md#renamed-and-moved-files)).
 - The path is compared with the known files and never opened. What a decision does is in the
   [data model](../data-model.md#placements).
 
@@ -77,11 +79,21 @@ cursor, but for those of administrators, which are short and come whole.
   [folder of the entry](../data-model.md#entries), which itself has an empty path. A book whose files all lie in `CD`
   shows the folder `CD`. The path on the server is not told.
 - `places` of a folder has what a decision can be about without touching another entry: the folder itself, or each file
-  when the folder holds files of others, too. `decision` is the one that put it there, `null` when the layout did. The
-  folder of a book or course, or one that was joined, is there also when all its files lie in subfolders: it comes
-  before them, with the first of them.
+  when the folder holds files of others, too, such as one that was moved there on the disk. `decision` is the one that put it there, `null` when the layout did. The
+  folder of a book or course, or one that was joined, is there also when all its files lie in subfolders, unless files of
+  others lie below it: it comes before them, with the first of them.
 - Folders are ordered by library, then by path, and files by name: without regard to case, numbers as numbers. Missing
   files are in the list and marked.
+
+## Missing and out of reach
+
+- A file of an entry has `missing` and `missing_since`, when a reading first did not find it; its last place is the folder
+  and name that are shown anyway. A result is `missing` when it is an entry with files of which none is there. It is
+  found like any other and has no `single_file`.
+- `unreachable_libraries` has the name of each library that could not be reached at the last reading, and `last_read_at`,
+  the end of the last complete one, `null` before the first. With the results these are all that the user sees, their own
+  and the shared ones; with an entry those of them that hold files of it. The path on the server is not told, and nothing
+  of a private library of somebody else. Their files are not missing by that.
 
 ## Files
 

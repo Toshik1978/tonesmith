@@ -688,7 +688,7 @@ async function save(page: Page, name: string, said: string) {
 }
 
 // readAgain has the folder read anew, and waits until that is done.
-async function readAgain(page: Page) {
+async function readAgain(page: Page, state = 'ready') {
   await page.goto('/settings/admin/libraries')
   const answered = page.waitForResponse((response) => response.url().endsWith('/read'))
   await page.getByRole('button', { name: 'Read now' }).click()
@@ -697,7 +697,7 @@ async function readAgain(page: Page) {
     .poll(() =>
       page.evaluate(async () => (await (await fetch('/api/v1/admin/libraries')).json())[0].state),
     )
-    .toBe('ready')
+    .toBe(state)
 }
 
 test('sorts by hand what the layout has no place for', async ({ page }) => {
@@ -830,4 +830,94 @@ test('corrects a title, which stays, and goes back to what the files say', async
   await expect(again.getByRole('textbox', { name: 'Title' })).toBeFocused()
   await again.getByRole('button', { name: 'Save' }).press('Enter')
   await expect(page.getByRole('heading', { name: 'Guitar Care at Home' })).toBeVisible()
+})
+
+test('says what is missing, and removes an entry whose files are gone', async ({ page }) => {
+  const song = 'Songs/The Placeholders/Careful Road.gp'
+  const sheet = 'humidity_chart_for_every_month_of_the_year_with_all_the_measurements.png'
+  rmSync(join(folder, song))
+  rmSync(join(folder, book, sheet))
+  await readAgain(page)
+  const row = results(page).filter({ hasText: 'Careful Road' })
+  await expect(async () => {
+    await page.goto('/library?q=careful')
+    await expect(row).toContainText('Missing', { timeout: 1000 })
+  }).toPass()
+  await expect(row.getByRole('link')).toHaveCount(1)
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expectToFit(page, width, controls(page))
+    await expectNoViolations(page)
+  }
+
+  // A book that is there but for one file says it at that file.
+  await openBook(page, 'Guitar Care at Home')
+  await expect(page.getByRole('listitem').filter({ hasText: sheet })).toContainText(
+    `Last at ${book}/${sheet}`,
+  )
+  await expect(page.getByRole('button', { name: 'Remove from the Library' })).toHaveCount(0)
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expectToFit(page, width, seen(page))
+    await expectNoViolations(page)
+  }
+
+  await page.goto('/library?q=careful')
+  await row.getByRole('link').click()
+  await expect(page.getByText('Its file was not found at the last reading.')).toBeVisible()
+  await expect(page.locator('[data-missing]')).toContainText(song)
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expectToFit(page, width, seen(page))
+    await expectNoViolations(page)
+  }
+  await page.getByRole('button', { name: 'Remove from the Library' }).press('Enter')
+  const question = page.getByRole('alertdialog', { name: 'Remove Careful Road?' })
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await expectNoViolations(page, { within: 'dialog[open]' })
+  await question.getByRole('button', { name: 'Remove from the Library' }).press('Enter')
+
+  await expect(page).toHaveURL(/\/library$/)
+  await expect(page.getByText('Careful Road is removed.').first()).toBeAttached()
+  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeFocused()
+  await page.goto('/library?q=careful')
+  await expect(status(page)).not.toBeEmpty()
+  await expect(row).toHaveCount(0)
+})
+
+test('says that a folder cannot be reached, of which nothing becomes missing', async ({ page }) => {
+  const note = page.getByText(/^The library .* cannot be reached at the moment\. Its last good/)
+  renameSync(folder, `${folder} away`)
+  try {
+    await readAgain(page, 'unreachable')
+    await page.goto('/library?q=evenings')
+    await expect(note).toHaveCount(1)
+    // The path on the server is nobody's business here.
+    await expect(page.locator('main')).not.toContainText(root)
+    await expect(results(page).first()).toBeVisible()
+    await expect(results(page).filter({ hasText: 'Missing' })).toHaveCount(0)
+    for (const width of [360, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expectToFit(page, width, controls(page))
+      await expectNoViolations(page)
+    }
+
+    await openBook(page, 'Little Tunes')
+    await expect(note).toHaveCount(1)
+    await expect(page.locator('main')).not.toContainText('Missing')
+    await page.getByRole('button', { name: 'Play 01 Long tone.wav' }).click()
+    await expect(player(page).getByRole('alert')).toContainText('its folder out of reach')
+    for (const width of [360, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expectToFit(page, width, seen(page))
+      await expectNoViolations(page)
+    }
+  } finally {
+    renameSync(`${folder} away`, folder)
+  }
+
+  await readAgain(page)
+  await page.goto('/library?q=evenings')
+  await expect(results(page).first()).toBeVisible()
+  await expect(note).toHaveCount(0)
 })

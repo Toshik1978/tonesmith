@@ -62,11 +62,16 @@ const waiting = pagedList<Item>(
     if (!data) {
       return null
     }
-    total.value = data.total
-    libraries.value = data.libraries
-    unsorted.set(data.total)
 
-    return { items: data.items, cursor: data.next_cursor ?? '' }
+    return {
+      items: data.items,
+      cursor: data.next_cursor ?? '',
+      commit() {
+        total.value = data.total
+        libraries.value = data.libraries
+        unsorted.set(data.total)
+      },
+    }
   },
   {
     load: 'What waits could not be loaded.',

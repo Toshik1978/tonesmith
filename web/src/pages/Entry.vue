@@ -11,8 +11,10 @@ import EntryForm from '../components/library/EntryForm.vue'
 import EntryPlaces from '../components/library/EntryPlaces.vue'
 import FileRow from '../components/library/FileRow.vue'
 import KindLabel from '../components/library/KindLabel.vue'
-import { notesOf } from '../components/library/kinds'
+import { notesOf, persons } from '../components/library/kinds'
 import MediaPlayer from '../components/library/MediaPlayer.vue'
+import MissingFiles from '../components/library/MissingFiles.vue'
+import UnreachableLibrary from '../components/library/UnreachableLibrary.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
 import { alertVariants } from '../components/ui/alert'
@@ -84,11 +86,16 @@ const severalLibraries = computed(() => new Set(folders.value.map((one) => one.l
 
 // reading are the files that the book can be read with, each with where it is.
 const reading = computed(() =>
-  folders.value.flatMap(({ library, path, files }) => {
-    const place = [severalLibraries.value && `Library ${library}`, path].filter(Boolean).join(' · ')
+  folders.value.flatMap(({ library, path, path_in_library: folder, files }) =>
+    files
+      .filter((file) => file.reads_book)
+      .map((file) => {
+        // A missing file says its whole path.
+        const parts = [severalLibraries.value && `Library ${library}`, !file.missing && path]
 
-    return files.filter((file) => file.reads_book).map((file) => ({ file, place }))
-  }),
+        return { file, folder, place: parts.filter(Boolean).join(' · ') }
+      }),
+  ),
 )
 // rest are the other files, by folder.
 const rest = computed(() =>
@@ -114,6 +121,29 @@ const next = computed(() => {
   }
 
   return undefined
+})
+
+// isMissing says that the entry has files and none of them is there.
+const isMissing = computed(() => {
+  const files = folders.value.flatMap((folder) => folder.files)
+
+  return files.length > 0 && files.every((file) => file.missing)
+})
+
+// changes names what the user changed in the entry, for the question before it goes; empty when nothing.
+const changes = computed(() => {
+  if (!entry.value) {
+    return ''
+  }
+  const { corrected, kind, own_paper } = entry.value
+  const named = corrected.map(
+    (field) => `the ${field === 'person' ? persons[kind].toLowerCase() : field}`,
+  )
+
+  return new Intl.ListFormat('en-GB').format([
+    ...named,
+    ...(own_paper ? ['that you own a paper copy'] : []),
+  ])
 })
 
 const mayChange = computed(
@@ -233,12 +263,13 @@ async function afterSorting(id: string) {
 async function remove() {
   const { id } = props
   const title = entry.value?.title
+  const [doing, done] = isMissing.value ? ['Removing', 'removed'] : ['Deleting', 'deleted']
   await perform(
     'actions',
     () => api.DELETE('/api/v1/library/entries/{id}', address()),
-    `Deleting ${title} failed.`,
+    `${doing} ${title} failed.`,
     async () => {
-      toasts.success(`${title} is deleted.`)
+      toasts.success(`${title} is ${done}.`)
       // Files that were joined to the book can wait to be sorted now.
       void unsorted.refresh(api)
       await leave(id)
@@ -281,9 +312,36 @@ async function remove() {
         <p v-if="entry.person" class="wrap-anywhere">{{ entry.person }}</p>
         <p v-if="notesOf(entry)" class="text-sm text-muted-foreground">{{ notesOf(entry) }}</p>
       </div>
+      <MissingFiles v-if="isMissing" :folders="folders" :libraries="severalLibraries">
+        <template v-if="mayChange">
+          <p
+            v-if="failure?.at === 'actions'"
+            role="alert"
+            :class="alertVariants({ variant: 'destructive' })"
+          >
+            {{ failure.reason }}
+          </p>
+          <button
+            ref="deleteButton"
+            v-unavailable="busy"
+            type="button"
+            :class="buttonVariants({ variant: 'outline' })"
+            @click="asking = true"
+          >
+            Remove from the Library
+          </button>
+        </template>
+      </MissingFiles>
       <p v-if="entry.description" data-description class="whitespace-pre-line wrap-anywhere">
         {{ entry.description }}
       </p>
+
+      <!-- Two libraries can have one name, so a library has no key but its place. -->
+      <UnreachableLibrary
+        v-for="(library, index) in entry.unreachable_libraries"
+        :key="index"
+        :library="library"
+      />
 
       <section v-if="isBook" aria-labelledby="reading-heading" class="flex flex-col gap-3">
         <h3 id="reading-heading" class="title-section">How to read it</h3>
@@ -291,7 +349,13 @@ async function remove() {
           <li v-if="entry.paper" class="border-b border-border px-4 py-2 last:border-b-0">
             On paper
           </li>
-          <FileRow v-for="{ file, place } in reading" :key="file.id" :file="file" :place="place" />
+          <FileRow
+            v-for="{ file, folder, place } in reading"
+            :key="file.id"
+            :file="file"
+            :folder="folder"
+            :place="place"
+          />
         </ul>
         <!-- A book without a file to read is one on paper, whatever its user says. -->
         <template v-if="mayChange && reading.length">
@@ -329,7 +393,7 @@ async function remove() {
 
       <template v-if="mayChange">
         <p
-          v-if="failure?.at === 'actions'"
+          v-if="failure?.at === 'actions' && !isMissing"
           role="alert"
           :class="alertVariants({ variant: 'destructive' })"
         >
@@ -344,7 +408,7 @@ async function remove() {
             Change
           </button>
           <button
-            v-if="entry.by_hand"
+            v-if="entry.by_hand && !isMissing"
             ref="deleteButton"
             v-unavailable="busy"
             type="button"
@@ -368,11 +432,20 @@ async function remove() {
     />
     <ConfirmDialog
       v-model:open="asking"
-      :title="`Delete ${entry?.title ?? ''}?`"
-      confirm="Delete this book"
+      :title="`${isMissing ? 'Remove' : 'Delete'} ${entry?.title ?? ''}?`"
+      :confirm="isMissing ? 'Remove from the Library' : 'Delete this book'"
       @confirm="remove"
     >
-      <p>
+      <div v-if="!entry?.by_hand" class="flex flex-col gap-2">
+        <p>
+          The entry goes from the Library, and nothing changes in your folders. If its files come
+          back, they are read as new ones.
+        </p>
+        <p v-if="changes">
+          What you changed goes with it, and cannot be brought back: {{ changes }}.
+        </p>
+      </div>
+      <p v-else>
         The book goes from the Library, with its title, author and description. This cannot be
         undone. No files are deleted: those in your folders stay as they are.
       </p>

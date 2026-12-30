@@ -92,6 +92,10 @@ const pages = [
   { path: `/link#${noSuchToken}`, heading: 'Someone is already signed in' },
 ]
 
+// aroundMenu is where axe looks while the menu is open: the whole top bar, with the button that opened it. On a phone it
+// is the menu alone, as axe takes what the menu covers in the middle of the page as covering the bar at the bottom, too.
+const aroundMenu = (width: number) => (width < 720 ? '[data-menu]' : 'header')
+
 for (const { path, heading, controls = controlsOf, current = '' } of pages) {
   for (const width of [360, 1280]) {
     test(`${path} fits ${width} px and is accessible in both themes, with the menu closed and open`, async ({
@@ -111,8 +115,7 @@ for (const { path, heading, controls = controlsOf, current = '' } of pages) {
       await expect(page.locator('[data-menu]')).toContainText(administrators().shared)
       await expect(page.locator('[data-menu]')).toContainText('Version')
       await expectToFit(page, width, controls(page))
-      // Without the sections: axe takes what the menu covers in the middle of the page as covering the bar, too.
-      await expectNoViolations(page, { within: '[data-menu]' })
+      await expectNoViolations(page, { within: aroundMenu(width) })
     })
   }
 }
@@ -139,7 +142,7 @@ for (const width of [360, 1280]) {
     await expect(page.getByRole('alert')).toHaveText('Signing out failed. Try again.')
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeFocused()
     await expectToFit(page, width, fieldsAndButtons(page))
-    await expectNoViolations(page, { within: '[data-menu]' })
+    await expectNoViolations(page, { within: aroundMenu(width) })
   })
 }
 

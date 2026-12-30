@@ -404,6 +404,34 @@ func TestMissingFilesAreFoundOnlyWithTheirEntry(t *testing.T) {
 	s.requireFound(t, "sheeets", "Chords: file Books/Chords/b sheet.pdf")
 }
 
+// An entry is missing when it has files and none of them is there. A library that cannot be reached has no part in
+// that.
+func TestAResultSaysThatAllItsFilesAreMissing(t *testing.T) {
+	t.Parallel()
+
+	s := newShelf(t)
+	s.entry(t, s.mine, "book", "", "Blues away", "", "Away/1.pdf", "Away/2.mp3")
+	s.entry(t, s.shared, "tab", "", "Blues shared", "", "Away/3.gp")
+	s.entry(t, s.mine, "book", "", "Blues half", "", "Away/4.pdf", "Here/4.mp3")
+	s.entry(t, s.mine, "book", "", "Blues here", "", "Here/5.pdf")
+	s.entry(t, s.mine, "book", "", "Blues on paper", "")
+	s.loose(t, s.mine, "tab", "Here/Blues loose.gp")
+	s.exec(t, `UPDATE files SET missing_since = now() WHERE path LIKE 'Away/%'`)
+	s.exec(t, `UPDATE libraries SET state = 'unreachable'`)
+
+	for _, text := range []string{"", "blues"} {
+		var got []string
+
+		for _, result := range s.find(t, s.owner, library.SearchQuery{Text: text}).Results {
+			if result.Missing {
+				got = append(got, result.Title)
+			}
+		}
+
+		requireNames(t, fmt.Sprintf("missing among the results of %q", text), got, "Blues away", "Blues shared")
+	}
+}
+
 func TestNobodyFindsAnythingOfAnotherUser(t *testing.T) {
 	t.Parallel()
 

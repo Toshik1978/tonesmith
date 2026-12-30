@@ -43,9 +43,14 @@ func (a *libraryAPI) ListLibraryEntries(
 		return nil, fmt.Errorf("searching the library: %w", err)
 	}
 
+	unreachable, err := a.search.Unreachable(ctx, p.User.ID)
+	if err != nil {
+		return nil, fmt.Errorf("searching the library: %w", err)
+	}
+
 	response := gen.ListLibraryEntries200JSONResponse{
 		Results: make([]gen.LibraryResult, len(page.Results)), HasLibraries: hasLibraries,
-		NextCursor: nextCursor(page.NextCursor),
+		NextCursor: nextCursor(page.NextCursor), UnreachableLibraries: unreachableLibrariesOf(unreachable),
 	}
 
 	for i := range page.Results {
@@ -260,7 +265,8 @@ func libraryEntryOf(entry *library.Entry) gen.LibraryEntry {
 			Kind: gen.LibraryEntryKind(entry.Read.Kind), Title: entry.Read.Title, Person: entry.Read.Person,
 			Description: entry.Read.Description,
 		},
-		Corrected: make([]gen.LibraryEntryCorrected, len(entry.Corrected)),
+		Corrected:            make([]gen.LibraryEntryCorrected, len(entry.Corrected)),
+		UnreachableLibraries: unreachableLibrariesOf(entry.Unreachable),
 	}
 
 	for i, field := range entry.Corrected {
@@ -271,9 +277,16 @@ func libraryEntryOf(entry *library.Entry) gen.LibraryEntry {
 		files := make([]gen.LibraryEntryFile, len(folder.Files))
 		for j, file := range folder.Files {
 			files[j] = gen.LibraryEntryFile{
-				Id: file.ID, Name: file.Name, Kind: gen.LibraryEntryFileKind(file.Kind), Size: file.Size,
-				Title: file.Title, Tuning: file.Tuning, Missing: file.Missing, ReadsBook: file.ReadsBook,
-				OpensAs: opensAs(file.Name),
+				Id:           file.ID,
+				Name:         file.Name,
+				Kind:         gen.LibraryEntryFileKind(file.Kind),
+				Size:         file.Size,
+				Title:        file.Title,
+				Tuning:       file.Tuning,
+				Missing:      file.MissingSince != nil,
+				MissingSince: file.MissingSince,
+				ReadsBook:    file.ReadsBook,
+				OpensAs:      opensAs(file.Name),
 			}
 		}
 
@@ -285,6 +298,16 @@ func libraryEntryOf(entry *library.Entry) gen.LibraryEntry {
 		for j, place := range folder.Places {
 			described.Folders[i].Places[j] = libraryEntryPlaceOf(place)
 		}
+	}
+
+	return described
+}
+
+// unreachableLibrariesOf describes libraries that cannot be reached as the contract does.
+func unreachableLibrariesOf(libraries []library.UnreachableLibrary) []gen.LibraryUnreachable {
+	described := make([]gen.LibraryUnreachable, len(libraries))
+	for i, one := range libraries {
+		described[i] = gen.LibraryUnreachable{Name: one.Name, LastReadAt: one.LastReadAt}
 	}
 
 	return described
@@ -309,7 +332,7 @@ func libraryEntryPlaceOf(place library.EntryPlace) gen.LibraryEntryPlace {
 func libraryResultOf(result *library.SearchResult) gen.LibraryResult {
 	described := gen.LibraryResult{
 		Kind: gen.LibraryResultKind(result.Kind), Title: result.Title, Person: result.Person,
-		Guessed: result.Guessed, Shared: result.Shared,
+		Guessed: result.Guessed, Shared: result.Shared, Missing: result.Missing,
 	}
 
 	if result.EntryID != uuid.Nil() {

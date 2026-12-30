@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/library/layout"
@@ -44,6 +45,8 @@ type Entry struct {
 	OwnPaper bool
 	// Folders are those that hold its files, by library and path.
 	Folders []EntryFolder
+	// Unreachable are those of the libraries with its files that could not be reached, by name.
+	Unreachable []UnreachableLibrary
 }
 
 // The fields of an entry that a user can correct, by their names in the API.
@@ -87,8 +90,8 @@ type EntryFile struct {
 	Size int64
 	// Title and Tuning are what the file itself says; empty when it does not.
 	Title, Tuning string
-	// Missing says that the last reading did not find it any more.
-	Missing bool
+	// MissingSince is when a reading first did not find it any more, in UTC; nil while it is not missing.
+	MissingSince *time.Time
 	// ReadsBook says that the entry is a book that can be read with this file.
 	ReadsBook bool
 }
@@ -113,12 +116,17 @@ func (e *Entries) Entry(ctx context.Context, user, id uuid.UUID) (Entry, error) 
 		return Entry{}, err
 	}
 
-	files, err := e.queries.ListFilesOfEntry(ctx, dbq.ListFilesOfEntryParams{ID: id, UserID: user})
+	files, unreachable, err := e.filesOf(ctx, user, id)
 	if err != nil {
-		return Entry{}, fmt.Errorf("listing the files of the entry: %w", err)
+		return Entry{}, err
 	}
 
 	choices, err := e.choicesAround(ctx, user, id)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	isAlone, err := e.aloneIn(ctx, user, id, files, choices)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -129,11 +137,11 @@ func (e *Entries) Entry(ctx context.Context, user, id uuid.UUID) (Entry, error) 
 		Read:      EntryTexts{Kind: row.Kind, Title: row.Title, Person: row.Person, Description: row.Description},
 		Corrected: correctedFields(row),
 		Guessed:   row.Guessed && (row.OwnTitle == nil || (row.OwnPerson == nil && row.Person != "")),
-		Shared:    row.OwnerID == nil, ByHand: row.ByHand, OwnPaper: row.Paper,
+		Shared:    row.OwnerID == nil, ByHand: row.ByHand, OwnPaper: row.Paper, Unreachable: unreachable,
 	}
 
 	isBook := entry.Kind == string(layout.Book)
-	entry.Folders = foldersOf(files, choices, isBook)
+	entry.Folders = foldersOf(files, choices, isBook, isAlone)
 
 	readable := slices.ContainsFunc(entry.Folders, func(folder EntryFolder) bool {
 		return slices.ContainsFunc(folder.Files, func(file EntryFile) bool { return file.ReadsBook })
@@ -141,6 +149,31 @@ func (e *Entries) Entry(ctx context.Context, user, id uuid.UUID) (Entry, error) 
 	entry.Paper = isBook && (row.Paper || !readable)
 
 	return entry, nil
+}
+
+// filesOf returns the files of the entry id, and those of their libraries that cannot be reached.
+func (e *Entries) filesOf(
+	ctx context.Context, user, id uuid.UUID,
+) ([]dbq.ListFilesOfEntryRow, []UnreachableLibrary, error) {
+	files, err := e.queries.ListFilesOfEntry(ctx, dbq.ListFilesOfEntryParams{ID: id, UserID: user})
+	if err != nil {
+		return nil, nil, fmt.Errorf("listing the files of the entry: %w", err)
+	}
+
+	libraries, err := unreachableLibraries(ctx, e.queries, user)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var unreachable []UnreachableLibrary
+
+	for _, one := range libraries {
+		if slices.ContainsFunc(files, func(file dbq.ListFilesOfEntryRow) bool { return file.LibraryID == one.ID }) {
+			unreachable = append(unreachable, one)
+		}
+	}
+
+	return files, unreachable, nil
 }
 
 // choicesAround returns, by library, what was chosen for folders and files in the libraries of the entry id.
@@ -211,9 +244,12 @@ func correctedFields(row dbq.GetEntryRow) []string {
 	return fields
 }
 
-// foldersOf groups the files of an entry, which it sorts, by library and folder.
+// foldersOf groups the files of an entry, which it sorts, by library and folder. isAlone is as for [addPlaces].
 func foldersOf(
-	files []dbq.ListFilesOfEntryRow, choices map[uuid.UUID]map[string]layout.Choice, isBook bool,
+	files []dbq.ListFilesOfEntryRow,
+	choices map[uuid.UUID]map[string]layout.Choice,
+	isBook bool,
+	isAlone func(folder libraryPlace) bool,
 ) []EntryFolder {
 	tops := topFolders(files, choices)
 
@@ -241,11 +277,11 @@ func foldersOf(
 		last := &folders[len(folders)-1]
 		last.Files = append(last.Files, EntryFile{
 			ID: file.ID, Name: path.Base(file.Path), Kind: file.Kind, Size: file.Size, Title: file.Title,
-			Tuning: file.Tuning, Missing: file.Missing,
+			Tuning: file.Tuning, MissingSince: inUTC(file.MissingSince),
 			ReadsBook: isBook && readsBook(file, choices[file.LibraryID], tops[file.LibraryID]),
 		})
 
-		addPlaces(folders, file, choices[file.LibraryID], direct)
+		addPlaces(folders, file, choices[file.LibraryID], direct, isAlone)
 	}
 
 	return folders

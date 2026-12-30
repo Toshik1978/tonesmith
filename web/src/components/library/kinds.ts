@@ -16,6 +16,16 @@ export const kindLabels: Record<ResultKind, { name: string; fill: string }> = {
   other: { name: 'File', fill: 'bg-kind-note text-kind-note-foreground' },
 }
 
+// persons says who the person of an entry is, by its kind.
+export const persons: Record<EntryKind, string> = {
+  book: 'Author',
+  course: 'Teacher',
+  tab: 'Artist',
+  track: 'Artist',
+  video: 'Teacher',
+  document: 'Author',
+}
+
 // notesOf says what is only guessed and what is shared, of an entry or a result; empty when neither.
 export const notesOf = ({ guessed, shared }: { guessed: boolean; shared: boolean }) =>
   [guessed && 'Guessed from the name', shared && 'Shared with everyone'].filter(Boolean).join(' · ')

@@ -175,7 +175,7 @@ It is for tests only: the image build context leaves `internal/testutil` out, an
 release. Also after a failure, the spec leaves the instance with password sign-in on and no provider, as the specs after
 it expect.
 
-`web/e2e/library.spec.ts` connects a folder, searches it, opens an entry, plays, opens and downloads files, and sorts
+`web/e2e/library.spec.ts` connects a folder, searches it, opens an entry, plays, opens and downloads files, takes files and the folder away, and sorts
 and corrects by hand. The script opens an empty folder of its scratch directory to the service
 (`TONESMITH_LIBRARY_ROOTS`), and the spec fills it with made-up files. It disconnects the folder afterwards, so that the
 specs after it find the Library empty.

@@ -78,7 +78,7 @@ message and a button; `role` is set where the message is one to announce. No pag
 | Error | `text-destructive` on a `<p>` | The message of a refused field, a counter over its limit. |
 | Error | `buttonVariants({ variant: 'destructive' })` (see [Buttons](#buttons)) | The button that confirms a loss. |
 | Warning | `alertVariants({ variant: 'warning' })` | A notice that something keeps a feature from working, or that something is missing. |
-| Warning | `text-warning` | A counter near its limit (from 90 % of it), and the word "Missing" at a file. |
+| Warning | `text-warning` | A counter near its limit (from 90 % of it), and the word "Missing" at a file or a result. |
 | Success | `alertVariants({ variant: 'success' })` | The result of an action that stays on the page. |
 | Info | `alertVariants({ variant: 'info' })`, the default | A note about the page that is no failure. |
 
@@ -272,7 +272,9 @@ rather than writing the markup again.
 | `library/ResultRow` | One [result](#a-search-and-its-results) of the Library, an `<li>`. | `result`. |
 | `library/KindLabel` | The name of a kind in its colour, of a result or an [entry](#the-page-of-an-entry). Both are in `library/kinds.ts`. | `kind`. |
 | `library/EntryFiles` | The files of an [entry](#the-page-of-an-entry) by folder, one folder open at a time. | `folders`, `libraries` (whether to name them), `labelledby`. |
-| `library/FileRow` | One file of an entry, an `<li>`: its name as its control, its title where the name does not have it, its tuning and its size, and whether it is missing or in the player. | `file`, `place`. |
+| `library/FileRow` | One file of an entry, an `<li>`: its name as its control, its title where the name does not have it, its tuning and its size, whether it is in the player, and of a missing one since when and its last place. | `file`, `folder` (in its library), `place`. |
+| `library/MissingFiles` | The warning at the top of an [entry](#the-page-of-an-entry) whose files are all missing. | `folders`, `libraries` (whether to name them); default slot: what can be done. |
+| `library/UnreachableLibrary` | The line that says that a library cannot be reached, with the time of its last good reading, on the Library page and that of an entry. | `library`. |
 | `library/FileControls` | What can be done with a [file](#files-and-the-player): Play, Open or Download. Only on a page that calls `provideFilePlayer` (`composables/useFilePlayer.ts`). | `file`, `verb` (shows "Play" in place of the name). |
 | `library/MediaPlayer` | The [player](#files-and-the-player). One on a page, shown while `provideFilePlayer` has a file in it. | `file`, `next`; events `play(file)`, `close`. |
 | `library/EntryForm` | The dialog with the form that adds a paper book, changes one that was added by hand, or [corrects](#the-page-of-an-entry) any other entry. The focus starts on the first field. | `entry` (none: adds a book), `reload`; `v-model:open`; event `gone` (the entry is no more, and with it what opened the dialog). |
@@ -397,7 +399,7 @@ How the fields look:
 
 - A text field, textarea, select and file input is at least 44 px high, as wide as its place, with text of 1rem (a phone
   zooms in on a smaller field), the border `input` and, with `aria-invalid="true"`, `destructive`. A placeholder is
-  `muted-foreground`. A `readonly` text field or textarea stands on `muted`.
+  `muted-foreground`. A `readonly` text field or textarea stands on `muted`, and so does a select that is `disabled` while its form is sent.
 - The browser draws the checkbox, the radio and the arrow of a select. A checkbox and a radio take `primary` as their
   `accent-color` and are smaller than 44 px, so the label around one is the target.
 - The focus is the outline in `ring` that a button shows.
@@ -525,6 +527,9 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
 - **Until the answer comes** the results of the search before stay, below the line that says what they are. An answer
   that a newer search has overtaken is dropped (`latestLoad`). A search that fails takes them away. Words
   that the server refuses are an error at the field, without a move of the focus; the line above the results says it too.
+- **A library that cannot be reached** has a line in the `warning` box between the form and the results, one for each that
+  the user sees: its name and the time of the last good reading (`library/UnreachableLibrary`). There is none when all is
+  well.
 - **A line above the results** says what is listed ("The first 50 books for “care”"). It is a `role="status"` that is
   always in the page and changes only with an answer. Where nothing is listed, an `EmptyState` says the same to the
   eye, names the kind and has a button back to all kinds, which gives the focus to the select. Only without words and kind
@@ -538,7 +543,7 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
   (`rounded-md px-2 py-0.5 text-sm font-semibold` in the colour of the kind), above the text or from `sm` in a column
   beside it, then the title (`font-semibold`) and the person. The title is the link to the [page of the
   entry](#the-page-of-an-entry), a 44 px target (`linkClass`); that of a file without an entry is text. Below them
-  `text-sm` says why it matched, where that cannot be seen: the path of the file, which breaks and is never cut, or
+  `text-sm` comes "Missing" (`text-warning`) for an entry whose files are all missing, and why it matched, where that cannot be seen: the path of the file, which breaks and is never cut, or
   "Found in the description." In `muted-foreground` come "Guessed from the name" and "Shared with everyone". Last, a
   result that is one file has its Play, Open or Download ([Files and the player](#files-and-the-player)). A search for
   other words does not stop what plays.
@@ -558,7 +563,14 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
   "What came with it" (all others); for a course "Files"; for anything else "File". A part without files is left out.
 - **Files** are rows of a bordered list (`rounded-lg border border-border`, each row with `border-b px-4 py-1`): the
   name, which breaks and is the control of the [file](#files-and-the-player), and below it in secondary text what else
-  there is to say. "Missing" stands first, in `text-warning`; a missing file has no control.
+  there is to say. For a missing file "Missing" stands first, in `text-warning`, then since when, and its last place in
+  the library; it has no control, and cannot be removed by itself.
+- **An entry whose files are all missing** says so below its title in a `warning` box (`library/MissingFiles`): since when
+  none is there, the last places by folder, and that it comes back by itself with the files. In the box is the one action,
+  "Remove from the Library" (`outline`), for who may change the entry. The question before it names what the user changed.
+  It takes the place of "Delete" for a book that was added by hand.
+- **A library that cannot be reached** makes nothing missing. Above the files the entry says it once for each such library
+  that holds files of it, as on the Library page. Its files keep their controls.
 - **Folders** stand below the files that are in none, in one bordered box: native `<details>` with a common `name`, of
   which the browser keeps one open. The only folder is open from the start. A `<summary>` is a 44 px target with a
   chevron that turns, the path of the folder, which breaks, and the number of files; its focus outline is drawn inside.
@@ -625,7 +637,8 @@ The server says what a file opens as (`opens_as`), and `library/FileControls.vue
 - **Room**: the player gives its height to `--player` of `style.css`, so that the end of the page and a control with the
   focus come above it.
 - **Closing** gives the focus to the file that was played, to its folder when that is shut, or else to the page title.
-- **What cannot be played** is an error alert in the player in place of the element, which says to download the file. The
+- **What cannot be played** is an error alert in the player in place of the element, which says that the file may be
+  gone or its folder out of reach, and to download it. The
   player announces nothing else, as it would be heard over the music.
 - **A link to a file that is not there** is followed by the browser, which tells the page nothing. The page asks the
   server with each press (`composables/useMissingFile.ts`) and says in an error toast that the file is missing, or its
@@ -659,7 +672,7 @@ Buttons have words, not icons. The product icon `/icon.svg` has `alt=""` because
 | Something was made by an AI | No page shows such a thing yet. It is marked as generated wherever it is shown. |
 | Editing a document or an entry | Explicit save: the form is saved whole with Save. Typing is never sent by itself, but for a [search](#a-search-and-its-results), which changes nothing. |
 | What the screen shows after a change | What the server answered, never a guess: no optimistic update. |
-| A request runs | The button that started it gets `v-unavailable="busy"` and keeps the focus; text fields get `readonly`. A status says what runs where it takes time ("Saving…"). |
+| A request runs | The button that started it gets `v-unavailable="busy"` and keeps the focus; text fields get `readonly`, and a select, which has no such state, `disabled`. A status says what runs where it takes time ("Saving…"). |
 | The server is throttling or busy | The codes `throttled` and `busy` get a sentence that says when to try again, from the `Retry-After` header (`composables/pageRequest.ts`). |
 | A page has just signed the user in | `composables/useEnterApp.ts` goes on to the application. When who is signed in cannot be read, the page says so and offers Try again. |
 | A change is refused with `reconfirmation_required` | `SignInAgain` stands where the change was asked for. |

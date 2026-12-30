@@ -30,6 +30,7 @@ const entry: Entry = {
   paper: true,
   own_paper: true,
   folders: [],
+  unreachable_libraries: [],
 }
 
 let removePolyfill: () => void
@@ -39,14 +40,14 @@ beforeAll(() => {
 afterAll(() => removePolyfill())
 enableAutoUnmount(afterEach)
 
-async function opened(answer: () => Response) {
+async function opened(answer: () => Response | Promise<Response>, shown = entry) {
   const toasts = createToasts()
   const { client, fetch } = stubApi({ [`PATCH /api/v1/library/entries/${book.id}`]: answer })
   const reload = vi.fn(() => Promise.resolve())
   const wrapper = mount(EntryForm, {
     attachTo: document.body,
     props: {
-      entry,
+      entry: shown,
       reload,
       open: false,
       'onUpdate:open': (open: boolean) => wrapper.setProps({ open }),
@@ -100,5 +101,26 @@ describe('EntryForm for a book', () => {
     expect(messages()).toEqual(['error: No entry has this ID.'])
     expect(reload).toHaveBeenCalledOnce()
     expect(wrapper.emitted('gone')).toHaveLength(1)
+  })
+})
+
+describe('EntryForm for any other entry', () => {
+  it('lets no field be changed while it is saved', async () => {
+    let answer: (response: Response) => void = () => {}
+    const { wrapper } = await opened(() => new Promise((resolve) => (answer = resolve)), {
+      ...entry,
+      by_hand: false,
+    })
+    const kind = wrapper.get<HTMLSelectElement>('[name="kind"]').element
+    expect(kind.disabled).toBe(false)
+
+    await wrapper.get('[name="title"]').setValue('Scales')
+    await wrapper.get('form').trigger('submit')
+    expect(kind.disabled).toBe(true)
+    expect(wrapper.get('[name="title"]').attributes()).toHaveProperty('readonly')
+
+    answer(problem(500, 'internal_error'))
+    await flushPromises()
+    expect(kind.disabled).toBe(false)
   })
 })

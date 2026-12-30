@@ -13,7 +13,7 @@ import { meResponse, problem, stubApi } from '../testing/apiStub'
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { expectNewLook } from '../testing/newLook'
 
-// Sorting by hand what the layout has no place for, and taking it back (US4 of specs/003-library/spec.md, 003/FR-015
+// Sorting by hand what the layout has no place for, and taking it back (003/US4, 003/FR-015
 // and 003/FR-016).
 
 type Item = components['schemas']['LibraryUnsortedItem']
@@ -62,6 +62,7 @@ const found = (title: string, more: Partial<Result> = {}): Result => ({
   person: '',
   guessed: false,
   shared: false,
+  missing: false,
   reason: null,
   file: null,
   single_file: null,
@@ -87,6 +88,8 @@ async function opened({
     libraries,
     fails: '' as '' | 'unsorted' | 'placements',
     signedIn: true,
+    // held keeps back the answers about what waits, as they were when they were asked for.
+    held: null as Promise<void> | null,
     results: [] as Result[],
     put: ({ path, choice }: Record<string, string>): Response | Promise<Response> => {
       server.items = server.items.filter((item) => item.path !== path)
@@ -124,20 +127,24 @@ async function opened({
       server.signedIn ? meResponse({ is_admin: isAdmin }) : problem(401, 'unauthenticated'),
     'GET /api/v1/auth/options': () =>
       Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
-    'GET /api/v1/library/unsorted': (request) => {
+    'GET /api/v1/library/unsorted': async (request) => {
       if (!server.signedIn) {
         return problem(401, 'unauthenticated')
       }
       const { some, next_cursor } = pageOf(server.items, request)
 
-      return server.fails === 'unsorted'
-        ? problem(500, 'internal_error')
-        : Response.json({
-            items: some,
-            next_cursor,
-            total: server.items.length,
-            libraries: server.libraries,
-          })
+      const answer =
+        server.fails === 'unsorted'
+          ? problem(500, 'internal_error')
+          : Response.json({
+              items: some,
+              next_cursor,
+              total: server.items.length,
+              libraries: server.libraries,
+            })
+      await server.held
+
+      return answer
     },
     'GET /api/v1/library/placements': (request) => {
       const { some, next_cursor } = pageOf(server.decisions, request)
@@ -165,6 +172,7 @@ async function opened({
         results: server.results.filter(({ kind }) => kind === query.kind),
         next_cursor: null,
         has_libraries: true,
+        unreachable_libraries: [],
       })
     },
   })
@@ -276,7 +284,7 @@ describe('what waits to be sorted', () => {
     const sort = page.button('Sort')!
     const described = sort.attributes('aria-describedby')!
     expect(document.getElementById(described)!.textContent).toBe('Discs of 2009')
-    // FR-016: in plain words.
+    // 003/FR-016: in plain words.
     expect(page.text()).toContain('never moved or changed')
     expectNewLook(page.wrapper)
   })
@@ -316,6 +324,23 @@ describe('what waits to be sorted', () => {
     const page = await opened({ items: [discs, riff, { ...discs, path: 'Third' }] })
 
     expect(page.unsorted.total.value).toBe(3)
+  })
+
+  it('does not take an old number from further items that come after a decision', async () => {
+    const third = { ...discs, path: 'Third' }
+    const page = await opened({ items: [discs, riff, third], decisions: [joined] })
+    let release = () => {}
+    page.server.held = new Promise((resolve) => (release = resolve))
+    await press(page, 'Show more')
+    page.server.held = null
+    await press(page, 'Undo')
+    expect(page.unsorted.total.value).toBe(4)
+
+    release()
+    await flushPromises()
+
+    expect(page.unsorted.total.value).toBe(4)
+    expect(page.status()).toContain('4 items wait')
   })
 
   it.each([

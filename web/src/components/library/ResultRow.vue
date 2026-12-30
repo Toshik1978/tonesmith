@@ -10,7 +10,8 @@ import KindLabel from './KindLabel.vue'
 import { notesOf } from './kinds'
 
 // ResultRow is one result of the Library in the list of them: its kind, its title, which leads to the page of the entry,
-// and its person, why it matched where that cannot be seen, and what is only guessed or shared. One that is a single file
+// and its person, that its files are missing, why it matched where that cannot be seen, and what is only guessed or
+// shared. One that is a single file
 // is played, opened or downloaded here. The row can take the focus, for when the button below the list goes.
 const { result } = defineProps<{ result: components['schemas']['LibraryResult'] }>()
 
@@ -42,6 +43,7 @@ const current = computed(
         <template v-else>{{ result.title }}</template>
       </p>
       <p v-if="result.person" class="wrap-anywhere">{{ result.person }}</p>
+      <p v-if="result.missing" class="text-sm text-warning">Missing</p>
       <p v-if="result.file" class="text-sm wrap-anywhere">
         Found in the file {{ result.file.path }}
       </p>

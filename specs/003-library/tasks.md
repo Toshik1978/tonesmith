@@ -159,9 +159,9 @@ error; another user finds nothing.
 
 **Independent Test**: Rename, move, delete and add files, and take the whole folder away.
 
-- [ ] T025 [US5] Renamed files and folders in `internal/library/scan/match.go` and `internal/library/read.go`
+- [x] T025 [US5] Renamed files and folders in `internal/library/scan/match.go` and `internal/library/read.go`
   - Matching by an identity that is unique on both sides (research.md, decision 3); a placement follows its folder (data-model.md "placements"); a changed file in its place keeps its entry (FR-008).
-- [ ] T026 [US5] Missing and unreachable in `web/src/pages/Entry.vue`, `web/src/pages/Library.vue` and `web/src/pages/admin/Libraries.vue`
+- [x] T026 [US5] Missing and unreachable in `web/src/pages/Entry.vue`, `web/src/pages/Library.vue` and `web/src/pages/admin/Libraries.vue`
   - `files.missing_since` with the last place, removing such an entry, the state with the last good reading (FR-009).
 
 **Checkpoint**: SC-007 holds in a test that reorganises a folder.

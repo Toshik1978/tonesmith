@@ -111,22 +111,25 @@ What the user decided about a folder or a file: `library_id`, `path` (both the k
 - A file that is an entry by itself before and after a decision keeps that entry with its corrections; only what was read is
   said anew.
 - Deciding `new` again about the same path keeps the entry, and changes its kind if the other one is chosen.
-- When a placed folder is gone and its known files were all found again below one other folder, the placement moves there.
+- A placement goes with its folder or file when that is renamed or moved ([below](#renamed-and-moved-files)).
 - What waits in To sort is not stored: it is each topmost folder outside the layout that has files without an entry and
   without a decision that counts for them, and each such file for which the layout has no place. Missing files do not wait.
 
 ## Reading
 
-1. Walk the folder and compare. Changed files get a new identity; gone files are matched with new ones, else they get
-   `missing_since`.
-2. File everything by placements and layout, in one transaction. From here on it can be found.
+1. Walk the folder and compare. Changed files get a new identity; gone files are
+   [matched with new ones](#renamed-and-moved-files), else they get `missing_since`.
+2. Move the placements of what was renamed, then file everything by placements and layout, then delete empty entries, all
+   in one transaction. From here on it can be found.
 3. Read the facts of files that are `waiting` or were read by an older version of the reader, each stored by itself, so
    that a stop loses nothing. A file of a kind without a reader is `read` and says nothing.
 4. Join books of equal author and title, store the time and the fingerprint.
 
 Steps 1 and 2 store nothing until all is compared, and then in one transaction with the row of the library locked, which
 also deletes empty entries. A file or folder that is there but cannot be read, such as one without the right to it, is
-neither new nor missing. An entry is found again by its known files, the missing ones included.
+neither new nor missing. A book or course is found again by its known files, the missing ones included. Of several whose
+files lie in its folder it is the one with the name of the folder. A single tab or track there is none of them, nor is a
+book that still has files in a folder of its own name.
 
 A file that is damaged or locked is `unreadable` until it changes or the version of the reader rises. One that cannot be
 opened or read in step 3, as when a disk goes away, stays `waiting` for the next reading and counts into `skipped_files`.
@@ -134,6 +137,39 @@ opened or read in step 3, as when a disk goes away, stays `waiting` for the next
 A tab or track that is one file and nothing else takes title and person from it, each by itself, and what the file does not
 say from its place. An entry that is made later, by a decision, takes them from what is stored of the file. `guessed` is false only when the file says all that is shown: the title, and the person if there is one.
 Every other entry keeps its names; what its files say stays with the files.
+
+### Renamed and moved files
+
+- A gone file and a new one are the same when their identity occurs once on each side
+  ([research](./research.md#3-recognising-a-renamed-file)). Gone are the files that are not at their path, also those missing
+  since an earlier reading, and those at whose path there is another content now; that content counts as new. So files can
+  exchange their names. A file with new content that matches nothing, at a path whose own file did not move, has changed
+  in its place and keeps its row and entry.
+- A matched file keeps its row with `id`, facts, entry and former entry; path, size, time and kind change. Its facts are
+  read only if they are older than the reader, or when no reader could read it under its old ending.
+- When it takes the path of a file that is gone, the row of that file is deleted, with a placement about it. Its entry is
+  deleted, too, when it is left empty and no file can go back to it.
+- A placement about a file goes with the file. One about a folder goes along when no file is there any more and
+  those of its files that were found again, at least one, are all below one other folder, at the same paths. Files that
+  were deleted meanwhile do not hold it back; they are missing. It stays when that folder has files that were known before, as these were not decided about, or a placement of its own that
+  stays.
+- For a matched file a move is like making or undoing a decision, and so it is for a missing one that comes back after a
+  placement moved. Into the folder of another placement: its entry becomes the former one, unless there is one, and the
+  placement files it. Out of a placement, with no other: it goes back to its
+  former entry; without one it keeps the entry that it has, and one that was left out is filed by the layout. So a file that
+  is moved alone out of a joined folder can leave the book. Files that move with their placement keep everything.
+- Such a move never leaves an entry with corrections or a paper copy without files, if it would be deleted then. Its files
+  remember that entry in place of an earlier former one, which is lost if nothing else has it. Without a placement they so
+  stay in it. A book made by hand or of Calibre needs no file: files that leave it go back to their former entries.
+- After a reading a file that is there is `left_out` exactly when a `left_out` placement counts for it, and it has the entry
+  of a `new` or `entry` placement that counts for it.
+- Without a placement before and after, it keeps its entry wherever it is. Only when the layout has it in a book or course
+  that other files have, and all files of its own entry go so and nothing was corrected or noted on that, it goes there, and
+  its old entry is deleted.
+- An entry that is one file is named anew from the new path and what the file says. A book or course is named anew when all
+  of its folder went to one other folder without a book of its own, or when its `new` placement moved, if it is a book or
+  course with the title and person of the old name: it gets kind, title and person of the new one. This holds for one that is set aside, too. Corrections stay.
+- A missing file goes back to its former entry only once it is there again.
 
 ## What each user may reach
 

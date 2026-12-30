@@ -325,6 +325,30 @@ func TestAnEntryShowsTheCorrectionsOrElseWhatWasRead(t *testing.T) {
 	}
 }
 
+// Of the libraries of an entry only the one that cannot be reached is named (003/FR-009), and none that has no file of
+// the entry.
+func TestAnEntryNamesItsLibraryThatCannotBeReached(t *testing.T) {
+	t.Parallel()
+
+	s := newShelf(t)
+	second, third := s.library(t, &s.owner), s.library(t, &s.owner)
+	id := s.entry(t, s.mine, "book", "", "Scales", "", "Books/Scales/Scales.pdf")
+	s.file(t, second, id, "track", "Tracks/Scales.mp3")
+
+	if got := s.show(t, id).Unreachable; len(got) != 0 {
+		t.Errorf("with all in reach: %+v, want none", got)
+	}
+
+	s.exec(t, `UPDATE libraries SET state = 'unreachable', name = 'Disk', last_read_at = $2 WHERE id = $1`,
+		second, connectedAt())
+	s.exec(t, `UPDATE libraries SET state = 'unreachable' WHERE id = $1`, third)
+
+	want := []library.UnreachableLibrary{{ID: second, Name: "Disk", LastReadAt: new(connectedAt())}}
+	if got := s.show(t, id).Unreachable; !reflect.DeepEqual(got, want) {
+		t.Errorf("Unreachable = %+v, want %+v", got, want)
+	}
+}
+
 func TestAnEntryOfAnotherUserIsAsOneThatDoesNotExist(t *testing.T) {
 	t.Parallel()
 

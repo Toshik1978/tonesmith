@@ -62,12 +62,15 @@ func fileUnfiled(ctx context.Context, queries *dbq.Queries, library dbq.Library)
 		}
 	}
 
+	if err := settle(ctx, queries, library.ID, rows, made, nil); err != nil {
+		return 0, err
+	}
+
 	return present, fileRows(ctx, queries, library, rows, made, nil)
 }
 
 // fileRows gives each of the files rows of a library that has no entry the one that the decisions or the layout have
-// for it, or marks it as left out. One that no decision is about any more goes back to the entry that is kept for it. A
-// missing file is only filed when it is one of moved.
+// for it, or marks it as left out. A missing file is only filed when it is one of moved.
 func fileRows(
 	ctx context.Context,
 	queries *dbq.Queries,
@@ -81,21 +84,22 @@ func fileRows(
 		paths[i] = rows[i].Path
 	}
 
-	choices := choicesOf(made)
-	if err := returnToEntries(ctx, queries, library.ID, rows, choices); err != nil {
+	entries, err := entriesOf(ctx, queries, library.ID)
+	if err != nil {
 		return err
 	}
 
-	files, filing := byPath(rows), layout.File(paths, choices)
+	files, filing := byPath(rows), layout.File(paths, choicesOf(made))
+	homes := ownFolders(filing.Entries, files, entries)
 
 	for _, entry := range filing.Entries {
-		if err := fileEntry(ctx, queries, library, entry, files, moved); err != nil {
+		if err := fileEntry(ctx, queries, library, entry, files, homes, moved); err != nil {
 			return err
 		}
 	}
 
 	for path, placed := range filing.Placed {
-		_, unfiled := filed(placed, files, moved)
+		unfiled := unfiledOf(placed, files, moved)
 		if err := setEntry(ctx, queries, library.ID, *made[path].EntryID, unfiled); err != nil {
 			return err
 		}
@@ -104,47 +108,174 @@ func fileRows(
 	return leaveOut(ctx, queries, library.ID, filing.LeftOut, files)
 }
 
-// returnToEntries puts those of the files rows back into the entry that is kept for them that no choice is about any
-// more. For an entry that is one file, what was read is said anew: it may have been changed meanwhile.
-func returnToEntries(
+// settle makes the files rows of a library that are there agree with what is decided now, whatever led to where they
+// are: a decision, or they themselves, can have moved, also while they were missing. A file that is left out without a
+// decision is to be filed. One that a decision puts elsewhere leaves its entry, which is kept for it unless one is
+// already, to be filed by the decision; and so do those of entering for which that is true, while for the others of
+// them the entry is only kept. Without a decision a file goes back to the entry that is kept for it.
+//
+// Nobody is asked here, so an entry with corrections or a paper copy that would be deleted without files is not left
+// empty: its files remember it in place of an earlier one. Without a decision they so stay in it.
+func settle(
 	ctx context.Context,
 	queries *dbq.Queries,
 	library uuid.UUID,
 	rows []dbq.ListFilesForReadingRow,
-	choices map[string]layout.Choice,
+	made decisions,
+	entering map[uuid.UUID]bool,
 ) error {
-	var returned []*dbq.ListFilesForReadingRow
+	entries, err := entriesOf(ctx, queries, library)
+	if err != nil {
+		return err
+	}
+
+	var change refiling
+
+	choices, leaving := choicesOf(made), make(map[uuid.UUID][]*dbq.ListFilesForReadingRow)
 
 	for i := range rows {
-		if rows[i].FormerEntryID != nil && layout.DecidedBy(rows[i].Path, choices) == "" {
-			returned = append(returned, &rows[i])
+		file := &rows[i]
+		if !isThere(*file) {
+			continue
+		}
+
+		had := file.EntryID
+		mustLeave, enters := entering[file.ID]
+		leaves := mustLeave || isElsewhere(file, made[layout.DecidedBy(file.Path, choices)])
+
+		if change.add(file, enters, leaves, goesBack(file, choices)) && had != nil {
+			leaving[*had] = append(leaving[*had], file)
 		}
 	}
 
-	if len(returned) == 0 {
+	change.keep(leaving, entries)
+
+	return change.store(ctx, queries, library, choices)
+}
+
+// isElsewhere reports whether file is not where the decision about it, or that there is none, puts it: left out, or in
+// the entry that it names. Which entry a file has by itself, a decision does not tell.
+func isElsewhere(file *dbq.ListFilesForReadingRow, decision dbq.ListPlacementsForReadingRow) bool {
+	isOut := decision.Choice == string(layout.LeftOut)
+	if file.EntryID == nil {
+		return file.LeftOut && !isOut
+	}
+
+	return isOut || decision.EntryID != nil && *decision.EntryID != *file.EntryID
+}
+
+// refiling is what becomes of files that are to be filed anew.
+type refiling struct {
+	// remembering are the files for which the entry is kept that they have, and unfiled those that leave theirs.
+	remembering, unfiled []uuid.UUID
+	// returned go back to the entry that is kept for them.
+	returned []*dbq.ListFilesForReadingRow
+}
+
+// add notes what becomes of file: whether it comes to a decision, leaves where it is, or goes back to the entry that is
+// kept for it. It reports whether it does one of the last two.
+func (r *refiling) add(file *dbq.ListFilesForReadingRow, enters, leaves, isBack bool) bool {
+	if isBack {
+		r.returned = append(r.returned, file)
+
+		return true
+	}
+
+	if (enters || leaves) && file.EntryID != nil && file.FormerEntryID == nil {
+		r.remembering = append(r.remembering, file.ID)
+		file.FormerEntryID = file.EntryID
+	}
+
+	if leaves {
+		r.unfiled = append(r.unfiled, file.ID)
+		file.EntryID, file.LeftOut = nil, false
+	}
+
+	return leaves
+}
+
+// keep lets the files that leave an entry with corrections or a paper copy remember it, when it would be deleted as it
+// has none left. leaving has the files by the entries that they leave.
+func (r *refiling) keep(
+	leaving map[uuid.UUID][]*dbq.ListFilesForReadingRow, entries map[uuid.UUID]dbq.ListEntriesForReadingRow,
+) {
+	for id, files := range leaving {
+		entry := entries[id]
+		if !entry.Own || entry.NeedsNoFile || int(entry.Files) != len(files) {
+			continue
+		}
+
+		for _, file := range files {
+			r.remembering = append(r.remembering, file.ID)
+			file.FormerEntryID = &id
+		}
+	}
+}
+
+// store takes the files of a library out of their entries and puts back those that go back, when these choices count.
+func (r *refiling) store(
+	ctx context.Context, queries *dbq.Queries, library uuid.UUID, choices map[string]layout.Choice,
+) error {
+	err := queries.RememberEntryOfFiles(ctx, dbq.RememberEntryOfFilesParams{LibraryID: library, Ids: r.remembering})
+	if err != nil {
+		return fmt.Errorf("keeping the entries of files: %w", err)
+	}
+
+	err = queries.UnfileFiles(ctx, dbq.UnfileFilesParams{LibraryID: library, Ids: r.unfiled})
+	if err != nil {
+		return fmt.Errorf("taking files out of their entries: %w", err)
+	}
+
+	return returnToEntries(ctx, queries, library, r.returned, choices)
+}
+
+// returnToEntries puts files, about which no choice is any more, back into the entries that are kept for them. For an
+// entry that is one file, what was read is said anew: it may have been changed meanwhile. A book or course does not
+// become the track that its last file is by itself.
+func returnToEntries(
+	ctx context.Context,
+	queries *dbq.Queries,
+	library uuid.UUID,
+	files []*dbq.ListFilesForReadingRow,
+	choices map[string]layout.Choice,
+) error {
+	if len(files) == 0 {
 		return nil
 	}
 
-	ids := make([]uuid.UUID, len(returned))
-	for i, file := range returned {
+	entries, err := entriesOf(ctx, queries, library)
+	if err != nil {
+		return err
+	}
+
+	ids := make([]uuid.UUID, len(files))
+	for i, file := range files {
 		ids[i] = file.ID
 		file.EntryID, file.LeftOut, file.FormerEntryID = file.FormerEntryID, false, nil
 	}
 
-	err := queries.ReturnFilesToEntry(ctx, dbq.ReturnFilesToEntryParams{LibraryID: library, Ids: ids})
+	err = queries.ReturnFilesToEntry(ctx, dbq.ReturnFilesToEntryParams{LibraryID: library, Ids: ids})
 	if err != nil {
 		return fmt.Errorf("putting files back into their entries: %w", err)
 	}
 
-	for _, file := range returned {
-		if entry, isSingle := singleOf(file.Path, choices); isSingle {
-			if _, err := nameSingle(ctx, queries, file, library, entry); err != nil {
-				return err
-			}
+	for _, file := range files {
+		entry, isSingle := singleOf(file.Path, choices)
+		if !isSingle || isNew(entries[*file.EntryID].Kind) && !isNew(string(entry.Kind)) {
+			continue
+		}
+
+		if _, err := nameSingle(ctx, queries, file, library, entry); err != nil {
+			return err
 		}
 	}
 
 	return nil
+}
+
+// goesBack reports whether file goes back to the entry that is kept for it, as no choice is about it any more.
+func goesBack(file *dbq.ListFilesForReadingRow, choices map[string]layout.Choice) bool {
+	return file.FormerEntryID != nil && layout.DecidedBy(file.Path, choices) == ""
 }
 
 // leaveOut marks those of the files at paths as left out that are not yet.
@@ -182,13 +313,20 @@ func fileEntry(
 	library dbq.Library,
 	entry layout.Entry,
 	files map[string]*dbq.ListFilesForReadingRow,
+	homes bookHomes,
 	moved map[uuid.UUID]bool,
 ) error {
-	entryID, unfiled := filed(entry.Files, files, moved)
+	unfiled := unfiledOf(entry.Files, files, moved)
 	if len(unfiled) == 0 {
 		return nil
 	}
 
+	held := make([]*dbq.ListFilesForReadingRow, len(entry.Files))
+	for i, path := range entry.Files {
+		held[i] = files[path]
+	}
+
+	entryID := homes.of(entry, held)
 	if entryID == nil {
 		// Its first file is its only one, if it is of a kind that a file names.
 		first := files[entry.Files[0]]
@@ -203,28 +341,111 @@ func fileEntry(
 	return setEntry(ctx, queries, library.ID, *entryID, unfiled)
 }
 
-// filed returns the stored entry that one of the files at paths belongs to, the missing ones included, or nil if none
-// does, and those of them that are to be filed: they belong to no entry, and are there or in moved.
-func filed(
+// unfiledOf returns those of the files at paths that are to be filed: they belong to no entry, and are there or in
+// moved.
+func unfiledOf(
 	paths []string,
 	files map[string]*dbq.ListFilesForReadingRow,
 	moved map[uuid.UUID]bool,
-) (*uuid.UUID, []uuid.UUID) {
-	var (
-		entryID *uuid.UUID
-		unfiled []uuid.UUID
-	)
+) []uuid.UUID {
+	var unfiled []uuid.UUID
 
 	for _, path := range paths {
-		switch file := files[path]; {
-		case file.EntryID == nil && (isThere(*file) || moved[file.ID]):
+		if file := files[path]; file.EntryID == nil && (isThere(*file) || moved[file.ID]) {
 			unfiled = append(unfiled, file.ID)
-		case entryID == nil:
-			entryID = file.EntryID
 		}
 	}
 
-	return entryID, unfiled
+	return unfiled
+}
+
+// bookHomes are the entries of the files of a library, with the folders that some of them were made of.
+type bookHomes struct {
+	entries map[uuid.UUID]dbq.ListEntriesForReadingRow
+	// folders are the books and courses of the layout, by their keys, that have the names of a stored one and files of
+	// it.
+	folders map[uuid.UUID][]string
+}
+
+// ownFolders returns the entries with those of the books and courses found that they were made of: they have the same
+// names, and one of files that is there belongs to both.
+func ownFolders(
+	found []layout.Entry,
+	files map[string]*dbq.ListFilesForReadingRow,
+	entries map[uuid.UUID]dbq.ListEntriesForReadingRow,
+) bookHomes {
+	folders := make(map[uuid.UUID][]string)
+
+	for _, entry := range found {
+		for _, path := range entry.Files {
+			file := files[path]
+			if file.EntryID != nil && isThere(*file) && isMadeOf(entries[*file.EntryID], entry) &&
+				!slices.Contains(folders[*file.EntryID], entry.Key) {
+				folders[*file.EntryID] = append(folders[*file.EntryID], entry.Key)
+			}
+		}
+	}
+
+	return bookHomes{entries: entries, folders: folders}
+}
+
+// isMadeOf reports whether stored is a book or course with the names that the layout gives to entry, another one.
+func isMadeOf(stored dbq.ListEntriesForReadingRow, entry layout.Entry) bool {
+	return isNew(stored.Kind) && isNew(string(entry.Kind)) &&
+		stored.Title == entry.Title && stored.Person == entry.Person
+}
+
+// of returns the stored entry of the book or course that the layout has as entry, or nil if there is none: that of one
+// of its files. Files that moved here can have brought entries of their own. So a tab or track is not taken, nor a book
+// that still has a folder of its own elsewhere. Of several the one that has the name of this folder comes first, and
+// then one with a file that is there.
+func (h bookHomes) of(entry layout.Entry, files []*dbq.ListFilesForReadingRow) *uuid.UUID {
+	var home *uuid.UUID
+
+	best := -1
+
+	for _, file := range files {
+		if file.EntryID == nil || !isNew(h.entries[*file.EntryID].Kind) {
+			continue
+		}
+
+		own := h.folders[*file.EntryID]
+		if len(own) > 0 && !slices.Contains(own, entry.Key) {
+			continue
+		}
+
+		rank := 0
+		if isMadeOf(h.entries[*file.EntryID], entry) {
+			rank += 2
+		}
+
+		if isThere(*file) {
+			rank++
+		}
+
+		if rank > best {
+			home, best = file.EntryID, rank
+		}
+	}
+
+	return home
+}
+
+// entriesOf returns the entries that files of a library have or can go back to.
+func entriesOf(
+	ctx context.Context, queries *dbq.Queries, library uuid.UUID,
+) (map[uuid.UUID]dbq.ListEntriesForReadingRow, error) {
+	rows, err := queries.ListEntriesForReading(ctx, library)
+	if err != nil {
+		return nil, fmt.Errorf("listing the entries of the files: %w", err)
+	}
+
+	entries := make(map[uuid.UUID]dbq.ListEntriesForReadingRow, len(rows))
+	for _, row := range rows {
+		entries[row.ID] = row
+	}
+
+	return entries, nil
 }
 
 // setEntry makes files of the library part of an entry.
@@ -291,24 +512,20 @@ func refile(
 	old, now := choicesOf(before), choicesOf(after)
 	moved := make(map[uuid.UUID]bool) // The files that had an entry.
 
-	var undecided, unfiled, left []uuid.UUID
+	var (
+		change refiling
+		left   []uuid.UUID
+	)
 
-	for i := range rows {
-		file := &rows[i]
-
-		decidedBy := layout.DecidedBy(file.Path, old)
-		if decidedBy != path && layout.DecidedBy(file.Path, now) != path {
-			continue
-		}
-
+	for _, file := range decidedAt(path, rows, old, now) {
 		if file.EntryID != nil {
-			if decidedBy == "" {
-				undecided = append(undecided, file.ID)
-			}
-
 			stays, err := staysSingle(ctx, queries, file, library.ID, old, now)
 			if err != nil {
 				return err
+			}
+
+			if layout.DecidedBy(file.Path, old) == "" {
+				change.remembering = append(change.remembering, file.ID)
 			}
 
 			if stays {
@@ -318,11 +535,17 @@ func refile(
 			moved[file.ID], left = true, append(left, *file.EntryID)
 		}
 
-		unfiled = append(unfiled, file.ID)
+		if goesBack(file, now) {
+			change.returned = append(change.returned, file)
+
+			continue
+		}
+
+		change.unfiled = append(change.unfiled, file.ID)
 		file.EntryID, file.LeftOut = nil, false
 	}
 
-	if err := takeOut(ctx, queries, library.ID, undecided, unfiled); err != nil {
+	if err := change.store(ctx, queries, library.ID, now); err != nil {
 		return err
 	}
 
@@ -333,19 +556,20 @@ func refile(
 	return deleteLeftEmpty(ctx, queries, left)
 }
 
-// takeOut keeps for the files undecided of a library which entry they have, and takes the files unfiled out of theirs.
-func takeOut(ctx context.Context, queries *dbq.Queries, library uuid.UUID, undecided, unfiled []uuid.UUID) error {
-	err := queries.RememberEntryOfFiles(ctx, dbq.RememberEntryOfFilesParams{LibraryID: library, Ids: undecided})
-	if err != nil {
-		return fmt.Errorf("keeping the entries of files: %w", err)
+// decidedAt returns those of the files rows that the decision about path is about, with the choices of before or of
+// now.
+func decidedAt(
+	path string, rows []dbq.ListFilesForReadingRow, before, now map[string]layout.Choice,
+) []*dbq.ListFilesForReadingRow {
+	var files []*dbq.ListFilesForReadingRow
+
+	for i := range rows {
+		if layout.DecidedBy(rows[i].Path, before) == path || layout.DecidedBy(rows[i].Path, now) == path {
+			files = append(files, &rows[i])
+		}
 	}
 
-	err = queries.UnfileFiles(ctx, dbq.UnfileFilesParams{LibraryID: library, Ids: unfiled})
-	if err != nil {
-		return fmt.Errorf("taking files out of their entries: %w", err)
-	}
-
-	return nil
+	return files
 }
 
 // deleteLeftEmpty deletes those of entries that have no file any more and to which none can go back. It returns
@@ -380,8 +604,7 @@ func staysSingle(
 	old, wasSingle := singleOf(file.Path, before)
 	entry, isSingle := singleOf(file.Path, after)
 
-	goesBack := file.FormerEntryID != nil && layout.DecidedBy(file.Path, after) == ""
-	if !wasSingle || !isSingle || goesBack {
+	if !wasSingle || !isSingle || goesBack(file, after) {
 		return false, nil
 	}
 

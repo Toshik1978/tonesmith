@@ -69,6 +69,8 @@ type SearchResult struct {
 	Guessed bool
 	// Shared says that every user sees it.
 	Shared bool
+	// Missing says that it is an entry with files of which none is there.
+	Missing bool
 	// Reason is [ReasonName], [ReasonFile] or [ReasonDescription]; empty when browsing.
 	Reason string
 	// File is the file that matches best, for [ReasonFile]; else nil.
@@ -141,6 +143,10 @@ func (s *Search) Find(ctx context.Context, user uuid.UUID, query SearchQuery) (S
 		return SearchPage{}, err
 	}
 
+	if err := s.markMissing(ctx, user, page.Results); err != nil {
+		return SearchPage{}, err
+	}
+
 	return page, nil
 }
 
@@ -177,6 +183,25 @@ func (s *Search) addSingleFiles(ctx context.Context, user uuid.UUID, results []S
 		if file := files[results[i].EntryID]; file != nil {
 			results[i].Single = file
 		}
+	}
+
+	return nil
+}
+
+// markMissing marks the results of which no file is there. A missing file without an entry is not found at all.
+func (s *Search) markMissing(ctx context.Context, user uuid.UUID, results []SearchResult) error {
+	ids := make([]uuid.UUID, len(results))
+	for i := range results {
+		ids[i] = results[i].EntryID
+	}
+
+	missing, err := s.queries.ListMissingEntries(ctx, dbq.ListMissingEntriesParams{Ids: ids, UserID: user})
+	if err != nil {
+		return fmt.Errorf("looking up which results are missing: %w", err)
+	}
+
+	for i := range results {
+		results[i].Missing = slices.Contains(missing, results[i].EntryID)
 	}
 
 	return nil

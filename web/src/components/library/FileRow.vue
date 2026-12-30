@@ -6,9 +6,16 @@ import { useFilePlayer } from '../../composables/useFilePlayer'
 import FileControls from './FileControls.vue'
 
 // FileRow is one file of an entry in a list of them: its name, which plays, opens or downloads it unless it is missing,
-// what it says about itself, and its size. It says when the file is in the player.
-const { file, place = '' } = defineProps<{
+// what it says about itself, and its size. It says when the file is in the player, and of one that is missing since when
+// and where it was last.
+const {
+  file,
+  folder,
+  place = '',
+} = defineProps<{
   file: components['schemas']['LibraryEntryFile']
+  // folder is that of the file in its library; empty for the top one.
+  folder: string
   // place says where the file is, in a list of files from several folders.
   place?: string
 }>()
@@ -28,6 +35,8 @@ function sizeOf(bytes: number) {
     maximumFractionDigits: bytes / 1000 ** step < 10 ? 1 : 0,
   }).format(bytes / 1000 ** step)
 }
+
+const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 const facts = computed(() => {
   const { name, title, tuning, size } = file
@@ -51,7 +60,13 @@ const facts = computed(() => {
     <FileControls v-else :file="file" />
     <!-- Below the name, which stands beside its sign. -->
     <p class="ps-6 pb-1 text-sm wrap-anywhere text-muted-foreground">
-      <template v-if="file.missing"><span class="text-warning">Missing</span> · </template>
+      <template v-if="file.missing_since"
+        ><span class="text-warning">Missing</span> since
+        <time :datetime="file.missing_since">{{
+          dateTime.format(new Date(file.missing_since))
+        }}</time>
+        · Last at {{ [folder, file.name].filter(Boolean).join('/') }} ·
+      </template>
       <template v-if="current"
         ><span class="font-semibold text-foreground">In the player</span> · </template
       >{{ facts }}

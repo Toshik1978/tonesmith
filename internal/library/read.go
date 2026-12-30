@@ -64,11 +64,11 @@ func NewReadings(cfg ReadingsConfig) *Readings {
 // changes is how a folder differs from what is stored about it.
 type changes struct {
 	stored []identified // files that are new or have changed
-	gone   []uuid.UUID
-	back   []uuid.UUID // files that were missing and are there again as they were
+	gone   []uuid.UUID  // files that are not there, also those that were missing before
+	back   []uuid.UUID  // files that were missing and are there again as they were
 
-	// created, changed and returned count files for the log, and skipped what could not be read.
-	created, changed, returned, skipped int
+	// created, changed, renamed, returned and missing count files for the log, and skipped what could not be read.
+	created, changed, renamed, returned, missing, skipped int
 
 	// factsRead and factsUnreadable count the files whose facts a reader read, and those that are damaged or locked.
 	factsRead, factsUnreadable int
@@ -83,12 +83,9 @@ type identified struct {
 
 // add adds a file that the walk came to and that is stored as row, nil if it is not known.
 func (c *changes) add(folder *scan.Folder, file scan.File, row *dbq.ListFilesForReadingRow) {
-	wasMissing := row != nil && row.MissingSince != nil
-
 	if row != nil && row.Size == file.Size && row.ModifiedAt.Equal(file.ModTime) {
-		if wasMissing {
+		if !isThere(*row) {
 			c.back = append(c.back, row.ID)
-			c.returned++
 		}
 
 		return
@@ -102,14 +99,28 @@ func (c *changes) add(folder *scan.Folder, file scan.File, row *dbq.ListFilesFor
 	}
 
 	c.stored = append(c.stored, identified{File: file, identity: identity})
+}
 
-	switch {
-	case row == nil:
-		c.created++
-	case wasMissing:
-		c.returned++
-	default:
-		c.changed++
+// count counts what was stored, when the files known were there before, moved has the new paths of the renamed ones by
+// the old ones, renamed says which paths these are, and so many files are newly missing.
+func (c *changes) count(
+	known map[string]*dbq.ListFilesForReadingRow, moved map[string]string, renamed map[string]bool, missing int,
+) {
+	c.renamed, c.missing, c.returned, c.created, c.changed = len(moved), missing, len(c.back), 0, 0
+
+	for _, file := range c.stored {
+		row := known[file.Path]
+		_, hasLeft := moved[file.Path]
+
+		switch {
+		case renamed[file.Path]:
+		case row == nil || hasLeft:
+			c.created++
+		case !isThere(*row):
+			c.returned++
+		default:
+			c.changed++
+		}
 	}
 }
 
@@ -150,7 +161,8 @@ func (r *Readings) Read(ctx context.Context, id uuid.UUID) error {
 		slog.Int("files", files),
 		slog.Int("new", found.created),
 		slog.Int("changed", found.changed),
-		slog.Int("missing", len(found.gone)),
+		slog.Int("renamed", found.renamed),
+		slog.Int("missing", found.missing),
 		slog.Int("returned", found.returned),
 		slog.Int("skipped", found.skipped),
 		slog.Int("facts_read", found.factsRead),
@@ -197,7 +209,7 @@ func (r *Readings) read(ctx context.Context, row dbq.Library) (changes, int, err
 		return changes{}, 0, err
 	}
 
-	files, err := r.store(ctx, row.ID, found)
+	files, err := r.store(ctx, row.ID, &found)
 	if err != nil {
 		return changes{}, 0, err
 	}
@@ -242,9 +254,12 @@ func (r *Readings) compare(ctx context.Context, folder *scan.Folder, id uuid.UUI
 	return found, nil
 }
 
-// store stores what was found in the folder of the library id and files it, all in one transaction. It returns how many
-// files are there now, or [ErrLibraryNotFound].
-func (r *Readings) store(ctx context.Context, id uuid.UUID, found changes) (int, error) {
+// store stores what was found in the folder of the library id and files it, all in one transaction. It adds to the
+// counts of found and returns how many files are there now, or [ErrLibraryNotFound].
+//
+// Files that were renamed are recognised first, and what was decided about them and their folders goes with them; then
+// everything is filed, and only then are entries without files deleted. So nothing is taken for left empty in between.
+func (r *Readings) store(ctx context.Context, id uuid.UUID, found *changes) (int, error) {
 	var files int
 
 	err := r.db.InTx(ctx, func(tx store.Tx) error {
@@ -256,7 +271,17 @@ func (r *Readings) store(ctx context.Context, id uuid.UUID, found changes) (int,
 			return txErr
 		}
 
-		txErr = storeFiles(ctx, queries, id, found, r.clock.Now())
+		before, txErr := queries.ListFilesForReading(ctx, id)
+		if txErr != nil {
+			return fmt.Errorf("listing the files of before: %w", txErr)
+		}
+
+		moved, txErr := storeFiles(ctx, queries, id, before, found, r.clock.Now())
+		if txErr != nil {
+			return txErr
+		}
+
+		txErr = followMoves(ctx, queries, row, before, moved)
 		if txErr != nil {
 			return txErr
 		}
@@ -436,8 +461,8 @@ func byPath(rows []dbq.ListFilesForReadingRow) map[string]*dbq.ListFilesForReadi
 // isThere reports whether a stored file was there at the last reading.
 func isThere(file dbq.ListFilesForReadingRow) bool { return file.MissingSince == nil }
 
-// gone returns the known files that were there and are not in listing, without those of which it says nothing: the
-// unread and what lies below them.
+// gone returns the known files that are not in listing, those that were missing before included, without those of
+// which it says nothing: the unread and what lies below them.
 func gone(known map[string]*dbq.ListFilesForReadingRow, listing scan.Listing) []uuid.UUID {
 	listed := make(map[string]bool, len(listing.Files))
 	for _, file := range listing.Files {
@@ -448,7 +473,7 @@ func gone(known map[string]*dbq.ListFilesForReadingRow, listing scan.Listing) []
 
 	for path, file := range known {
 		unread := slices.ContainsFunc(listing.Unread, func(folder string) bool { return within(path, folder) })
-		if isThere(*file) && !listed[path] && !unread {
+		if !listed[path] && !unread {
 			ids = append(ids, file.ID)
 		}
 	}
@@ -456,31 +481,58 @@ func gone(known map[string]*dbq.ListFilesForReadingRow, listing scan.Listing) []
 	return ids
 }
 
-// storeFiles stores the files of the library id that are new or have changed, and which are gone or there again.
-func storeFiles(ctx context.Context, queries *dbq.Queries, id uuid.UUID, found changes, now time.Time) error {
+// storeFiles stores the files of the library id, which are stored as rows, that are new or have changed or were
+// renamed, and which are gone or there again, and counts them in found. It returns the paths of those that were
+// renamed, by their paths of before.
+func storeFiles(
+	ctx context.Context,
+	queries *dbq.Queries,
+	id uuid.UUID,
+	rows []dbq.ListFilesForReadingRow,
+	found *changes,
+	now time.Time,
+) (map[string]string, error) {
+	moved := matched(rows, found)
+	if err := moveFiles(ctx, queries, id, rows, found, moved); err != nil {
+		return nil, err
+	}
+
+	known, renamed, renamedIDs := byPath(rows), make(map[string]bool), make(map[uuid.UUID]bool)
+
+	for from, to := range moved {
+		renamed[to], renamedIDs[known[from].ID] = true, true
+	}
+
 	for _, file := range found.stored {
+		if renamed[file.Path] {
+			continue
+		}
+
 		_, err := queries.UpsertFileForReading(ctx, dbq.UpsertFileForReadingParams{
 			ID: uuid.NewV7(), LibraryID: id, Path: file.Path, Size: file.Size, ModifiedAt: file.ModTime,
 			Identity: file.identity, Kind: string(layout.KindOf(file.Path)),
 		})
 		if err != nil {
-			return fmt.Errorf("storing a file: %w", err)
+			return nil, fmt.Errorf("storing a file: %w", err)
 		}
 	}
 
-	_, err := queries.MarkFilesMissingForReading(ctx, dbq.MarkFilesMissingForReadingParams{
-		LibraryID: id, Ids: found.gone, Now: now,
+	missing, err := queries.MarkFilesMissingForReading(ctx, dbq.MarkFilesMissingForReadingParams{
+		LibraryID: id, Now: now,
+		Ids: slices.DeleteFunc(slices.Clone(found.gone), func(file uuid.UUID) bool { return renamedIDs[file] }),
 	})
 	if err != nil {
-		return fmt.Errorf("marking the missing files: %w", err)
+		return nil, fmt.Errorf("marking the missing files: %w", err)
 	}
 
 	err = queries.MarkFilesFoundForReading(ctx, dbq.MarkFilesFoundForReadingParams{LibraryID: id, Ids: found.back})
 	if err != nil {
-		return fmt.Errorf("marking the files that are there again: %w", err)
+		return nil, fmt.Errorf("marking the files that are there again: %w", err)
 	}
 
-	return nil
+	found.count(known, moved, renamed, int(missing))
+
+	return moved, nil
 }
 
 // factsOf reads what the file at path, for which there is a reader, says about itself. It returns that with the state
@@ -524,8 +576,8 @@ func setFacts(
 	return nil
 }
 
-// nameEntry names the entry that is the file and nothing else by what the file says and else by its path. What a
-// decision made part of another entry names nothing.
+// nameEntry names the entry that is the file and nothing else by what the file says and else by its path, unless
+// that is in the folder of a book or course. What a decision made part of another entry names nothing.
 func nameEntry(
 	ctx context.Context,
 	queries *dbq.Queries,
@@ -538,15 +590,12 @@ func nameEntry(
 		return err
 	}
 
-	filing := layout.File([]string{file.Path}, choicesOf(decisions))
-	if len(filing.Placed) > 0 {
+	choices := choicesOf(decisions)
+	if len(layout.File([]string{file.Path}, choices).Placed) > 0 {
 		return nil
 	}
 
-	var entry layout.Entry // Without a name when there is no place for the file.
-	if len(filing.Entries) > 0 {
-		entry = filing.Entries[0]
-	}
+	entry, _ := singleOf(file.Path, choices) // Without a name when it has no place of its own.
 
 	entry, guessed := namedByFile(entry, said.Title, said.Person)
 	if entry.Title == "" { // The file does not say, either.

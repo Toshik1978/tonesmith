@@ -128,6 +128,67 @@ WHERE library_id = @library_id AND id = ANY(@ids::uuid[]) AND missing_since IS N
 UPDATE files SET missing_since = NULL
 WHERE library_id = @library_id AND id = ANY(@ids::uuid[]) AND missing_since IS NOT NULL;
 
+-- name: DeleteFilesForReading :exec
+-- DeleteFilesForReading forgets files of a library that are gone and whose names other files have taken.
+DELETE FROM files WHERE library_id = @library_id AND id = ANY(@ids::uuid[]);
+
+-- name: DeletePlacementsForReading :exec
+-- DeletePlacementsForReading forgets what was decided about files that DeleteFilesForReading forgets.
+DELETE FROM placements WHERE library_id = @library_id AND path = ANY(@paths::text[]);
+
+-- name: ReleasePathsOfFiles :exec
+-- ReleasePathsOfFiles takes the paths from files of a library that are about to get new ones with MoveFilesForReading,
+-- as they can take them from each other and a path is unique at every moment. No reading finds a file at the path that
+-- they have meanwhile.
+UPDATE files SET path = '_moving/' || id WHERE library_id = @library_id AND id = ANY(@ids::uuid[]);
+
+-- name: MoveFilesForReading :exec
+-- MoveFilesForReading stores where files of a library are now that were renamed or moved. They keep their entries and,
+-- but for those that are said to wait, their facts.
+UPDATE files
+SET path = moves.path, size = moves.size, modified_at = moves.modified_at, kind = moves.kind, missing_since = NULL,
+    facts_state = CASE WHEN moves.waits THEN 'waiting' ELSE facts_state END
+FROM (
+    SELECT unnest(@ids::uuid[]) AS id, unnest(@paths::text[]) AS path, unnest(@sizes::bigint[]) AS size,
+        unnest(@modified::timestamptz[]) AS modified_at, unnest(@kinds::text[]) AS kind,
+        unnest(@waits::boolean[]) AS waits
+) AS moves
+WHERE files.library_id = @library_id::uuid AND files.id = moves.id;
+
+-- name: ReleasePathsOfPlacements :exec
+-- ReleasePathsOfPlacements does for decisions what ReleasePathsOfFiles does for files.
+UPDATE placements SET path = '_moving/' || path WHERE library_id = @library_id AND path = ANY(@paths::text[]);
+
+-- name: MovePlacementsForReading :exec
+-- MovePlacementsForReading makes decisions about folders and files of a library, whose paths were released, decisions
+-- about the paths that these have now.
+UPDATE placements SET path = moves.new_path
+FROM (SELECT unnest(@old_paths::text[]) AS old_path, unnest(@new_paths::text[]) AS new_path) AS moves
+WHERE placements.library_id = @library_id AND placements.path = '_moving/' || moves.old_path;
+
+-- name: ListEntriesForReading :many
+-- ListEntriesForReading returns the entries that files of a library have or can go back to, with the number of their
+-- files in all libraries, missing ones included. own says that there is more to one than its files tell: corrections, a
+-- paper copy, or that it was made by hand or is a book of Calibre. Those two need no file, as in DeleteEmptyEntries.
+SELECT id, kind, title, person,
+    (num_nonnulls(own_kind, own_title, own_person, own_description, calibre_library_id) > 0 OR paper OR by_hand
+    )::boolean AS own,
+    (by_hand OR calibre_library_id IS NOT NULL)::boolean AS needs_no_file,
+    (SELECT count(*) FROM files WHERE files.entry_id = entries.id) AS files
+FROM entries
+WHERE id IN (
+    SELECT files.entry_id FROM files WHERE files.library_id = @library_id
+    UNION
+    SELECT files.former_entry_id FROM files WHERE files.library_id = @library_id
+);
+
+-- name: RenameEntryForReading :exec
+-- RenameEntryForReading gives a book or course whose folder was renamed the kind and the names that the layout has for
+-- the new one; the corrections stay. The caller took the ID from the files of the library that it reads, and judged that
+-- the entry has the names of the old folder.
+UPDATE entries SET kind = @kind, title = @title, person = @person
+WHERE id = @id AND guessed AND NOT by_hand AND calibre_library_id IS NULL;
+
 -- name: SetEntryOfFilesForReading :exec
 -- SetEntryOfFilesForReading makes files of a library part of an entry. The caller has locked the row of the library, so
 -- that it is not disconnected meanwhile, which would leave the entry without files.
@@ -226,11 +287,24 @@ WHERE entry_id = @entry_id::uuid;
 -- ListFilesOfEntry returns the files of an entry of the given user or of a shared one, missing ones included, with
 -- their libraries, in no order; no row for an entry of another user.
 SELECT files.id, files.library_id, libraries.name AS library_name, files.path, files.kind, files.size, files.title,
-    files.tuning, (files.missing_since IS NOT NULL)::boolean AS missing
+    files.tuning, files.missing_since
 FROM files
     JOIN entries ON entries.id = files.entry_id
     JOIN libraries ON libraries.id = files.library_id
 WHERE entries.id = @id AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL);
+
+-- name: ListOtherFilesBelow :many
+-- ListOtherFilesBelow returns the files, missing ones included, that lie below one of the given folders, each of the
+-- library at the same place in the other list, and belong to another entry than the given one. It looks only at
+-- libraries of the given user and shared ones.
+SELECT files.library_id, files.path
+FROM files JOIN libraries ON libraries.id = files.library_id
+WHERE files.entry_id <> @entry_id::uuid
+    AND (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL)
+    AND EXISTS (
+        SELECT 1 FROM (SELECT unnest(@library_ids::uuid[]) AS library_id, unnest(@folders::text[]) AS folder) AS below
+        WHERE below.library_id = files.library_id AND starts_with(files.path, below.folder || '/')
+    );
 
 -- name: ListSingleFiles :many
 -- ListSingleFiles returns, for those of the given entries of which exactly one file is there, that file. It looks only at
@@ -241,6 +315,15 @@ FROM entries JOIN files ON files.entry_id = entries.id AND files.missing_since I
 WHERE entries.id = ANY(@ids::uuid[]) AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
 GROUP BY entries.id
 HAVING count(*) = 1;
+
+-- name: ListMissingEntries :many
+-- ListMissingEntries returns those of the given entries that have files of which none is there. It looks only at entries
+-- of the given user and shared ones.
+SELECT entries.id
+FROM entries JOIN files ON files.entry_id = entries.id
+WHERE entries.id = ANY(@ids::uuid[]) AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+GROUP BY entries.id
+HAVING bool_and(files.missing_since IS NOT NULL);
 
 -- name: GetFile :one
 -- GetFile returns where a file of a library of the given user or of a shared one lies, with an entry or without; no row
@@ -377,6 +460,13 @@ WHERE placements.library_id = @library_id AND placements.path = @path AND librar
 -- name: HasLibraries :one
 -- HasLibraries tells whether there is a library that the given user may see.
 SELECT EXISTS (SELECT 1 FROM libraries WHERE owner_id = @user_id::uuid OR owner_id IS NULL);
+
+-- name: ListUnreachableLibraries :many
+-- ListUnreachableLibraries returns the libraries that the given user may see and that could not be reached at the last
+-- reading, by name.
+SELECT id, name, last_read_at FROM libraries
+WHERE state = 'unreachable' AND (owner_id = @user_id::uuid OR owner_id IS NULL)
+ORDER BY lower(name), id;
 
 -- name: SplitSearchText :many
 -- SplitSearchText returns the different words of what a user typed, in their order. It splits and writes them as the

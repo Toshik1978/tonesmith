@@ -2250,7 +2250,7 @@ components:
       enum: [book, course, tab, track, video, document]
     LibraryResultPage:
       type: object
-      required: [results, has_libraries]
+      required: [results, has_libraries, unreachable_libraries]
       properties:
         results: { type: array, items: { $ref: "#/components/schemas/LibraryResult" } }
         next_cursor: { type: string, nullable: true, description: Null on the last page }
@@ -2258,10 +2258,29 @@ components:
           type: boolean
           description: >
             Whether there is a library that the user sees, their own or a shared one, whatever the search finds.
+        unreachable_libraries:
+          type: array
+          description: >
+            Which of the libraries that the user sees could not be reached at the last reading, by name, whatever the
+            search finds.
+          items: { $ref: "#/components/schemas/LibraryUnreachable" }
+    LibraryUnreachable:
+      type: object
+      description: >
+        A library whose folder could not be reached at the last reading. None of its files became missing by that. Where
+        it is on the server is not told.
+      required: [name, last_read_at]
+      properties:
+        name: { type: string }
+        last_read_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the last complete reading ended; null before the first
     LibraryResult:
       type: object
       description: An entry, or a file that has no entry.
-      required: [entry_id, kind, title, person, guessed, shared, reason, file, single_file]
+      required: [entry_id, kind, title, person, guessed, shared, missing, reason, file, single_file]
       properties:
         entry_id: { type: string, format: uuid, nullable: true, description: Null for a file without an entry }
         kind:
@@ -2273,6 +2292,9 @@ components:
         person: { type: string, description: "The author, teacher or artist; empty when unknown" }
         guessed: { type: boolean, description: Some of title and person was only taken from a name }
         shared: { type: boolean, description: Every user sees it }
+        missing:
+          type: boolean
+          description: It is an entry with files, and the last reading found none of them any more
         reason:
           type: string
           nullable: true
@@ -2355,7 +2377,8 @@ components:
     LibraryEntry:
       type: object
       required:
-        [id, kind, title, person, description, read, corrected, guessed, shared, by_hand, paper, own_paper, folders]
+        [id, kind, title, person, description, read, corrected, guessed, shared, by_hand, paper, own_paper, folders,
+         unreachable_libraries]
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: "#/components/schemas/LibraryEntryKind" }
@@ -2384,6 +2407,10 @@ components:
             The folders that hold its files, by the name of their library and then by path. Case does not matter, and
             numbers in names count as numbers. Empty when it has no file.
           items: { $ref: "#/components/schemas/LibraryEntryFolder" }
+        unreachable_libraries:
+          type: array
+          description: Which of the libraries with files of the entry could not be reached at the last reading, by name
+          items: { $ref: "#/components/schemas/LibraryUnreachable" }
     LibraryEntryRead:
       type: object
       description: >
@@ -2529,7 +2556,7 @@ components:
           description: What deleteLibraryPlacement takes to take it back; it can be a folder further up
     LibraryEntryFile:
       type: object
-      required: [id, name, kind, size, title, tuning, missing, reads_book, opens_as]
+      required: [id, name, kind, size, title, tuning, missing, missing_since, reads_book, opens_as]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, description: With its ending and without a folder }
@@ -2538,6 +2565,11 @@ components:
         title: { type: string, description: What the file itself says; empty when it does not }
         tuning: { type: string, description: What the file itself says; empty when it does not }
         missing: { type: boolean, description: The last reading did not find it any more }
+        missing_since:
+          type: string
+          format: date-time
+          nullable: true
+          description: When a reading first did not find it any more; null while it is not missing
         reads_book:
           type: boolean
           description: >

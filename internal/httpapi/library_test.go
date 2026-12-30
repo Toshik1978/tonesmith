@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/testutil"
@@ -25,7 +26,11 @@ type libraryPage struct {
 	Results      []map[string]any `json:"results"`
 	NextCursor   *string          `json:"next_cursor"`
 	HasLibraries bool             `json:"has_libraries"`
+	Unreachable  []map[string]any `json:"unreachable_libraries"`
 }
+
+// readAt is when the stored libraries were read last.
+func readAt() time.Time { return time.Date(2026, time.December, 9, 10, 1, 0, 0, time.UTC) }
 
 func findEntries(c *testutil.Contract, query url.Values) *http.Response {
 	return c.Get(entriesPath + "?" + query.Encode())
@@ -121,7 +126,7 @@ func TestAUserSearchesAndBrowsesTheirLibrary(t *testing.T) {
 	) map[string]any {
 		return map[string]any{
 			"entry_id": entry, "kind": kind, "title": title, "person": person, "guessed": guessed, "shared": shared,
-			"reason": reason, "file": file, "single_file": single,
+			"missing": false, "reason": reason, "file": file, "single_file": single,
 		}
 	}
 	bookFound := func(reason, file any) map[string]any {
@@ -245,6 +250,52 @@ func TestNobodyFindsAnythingOfAnotherUsersLibrary(t *testing.T) {
 	}
 }
 
+// A user is told which of the libraries that they see cannot be reached, their own and the shared ones (003/FR-009). It
+// is not told where these are, and another user, an administrator like any other, learns nothing of a private one.
+func TestAUserIsToldWhichLibrariesCannotBeReached(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, memberID := w.join(t, memberEmail)
+	mine, shared := w.storedLibrary(t, &memberID), w.storedLibrary(t, nil)
+	entry := w.storedEntry(t, mine, "tab", "", "Blues", "")
+	w.storedFile(t, mine, &entry, "tab", "Songs/Blues.gp")
+	w.f.exec(t, `UPDATE libraries SET name = 'mine' WHERE id = $1`, mine)
+	w.f.exec(t, `UPDATE libraries SET name = 'Everyone' WHERE id = $1`, shared)
+
+	want := func(c *testutil.Contract, want ...map[string]any) {
+		t.Helper()
+
+		got := entriesFound(t, c, url.Values{"q": {"zither"}}).Unreachable
+		if !reflect.DeepEqual(got, append([]map[string]any{}, want...)) {
+			t.Errorf("unreachable libraries = %v, want %v", got, want)
+		}
+	}
+	ofEveryone := map[string]any{"name": "Everyone", "last_read_at": nil}
+
+	want(member)
+	w.f.exec(t, `UPDATE libraries SET state = 'unreachable', last_read_at = $2 WHERE id = $1`, mine, readAt())
+	want(member, map[string]any{"name": "mine", "last_read_at": "2026-12-09T10:01:00Z"})
+	want(w.admin)
+	w.f.exec(t, `UPDATE libraries SET state = 'unreachable' WHERE id = $1`, shared)
+	want(member, ofEveryone, map[string]any{"name": "mine", "last_read_at": "2026-12-09T10:01:00Z"})
+	want(w.admin, ofEveryone)
+
+	wantMissing := func(want bool) {
+		t.Helper()
+
+		page := entriesFound(t, member, url.Values{})
+		if len(page.Results) != 1 || page.Results[0]["missing"] != want {
+			t.Errorf("results = %v, want one with missing = %t", page.Results, want)
+		}
+	}
+
+	// No file is missing by that.
+	wantMissing(false)
+	w.f.exec(t, `UPDATE files SET missing_since = $1`, readAt())
+	wantMissing(true)
+}
+
 // What a user types, and the cursor that holds a title, are in the address of the request, which is recorded nowhere.
 func TestWhatAUserLooksForIsNotRecorded(t *testing.T) {
 	t.Parallel()
@@ -302,6 +353,8 @@ func TestAUserOpensAnEntryWithItsFiles(t *testing.T) {
 	pdf := w.storedFile(t, mine, &book, "document", "Books/Jane Example - Scales/Scales.pdf")
 	w.f.exec(t, `UPDATE files SET title = 'Warm-up', tuning = 'Drop D', size = 5000000000, missing_since = now()
 		WHERE id = $1`, tab)
+	w.f.exec(t, `UPDATE files SET missing_since = $1 WHERE missing_since IS NOT NULL`, readAt())
+	w.f.exec(t, `UPDATE libraries SET state = 'unreachable', last_read_at = $1`, readAt())
 
 	// The whole answer, so that neither the owner nor the place on the server is in it.
 	resp := member.Get(entriesPath + "/" + book.String())
@@ -325,18 +378,21 @@ func TestAUserOpensAnEntryWithItsFiles(t *testing.T) {
 		"by_hand":     false,
 		"paper":       false,
 		"own_paper":   false,
+		"unreachable_libraries": []any{
+			map[string]any{"name": "Guitar", "last_read_at": "2026-12-09T10:01:00Z"},
+		},
 		"folders": []any{
 			map[string]any{
 				"library": "Guitar", "library_id": mine.String(), "path": "",
 				"path_in_library": "Books/Jane Example - Scales", "files": []any{
 					map[string]any{
-						"id":         pdf.String(),
-						"name":       "Scales.pdf",
-						"kind":       "document",
-						"size":       1.0,
-						"title":      "",
-						"tuning":     "",
-						"missing":    false,
+						"id":      pdf.String(),
+						"name":    "Scales.pdf",
+						"kind":    "document",
+						"size":    1.0,
+						"title":   "",
+						"tuning":  "",
+						"missing": false, "missing_since": nil,
 						"reads_book": true,
 						"opens_as":   "pdf",
 					},
@@ -349,13 +405,13 @@ func TestAUserOpensAnEntryWithItsFiles(t *testing.T) {
 				"library": "Guitar", "library_id": mine.String(), "path": "Disc",
 				"path_in_library": "Books/Jane Example - Scales/Disc", "files": []any{
 					map[string]any{
-						"id":         tab.String(),
-						"name":       "1.gp",
-						"kind":       "tab",
-						"size":       5e9,
-						"title":      "Warm-up",
-						"tuning":     "Drop D",
-						"missing":    true,
+						"id":      tab.String(),
+						"name":    "1.gp",
+						"kind":    "tab",
+						"size":    5e9,
+						"title":   "Warm-up",
+						"tuning":  "Drop D",
+						"missing": true, "missing_since": "2026-12-09T10:01:00Z",
 						"reads_book": false,
 						"opens_as":   "download",
 					},
@@ -458,9 +514,20 @@ func TestAUserAddsChangesAndDeletesAPaperBook(t *testing.T) {
 	}), http.StatusCreated)
 	id := fmt.Sprint(added["id"])
 	want := map[string]any{
-		"id": id, "kind": "book", "title": "Scales", "person": "Jane Example",
-		"description": "First line\nSecond line", "guessed": false, "shared": false, "by_hand": true, "paper": true,
-		"own_paper": true, "folders": []any{}, "corrected": []any{}, "read": map[string]any{
+		"id":                    id,
+		"kind":                  "book",
+		"title":                 "Scales",
+		"person":                "Jane Example",
+		"description":           "First line\nSecond line",
+		"guessed":               false,
+		"shared":                false,
+		"by_hand":               true,
+		"paper":                 true,
+		"own_paper":             true,
+		"folders":               []any{},
+		"unreachable_libraries": []any{},
+		"corrected":             []any{},
+		"read": map[string]any{
 			"kind": "book", "title": "Scales", "person": "Jane Example", "description": "First line\nSecond line",
 		},
 	}

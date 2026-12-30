@@ -18,7 +18,8 @@ async function appFor(path: string, me = () => meResponse(), version = versionRe
   const { client } = stubApi({
     'GET /api/v1/me': () => server.me(),
     'GET /api/v1/version': version,
-    'GET /api/v1/library/entries': () => Response.json({ results: [], has_libraries: false }),
+    'GET /api/v1/library/entries': () =>
+      Response.json({ results: [], has_libraries: false, unreachable_libraries: [] }),
   })
   const toasts = createToasts()
   const session = createSession(client)

@@ -1491,6 +1491,17 @@ export interface components {
             next_cursor?: string | null;
             /** @description Whether there is a library that the user sees, their own or a shared one, whatever the search finds. */
             has_libraries: boolean;
+            /** @description Which of the libraries that the user sees could not be reached at the last reading, by name, whatever the search finds. */
+            unreachable_libraries: components["schemas"]["LibraryUnreachable"][];
+        };
+        /** @description A library whose folder could not be reached at the last reading. None of its files became missing by that. Where it is on the server is not told. */
+        LibraryUnreachable: {
+            name: string;
+            /**
+             * Format: date-time
+             * @description When the last complete reading ended; null before the first
+             */
+            last_read_at: string | null;
         };
         /** @description An entry, or a file that has no entry. */
         LibraryResult: {
@@ -1511,6 +1522,8 @@ export interface components {
             guessed: boolean;
             /** @description Every user sees it */
             shared: boolean;
+            /** @description It is an entry with files, and the last reading found none of them any more */
+            missing: boolean;
             /**
              * @description Where the last of the words was found: name when title and person have them all, else file, else description. Null when browsing.
              * @enum {string|null}
@@ -1584,6 +1597,8 @@ export interface components {
             own_paper: boolean;
             /** @description The folders that hold its files, by the name of their library and then by path. Case does not matter, and numbers in names count as numbers. Empty when it has no file. */
             folders: components["schemas"]["LibraryEntryFolder"][];
+            /** @description Which of the libraries with files of the entry could not be reached at the last reading, by name */
+            unreachable_libraries: components["schemas"]["LibraryUnreachable"][];
         };
         /** @description What was read from the files or taken from their names, whether it is corrected or not; for a book that was added by hand what the user wrote */
         LibraryEntryRead: {
@@ -1716,6 +1731,11 @@ export interface components {
             tuning: string;
             /** @description The last reading did not find it any more */
             missing: boolean;
+            /**
+             * Format: date-time
+             * @description When a reading first did not find it any more; null while it is not missing
+             */
+            missing_since: string | null;
             /** @description Whether the book can be read with it: an e-book, or a PDF directly in the folder of the book, but none that a decision joined to it. False in an entry that is no book. */
             reads_book: boolean;
             opens_as: components["schemas"]["LibraryOpensAs"];

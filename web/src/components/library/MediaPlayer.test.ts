@@ -92,9 +92,12 @@ describe('the player', () => {
   })
 
   it.each([
-    [2, 'The file could not be loaded.'],
+    [2, 'The file could not be loaded. Its folder may be out of reach.'],
     [3, 'The browser cannot play this file.'],
-    [4, 'The browser cannot play this file, or it could not be loaded.'],
+    [
+      4,
+      'The browser cannot play this file, or it could not be loaded: it may be gone, or its folder out of reach.',
+    ],
   ])('says what went wrong with the error %i, and offers the download', async (code, message) => {
     const wrapper = player({ file: track, next: other })
     await fail(wrapper, code)

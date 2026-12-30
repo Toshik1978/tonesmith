@@ -494,14 +494,12 @@ func normalizeName(name string) (string, error) {
 
 // libraryOf describes a stored library, without the counts of its files.
 func libraryOf(row dbq.Library) Library {
-	described := Library{ID: row.ID, Name: row.Name, Kind: row.Kind, Path: row.Path, State: row.State}
+	described := Library{
+		ID: row.ID, Name: row.Name, Kind: row.Kind, Path: row.Path, State: row.State, LastReadAt: inUTC(row.LastReadAt),
+	}
 
 	if row.OwnerID != nil {
 		described.OwnerID = *row.OwnerID
-	}
-
-	if row.LastReadAt != nil {
-		described.LastReadAt = new(row.LastReadAt.UTC())
 	}
 
 	return described

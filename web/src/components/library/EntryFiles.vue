@@ -41,7 +41,12 @@ const countOf = (files: unknown[]) =>
       Library {{ folder.library }}
     </p>
     <ul role="list" :aria-labelledby="labelledby" class="rounded-lg border border-border">
-      <FileRow v-for="file in folder.files" :key="file.id" :file="file" />
+      <FileRow
+        v-for="file in folder.files"
+        :key="file.id"
+        :file="file"
+        :folder="folder.path_in_library"
+      />
     </ul>
   </div>
 
@@ -69,7 +74,12 @@ const countOf = (files: unknown[]) =>
         <span class="shrink-0 text-sm text-muted-foreground">{{ countOf(folder.files) }}</span>
       </summary>
       <ul role="list" :aria-labelledby="`${group}-${index}`" class="border-t border-border">
-        <FileRow v-for="file in folder.files" :key="file.id" :file="file" />
+        <FileRow
+          v-for="file in folder.files"
+          :key="file.id"
+          :file="file"
+          :folder="folder.path_in_library"
+        />
       </ul>
     </details>
   </div>

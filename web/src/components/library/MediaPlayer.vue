@@ -58,12 +58,12 @@ async function fail(event: Event) {
 
   const hadFocus = document.activeElement === element
   const known: Record<number, string> = {
-    2: 'The file could not be loaded.',
+    2: 'The file could not be loaded. Its folder may be out of reach.',
     3: 'The browser cannot play this file.',
   }
   failure.value =
     known[element.error?.code ?? 0] ??
-    'The browser cannot play this file, or it could not be loaded.'
+    'The browser cannot play this file, or it could not be loaded: it may be gone, or its folder out of reach.'
   if (hadFocus) {
     await nextTick()
     title.value?.focus()

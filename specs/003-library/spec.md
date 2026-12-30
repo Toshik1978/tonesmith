@@ -173,6 +173,8 @@ next to their own material.
 - Two people edit the same shared entry: the later change wins.
 - A file name in any script or with unusual characters is shown and downloaded unchanged.
 - A file is being copied while the folder is read: it is complete in the Library after the next reading.
+- A file is deleted and another one gets its name, as when tracks are numbered anew: the renamed one keeps its entry. The
+  deleted one is not shown as missing, and its entry goes with it when it has no other file.
 - A file disappears between the search and the tap: the page says that it is missing.
 - A user's account is deleted: their libraries, entries and corrections go from ToneSmith; the files on the server stay.
 - A library changes from one user to everyone, or back: it is filed anew, and the corrections in it are gone, so that

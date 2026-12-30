@@ -13,7 +13,7 @@ import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { installMediaStub } from '../testing/mediaStub'
 import { expectNewLook } from '../testing/newLook'
 
-// The search over everything that the user may see (US1 of specs/003-library/spec.md, FR-018 to FR-021), and the paper
+// The search over everything that the user may see (003/US1, 003/FR-018 to 003/FR-021), and the paper
 // books that are added by hand (003/FR-030).
 
 type Result = components['schemas']['LibraryResult']
@@ -26,6 +26,7 @@ const book: Result = {
   person: 'Jane Example',
   guessed: false,
   shared: false,
+  missing: false,
   reason: null,
   file: null,
   single_file: null,
@@ -37,6 +38,7 @@ const pageOf = (results: Result[], more: Partial<ResultPage> = {}): ResultPage =
   results,
   next_cursor: null,
   has_libraries: true,
+  unreachable_libraries: [],
   ...more,
 })
 
@@ -238,6 +240,41 @@ describe('Library page', () => {
     await flushPromises()
     expect(wrapper.find('audio').exists()).toBe(false)
     expect(document.activeElement).toBe(play.element)
+  })
+
+  it('marks an entry whose files are all missing, which can still be opened', async () => {
+    const page = await opened(answerWith([titled('Gone', { missing: true }), titled('Here')]))
+
+    const [gone, here] = page.wrapper.findAll('[data-results] > li')
+    expect(gone!.text()).toContain('Missing')
+    expect(gone!.find('a').attributes('href')).toBe(`/library/entries/${book.entry_id}`)
+    expect(gone!.find('[data-file]').exists()).toBe(false)
+    expect(here!.text()).not.toContain('Missing')
+  })
+
+  it('has a line for each library that cannot be reached, with its last good reading', async () => {
+    const at = '2026-12-01T09:30:00Z'
+    const page = await opened(
+      answerWith([titled('One')], {
+        unreachable_libraries: [
+          { name: 'Disk', last_read_at: at },
+          { name: 'New disk', last_read_at: null },
+        ],
+      }),
+    )
+
+    const lines = page.wrapper.findAll('[data-unreachable]')
+    expect(lines.map((line) => line.text().replace(/\s+/g, ' '))).toEqual([
+      expect.stringMatching(
+        /^The library Disk cannot be reached at the moment\. Its last good reading was on .*2026.*\.$/,
+      ),
+      'The library New disk cannot be reached at the moment. It has not been read yet.',
+    ])
+    expect(lines[0]!.get('time').attributes('datetime')).toBe(at)
+    expect(titlesOf(page)).toEqual(['One'])
+
+    const well = await opened(answerWith([titled('One')]))
+    expect(well.wrapper.find('[data-unreachable]').exists()).toBe(false)
   })
 
   it('goes on playing while other words are searched', async () => {
