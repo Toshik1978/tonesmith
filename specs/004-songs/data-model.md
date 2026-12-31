@@ -60,19 +60,27 @@ An empty list is a list: the user wants no sites.
 
 Input, for one user: each file that they may see, that is below `Songs` and whose entry is a tab, track, video or
 document, with its entry and [its place](./research.md#2-which-song-a-place-belongs-to); a file directly in `Songs` has a
-place without an artist. And their songs with the automatic and detached attachments. Files that wait, are left out or are
-part of a book or course have no place here. A missing file keeps its last place.
+place without an artist. And their songs with all attachments. Files that wait, are left out or are part of a book or
+course have no place here. A missing file keeps its last place.
 
 What must hold afterwards, in this order:
 
 1. **A song follows its folder.** When all automatic entries of a song now have one and the same other place, and no other
-   song has that place or shows its name, the song takes that place. A song that is not corrected shows its names.
+   song has that place or shows its name, the song takes that place. A song that is not corrected shows its names. While
+   an attached entry is still in the song's own place, the song keeps it. In a song without automatic entries those count
+   that the user attached, as files added in the app are. In a song with neither, the detached ones count, so that what
+   the user deleted or detached does not come back with a renamed folder.
 2. **An entry is where its place is.** An automatic attachment whose place belongs to another song moves there. One that a
    user made, or detached, stays as it is.
 3. **Each place has a song.** Of several spellings of one place, the first by path is shown. An entry without an
    attachment to the song of its place gets an automatic one. A deleted song gets it, too, and stays deleted.
 4. **Nothing empty is left.** An untouched song with a place and without an attachment is deleted for good, a deleted song
    likewise.
+
+An entry with files in several places, as equal files are one entry, belongs to the song of each of them; an automatic
+attachment stays while one of these places belongs to its song, and goes when none does. A song without a place that shows
+the name of a place takes that place as its own, so that it follows a renamed folder later; a song with another place keeps
+its own and only gets the entry, unless rule 1 then holds for it.
 
 Applied to its own result, the function changes nothing.
 

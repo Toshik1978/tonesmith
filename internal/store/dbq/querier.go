@@ -91,6 +91,12 @@ type Querier interface {
 	// CreateRecoveryCodes stores the hashes of new recovery codes of a user.
 	CreateRecoveryCodes(ctx context.Context, arg CreateRecoveryCodesParams) error
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
+	// CreateSongEntriesToFollow attaches entries to songs of the given user, as brought by the places of their files: the
+	// first entry to the first song, and so on. It waits for others that are deleting one of the entries, as a reading may,
+	// and leaves out those that are gone then.
+	CreateSongEntriesToFollow(ctx context.Context, arg CreateSongEntriesToFollowParams) error
+	// CreateSongsToFollow stores new songs of the given user that show the names of their places.
+	CreateSongsToFollow(ctx context.Context, arg CreateSongsToFollowParams) error
 	// CreateStartedSignIn stores a sign-in that passed the password and waits for a code.
 	CreateStartedSignIn(ctx context.Context, arg CreateStartedSignInParams) error
 	// CreateUser adds an active user. The caller gives the email in the spelling that sign-in looks up.
@@ -193,6 +199,10 @@ type Querier interface {
 	// DeleteSetting removes the stored setting of a scope, owner and key, so its default applies again; it reports
 	// whether there was one.
 	DeleteSetting(ctx context.Context, arg DeleteSettingParams) (int64, error)
+	// DeleteSongEntriesToFollow takes entries off songs of the given user: the first entry off the first song, and so on.
+	DeleteSongEntriesToFollow(ctx context.Context, arg DeleteSongEntriesToFollowParams) error
+	// DeleteSongsToFollow deletes songs of the given user for good, with what is attached to them.
+	DeleteSongsToFollow(ctx context.Context, arg DeleteSongsToFollowParams) error
 	// DeleteStartedSignIn ends a sign-in in progress that is not past its expiry at the given time and returns how many
 	// rows it deleted, so of two requests that finish it one wins.
 	DeleteStartedSignIn(ctx context.Context, arg DeleteStartedSignInParams) (int64, error)
@@ -332,6 +342,8 @@ type Querier interface {
 	// ListMissingEntries returns those of the given entries that have files of which none is there, but no book that its user
 	// added by hand or owns on paper, as that one is there. It looks only at entries of the given user and shared ones.
 	ListMissingEntries(ctx context.Context, arg ListMissingEntriesParams) ([]uuid.UUID, error)
+	// ListNameKeys returns of each given name what songs.name_key makes of it, by which two names are the same.
+	ListNameKeys(ctx context.Context, names []string) ([]ListNameKeysRow, error)
 	// ListOpenInvites returns the invites that are open at the given time, oldest first.
 	ListOpenInvites(ctx context.Context, now time.Time) ([]ListOpenInvitesRow, error)
 	// ListOtherFilesBelow returns the files, missing ones included, that lie below one of the given folders, each of the
@@ -474,6 +486,10 @@ type Querier interface {
 	// a session that is not the given user's, and expired ones too: the caller judges both expiry times against its clock.
 	// The caller has locked the user's row already.
 	LockSessionAuthenticatedAt(ctx context.Context, arg LockSessionAuthenticatedAtParams) (LockSessionAuthenticatedAtRow, error)
+	// LockSongs is taken by each transaction that changes the songs of a user or what belongs to them, before it reads what
+	// it decides by, so that the changes of one user run one after another. No row is locked: whoever only refers to the
+	// user, or reads the songs, does not wait.
+	LockSongs(ctx context.Context, userID uuid.UUID) error
 	// LockSource takes the transaction-scoped advisory lock (class, hash of source) that serialises the starts of one kind
 	// by one source, so that counting what it has open and storing one more happen as one step.
 	LockSource(ctx context.Context, arg LockSourceParams) error
@@ -521,6 +537,8 @@ type Querier interface {
 	// NameEntriesForReading stores what was read of entries, each with the description of the file at the same place in
 	// describing, if there is one with that ID. The corrections stay, and an entry that has all of it already is not written.
 	NameEntriesForReading(ctx context.Context, arg NameEntriesForReadingParams) error
+	// NameSongToFollow stores the names that a song of the given user has from its place, and the place.
+	NameSongToFollow(ctx context.Context, arg NameSongToFollowParams) error
 	// Ping runs the cheapest round trip to the database; the readiness check uses it.
 	Ping(ctx context.Context) (int32, error)
 	// PutPlacement stores the decision about a folder or a file, in place of an earlier one, and returns how many rows it

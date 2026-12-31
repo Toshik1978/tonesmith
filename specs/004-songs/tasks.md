@@ -47,11 +47,11 @@ expected reason, then write the code (constitution, principle I).
 
 **⚠️ CRITICAL**: No user story can begin until this phase is complete
 
-- [ ] T003 [P] The place of a song in `internal/library/layout/layout.go`
+- [x] T003 [P] The place of a song in `internal/library/layout/layout.go`
   - From a path to artist and title, or none (research.md, section 2), used by the filing that is there, too; a file directly in `Songs` has a title only.
-- [ ] T004 [P] Following the files in `internal/songs/follow/`
+- [x] T004 [P] Following the files in `internal/songs/follow/`
   - The pure function of data-model.md "Following the files": its input, the four rules in their order, and that its own result changes nothing. Tables of cases: a renamed folder, a corrected song, two spellings, a detached and a deleted one, a file that moved to another song.
-- [ ] T005 Songs that are stored in `internal/songs/songs.go`
+- [x] T005 Songs that are stored in `internal/songs/songs.go`
   - Applies T004 as research.md, section 1, says: without a difference nothing is written, with one under a lock for the user; two requests at once make no song twice. `songs.place_title` and `songs.place_artist` of data-model.md. A test for each cause: a reading, a decision, a disconnected library, another audience, a shared library seen by a new user (FR-002, FR-003, FR-006).
 
 **Checkpoint**: A folder in the layout gives its songs, and nothing else does (SC-004).

@@ -222,6 +222,7 @@ may use another name for an icon or a script.
 | `internal/secrets` | Encryption of secret values with the configured keys, and the check of the keys at start. |
 | `internal/securitylog` | Records the security events, in the transaction of the change they describe, and lists them page by page for administrators. |
 | `internal/settings` | Declares the settings of the instance and of users, checks their values, and stores them. |
+| `internal/songs` | The songs of the users: what each has for a song, in one place. Before songs are read, `Follow` makes them those of the files below the folder Songs that the user may see: it compares without a lock and writes only a difference, under a lock for that user. Below it, `follow` is that comparison, which reads and stores nothing. |
 | `internal/store` | Migrations, queries and transactions: the only place with SQL. |
 | `internal/testutil` | Helpers of the tests: databases, made-up e-books and Calibre libraries, the contract check, captured logs, an OpenID provider, a team of Cloudflare Access. |
 | `web` | The web app, and the Go file that embeds its build. |

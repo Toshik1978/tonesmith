@@ -7,9 +7,104 @@ package dbq
 
 import (
 	"context"
+	"time"
 
 	"uuid"
 )
+
+const createSongEntriesToFollow = `-- name: CreateSongEntriesToFollow :exec
+INSERT INTO song_entries (song_id, entry_id, automatic, note)
+SELECT added.song_id, added.entry_id, true, added.note
+FROM (
+    SELECT unnest($1::uuid[]) AS song_id, unnest($2::uuid[]) AS entry_id, unnest($3::text[]) AS note
+) AS added
+    JOIN songs ON songs.id = added.song_id AND songs.user_id = $4::uuid
+    JOIN (
+        SELECT entries.id FROM entries WHERE entries.id = ANY($2::uuid[]) ORDER BY entries.id FOR KEY SHARE
+    ) AS still_there ON still_there.id = added.entry_id
+`
+
+type CreateSongEntriesToFollowParams struct {
+	SongIds  []uuid.UUID
+	EntryIds []uuid.UUID
+	Notes    []string
+	UserID   uuid.UUID
+}
+
+// CreateSongEntriesToFollow attaches entries to songs of the given user, as brought by the places of their files: the
+// first entry to the first song, and so on. It waits for others that are deleting one of the entries, as a reading may,
+// and leaves out those that are gone then.
+func (q *Queries) CreateSongEntriesToFollow(ctx context.Context, arg CreateSongEntriesToFollowParams) error {
+	_, err := q.db.Exec(ctx, createSongEntriesToFollow,
+		arg.SongIds,
+		arg.EntryIds,
+		arg.Notes,
+		arg.UserID,
+	)
+	return err
+}
+
+const createSongsToFollow = `-- name: CreateSongsToFollow :exec
+INSERT INTO songs (id, created_at, user_id, title, artist, place_title, place_artist)
+SELECT made.id, $1::timestamptz, $2::uuid, made.title, made.artist, made.title, made.artist
+FROM (
+    SELECT unnest($3::uuid[]) AS id, unnest($4::text[]) AS title, unnest($5::text[]) AS artist
+) AS made
+`
+
+type CreateSongsToFollowParams struct {
+	CreatedAt time.Time
+	UserID    uuid.UUID
+	Ids       []uuid.UUID
+	Titles    []string
+	Artists   []string
+}
+
+// CreateSongsToFollow stores new songs of the given user that show the names of their places.
+func (q *Queries) CreateSongsToFollow(ctx context.Context, arg CreateSongsToFollowParams) error {
+	_, err := q.db.Exec(ctx, createSongsToFollow,
+		arg.CreatedAt,
+		arg.UserID,
+		arg.Ids,
+		arg.Titles,
+		arg.Artists,
+	)
+	return err
+}
+
+const deleteSongEntriesToFollow = `-- name: DeleteSongEntriesToFollow :exec
+DELETE FROM song_entries
+USING songs, (SELECT unnest($1::uuid[]) AS song_id, unnest($2::uuid[]) AS entry_id) AS removed
+WHERE song_entries.song_id = removed.song_id AND song_entries.entry_id = removed.entry_id
+    AND songs.id = song_entries.song_id AND songs.user_id = $3::uuid
+`
+
+type DeleteSongEntriesToFollowParams struct {
+	SongIds  []uuid.UUID
+	EntryIds []uuid.UUID
+	UserID   uuid.UUID
+}
+
+// DeleteSongEntriesToFollow takes entries off songs of the given user: the first entry off the first song, and so on.
+func (q *Queries) DeleteSongEntriesToFollow(ctx context.Context, arg DeleteSongEntriesToFollowParams) error {
+	_, err := q.db.Exec(ctx, deleteSongEntriesToFollow, arg.SongIds, arg.EntryIds, arg.UserID)
+	return err
+}
+
+const deleteSongsToFollow = `-- name: DeleteSongsToFollow :exec
+DELETE FROM songs WHERE user_id = $1::uuid AND id = ANY($2::uuid[])
+`
+
+type DeleteSongsToFollowParams struct {
+	UserID uuid.UUID
+	Ids    []uuid.UUID
+}
+
+// DeleteSongsToFollow deletes songs of the given user for good, with what is attached to them.
+func (q *Queries) DeleteSongsToFollow(ctx context.Context, arg DeleteSongsToFollowParams) error {
+	_, err := q.db.Exec(ctx, deleteSongsToFollow, arg.UserID, arg.Ids)
+	return err
+}
 
 const listFilesOfSongs = `-- name: ListFilesOfSongs :many
 SELECT entries.id AS entry_id, files.path
@@ -39,6 +134,36 @@ func (q *Queries) ListFilesOfSongs(ctx context.Context, userID uuid.UUID) ([]Lis
 	for rows.Next() {
 		var i ListFilesOfSongsRow
 		if err := rows.Scan(&i.EntryID, &i.Path); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNameKeys = `-- name: ListNameKeys :many
+SELECT name::text AS name, lower(normalize(name, NFC))::text AS key FROM unnest($1::text[]) AS name
+`
+
+type ListNameKeysRow struct {
+	Name string
+	Key  string
+}
+
+// ListNameKeys returns of each given name what songs.name_key makes of it, by which two names are the same.
+func (q *Queries) ListNameKeys(ctx context.Context, names []string) ([]ListNameKeysRow, error) {
+	rows, err := q.db.Query(ctx, listNameKeys, names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNameKeysRow{}
+	for rows.Next() {
+		var i ListNameKeysRow
+		if err := rows.Scan(&i.Name, &i.Key); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -132,4 +257,44 @@ func (q *Queries) ListSongsToFollow(ctx context.Context, userID uuid.UUID) ([]Li
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockSongs = `-- name: LockSongs :exec
+SELECT pg_advisory_xact_lock(hashtextextended('songs.' || ($1::uuid)::text, 0))
+`
+
+// LockSongs is taken by each transaction that changes the songs of a user or what belongs to them, before it reads what
+// it decides by, so that the changes of one user run one after another. No row is locked: whoever only refers to the
+// user, or reads the songs, does not wait.
+func (q *Queries) LockSongs(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockSongs, userID)
+	return err
+}
+
+const nameSongToFollow = `-- name: NameSongToFollow :exec
+UPDATE songs
+SET title = $1, artist = $2, place_title = $3, place_artist = $4
+WHERE id = $5 AND user_id = $6::uuid
+`
+
+type NameSongToFollowParams struct {
+	Title       string
+	Artist      string
+	PlaceTitle  string
+	PlaceArtist string
+	ID          uuid.UUID
+	UserID      uuid.UUID
+}
+
+// NameSongToFollow stores the names that a song of the given user has from its place, and the place.
+func (q *Queries) NameSongToFollow(ctx context.Context, arg NameSongToFollowParams) error {
+	_, err := q.db.Exec(ctx, nameSongToFollow,
+		arg.Title,
+		arg.Artist,
+		arg.PlaceTitle,
+		arg.PlaceArtist,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
 }

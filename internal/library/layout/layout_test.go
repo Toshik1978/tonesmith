@@ -325,3 +325,34 @@ func TestANewBookIsNamedLikeAFolderOfTheLayout(t *testing.T) {
 		}
 	}
 }
+
+// Artist and title come from the names of the place alone, 004/FR-002.
+func TestPlaceOfSong(t *testing.T) {
+	t.Parallel()
+
+	of := func(artist, title string) layout.SongPlace { return layout.SongPlace{Artist: artist, Title: title} }
+
+	for file, want := range map[string]layout.SongPlace{
+		"Songs/The Placeholders/Blue Door.gp":                     of("The Placeholders", "Blue Door"),
+		"Songs/The Placeholders/Blue Door/lead.gp5":               of("The Placeholders", "Blue Door"),
+		"Songs/The Placeholders/Blue Door/backing/no guitar.mp3":  of("The Placeholders", "Blue Door"),
+		"Songs/Mr. Example/Vol. 2/lead.gp":                        of("Mr. Example", "Vol. 2"),
+		"Songs/Mr. Example/Vol. 2.gp":                             of("Mr. Example", "Vol. 2"),
+		"SONGS/the placeholders/BLUE DOOR.gp":                     of("the placeholders", "BLUE DOOR"),
+		"Songs/Nobody.gp":                                         of("", "Nobody"),
+		"Songs/The Placeholders/.gp":                              of("The Placeholders", ".gp"),
+		"Songs/The Placeholders/Long Road/session.of another.xyz": of("The Placeholders", "Long Road"),
+	} {
+		if got, ok := layout.PlaceOfSong(file); !ok || got != want {
+			t.Errorf("PlaceOfSong(%q) = %+v, %t, want %+v", file, got, ok, want)
+		}
+	}
+
+	for _, file := range []string{
+		"", "Songs", "Riff.gp", "Tracks/One.mp3", "Books/Songs/a.gp", "Songs of mine/c.gp", "Old/Songs/A/b.gp",
+	} {
+		if got, ok := layout.PlaceOfSong(file); ok {
+			t.Errorf("PlaceOfSong(%q) = %+v, want none", file, got)
+		}
+	}
+}

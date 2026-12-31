@@ -56,6 +56,13 @@ type Entry struct {
 	Files  []string // paths, in the order they were given
 }
 
+// SongPlace is the artist and title that the place of a file below songs gives, spelled as the names there are. A file
+// directly in songs gives no artist.
+type SongPlace struct {
+	Artist string
+	Title  string
+}
+
 // Filing is what became of the files of a library. A file that is in none of the lists is nothing
 // that a user would open by itself, such as an archive between songs. It has no entry, is found by its name and is not
 // a question to the user.
@@ -175,7 +182,7 @@ func place(file string) (entry Entry, waits string) {
 
 	switch strings.ToLower(parts[0]) {
 	case songs:
-		return song(file, parts), ""
+		return song(file), ""
 	case "tracks", "exercises":
 		return single(file), ""
 	case "books":
@@ -197,22 +204,36 @@ func single(file string) Entry {
 	return Entry{Key: file, Kind: kind, Title: withoutEnding(path.Base(file))}
 }
 
-// song is a single file below songs/<artist>, named after the folder of its song if it has one.
-func song(file string, parts []string) Entry {
+// song is a single file below songs, named by its place.
+func song(file string) Entry {
 	entry := single(file)
 	if entry.Key == "" {
 		return entry
 	}
 
-	if len(parts) > 2 { // songs/<artist>/<file>
-		entry.Person = parts[1]
-	}
-
-	if len(parts) > 3 { // songs/<artist>/<title>/<file>
-		entry.Title = parts[2]
+	if at, ok := PlaceOfSong(file); ok {
+		entry.Title, entry.Person = at.Title, at.Artist
 	}
 
 	return entry
+}
+
+// PlaceOfSong tells which song a path names, if it lies below songs: songs/<artist>/<title>, where the title is a
+// folder with all below it or a file without its ending. It knows nothing of kinds or decisions.
+func PlaceOfSong(file string) (SongPlace, bool) {
+	parts := strings.Split(file, "/")
+	if len(parts) < 2 || !strings.EqualFold(parts[0], songs) {
+		return SongPlace{}, false
+	}
+
+	switch len(parts) {
+	case 2: // songs/<title>.gp
+		return SongPlace{Title: withoutEnding(parts[1])}, true
+	case 3: // songs/<artist>/<title>.gp
+		return SongPlace{Artist: parts[1], Title: withoutEnding(parts[2])}, true
+	default: // songs/<artist>/<title>/<anything>
+		return SongPlace{Artist: parts[1], Title: parts[2]}, true
+	}
 }
 
 // holder is the book or course that a file belongs to: the folder below the top one, with everything in it. A file
