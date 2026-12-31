@@ -59,6 +59,8 @@ const (
 	codeInvalidLink          = "invalid_link"
 	codeInvalidSearchSite    = "invalid_search_site"
 	codeTooMany              = "too_many"
+	codeUploadOffset         = "upload_offset"
+	codeUploadFinished       = "upload_finished"
 	codeEntryNotChangeable   = "entry_not_changeable"
 	codeCorrectionsLost      = "corrections_lost"
 	codeFileMissing          = "file_missing"

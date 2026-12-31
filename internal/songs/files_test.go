@@ -14,11 +14,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/library"
 	"github.com/Toshik1978/tonesmith/internal/songs"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
+	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
 // The tests in this file prove that a file goes to the folder of its song (004/FR-019), by its user only and to a
@@ -378,6 +380,101 @@ func TestAFileThatDoesNotArriveLeavesNothing(t *testing.T) {
 type failing struct{ err error }
 
 func (f failing) Read([]byte) (int, error) { return 0, f.err }
+
+// uploads returns uploads over the songs of f, and one of size bytes that was started for the song.
+func (f *fixture) uploads(t *testing.T, song, to uuid.UUID, size int) (*songs.Uploads, uuid.UUID) {
+	t.Helper()
+
+	uploads := songs.NewUploads(f.songs.AddFile, testutil.NewLogCapture(t).Logger())
+	t.Cleanup(uploads.Close)
+
+	started, err := uploads.Start(t.Context(), f.user, song,
+		songs.UploadedFile{Library: to, Name: "new.gp", Size: int64(size)})
+	requireNoError(t, "Start", err)
+
+	return uploads, started.ID
+}
+
+func TestAFileInPiecesIsInItsFolder(t *testing.T) {
+	t.Parallel()
+
+	// More than is copied at once.
+	whole := strings.Repeat(content, 20_000)
+	first, second := len(whole)/3, len(whole)/2
+
+	f := newFixture(t)
+	id := f.accepting(t, oldTune)
+	song := f.song(t, "Bob Sample", "New")
+
+	want := f.disk(t)
+	want["Ada/Songs/Bob Sample"], want["Ada/Songs/Bob Sample/New"] = "/", "/"
+	want["Ada/Songs/Bob Sample/New/new.gp"] = whole
+
+	uploads, upload := f.uploads(t, song, id, len(whole))
+	broken := errors.New("the client is gone")
+
+	_, err := uploads.Receive(t.Context(), f.user, upload, 0, strings.NewReader(whole[:first]))
+	requireNoError(t, "the first piece", err)
+
+	_, err = uploads.Receive(t.Context(), f.user, upload, int64(first),
+		io.MultiReader(strings.NewReader(whole[first:second]), iotest.ErrReader(broken)))
+	if !errors.Is(err, broken) {
+		t.Fatalf("the piece that breaks off: %v, want its error", err)
+	}
+
+	there, err := uploads.Get(f.user, upload)
+	if err != nil || there.Received != int64(second) || there.Song != nil {
+		t.Fatalf("Get = %+v, %v, want %d bytes without a song", there, err, second)
+	}
+
+	done, err := uploads.Receive(t.Context(), f.user, upload, there.Received, strings.NewReader(whole[second:]))
+	requireNoError(t, "the last piece", err)
+
+	if done.Song == nil || done.Song.ID != song || len(done.Song.Entries) != 1 {
+		t.Errorf("song = %+v, want it with the file", done.Song)
+	}
+
+	// Compared as a whole, so nothing unfinished is left.
+	if got := f.disk(t); !maps.Equal(got, want) {
+		t.Errorf("the disk has %d entries, want %d, the file with all its bytes among them", len(got), len(want))
+	}
+}
+
+func TestAStoppedUploadLeavesNothing(t *testing.T) {
+	t.Parallel()
+
+	for what, end := range map[string]func(uploads *songs.Uploads, user, id uuid.UUID) error{
+		"stopped": (*songs.Uploads).Stop,
+		"closed": func(uploads *songs.Uploads, _, _ uuid.UUID) error {
+			uploads.Close()
+
+			return nil
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			id := f.accepting(t, oldTune)
+			song := f.song(t, "Bob Sample", "New")
+			before := f.disk(t)
+
+			uploads, upload := f.uploads(t, song, id, 2*len(content))
+			_, err := uploads.Receive(t.Context(), f.user, upload, 0, strings.NewReader(content))
+			requireNoError(t, "Receive", err)
+
+			if got := f.disk(t); len(got) != len(before)+3 {
+				t.Errorf("the disk has %q, want two new folders and the unfinished file, too", got)
+			}
+
+			requireNoError(t, what, end(uploads, f.user, upload))
+
+			if got := f.disk(t); !maps.Equal(got, before) {
+				t.Errorf("the disk has %q, want %q", got, before)
+			}
+		})
+	}
+}
 
 func TestAFolderThatCannotBeWrittenToIsToldWithoutItsName(t *testing.T) {
 	t.Parallel()

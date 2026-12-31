@@ -2,12 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue'
 
 import { useApi } from '../../api/client'
+import { fileUpload, type FileAnswer, type SendingState } from '../../api/fileUpload'
 import { fieldErrors } from '../../api/problems'
 import type { components } from '../../api/schema'
 import { asUpload } from '../../api/upload'
 import { focusAfterAction, focusRefused } from '../../composables/focusAfterAction'
 import { useOpenSong } from '../../composables/openSong'
-import { ask, reasonOf, type PageAnswer } from '../../composables/pageRequest'
+import { ask, reasonOf } from '../../composables/pageRequest'
 import { useSessionEnded } from '../../composables/useSessionEnded'
 import { useToasts } from '../../composables/useToasts'
 import { vUnavailable } from '../../directives/unavailable'
@@ -18,7 +19,8 @@ import { fileInputClass, inputClass, selectClass } from '../ui/field'
 import { saysNames, titleOf, wrongWith } from './files'
 
 // AddFile is the dialog that adds a file to a song. Without a song it asks for title and artist, which it proposes from
-// the file, makes that song when there is none, and leads to its page. Closing the dialog ends the sending.
+// the file, makes that song when there is none, and leads to its page. Closing the dialog ends the sending. How the file
+// goes to the server is the matter of api/fileUpload.ts.
 const { libraries, song = undefined } = defineProps<{
   // libraries are those to which the user may add files, at least one while the dialog is open.
   libraries: components['schemas']['LibraryName'][]
@@ -53,6 +55,7 @@ const reading = ref(false)
 const sending = ref(false)
 // How much of the file has gone out, from 0 to 1.
 const sent = ref(0)
+const state = ref<SendingState>('sending')
 const stopped = ref('')
 
 const form = ref<HTMLFormElement | null>(null)
@@ -85,30 +88,54 @@ function stopReading() {
   reading.value = false
 }
 
-// Once all has gone out, the server may add the file whatever becomes of the connection.
-const maybeAdded = () => sent.value === 1
+// What is on its way, or can go on after a lost connection, and where to.
+let upload: (ReturnType<typeof fileUpload> & { of: [string, string, File] }) | undefined
 
-function stopSending() {
-  sendingNow.abort()
-  sending.value = false
-  stopped.value = maybeAdded()
-    ? 'Sending was stopped. The file may have been added all the same: look at the song before you add it again.'
-    : 'Sending was stopped. The file was not added.'
-  tellStale()
+// uploadOf returns the upload that is there when it is the same file to the same place, and else a new one.
+function uploadOf(...of: [string, string, File]) {
+  if (!upload || upload.of.some((one, index) => one !== of[index])) {
+    void upload?.stop()
+    upload = { ...fileUpload(api, { song: of[0], library: of[1] }, of[2]), of }
+  }
+
+  return upload
 }
 
-function tellStale() {
-  if (made.value || maybeAdded()) {
+// stopUpload ends what was sent, and says what became of the file.
+async function stopUpload(): Promise<string> {
+  sendingNow.abort()
+  sending.value = false
+  const ended = upload
+  upload = undefined
+  const mayBeAdded = (await ended?.stop()) ?? false
+  if (made.value || mayBeAdded) {
     emit('stale')
+  }
+
+  return mayBeAdded
+    ? 'Sending was stopped. The file may have been added all the same: look at the song before you add it again.'
+    : 'Sending was stopped. The file was not added.'
+}
+
+const stopping = 'Stopping…'
+
+async function stopSending() {
+  stopped.value = stopping
+  const outcome = await stopUpload()
+  // The user may have gone on meanwhile.
+  if (stopped.value === stopping) {
+    stopped.value = outcome
   }
 }
 
-// leave ends what runs when the dialog closes or its page goes.
-function leave() {
+// leave ends what runs when the dialog closes or its page goes. What waits to go on is ended, too, but the user knows
+// already that it was not sent.
+async function leave() {
   stopReading()
   if (sending.value) {
-    stopSending()
-    toasts.info(stopped.value)
+    toasts.info(await stopUpload())
+  } else if (upload) {
+    await stopUpload()
   }
 }
 
@@ -122,7 +149,7 @@ function clearOutcome() {
 
 watch(open, async (isOpen) => {
   if (!isOpen) {
-    leave()
+    void leave()
 
     return
   }
@@ -237,7 +264,7 @@ async function save() {
   stopReading()
   const { signal } = (sendingNow = new AbortController())
   const added = file.value!
-  sent.value = 0
+  state.value = 'sending'
   sending.value = true
 
   let to = song
@@ -260,12 +287,11 @@ async function save() {
     to = made.value = answer.data.id
   }
 
-  const answer = await ask(() =>
-    api.POST('/api/v1/songs/{id}/files', {
-      params: { path: { id: to }, query: { library_id: library.value, name: added.name } },
-      ...asUpload(added, { signal, onProgress: (share) => (sent.value = share) }),
-    }),
-  )
+  const answer = await uploadOf(to, library.value, added).send({
+    signal,
+    onProgress: (share) => (sent.value = share),
+    onState: (now) => (state.value = now),
+  })
   if (signal.aborted) {
     return
   }
@@ -276,6 +302,7 @@ async function save() {
   }
 
   sending.value = false
+  upload = undefined
   toasts.success('The file is added.')
   open.value = false
   if (song) {
@@ -285,8 +312,10 @@ async function save() {
   }
 }
 
+type Refusal = Omit<FileAnswer, 'data'>
+
 // refuse shows why the song was not made or, with ofFile, why the file was not added.
-async function refuse(answer: PageAnswer<unknown>, ofFile = false) {
+async function refuse(answer: Refusal, ofFile = false) {
   sending.value = false
   const { error, response } = answer
   if (response?.status === 401) {
@@ -296,7 +325,7 @@ async function refuse(answer: PageAnswer<unknown>, ofFile = false) {
     return
   }
 
-  if (ofFile && error?.code === 'not_found') {
+  if (ofFile && error?.code === 'not_found' && !answer.outcome) {
     toasts.error(
       'The file was not added: the song was deleted, or its library takes no files any more. The page shows what there is now.',
     )
@@ -322,26 +351,44 @@ async function refuse(answer: PageAnswer<unknown>, ofFile = false) {
     return
   }
 
-  failure.value = whyNot(answer)
-  tellStale()
+  failure.value = whyNot(answer, ofFile)
+  if (made.value || answer.outcome) {
+    emit('stale')
+  }
   await focusAfterAction(() => button.value)
 }
 
-function whyNot(answer: PageAnswer<unknown>): string {
-  // It can come from a proxy, whose limit is lower than that of the page.
+function whyNot(answer: Refusal, ofFile: boolean): string {
+  // It can come from a proxy, whose limit is lower than a piece of a file.
   if (answer.response?.status === 413) {
-    return 'The server does not let a file of this size through. Whoever runs this instance can raise the limit, or put the file into the folder.'
+    return 'The server does not let 20 MB through at once. Whoever runs this instance can raise the limit, or put the file into the folder.'
   }
-  if (!answer.response && maybeAdded()) {
+  if (answer.outcome === 'gone') {
+    return 'Sending took too long or the server was restarted. Add the file again.'
+  }
+  if (answer.outcome === 'forgotten') {
+    return 'Sending took too long or the server was restarted. The file may have been added all the same: look at the song before you add it again.'
+  }
+  if (answer.outcome === 'unknown') {
     return 'The server did not answer. The file may have been added all the same: look at the song before you add it again.'
+  }
+  if (ofFile && !answer.response) {
+    return 'The connection was lost. Try again to go on where it stopped.'
   }
 
   return reasonOf(answer)
 }
 
+const sendingStatus: Record<SendingState, string> = {
+  sending: 'Sending the file…',
+  adding: 'The file is sent. Adding it to the song…',
+  lost: 'The connection was lost. Trying again…',
+  offline: 'You are offline. Sending goes on when you are back.',
+}
+
 const status = computed(() => {
   if (sending.value) {
-    return maybeAdded() ? 'The file is sent. Adding it to the song…' : 'Sending the file…'
+    return sendingStatus[state.value]
   }
 
   return reading.value ? 'Reading title and artist from the file…' : stopped.value
@@ -482,7 +529,7 @@ async function goToSong() {
 
       <div class="flex flex-wrap gap-2">
         <button ref="button" v-unavailable="sending" type="submit" :class="buttonVariants()">
-          Add file
+          {{ failure ? 'Try again' : 'Add file' }}
         </button>
         <button
           type="button"

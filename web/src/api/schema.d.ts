@@ -1269,10 +1269,54 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Add a file to a song
-         * @description Stores the body, byte for byte, as a new file in the folder that the song has in the library, and attaches it to the song. Nothing that is there is changed: when the name is taken, the file gets a number, as in "lead (2).gp". The name goes without what no file can be called, and its ending tells the kind. A kind that is none of tab, track, video and document, a file without content and a name of which nothing is left are 422 invalid_file. More than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist, and one with the most entries that a user can attach (putSongEntry), of which an added file is one, is 409 too_many. A library that cannot be reached or written to, or whose disk is full, is 409 library_not_writable. A song of another user is 404 not_found, as one that was deleted or does not exist, and so is a library that does not accept files of this user. None of these leaves anything in the folder. When the file is there but could not be added to the song, as when that was deleted meanwhile, the answer is 500 internal_error with a detail that says so, and the next reading of the library finds the file.
+         * Start adding a file to a song
+         * @description Begins an upload, whose content follows with sendSongUploadPart. The file is stored, byte for byte, as a new one in the folder that the song has in the library, and attached to the song. Nothing that is there is changed: when the name is taken, the file gets a number, as in "lead (2).gp". The name goes without what no file can be called, and its ending tells the kind. All that can be refused before the content is there is refused here. A kind that is none of tab, track, video and document, a size of 0 and a name of which nothing is left are 422 invalid_file. More than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist. One with the most entries that a user can attach (putSongEntry), of which an added file is one, is 409 too_many, and so is one more upload of a user who has 10 that are not finished. A library that cannot be reached is 409 library_not_writable. A song of another user is 404 not_found, as one that was deleted or does not exist, and so is a library that does not accept files of this user. An upload to which nothing is sent for 15 minutes ends, and so does every one when the service stops; nothing of the file is left then.
          */
-        post: operations["createSongFile"];
+        post: operations["startSongUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/song-uploads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tell how far an upload is
+         * @description Says how much has been received, from where the next part goes on, and has the song once the file is with it. An upload that failed answers with the problem of that, as sendSongUploadPart does. Both can be asked for 15 minutes after the end. An upload of another user is 404 not_found, as one that was stopped, ended without a result or does not exist.
+         */
+        get: operations["getSongUpload"];
+        put?: never;
+        post?: never;
+        /**
+         * Stop an upload
+         * @description Ends the upload; nothing of the file is left after it. Once the content is complete it is 409 upload_finished, as the file is being added or already with the song. What is not found is as in getSongUpload.
+         */
+        delete: operations["stopSongUpload"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/song-uploads/{id}/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the next part of a file
+         * @description Takes the body as the content of the file from offset on, at most 20 MB (SongUpload.part_bytes); more are 413 request_too_large. An offset other than what has been received, and a part that comes while another one is received or after the last one, is 409 upload_offset; getSongUpload says where to go on. Of a part that breaks off, or is too large, what arrived is kept. The part with the last byte is answered when the file is with the song, and has that song. When that part broke off after its last byte, an empty one at the end of the file finishes it. More content than the size that was said at the start is 422 invalid_file. A library that cannot be written to, or whose disk is full, is 409 library_not_writable. These two end the upload and leave nothing in the folder. When the file is there but could not be added to the song, as when that was deleted meanwhile, the answer is 500 internal_error with a detail that says so, and the next reading of the library finds the file. What is not found is as in getSongUpload.
+         */
+        post: operations["sendSongUploadPart"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1336,7 +1380,7 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "admin_identity_required" | "authenticator_exists" | "busy" | "calibre_library" | "calibre_unreadable" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_file" | "invalid_library" | "invalid_link" | "invalid_provider" | "invalid_request" | "invalid_search_site" | "invalid_setting" | "invalid_song" | "last_admin" | "last_sign_in_method" | "limit_reached" | "library_not_eligible" | "library_not_writable" | "library_of_other_user" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sharing_unconfirmed" | "sign_in_expired" | "signed_in" | "slug_taken" | "song_exists" | "song_without_artist" | "throttled" | "too_many" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "admin_identity_required" | "authenticator_exists" | "busy" | "calibre_library" | "calibre_unreadable" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_file" | "invalid_library" | "invalid_link" | "invalid_provider" | "invalid_request" | "invalid_search_site" | "invalid_setting" | "invalid_song" | "last_admin" | "last_sign_in_method" | "limit_reached" | "library_not_eligible" | "library_not_writable" | "library_of_other_user" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sharing_unconfirmed" | "sign_in_expired" | "signed_in" | "slug_taken" | "song_exists" | "song_without_artist" | "throttled" | "too_many" | "unauthenticated" | "unsupported_media_type" | "upload_finished" | "upload_offset" | "weak_password";
             correlation_id: string;
             /**
              * Format: uuid
@@ -2060,6 +2104,41 @@ export interface components {
             title: string;
             /** @description Empty when the file does not say it */
             artist: string;
+        };
+        SongUploadStart: {
+            /**
+             * Format: uuid
+             * @description The library that gets the file, one of the add_to of the song
+             */
+            library_id: string;
+            /** @description The name of the file with its ending. One that is too long is cut. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Of the whole file, in bytes
+             */
+            size: number;
+        };
+        /** @description A file that is sent in parts. The song is there only once the file is with it. */
+        SongUpload: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description Of the whole file, in bytes
+             */
+            size: number;
+            /**
+             * Format: int64
+             * @description How much of it has been received, in bytes
+             */
+            received: number;
+            /**
+             * Format: int64
+             * @description The most that one part can have, in bytes
+             */
+            part_bytes: number;
+            song?: components["schemas"]["Song"];
         };
         SongName: {
             /** Format: uuid */
@@ -4783,13 +4862,109 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    createSongFile: {
+    startSongUpload: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SongUploadStart"];
+            };
+        };
+        responses: {
+            /** @description The upload, of which nothing is received yet */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongUpload"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["Problem"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSongUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The upload */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongUpload"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    stopSongUpload: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    sendSongUploadPart: {
         parameters: {
             query: {
-                /** @description The library that gets the file, one of the add_to of the song. */
-                library_id: string;
-                /** @description The name of the file with its ending. One that is too long is cut. */
-                name: string;
+                /** @description Where in the file the part begins, in bytes; SongUpload.received of the answer before. */
+                offset: number;
             };
             header?: {
                 /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
@@ -4807,13 +4982,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The song with the file */
-            201: {
+            /** @description The upload with this part */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Song"];
+                    "application/json": components["schemas"]["SongUpload"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

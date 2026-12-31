@@ -256,8 +256,13 @@ for (const width of [360, 1280]) {
   }) => {
     await page.setViewportSize({ width, height: 800 })
     await openSong(page, { add_to: folders.slice(0, 1) })
-    // The answer never comes.
-    await page.route('**/api/v1/songs/*/files?*', () => {})
+    const upload = { id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9ee', size: 1000, received: 0 }
+    await page.route('**/api/v1/songs/*/files', (route) =>
+      route.fulfill({ status: 201, json: { ...upload, part_bytes: 20_000_000 } }),
+    )
+    await page.route('**/api/v1/song-uploads/*', (route) => route.fulfill({ status: 204 }))
+    // The answer to the content never comes.
+    await page.route('**/api/v1/song-uploads/*/parts?*', () => {})
     await page.getByRole('button', { name: 'Add a file' }).click()
     const dialog = page.getByRole('dialog', { name: 'Add a file' })
     await expect(dialog.getByLabel('File')).toBeFocused()

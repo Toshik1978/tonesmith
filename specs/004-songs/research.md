@@ -62,12 +62,21 @@
 
 ## 6. Uploading
 
-- **Decision**: the body of the request is the file (`application/octet-stream`), its name is in the query. The operation
-  is left out of the limit of bodies, of the rule that bodies are JSON and of the validation of the body, and has a limit
-  of 500 MB of its own. The deadline for reading moves on with each part, as it does for sending.
-- **Rationale**: nothing is held in memory or written elsewhere first. The checks against requests from other sites do
-  not depend on the type of the body. The validator would read the whole body into memory.
-- **Alternatives considered**: `multipart/form-data` needs a parser with limits of its own and gives nothing for one file.
+- **Decision**: a file is sent in parts of at most 20 MB. A first request says library, name and size as JSON and is
+  refused when the file could not be added; then each part is the body of a request (`application/octet-stream`), with its
+  offset in the query. The parts are written into the unfinished file as they come, and what is known of an upload is in
+  the memory of the service. The operation of a part is left out of the rule that bodies are JSON and of the validation
+  of the body, and has a limit of its own. The deadline for reading moves on with each read, as it does for sending.
+- **Rationale**: a proxy can limit the size of a request, some to 100 MB, and nobody can raise that there; 20 MB is what
+  the operation of section 7 takes, so a proxy needs one limit. A connection that breaks costs a part of the file and not
+  all of it. Nothing is held in memory or written elsewhere first. The checks against requests from other sites do not
+  depend on the type of the body. The validator would read the whole body into memory.
+- **Limit**: after a stop of the service the file is sent from the beginning, and behind a balancer with several instances
+  a client has to stay with one.
+- **Alternatives considered**: one request for the whole file, which such a proxy refuses. The progress in the database,
+  or the tus protocol, goes on after a stop, too, at the price of a table or a dependency; a file of 500 MB can be sent
+  again. A file for each part, put together at the end, takes twice the space. `multipart/form-data` needs a parser with
+  limits of its own and gives nothing for one file.
 
 ## 7. Title and artist before a file is stored
 

@@ -180,7 +180,7 @@ func (v *requestValidator) middleware(next http.Handler) http.Handler {
 
 		checked, options := r, v.options
 
-		if maxFileOf(r.Pattern, MaxFileBytes) > 0 {
+		if maxFileOf(r.Pattern) > 0 {
 			// Checking a body reads all of it into memory, and so does checking the security requirements of an
 			// operation, whatever the options say. A file has no schema, and the operation checks it: the check gets
 			// the request without it.

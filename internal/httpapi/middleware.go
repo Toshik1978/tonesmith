@@ -18,9 +18,9 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 )
 
-// MaxRequestBodyBytes is the largest request body of every operation but the two that take a file, which have
-// [MaxFileBytes] and [MaxFactsFileBytes]. These bodies are small JSON documents, so 1 MiB leaves ample room while
-// keeping a single request from tying up memory.
+// MaxRequestBodyBytes is the largest request body of every operation but the two that take a file or a part of one,
+// which have [MaxFactsFileBytes] and [MaxPartBytes]. The other bodies are small JSON documents, so 1 MiB leaves ample
+// room while keeping a single request from tying up memory.
 const MaxRequestBodyBytes = 1 << 20
 
 // The media types of the request bodies: a file is sent as it is, and everything else is JSON.

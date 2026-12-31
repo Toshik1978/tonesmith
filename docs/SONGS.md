@@ -115,6 +115,10 @@ You add one tab, track, video or document at a time, of at most 500 MB ([which e
 are](LIBRARY.md#kinds-of-files)). It is on the page of the song at once, and it stays with this song after every
 reading.
 
+When the connection breaks, the app tries again by itself, and waits while your device is offline. After some attempts it
+says so, and **Try again** goes on where it stopped. That works as long as the dialog is open and for 15 minutes; after
+that, and when the page was loaded again, the file is sent from the beginning.
+
 If you do not see **Add a file**, you have no folder for which it is allowed.
 
 ### Who may allow it
@@ -142,9 +146,9 @@ Songs/<artist>/<title>/lead.gp                   the file, byte for byte
 - **What a new name should not hold is replaced or left out**: a slash becomes a blank, dots and underscores at the
   beginning and dots at the end go, and a very long name is cut. The song keeps its own title and artist. A folder that
   is there already, such as `The Examples Jr.`, keeps its name and is used.
-- **A file has its name only when it is complete.** When the sending breaks off, or you choose **Stop sending**, the
-  part is deleted. If the service itself was stopped meanwhile, a later reading deletes the part once it is a day old,
-  while adding is allowed.
+- **A file has its name only when it is complete.** When you choose **Stop sending** or close the
+  dialog, when nothing came for 15 minutes, and when the service is stopped, the part is deleted. If the service crashed
+  meanwhile, a later reading deletes the part once it is a day old, while adding is allowed.
 
 **What it never does**: change, rename, replace, move or delete a file that is there, or a folder that it did not make
 for the file that is being added.

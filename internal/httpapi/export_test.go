@@ -11,6 +11,3 @@ func ClientAddr(ctx context.Context) (netip.Addr, bool) {
 
 	return addr, ok
 }
-
-// LimitFiles makes limit the largest file that a handler built from o takes, so that a test need not send 500 MB.
-func (o *Options) LimitFiles(limit int64) { o.maxFileBytes = limit }

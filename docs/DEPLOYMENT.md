@@ -256,7 +256,7 @@ Then **Allow adding files** under **Settings**, **Libraries** tries to make a fi
 when that fails. It does not try the folders below: when a file is refused later, check the rights of these.
 
 While a file comes in, it is called `.tonesmith-<id>.part`. Tell programs that sync or back up the folder to skip
-`.tonesmith-*`. A reverse proxy must let [files of this size](#reverse-proxy) through.
+`.tonesmith-*`. A reverse proxy must let [requests of 20 MB](#reverse-proxy) through.
 
 ### A forgotten password
 
@@ -350,12 +350,15 @@ sent, not put the address of the container in its place:
 The health probes under `/healthz/` are answered at any host, so an orchestrator can ask the listener at its own
 address. The proxy must also pass `Origin` and `Sec-Fetch-Site` on as the browser sent them.
 
-Where [adding files](SONGS.md#add-a-file) is allowed, the proxy must let request bodies of 500 MB through. A
-smaller limit of its own refuses larger files before they reach the service:
+Where [adding files](SONGS.md#add-a-file) is allowed, the proxy must let request bodies of 20 MB through. A larger file
+is sent in parts of that size, so no request is larger. A smaller limit of the proxy refuses files before they reach
+the service:
 
 - Caddy has no limit unless told otherwise.
-- nginx takes 1 MB; add `client_max_body_size 500m;`.
-- Cloudflare takes 100 MB on its smaller plans, also through a tunnel, and that cannot be raised there.
+- nginx takes 1 MB; add `client_max_body_size 20m;`.
+
+With several instances behind a balancer, a client must stay with one of them (sticky sessions): only the instance where
+adding a file began knows how much of it is there. One instance needs nothing.
 
 List the address of the proxy in `TRUSTED_PROXIES` ([Trusted proxies](CONFIGURATION.md#trusted-proxies)): the service
 then takes the client's address from `X-Forwarded-For`. Sessions and security events record that address, and failed
@@ -436,9 +439,10 @@ failed while running, or had to be stopped by force.
 
 ### Stopping
 
-On `SIGTERM` or `SIGINT` the service stops accepting connections, lets running requests and background
-jobs finish, and exits within `SHUTDOWN_TIMEOUT`. Jobs that are about to overrun it are cancelled and run again later.
-Whatever is still running at that point is abandoned. Give the container runtime a stop grace period
+On `SIGTERM` or `SIGINT` the service stops accepting connections, lets running requests and background jobs finish, and
+exits within `SHUTDOWN_TIMEOUT`. The exception is a request that brings a part of a file for a song: it is ended, the
+unfinished file is removed, and the user has to add the file again. Jobs that are about to overrun it are cancelled and
+run again later. Whatever is still running at that point is abandoned. Give the container runtime a stop grace period
 longer than the timeout (Compose `stop_grace_period`, Kubernetes `terminationGracePeriodSeconds`).
 
 ## Upgrades

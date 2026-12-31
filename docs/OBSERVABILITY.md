@@ -97,6 +97,7 @@ that enqueued it.
 | `reencryption cancelled` | `warn` | No instance with the job's primary key took it in 30 minutes: the same attributes. |
 | `library read` | `info` | A library was read: `library_id`, `files` that are there now, and of this reading `new`, `changed`, `missing`, `returned`, `skipped` (could not be read), `facts_read` (tabs, tracks, PDFs and e-books that were read for what they say about themselves), `facts_unreadable` (damaged or locked) and `duration`. |
 | `file added` | `info` | A user added a file to a song: `library_id` and `size` in bytes. |
+| `adding a file failed` | `error` | A file could not be added to a song, or is in its folder without the song: `upload_id`, and the failure in `error`. Logged once, when it happens, with the correlation ID of the request that started the upload; the answers that tell the user have their own. |
 | `unfinished files not removed` | `warn` | A reading could not delete what an interrupted adding left in the folder of `library_id`. The next one tries again. |
 | `reader of a book crashed` | `warn` | A PDF or e-book made its reader crash, and goes by its name: `format`, such as `epub`, and `operation`, `metadata` or `cover`. |
 | `library unreachable` | `warn` | The folder of `library_id` cannot be reached. Logged when it becomes so, not in each reading. |

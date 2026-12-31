@@ -40,8 +40,8 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/store"
 )
 
-// Timeouts of the public listener. They bound slow or idle clients. No operation is expected to come near them but the
-// two that send or take a file, for which each part has the whole timeout.
+// Timeouts of the public listener. They bound slow or idle clients. No operation is expected to come near them but
+// those that send or take a file or a part of one, for which each read or write has the whole timeout.
 const (
 	readHeaderTimeout = 10 * time.Second
 	readTimeout       = 30 * time.Second
@@ -425,7 +425,7 @@ func (a *App) setExternalAuth(opts *httpapi.Options, db *store.DB) error {
 }
 
 // libraryOptions sets the services of the Library and of the songs of opts, on db, and the export, which needs the
-// latter. opts.Settings must be set.
+// latter. svc ends the uploads. opts.Settings must be set.
 func (a *App) libraryOptions(opts *httpapi.Options, db *store.DB, svc *services, readers *facts.Readers) {
 	opts.Libraries = library.NewLibraries(library.Config{
 		DB: db, Roots: a.cfg.LibraryRoots, Clock: a.deps.Clock, EnqueueReading: svc.jobs.EnqueueReading,
@@ -439,6 +439,8 @@ func (a *App) libraryOptions(opts *httpapi.Options, db *store.DB, svc *services,
 	opts.Songs = songs.NewSongs(db, a.deps.Clock, library.NewAdditions(library.ReadingsConfig{
 		DB: db, Roots: a.cfg.LibraryRoots, Clock: a.deps.Clock, Facts: readers, Logger: a.deps.Logger,
 	}))
+	opts.Uploads = songs.NewUploads(opts.Songs.AddFile, a.deps.Logger)
+	svc.uploads = opts.Uploads
 	opts.Export = export.NewBuilder(export.Config{
 		DB: db, Settings: opts.Settings, Songs: opts.Songs, Clock: a.deps.Clock,
 	})

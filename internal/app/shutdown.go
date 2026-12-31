@@ -14,6 +14,7 @@ import (
 
 	"github.com/Toshik1978/tonesmith/internal/jobs"
 	"github.com/Toshik1978/tonesmith/internal/observability"
+	"github.com/Toshik1978/tonesmith/internal/songs"
 )
 
 // services are the parts of a running App that must be stopped. A part that was not started is nil.
@@ -26,6 +27,9 @@ type services struct {
 	jobs *jobs.Client
 
 	registry *observability.Metrics
+
+	// uploads takes the files that users add, and has an unfinished file in a library for each that is not complete.
+	uploads *songs.Uploads
 
 	// public and metrics are the HTTP listeners. The metrics listener is nil when metrics are disabled.
 	public  *httpServer
@@ -93,10 +97,10 @@ func (s *services) wait(ctx context.Context) {
 	}
 }
 
-// stop stops every started part within the shutdown timeout and closes the pool. The listeners and the background jobs
-// stop at once and drain under the one timeout; jobs still running shortly before it ends are cancelled. The pool is
-// closed after them. Whatever is still running at the deadline is abandoned, so stop never takes longer than the
-// timeout. The error reports what failed or was forced.
+// stop stops every started part within the shutdown timeout and closes the pool. The listeners, the uploads and the
+// background jobs stop at once and drain under the one timeout; jobs still running shortly before it ends are
+// cancelled. The pool is closed after them. Whatever is still running at the deadline is abandoned, so stop never takes
+// longer than the timeout. The error reports what failed or was forced.
 func (s *services) stop(ctx context.Context) error {
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.shutdownTimeout)
 	defer cancel()
@@ -115,12 +119,23 @@ func (s *services) stop(ctx context.Context) error {
 	return nil
 }
 
-// stopParts stops the listeners and the background jobs side by side.
+// stopParts stops the listeners, the uploads and the background jobs side by side.
+//
+// The uploads do not wait for the public listener. It waits for its requests, and one that brings a part of a file
+// lasts as long as its client needs, so at the deadline no time would be left to remove the unfinished files. Ending
+// the uploads at once also ends such a request, with the next bytes that come or when it waits for its file to be
+// stored. A request that comes later finds no upload, and starts none. The price is that a file whose last part is
+// still coming in, or that is being stored, may have to be sent again; the other parts of a file could not come after
+// the stop anyway.
 func (s *services) stopParts(ctx context.Context) error {
 	var (
-		wg      sync.WaitGroup
-		jobsErr error
+		wg                  sync.WaitGroup
+		jobsErr, uploadsErr error
 	)
+
+	if s.uploads != nil {
+		wg.Go(func() { uploadsErr = s.stopUploads(ctx) })
+	}
 
 	if s.jobs != nil {
 		wg.Go(func() { jobsErr = s.stopJobs(ctx) })
@@ -130,7 +145,7 @@ func (s *services) stopParts(ctx context.Context) error {
 
 	wg.Wait()
 
-	return errors.Join(listenersErr, jobsErr)
+	return errors.Join(listenersErr, uploadsErr, jobsErr)
 }
 
 // stopJobs stops the job client and logs that it stopped.
@@ -142,6 +157,27 @@ func (s *services) stopJobs(ctx context.Context) error {
 	s.logger.InfoContext(ctx, "background jobs stopped")
 
 	return nil
+}
+
+// stopUploads ends the uploads and logs that they ended. It waits only until ctx is done: a file that is being stored
+// can take minutes. What is unfinished in a library then is removed by a later reading.
+func (s *services) stopUploads(ctx context.Context) error {
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		s.uploads.Close()
+	}()
+
+	select {
+	case <-done:
+		s.logger.InfoContext(ctx, "uploads ended")
+
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("the uploads did not end by the shutdown deadline: %w", ctx.Err())
+	}
 }
 
 // stopListeners stops the started listeners side by side, so that none outlives the requests of the other.

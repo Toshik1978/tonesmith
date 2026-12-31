@@ -21,8 +21,8 @@ async function sending({ signal = new AbortController().signal } = {}) {
   const otherUser = vi.fn()
   client.use(expectedUser(() => user, otherUser))
   const onProgress = vi.fn()
-  const answer = client.POST('/api/v1/songs/{id}/files', {
-    params: { path: { id: '7' }, query: { library_id: 'a', name: file.name } },
+  const answer = client.POST('/api/v1/songs/file-facts', {
+    params: { query: { name: file.name } },
     ...asUpload(file, { signal, onProgress }),
   })
   // A refusal is looked at later.
@@ -36,7 +36,7 @@ describe('a file that is sent', () => {
   it('goes to the address of the client as it is, with the headers of every request', async () => {
     const { upload, fetch } = await sending()
 
-    expect(upload.request).toBe('POST /api/v1/songs/7/files?library_id=a&name=lead & rhythm.gp')
+    expect(upload.request).toBe('POST /api/v1/songs/file-facts?name=lead & rhythm.gp')
     expect(upload.file).toBe(file)
     expect(upload.headers.get('content-type')).toBe('application/octet-stream')
     expect(upload.headers.get('x-requested-with')).toBe('XMLHttpRequest')
@@ -50,10 +50,10 @@ describe('a file that is sent', () => {
     await upload.sent(25)
     expect(onProgress).toHaveBeenLastCalledWith(0.25)
 
-    await upload.answer(Response.json({ id: '7' }, { status: 201 }))
+    await upload.answer(Response.json({ title: 'Long Road', artist: '' }))
     const { data, response } = await answer
-    expect(data).toEqual({ id: '7' })
-    expect(response.status).toBe(201)
+    expect(data).toEqual({ title: 'Long Road', artist: '' })
+    expect(response.status).toBe(200)
   })
 
   it('brings a refusal with its headers through what the client does with one', async () => {

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Toshik1978/tonesmith/internal/songs"
 )
 
 // WaitForListeners serves public on publicListener and, unless it is nil, metrics on metricsListener, waits as Run
@@ -38,4 +40,9 @@ func WaitForListeners(
 // ClosePool closes pool as stop does, waiting until ctx is done.
 func ClosePool(ctx context.Context, pool *pgxpool.Pool) error {
 	return closePool(ctx, pool)
+}
+
+// StopUploads ends uploads as stop does, waiting until ctx is done.
+func StopUploads(ctx context.Context, logger *slog.Logger, uploads *songs.Uploads) error {
+	return (&services{logger: logger, uploads: uploads}).stopUploads(ctx)
 }

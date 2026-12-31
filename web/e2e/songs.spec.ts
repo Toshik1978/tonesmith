@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
 import { dirname, join } from 'node:path'
 
-import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { type BrowserContext, expect, type Page, type Request, test } from '@playwright/test'
 
 import { archive, connectFolder, inFolder, readAgain } from './helpers'
 import { environment, joined } from './signUp'
@@ -172,6 +173,65 @@ test('adds files to songs, once an administrator allows it', async ({ page }) =>
     'sam/Songs/The Placeholders/Paper Moon': 'folder',
     'sam/Songs/The Placeholders/Paper Moon/x1.gp': moon,
   })
+})
+
+// 004/FR-019, for a file that goes in parts of at most 20 MB, one of which breaks off: what arrived of it is kept.
+test('goes on with a large file after the connection broke', async () => {
+  const take = Buffer.alloc(25_000_000)
+  for (let at = 0; at < take.length; at += 4) {
+    take.writeUInt32LE(at, at)
+  }
+  const posts: Request[] = []
+  const note = (sent: Request) => {
+    if (sent.method() === 'POST') {
+      posts.push(sent)
+    }
+  }
+  player.on('request', note)
+  // The first part breaks off: 2 MB of it reach the service, and the browser loses the connection.
+  await player.route(
+    '**/parts?offset=0',
+    async (route) => {
+      const headers = await route.request().allHeaders()
+      await new Promise<void>((resolve) => {
+        const part = request(route.request().url(), { method: 'POST', headers })
+        part.on('error', () => {})
+        part.write(take.subarray(0, 2_000_000), () => {
+          part.destroy()
+          resolve()
+        })
+      })
+      await route.abort('connectionreset')
+    },
+    { times: 1 },
+  )
+
+  await openSong('Paper Moon')
+  await press('Add a file')
+  const dialog = player.getByRole('dialog', { name: 'Add a file' })
+  await dialog
+    .getByLabel('File')
+    .setInputFiles({ name: 'take.wav', mimeType: 'audio/wav', buffer: take })
+  await dialog.getByRole('button', { name: 'Add file' }).click()
+  await expect(dialog).toBeHidden({ timeout: 20_000 })
+  await expect(thing('take.wav')).toBeVisible()
+  expectAdded({ 'sam/Songs/The Placeholders/Paper Moon/take.wav': take })
+  player.off('request', note)
+
+  // After the break the page asks with empty parts, more than once when the service has not noticed the break yet.
+  const offsets = posts
+    .map((sent) => new URL(sent.url()))
+    .filter(({ pathname }) => pathname.endsWith('/parts'))
+    .map(({ searchParams }) => Number(searchParams.get('offset')))
+  const arrived = Math.max(...offsets.slice(0, -1))
+  expect(arrived).toBeGreaterThan(0)
+  expect(arrived).toBeLessThanOrEqual(2_000_000)
+  expect([offsets[0], offsets.at(-1)]).toEqual([0, arrived + 20_000_000])
+  // The size of a request that was broken off is not known.
+  const sizes = await Promise.all(
+    posts.map(async (sent) => Number((await sent.allHeaders())['content-length'])),
+  )
+  expect(sizes.filter((size) => size > 1000)).toEqual([20_000_000, 5_000_000 - arrived])
 })
 
 test('puts songs together, and no reading undoes it', async ({ page }) => {

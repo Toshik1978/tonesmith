@@ -1,8 +1,9 @@
-// asUpload returns what a request of the API client needs besides its params to send file as its body. The request goes
-// through the client like any other. Only the sending is done by XMLHttpRequest in place of fetch, which does not say
-// how much of a body has gone out: onProgress gets that, from 0 to 1. The browser reads the file while it sends it.
+// asUpload returns what a request of the API client needs besides its params to send content, a file or a piece of one,
+// as its body. The request goes through the client like any other. Only the sending is done by XMLHttpRequest in place
+// of fetch, which does not say how much of a body has gone out: onProgress gets that, from 0 to 1. The browser reads
+// the file while it sends it.
 export function asUpload(
-  file: File,
+  content: Blob,
   {
     signal,
     onProgress = () => {},
@@ -13,17 +14,17 @@ export function asUpload(
   },
 ) {
   return {
-    // The type of the contract calls a file a string. The file itself goes past the client, to send below.
+    // The type of the contract calls the content a string. It goes past the client, to send below.
     body: '',
     bodySerializer: () => undefined,
     headers: { 'Content-Type': 'application/octet-stream' },
-    fetch: (request: Request) => send(request, file, signal, onProgress),
+    fetch: (request: Request) => send(request, content, signal, onProgress),
   }
 }
 
 function send(
   request: Request,
-  file: File,
+  content: Blob,
   signal: AbortSignal,
   onProgress: (sent: number) => void,
 ): Promise<Response> {
@@ -43,7 +44,7 @@ function send(
     xhr.onerror = () => reject(new TypeError('The file could not be sent.'))
     xhr.onabort = () => reject(new DOMException('The sending was ended.', 'AbortError'))
     signal.addEventListener('abort', () => xhr.abort(), { once: true })
-    xhr.send(file)
+    xhr.send(content)
   })
 }
 

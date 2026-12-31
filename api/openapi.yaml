@@ -2029,32 +2029,108 @@ paths:
   /api/v1/songs/{id}/files:
     post:
       tags: [songs]
-      operationId: createSongFile
-      summary: Add a file to a song
+      operationId: startSongUpload
+      summary: Start adding a file to a song
       description: >
-        Stores the body, byte for byte, as a new file in the folder that the song has in the library, and attaches it to
-        the song. Nothing that is there is changed: when the name is taken, the file gets a number, as in "lead (2).gp".
-        The name goes without what no file can be called, and its ending tells the kind. A kind that is none of tab,
-        track, video and document, a file without content and a name of which nothing is left are 422 invalid_file. More
-        than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist, and one with the most
-        entries that a user can attach (putSongEntry), of which an added file is one, is 409 too_many. A library that
-        cannot be reached or written to, or whose disk is full, is 409 library_not_writable. A song of another user is
-        404 not_found, as one that was deleted or does not exist, and so is a library that does not accept files of this
-        user. None of these leaves anything in the folder. When the file is there but could not be added to the song, as
-        when that was deleted meanwhile, the answer is 500 internal_error with a detail that says so, and the next
-        reading of the library finds the file.
+        Begins an upload, whose content follows with sendSongUploadPart. The file is stored, byte for byte, as a new one
+        in the folder that the song has in the library, and attached to the song. Nothing that is there is changed: when
+        the name is taken, the file gets a number, as in "lead (2).gp". The name goes without what no file can be
+        called, and its ending tells the kind. All that can be refused before the content is there is refused here. A
+        kind that is none of tab, track, video and document, a size of 0 and a name of which nothing is left are 422
+        invalid_file. More than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist.
+        One with the most entries that a user can attach (putSongEntry), of which an added file is one, is 409 too_many,
+        and so is one more upload of a user who has 10 that are not finished. A library that cannot be reached is 409
+        library_not_writable. A song of another user is 404 not_found, as one that was deleted or does not exist, and so
+        is a library that does not accept files of this user. An upload to which nothing is sent for 15 minutes ends,
+        and so does every one when the service stops; nothing of the file is left then.
       parameters:
         - { $ref: "#/components/parameters/Id" }
-        - name: library_id
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SongUploadStart" }
+      responses:
+        "201":
+          description: The upload, of which nothing is received yet
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SongUpload" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/song-uploads/{id}:
+    get:
+      tags: [songs]
+      operationId: getSongUpload
+      summary: Tell how far an upload is
+      description: >
+        Says how much has been received, from where the next part goes on, and has the song once the file is with it. An
+        upload that failed answers with the problem of that, as sendSongUploadPart does. Both can be asked for 15
+        minutes after the end. An upload of another user is 404 not_found, as one that was stopped, ended without a
+        result or does not exist.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      responses:
+        "200":
+          description: The upload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SongUpload" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [songs]
+      operationId: stopSongUpload
+      summary: Stop an upload
+      description: >
+        Ends the upload; nothing of the file is left after it. Once the content is complete it is 409 upload_finished,
+        as the file is being added or already with the song. What is not found is as in getSongUpload.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: Stopped }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/song-uploads/{id}/parts:
+    post:
+      tags: [songs]
+      operationId: sendSongUploadPart
+      summary: Send the next part of a file
+      description: >
+        Takes the body as the content of the file from offset on, at most 20 MB (SongUpload.part_bytes); more are 413
+        request_too_large. An offset other than what has been received, and a part that comes while another one is
+        received or after the last one, is 409 upload_offset; getSongUpload says where to go on. Of a part that breaks
+        off, or is too large, what arrived is kept. The part with the last byte is answered when the file is with the
+        song, and has that song. When that part broke off after its last byte, an empty one at the end of the file
+        finishes it. More content than the size that was said at the start is 422 invalid_file. A library that cannot be
+        written to, or whose disk is full, is 409 library_not_writable. These two end the upload and leave nothing in
+        the folder. When the file is there but could not be added to the song, as when that was deleted meanwhile, the
+        answer is 500 internal_error with a detail that says so, and the next reading of the library finds the file.
+        What is not found is as in getSongUpload.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - name: offset
           in: query
           required: true
-          description: The library that gets the file, one of the add_to of the song.
-          schema: { type: string, format: uuid }
-        - name: name
-          in: query
-          required: true
-          description: The name of the file with its ending. One that is too long is cut.
-          schema: { type: string, maxLength: 1000 }
+          description: Where in the file the part begins, in bytes; SongUpload.received of the answer before.
+          schema: { type: integer, format: int64, minimum: 0 }
         - { $ref: "#/components/parameters/ExpectedUser" }
       requestBody:
         required: true
@@ -2062,11 +2138,11 @@ paths:
           application/octet-stream:
             schema: { type: string, format: binary }
       responses:
-        "201":
-          description: The song with the file
+        "200":
+          description: The upload with this part
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Song" }
+              schema: { $ref: "#/components/schemas/SongUpload" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -2340,6 +2416,8 @@ components:
             - too_many
             - unauthenticated
             - unsupported_media_type
+            - upload_finished
+            - upload_offset
             - weak_password
         correlation_id: { type: string }
         song_id:
@@ -3227,6 +3305,30 @@ components:
       properties:
         title: { type: string, description: Empty when the file does not say it }
         artist: { type: string, description: Empty when the file does not say it }
+    SongUploadStart:
+      type: object
+      additionalProperties: false
+      required: [library_id, name, size]
+      properties:
+        library_id:
+          type: string
+          format: uuid
+          description: The library that gets the file, one of the add_to of the song
+        name:
+          type: string
+          maxLength: 1000
+          description: The name of the file with its ending. One that is too long is cut.
+        size: { type: integer, format: int64, minimum: 0, description: "Of the whole file, in bytes" }
+    SongUpload:
+      type: object
+      description: A file that is sent in parts. The song is there only once the file is with it.
+      required: [id, size, received, part_bytes]
+      properties:
+        id: { type: string, format: uuid }
+        size: { type: integer, format: int64, description: "Of the whole file, in bytes" }
+        received: { type: integer, format: int64, description: "How much of it has been received, in bytes" }
+        part_bytes: { type: integer, format: int64, description: "The most that one part can have, in bytes" }
+        song: { $ref: "#/components/schemas/Song" }
     SongName:
       type: object
       required: [id, title, artist]

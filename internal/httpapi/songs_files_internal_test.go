@@ -30,7 +30,7 @@ func receive(t *testing.T, operationID string) (client net.Conn, received chan e
 		var body io.Reader
 
 		switch file := request.(type) {
-		case gen.CreateSongFileRequestObject:
+		case gen.SendSongUploadPartRequestObject:
 			body = file.Body
 		case gen.ReadSongFileFactsRequestObject:
 			body = file.Body
@@ -57,7 +57,7 @@ func receive(t *testing.T, operationID string) (client net.Conn, received chan e
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: testReadTimeout, WriteTimeout: testWriteTimeout,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var request any = gen.CreateSongFileRequestObject{Body: r.Body}
+			var request any = gen.SendSongUploadPartRequestObject{Body: r.Body}
 			if operationID == operationFileFacts {
 				request = gen.ReadSongFileFactsRequestObject{Body: r.Body}
 			}
@@ -99,7 +99,7 @@ func send(t *testing.T, client io.Writer, text string) {
 func TestASlowClientSendsAWholeFile(t *testing.T) {
 	t.Parallel()
 
-	for _, operationID := range []string{operationAddFile, operationFileFacts} {
+	for _, operationID := range []string{operationSendPart, operationFileFacts} {
 		t.Run(operationID, func(t *testing.T) {
 			t.Parallel()
 
@@ -132,7 +132,7 @@ func TestAClientThatStoppedSendingIsDropped(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		client, received, _ := receive(t, operationAddFile)
+		client, received, _ := receive(t, operationSendPart)
 		send(t, client, "aaa")
 
 		started := time.Now()
@@ -152,7 +152,7 @@ func TestAFileThatComesInEndsWithItsContext(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		client, received, stop := receive(t, operationAddFile)
+		client, received, stop := receive(t, operationSendPart)
 		send(t, client, "aaa")
 		synctest.Wait()
 

@@ -50,9 +50,11 @@ a start that passes stores the value of a new key, and of instances that start t
 ([Encryption keys](ENCRYPTION-KEYS.md)).
 A start that fails later stops what it had started.
 
-On a stop, both listeners and the background jobs stop at the same time, and the database connections close after them.
-Running requests and jobs get `SHUTDOWN_TIMEOUT` to finish. Jobs that still run 5 seconds before it ends (halfway, when
-the timeout is under 10 seconds) are cancelled, so that they can return in time; what still runs at the end is abandoned.
+On a stop, both listeners, the uploads of files and the background jobs stop at the same time, and the database
+connections close after them. Uploads are ended at once, also one whose file is being stored but does not have its name
+yet, and the unfinished files are removed. Running requests and jobs get `SHUTDOWN_TIMEOUT` to finish. Jobs that still
+run 5 seconds before it ends (halfway, when the timeout is under 10 seconds) are cancelled, so that they can return in
+time; what still runs at the end is abandoned.
 
 ## Background jobs
 
@@ -85,8 +87,7 @@ A request to the public listener passes these steps in this order:
    [SECURITY](SECURITY.md#cross-site-requests) says what both rules leave open.
 7. With Cloudflare Access as the login, a request without its valid token, or of a person who may not use the instance,
    is refused, except the two health probes. Otherwise this step does nothing.
-8. The size of the body is limited: to that of a file for the two operations that take one, each with its own limit,
-   and else to 1 MiB.
+8. The size of the body is limited: to 20 MB for the two operations that take a file or a part of one, and else to 1 MiB.
 9. The router picks an operation of the API, or else the web app. An unknown path under `/api/` or `/auth/` is an error,
    not a page. A path outside the API whose last segment has a file extension, such as a missing image, is an error too:
    it gets a 404 problem, not the web app's HTML.
@@ -104,11 +105,14 @@ from the disk gives the client that minute again, so a long video arrives, and a
 It replaces the Content-Security-Policy and `Cache-Control` of step 2 with [its own](SECURITY.md#headers), and so does
 the cover of a book.
 
-A file is the one body that may take longer than the read timeout of 30 seconds, which begins again with each part.
-Nothing of it is read before its operation takes it, so nothing is for a request without a session. For a file that is
-added to a song, the song, its library and the name are checked before the first byte is read, and nothing is locked
-while the file comes in. The minute for the answer begins when the file is stored. A file of which only title and artist
-are asked is held in memory while it comes in and is read, four at a time, whoever asks, and nothing of it is kept.
+A file, or a part of one, is the one body that may take longer than the read timeout of 30 seconds, which begins again
+with each read. Nothing of it is read before its operation takes it, so nothing is for a request without a session. A
+file that is added to a song comes in parts, each a request ([API](API.md#adding-a-file-to-a-song)). The song, its
+library, the name and the size are checked when the upload starts, and nothing is locked while the file comes in. What
+is known of an upload is in the memory of the service (`internal/songs/uploads.go`), and the parts are written into the
+unfinished file in the library as they come. The minute for the answer to the last part begins when the file is stored.
+A file of which only title and artist are asked is held in memory while it comes in and is read, four at a time, whoever
+asks, and nothing of it is kept.
 
 Steps 1 to 8 apply to the web app as well as to the API. A refusal at a later step still has the correlation ID and the
 security headers.
@@ -168,10 +172,11 @@ page leaves out the entries that belong to a song that it shows, as the server n
 `/songs/:id` is the page of one song, with everything that the server lists for it. Both offer the search sites of the
 user as links: the page puts the words into their addresses (`components/songs/addresses.ts`), and nothing but the press
 of the user leads to a site. A file that the user adds goes through the same API client as every request, but is sent by
-`XMLHttpRequest` (`api/upload.ts`), as `fetch` does not tell how much of it has gone out. A link of the user and a
-search site become links of the page only when their address is one of the web. `/library` is the Library; the words of
-both searches are in the address of the page. `/library/entries/:id` is the page of one entry, which the results link
-to. The start page, the page of a song, the Library and the page of an entry play audio and video in one player
+`XMLHttpRequest` (`api/upload.ts`), as `fetch` does not tell how much of it has gone out. It goes in parts, and after a
+lost connection on with what the server does not have (`api/fileUpload.ts`). A link of the user and a search site become
+links of the page only when their address is one of the web. `/library` is the Library; the words of both searches are
+in the address of the page. `/library/entries/:id` is the page of one entry, which the results link to. The start page,
+the page of a song, the Library and the page of an entry play audio and video in one player
 (`composables/useFilePlayer.ts`) with the controls of the browser, which asks the server for the parts of a file that it
 needs; the server says of each file whether it plays, opens or is downloaded. `/library/to-sort` lists what could not be
 filed and what was decided about it; the same dialog (`components/library/SortDialog.vue`) decides on the page of an
@@ -238,7 +243,7 @@ may use another name for an icon or a script.
 | `internal/secrets` | Encryption of secret values with the configured keys, and the check of the keys at start. |
 | `internal/securitylog` | Records the security events, in the transaction of the change they describe, and lists them page by page for administrators. |
 | `internal/settings` | Declares the settings of the instance and of users, checks their values, and stores them. |
-| `internal/songs` | The songs of the users: what each has for a song, in one place, and the sites where each searches. Before songs are read, `Follow` makes them those of the files below the folder Songs that the user may see: it compares without a lock and writes only a difference, under a lock for that user, which what the user changes takes, too. The search takes words as the Library does, whose known words include those of the own songs, and the Library describes the entries of a song by their IDs. It also writes the files that a user adds to a song, which are attached in the transaction that files them. Whoever needs several locks takes them in one order: the library, the songs of the user, entries, their attachments. Below it, `follow` is that comparison, which reads and stores nothing. |
+| `internal/songs` | The songs of the users: what each has for a song, in one place, and the sites where each searches. Before songs are read, `Follow` makes them those of the files below the folder Songs that the user may see: it compares without a lock and writes only a difference, under a lock for that user, which what the user changes takes, too. The search takes words as the Library does, whose known words include those of the own songs, and the Library describes the entries of a song by their IDs. It also writes the files that a user adds to a song, which come in parts (`uploads.go`) and are attached in the transaction that files them. Whoever needs several locks takes them in one order: the library, the songs of the user, entries, their attachments. Below it, `follow` is that comparison, which reads and stores nothing. |
 | `internal/store` | Migrations, queries and transactions: the only place with SQL. |
 | `internal/testutil` | Helpers of the tests: databases, made-up e-books and Calibre libraries, the contract check, captured logs, an OpenID provider, a team of Cloudflare Access. |
 | `web` | The web app, and the Go file that embeds its build. |

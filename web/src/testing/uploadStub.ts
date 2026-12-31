@@ -1,7 +1,9 @@
 import { flushPromises } from '@vue/test-utils'
 import { vi } from 'vitest'
 
-// Upload is a file that was sent with api/upload.ts, and what a test does with it.
+import type { components } from '../api/schema'
+
+// Upload is a file, or a part of one, that was sent with api/upload.ts, and what a test does with it.
 export interface Upload {
   // request is the method, the path and the query, as "POST /api/v1/…?name=lead.gp".
   request: string
@@ -74,4 +76,47 @@ export function installUploadStub() {
   vi.stubGlobal('XMLHttpRequest', StubRequest)
 
   return { uploads, restore: () => vi.unstubAllGlobals() }
+}
+
+type Answer = () => Response | Promise<Response>
+
+// stubSongUploads answers what a page asks the service of an upload to song, but for the parts, which installUploadStub
+// takes. routes are for stubApi. asked is what the page asked, in order, and starts what it said at each start.
+export function stubSongUploads(song: string) {
+  const stub = {
+    asked: [] as ('start' | 'ask' | 'stop')[],
+    starts: [] as components['schemas']['SongUploadStart'][],
+    // state answers how far the upload is, with the song once the file is with it.
+    state: (received: number, added?: object) =>
+      Response.json({
+        id: 'u1',
+        size: stub.starts.at(-1)!.size,
+        received,
+        part_bytes: 20_000_000,
+        song: added,
+      }),
+    started: (() => stub.state(0)) as Answer,
+    found: (() => stub.state(0)) as Answer,
+    stopped: (() => new Response(null, { status: 204 })) as Answer,
+  }
+  const routes = {
+    [`POST /api/v1/songs/${song}/files`]: async (request: Request) => {
+      stub.asked.push('start')
+      stub.starts.push(await request.json())
+
+      return stub.started()
+    },
+    'GET /api/v1/song-uploads/u1': () => {
+      stub.asked.push('ask')
+
+      return stub.found()
+    },
+    'DELETE /api/v1/song-uploads/u1': () => {
+      stub.asked.push('stop')
+
+      return stub.stopped()
+    },
+  }
+
+  return { server: stub, routes }
 }

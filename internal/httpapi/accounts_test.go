@@ -176,6 +176,9 @@ func (f *accountsFixture) harnessWith(t *testing.T, adjust func(*httpapi.Options
 			DB: store.NewDB(f.pool), Roots: []string{f.libraryRoot}, Clock: f.clock, Facts: facts.NewReaders(),
 			Logger: opts.Logger,
 		}))
+		opts.Uploads = songs.NewUploads(opts.Songs.AddFile, opts.Logger)
+		t.Cleanup(opts.Uploads.Close)
+
 		opts.Export = export.NewBuilder(export.Config{
 			DB: store.NewDB(f.pool), Settings: settingsService, Songs: opts.Songs, Clock: f.clock,
 		})

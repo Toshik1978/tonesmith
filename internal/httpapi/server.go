@@ -3,7 +3,6 @@
 package httpapi
 
 import (
-	"cmp"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -112,8 +111,8 @@ type Options struct {
 	Covers *library.Covers
 	// Songs finds the songs of the signed-in user.
 	Songs *songs.Songs
-	// maxFileBytes replaces [MaxFileBytes] in the tests, unless it is 0.
-	maxFileBytes int64
+	// Uploads takes the files that users add to their songs, in parts. Whoever makes it closes it.
+	Uploads *songs.Uploads
 	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
 	SignInMetrics *observability.SignInMetrics
 	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
@@ -224,9 +223,8 @@ type libraryAPI struct {
 
 // songsAPI is what the signed-in user does with their songs.
 type songsAPI struct {
-	songs *songs.Songs
-	// filesLog gets why a file that is in its folder could not be added to its song.
-	filesLog *slog.Logger
+	songs   *songs.Songs
+	uploads *songs.Uploads
 }
 
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
@@ -258,8 +256,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 	}
 
 	mux := http.NewServeMux()
-	addFileLimit := cmp.Or(opts.maxFileBytes, MaxFileBytes)
-	maxFile := func(r *http.Request) int64 { return maxFileOf(routeOf(mux, r), addFileLimit) }
+	maxFile := func(r *http.Request) int64 { return maxFileOf(routeOf(mux, r)) }
 	takesFile := func(r *http.Request) bool { return maxFile(r) > 0 }
 
 	guard, err := guardRequests(publicURL, takesFile, opts.Logger)
@@ -361,7 +358,7 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 		search: opts.Search, entries: opts.Entries, placements: opts.Placements, files: opts.Files,
 		covers: opts.Covers, namesOfSongs: opts.Songs,
 
-		songs: opts.Songs, filesLog: opts.Logger,
+		songs: opts.Songs, uploads: opts.Uploads,
 
 		providers: opts.Providers, inviteCookie: auth.NewInviteCookie(opts.Dev),
 
@@ -423,6 +420,7 @@ func missingDependency(opts Options) string {
 		{"library file service", opts.Files == nil},
 		{"cover service", opts.Covers == nil},
 		{"song service", opts.Songs == nil},
+		{"upload service", opts.Uploads == nil},
 	}
 
 	for _, dependency := range dependencies {

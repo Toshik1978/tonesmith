@@ -3,7 +3,7 @@
 ## API
 
 `api/openapi.yaml` gets these operations before their handlers. All are of the class User but the last, and answer `404`
-for a song, link, entry or library that is not there or belongs to somebody else, in the same words.
+for a song, link, entry, library or upload that is not there or belongs to somebody else, in the same words.
 
 | Operation | Effect |
 |---|---|
@@ -17,7 +17,10 @@ for a song, link, entry or library that is not there or belongs to somebody else
 | `DELETE /api/v1/songs/{id}/entries/{entry_id}` | detaches it; `200` with the song, `404` when the song does not have it |
 | `POST /api/v1/songs/{id}/links` | adds `url`, `kind` and, if given, `name`; `201` with the song |
 | `PATCH`, `DELETE /api/v1/songs/{id}/links/{link_id}` | changes what is given of it, or deletes it; `200` with the song |
-| `POST /api/v1/songs/{id}/files` | [adds a file](#adding-a-file) |
+| `POST /api/v1/songs/{id}/files` | starts [adding a file](#adding-a-file); `201` with the upload |
+| `GET /api/v1/song-uploads/{id}` | how far the upload is, and its song once the file is with it |
+| `POST /api/v1/song-uploads/{id}/parts` | takes the next part of the file; `200` with the upload |
+| `DELETE /api/v1/song-uploads/{id}` | stops the upload; `204` |
 | `POST /api/v1/songs/file-facts` | what a [file says](#what-a-file-says) of its title and artist; keeps nothing |
 | `GET`, `PUT /api/v1/me/search-sites` | the list, whole and in its order; `PUT` with `null` for `sites` goes back to that of the start |
 | `PATCH /api/v1/admin/libraries/{id}` | takes `accepts_files`, too; the library shows it |
@@ -51,11 +54,22 @@ for a song, link, entry or library that is not there or belongs to somebody else
 
 ## Adding a file
 
-- `library_id` and `name` in the query, the file as the body, `application/octet-stream`. Answers `201` with the song.
-- `422` `invalid_file`: the kind is none of tab, track, video and document, the file is empty, or no safe name is left.
-  `413` above 500 MB. `409` `song_without_artist`, and `too_many` for a song to which the user attached 200 entries, added
-  files included, before the file is read. `404` for a library that does not accept files, too.
-- `409` `library_not_writable`: the library cannot be reached or written to, or the disk is full. Nothing was added.
+- The start takes `library_id`, `name` and `size`, in bytes, as JSON. An upload is `id`, `size`, `received`, `part_bytes`
+  (20,000,000, the most that a part can have) and `song`, which is there only once the file is with it.
+- A part is the body, `application/octet-stream`, and begins at `offset` (query), which is what has been received. Any
+  other offset, and a part while another one comes in or the file is being stored, is `409` `upload_offset`. Above 20 MB
+  it is `413`. What arrived of a part that breaks off or is too large is kept. The answer to the last part has the song.
+  When that part broke off after its last byte, an empty one at the end of the file finishes it.
+- Refused at the start: `422` `invalid_file` when the kind is none of tab, track, video and document, the file is empty,
+  or no safe name is left; `413` above 500 MB; `409` `song_without_artist`, and `too_many` for a song to which the user
+  attached 200 entries, added files included, or for one more upload of a user who has 10 that are not finished; `404`
+  for a library that does not accept files, too.
+- `422` `invalid_file` with a part: more came than the size that was said. The upload has failed.
+- `409` `library_not_writable`, at the start or with a part: the library cannot be reached or written to, or the disk is
+  full. Nothing was added.
+- An upload ends when it is stopped, when nothing came for 15 minutes, and when the service stops; its unfinished file is
+  removed. Once the content is complete, stopping it is `409` `upload_finished`. A result, also a failure, which the `GET`
+  answers with its problem, is kept for 15 minutes. After that, and after the service stopped, it is `404`.
 - When the file lies in the folder but could not be stored in the database or attached, as when the song was deleted
   meanwhile, the answer is `500` `internal_error` with a `detail` that says so, and the next reading finds the file.
 
@@ -103,4 +117,5 @@ by a change of the audience is recorded with that change alone.
 
 ## Log
 
-`file added`, with the ID of the library and the size. No name, title or address.
+`file added`, with the ID of the library and the size. `adding a file failed`, once for each upload that failed through no
+fault of its user, with its ID and the failure. No name, title or address.

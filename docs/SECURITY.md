@@ -76,10 +76,10 @@ The browser tells in `Sec-Fetch-Site` where a request comes from: `same-origin`,
 started, passes, and any other value is refused. A browser that does not send that header sends `Origin`, which must
 name the host of the request or be the origin of `PUBLIC_URL`. A request with neither header passes: it does not come
 from a browser, and a program can send whatever it likes anyway. The body of such a request must be JSON, or
-`application/octet-stream` for the two operations that take a file: the one that adds it to a song and the one that
-tells what it says about its title and artist. A plain form on another site can send neither. A request body is limited
-to 1 MiB, a file that is added to 500 MB, and one that is only read to 20 MB, and no other site is allowed to read an
-answer of the API.
+`application/octet-stream` for the two operations that take content of a file: the one for a part of a file that is added
+to a song, and the one that tells what a file says about its title and artist. A plain form on another site can send
+neither. A request body is limited to 1 MiB, and to 20 MB for these two, and no other site is allowed to read an answer
+of the API.
 
 Requests with `GET` are not checked, so an operation with `GET` must not change anything. The service only keeps its own
 notes then, such as when a song was opened, and brings the songs in line with the files in the folders. The two steps of
@@ -160,8 +160,11 @@ songs](SONGS.md#add-a-file). It is off until then, and these rules hold:
   made safe: no part of one leads to another folder.
 - **Nothing is overwritten.** A name that is taken gives the new file another one, also when another program takes it at
   that moment. ToneSmith deletes only its own unfinished files and the empty folders that it made for them.
-- **No half file**: a file gets its name only when it is complete. Until then it is called `.tonesmith-<id>.part`.
-- **How much**: 500 MB for each file, which goes to the disk as it comes in. To propose title and artist, up to 20 MB
+- **No half file**: a file gets its name only when it is complete. Until then it is called `.tonesmith-<id>.part`. Only
+  the user who began to add it can send more of it or stop it. It is removed when that user stops, when nothing came for
+  15 minutes, and when the service stops.
+- **How much**: 500 MB for each file, which comes in parts of at most 20 MB and goes to the disk as they come in. A user
+  can have 10 unfinished files at a time. To propose title and artist, up to 20 MB
   are held in memory, for at most four files at once. How many files a user adds is not limited.
 
 An added file is as untrusted as any other in a library, and is [delivered in the same way](#headers).

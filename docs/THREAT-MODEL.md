@@ -4,7 +4,7 @@
 Who can attack ToneSmith, which rules must hold and where the code enforces them, and which findings are wanted. It is for
 whoever reviews a change or audits the code; what the service protects and what it does not cover is in
 [SECURITY](SECURITY.md). A change that moves or alters a rule updates it here. Approved by the owner on 2026-12-27, with the
-libraries on 2026-12-30, and songs and adding files on 2026-12-31.
+libraries on 2026-12-30, and songs, adding files and sending them in pieces on 2026-12-31.
 
 ## System
 ToneSmith is a self-hosted, multi-user web application: one Go binary that serves a JSON API and an embedded Vue
@@ -124,9 +124,10 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
   - I20 No `GET` does anything for its caller but the two steps of a sign-in at a provider. Any request may note the use
     of the session or mark the browser, and with Access the first one of a person opens their account. One that reads songs
     may note when a song was opened and bring the songs in line with the files. Enforced: `api/openapi.yaml`, review.
-  - I35 A body has at most 1 MiB, a file that is added 500 MB and one that is read for title and artist 20 MB. An added
-    file is not held in memory, and at most four of the others are at once. Enforced: `internal/httpapi/middleware.go`
-    `limitBodies`, `internal/httpapi/songs_files.go` `maxFileOf`, `internal/songs/files.go` `FileFacts`.
+  - I35 A body has at most 1 MiB, and a piece of a file, or a file that is read for title and artist, 20 MB. A file that
+    is added has at most 500 MB in all and is not held in memory, and at most four of those that are read are at once.
+    Enforced: `internal/httpapi/middleware.go` `limitBodies`, `internal/httpapi/songs_files.go` `maxFileOf`,
+    `StartSongUpload`, `internal/songs/uploads.go` `Receive`, `internal/songs/files.go` `FileFacts`.
 - sinks: every domain operation, cookies, logs
 ### S2 Password sign-in, code step, sessions, throttle
 - paths: `internal/auth/*.go`
@@ -259,7 +260,11 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
   - I44 They open in a new tab without a referrer and without a hold on the app, and the service never contacts them.
     Enforced: `web/src/components/songs/SongLink.vue`, `web/src/components/songs/SiteLinks.vue`, review.
   - I45 Titles, artists, notes, addresses and names of files are not logged. Enforced: `internal/songs/invalid.go`
-    `InvalidError`, `internal/httpapi/songs_files.go` `fileNotAdded`.
+    `InvalidError`, `internal/songs/uploads.go` `logged`, `tryAdding`, `internal/httpapi/songs_files.go`
+    `uploadProblem`.
+  - I46 An upload is reached only by the user who started it. It ends, and its unfinished file goes, when it is stopped,
+    when nothing came for 15 minutes, and when the service stops. Enforced: `internal/songs/uploads.go` `find`, `Stop`,
+    `expire`, `Close`.
 - sinks: PostgreSQL, new files through S10, addresses that the browser opens
 
 ## Global invariants

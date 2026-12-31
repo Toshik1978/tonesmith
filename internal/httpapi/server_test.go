@@ -107,6 +107,7 @@ func newHarness(t *testing.T, adjust func(opts *httpapi.Options)) harness {
 		Files:           &library.Files{},
 		Covers:          &library.Covers{},
 		Songs:           &songs.Songs{},
+		Uploads:         &songs.Uploads{},
 	}
 
 	if adjust != nil {

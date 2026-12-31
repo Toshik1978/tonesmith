@@ -130,6 +130,19 @@ const song = {
 const songPage = `/songs/${song.id}`
 const addSong = 'POST /api/v1/songs'
 const addFile = `POST /api/v1/songs/${song.id}/files`
+const upload = {
+  id: '8c3d5e7f-1a2b-4c3d-9e4f-5a6b7c8d9e0f',
+  size: 7,
+  received: 0,
+  part_bytes: 20_000_000,
+}
+// added answers the start of an upload and its only part, after which song is as added says.
+const added = (as: object = song): Record<string, Responder> => ({
+  [addFile]: () => ({ status: 201, json: upload }),
+  [`POST /api/v1/song-uploads/${upload.id}/parts`]: () => ({
+    json: { ...upload, received: upload.size, song: as },
+  }),
+})
 const addTo = [{ id: library.id, name: library.name }]
 const addLink = `POST /api/v1/songs/${song.id}/links`
 const correctSong = `PATCH /api/v1/songs/${song.id}`
@@ -292,6 +305,8 @@ interface Action {
   // prepare brings the page to where the action can be started.
   prepare?: (page: Page) => Promise<void>
   button: string
+  // again is the name of the button after a refusal, when that is another one.
+  again?: string
   request: string
   // accepted answers the action when the service accepts it; an action whose button goes then has none.
   accepted?: Responder
@@ -458,6 +473,7 @@ const actions: Action[] = [
     routes: acceptingFiles,
     prepare: startFile,
     button: 'Add file',
+    again: 'Try again',
     request: addFile,
   },
   {
@@ -466,6 +482,7 @@ const actions: Action[] = [
     routes: acceptingFiles,
     prepare: startNamedFile,
     button: 'Add file',
+    again: 'Try again',
     request: addFile,
   },
   {
@@ -501,8 +518,9 @@ for (const action of actions) {
       await page.keyboard.press('Enter')
       release()
 
-      await expect(button).toBeEnabled()
-      await expect(button).toBeFocused()
+      const answered = named((outcome === 'refused' && action.again) || action.button)(page)
+      await expect(answered).toBeEnabled()
+      await expect(answered).toBeFocused()
       expect(api.count(action.request)).toBe(1)
     })
   }
@@ -684,7 +702,7 @@ test('a saved identity provider gives the focus back to what opened its dialog',
 test('a file that is added gives the focus back to what opened its dialog', async ({ page }) => {
   await open(page, songPage, {
     ...acceptingFiles,
-    [addFile]: () => ({ status: 201, json: { ...song, add_to: addTo } }),
+    ...added({ ...song, add_to: addTo }),
   })
   await startFile(page)
 
@@ -697,7 +715,7 @@ test('a file that is added gives the focus back to what opened its dialog', asyn
 test('a file that is added on the start page gives the focus to the title of its song', async ({
   page,
 }) => {
-  await open(page, '/', { ...acceptingFiles, [addFile]: () => ({ status: 201, json: song }) })
+  await open(page, '/', { ...acceptingFiles, ...added() })
   await startNamedFile(page)
 
   await named('Add file')(page).press('Enter')

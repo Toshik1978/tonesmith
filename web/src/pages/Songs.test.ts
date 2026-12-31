@@ -12,7 +12,7 @@ import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiS
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { installMediaStub } from '../testing/mediaStub'
 import { expectNewLook } from '../testing/newLook'
-import { installUploadStub } from '../testing/uploadStub'
+import { installUploadStub, stubSongUploads } from '../testing/uploadStub'
 
 // The start page (004/FR-007): the songs before a search (004/FR-008), what a search shows, with the search sites and
 // "New song" below it (004/FR-009), what each song has (004/FR-010), a file that goes to its song (004/FR-028), and an
@@ -112,7 +112,9 @@ async function opened({
   }
   const asked = { songs: [] as Asked[], recent: 0, library: [] as Asked[] }
   const queryOf = (request: Request) => Object.fromEntries(new URL(request.url).searchParams)
+  const { server: uploads, routes } = stubSongUploads('new')
   const { client } = stubApi({
+    ...routes,
     'GET /api/v1/me': () => (server.signedIn ? meResponse() : problem(401, 'unauthenticated')),
     'GET /api/v1/auth/options': () =>
       Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
@@ -173,6 +175,7 @@ async function opened({
     wrapper,
     router,
     server,
+    uploads,
     asked,
     titles,
     status: () => wrapper.get('[data-found]').text(),
@@ -658,10 +661,10 @@ describe('a file on the start page', () => {
     page.server.created = () => Response.json(paperLanterns, { status: 201 })
     await page.submit()
     expect(page.server.sent).toEqual([{ title: 'Paper Lanterns', artist: 'The Placeholders' }])
-    expect(upload.uploads[1]!.request).toBe(
-      'POST /api/v1/songs/new/files?library_id=lib-1&name=lanterns_v2.gp',
-    )
-    await upload.uploads[1]!.answer(Response.json(paperLanterns, { status: 201 }))
+    expect(page.uploads.starts).toEqual([
+      { library_id: 'lib-1', name: 'lanterns_v2.gp', size: tab.size },
+    ])
+    await upload.uploads[1]!.answer(page.uploads.state(1, paperLanterns))
 
     expect(page.router.currentRoute.value.fullPath).toBe('/songs/new')
     expect(page.messages()).toEqual(['success: The file is added.'])
@@ -743,7 +746,7 @@ describe('a file on the start page', () => {
 
     page.server.created = () => Response.json(paperLanterns)
     await page.submit()
-    await upload.uploads[1]!.answer(Response.json(paperLanterns, { status: 201 }))
+    await upload.uploads[1]!.answer(page.uploads.state(1, paperLanterns))
     expect(page.router.currentRoute.value.fullPath).toBe('/songs/new')
   })
 

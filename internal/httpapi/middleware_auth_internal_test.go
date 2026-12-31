@@ -461,6 +461,7 @@ func (w *sessionWorld) handler(t *testing.T, dev bool) http.Handler {
 		Files:           &library.Files{},
 		Covers:          &library.Covers{},
 		Songs:           &songs.Songs{},
+		Uploads:         &songs.Uploads{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

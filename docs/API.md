@@ -35,10 +35,34 @@ that sends one of them must send what a page of the instance would: `Sec-Fetch-S
 origin of `PUBLIC_URL`; anything else is answered with `403` and the code `cross_site_request`.
 
 A request body must be `application/json` and may have 1 MiB, and one with the answer of a passkey 64 KiB. The
-exceptions are the two operations that take a file: their body is the file itself, as `application/octet-stream`. A file
-that is added to a song may have 500 MB. One of which the service only tells what it says, before it is added, may have
-20 MB. A larger body is refused with `413` and the code `request_too_large`, one of another media type with `415` and
-the code `unsupported_media_type`.
+exceptions are the two operations that take a file or a part of one: their body is the content itself, as
+`application/octet-stream`, and may have 20 MB (20,000,000 bytes). `sendSongUploadPart` takes a part of a file that is
+added to a song, and `readSongFileFacts` a file of which the service only tells what it says, before it is added. A
+larger body is refused with `413` and the code `request_too_large`, one of another media type with `415` and the code
+`unsupported_media_type`.
+
+## Adding a file to a song
+
+A file may have 500 MB and is sent in parts, so that no request is larger than a proxy lets through:
+
+1. `startSongUpload` takes the library, the name and the size in bytes. It refuses what can be refused before the
+   content is there, and answers with the `id` of the upload and `part_bytes`, the most that one part can have.
+2. `sendSongUploadPart` takes the next part, with its `offset` in the file, and answers how much has been `received`.
+   Send one part after the other. A file of up to `part_bytes` is one part.
+3. The answer to the last part has the `song` with the file, or the problem that kept it from being added.
+
+After a connection that broke, ask `getSongUpload` and go on at `received`: what arrived of a part is kept. An offset
+that is not `received`, and a part that comes while another one is coming in, is `409` with the code `upload_offset`.
+The broken request can count as such a part until the service notices the loss, for up to 30 seconds. An empty part tells
+whether it still does, without sending content in vain.
+When all has been received but there is no `song`, the file is being stored, or the last part broke off after its last
+byte. Then send an empty part at the end of the file: it finishes the upload, or is `409` `upload_offset` while the file
+is being stored, and you ask again a little later. The result, also a failure, can be asked for during 15 minutes.
+
+`stopSongUpload` ends an upload and removes what came of the file, until the content is complete: then it is `409` with
+the code `upload_finished`. An upload to which nothing is sent for 15 minutes ends in the same way. A user can have 10
+that are not finished; one more is `409` `too_many`. An upload is known only to the instance of the service that started
+it, and only until that stops: afterwards it is `404`, and the file is sent from the beginning.
 
 ## Errors
 
@@ -62,8 +86,9 @@ An error of an operation is a problem document (RFC 9457) with the type `applica
 - `429` `throttled`, `503` `busy` and `503` `external_sign_in_unavailable` carry the header `Retry-After`: the seconds
   to wait before trying again.
 - `errors`, when it is there, names the fields that were refused, each with a message.
-- Report `correlation_id` to the operator, who finds the log entries of the request with it. Every answer also carries
-  it in the header `X-Request-ID`. A request can bring its own value in that header, see
+- Report `correlation_id` to the operator, who finds the log entries of the request with it. The exception is a file
+  that comes in parts: when adding it fails, the entry has the ID of the request that started the upload. Every answer
+  also carries it in the header `X-Request-ID`. A request can bring its own value in that header, see
   [OBSERVABILITY](OBSERVABILITY.md#logs).
 
 ## Changing the API

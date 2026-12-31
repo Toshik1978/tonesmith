@@ -12,7 +12,7 @@ import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiS
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { installMediaStub } from '../testing/mediaStub'
 import { expectNewLook } from '../testing/newLook'
-import { installUploadStub } from '../testing/uploadStub'
+import { installUploadStub, stubSongUploads } from '../testing/uploadStub'
 
 // The page of a song: everything that it has (004/FR-011), what it does not have, with the search sites there
 // (004/FR-012), links that the user adds, changes and deletes (004/FR-013) and that open outside of ToneSmith
@@ -113,7 +113,9 @@ async function opened(answer: Answer, sites = sitesAre(guitar, web)) {
 
     return server.changed()
   }
+  const { server: uploads, routes } = stubSongUploads('7')
   const { client, fetch } = stubApi({
+    ...routes,
     'GET /api/v1/me': () => (server.signedIn ? meResponse() : problem(401, 'unauthenticated')),
     'GET /api/v1/auth/options': () =>
       Response.json({ password_sign_in: true, passkeys: true, providers: [] }),
@@ -167,6 +169,7 @@ async function opened(answer: Answer, sites = sitesAre(guitar, web)) {
     wrapper,
     router,
     server,
+    uploads,
     button,
     dialog: () => wrapper.get('dialog[open]'),
     // choose picks a file in the dialog, as the browser does it.
@@ -625,6 +628,18 @@ describe('the links of a song', () => {
 })
 
 describe('a file for a song', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+  const wait = async (seconds: number) => {
+    await vi.advanceTimersByTimeAsync(seconds * 1000)
+    await flushPromises()
+  }
+  // The attempts after a lost connection, all of them.
+  const allAttempts = 19
+
   const guitarFolder = { id: 'lib-1', name: 'Guitar' }
   const bandFolder = { id: 'lib-2', name: 'Band' }
   const lead = new File(['made up'], 'lead.gp')
@@ -683,8 +698,9 @@ describe('a file for a song', () => {
     await page.choose(lead)
     await page.submit()
     const sent = upload.uploads[0]!
-    expect(sent.request).toBe('POST /api/v1/songs/7/files?library_id=lib-1&name=lead.gp')
-    expect(sent.file).toBe(lead)
+    expect(page.uploads.starts).toEqual([{ library_id: 'lib-1', name: 'lead.gp', size: 7 }])
+    expect(sent.request).toBe('POST /api/v1/song-uploads/u1/parts?offset=0')
+    expect(sent.file).toHaveProperty('size', 7)
     expect(status(page)).toBe('Sending the file…')
     expect(page.dialog().get('[type="submit"]').attributes('aria-disabled')).toBe('true')
 
@@ -696,12 +712,7 @@ describe('a file for a song', () => {
     await sent.sent(100)
     expect(status(page)).toBe('The file is sent. Adding it to the song…')
 
-    await sent.answer(
-      Response.json(
-        { ...longRoad, add_to: [guitarFolder], entries: [entry('tab', 'lead.gp', 'download')] },
-        { status: 201 },
-      ),
-    )
+    await sent.answer(page.uploads.state(7, withFile))
     expect(page.blocks()).toEqual([expect.stringContaining('lead.gp')])
     expect(page.missing()).toEqual([])
     expect(page.loads()).toBe(1)
@@ -720,7 +731,7 @@ describe('a file for a song', () => {
     await page.choose(lead)
     await page.submit()
 
-    expect(upload.uploads[0]!.request).toContain('library_id=lib-1')
+    expect(page.uploads.starts).toMatchObject([{ library_id: 'lib-1' }])
   })
 
   it.each([
@@ -750,9 +761,10 @@ describe('a file for a song', () => {
     expect(status(page)).toBe('Sending was stopped. The file was not added.')
     expect(page.dialog().find('progress').exists()).toBe(false)
     expect(document.activeElement?.textContent?.trim()).toBe('Cancel')
+    expect(page.uploads.asked).toEqual(['start', 'stop'])
 
     await page.submit()
-    expect(upload.uploads).toHaveLength(2)
+    expect(page.uploads.asked).toEqual(['start', 'stop', 'start'])
     expect(status(page)).toBe('Sending the file…')
   })
 
@@ -762,7 +774,9 @@ describe('a file for a song', () => {
     await flushPromises()
 
     expect(page.sent.aborted).toBe(true)
+    expect(page.uploads.asked).toEqual(['start', 'stop'])
     expect(page.messages()).toEqual(['info: Sending was stopped. The file was not added.'])
+    expect(page.loads()).toBe(1)
     await page.press('Add a file')
     expect(status(page)).toBe('')
     expect(page.dialog().find('[role="alert"]').exists()).toBe(false)
@@ -786,8 +800,8 @@ describe('a file for a song', () => {
       problem(409, 'library_not_writable', 'ToneSmith cannot make a file in this folder.'),
       'ToneSmith cannot make a file in this folder.',
     ],
-    [problem(413, 'request_too_large'), 'does not let a file of this size through'],
-    [new Response('<h1>413</h1>', { status: 413 }), 'does not let a file of this size through'],
+    [problem(413, 'request_too_large'), 'does not let 20 MB through at once'],
+    [new Response('<h1>413</h1>', { status: 413 }), 'does not let 20 MB through at once'],
     [problem(500, 'internal_error'), 'Something went wrong on the server. Try again.'],
   ])('is refused in words, and can be sent again (%#)', async (answer, says) => {
     const page = await sending()
@@ -796,37 +810,152 @@ describe('a file for a song', () => {
     expect(alert(page)).toContain(says)
     expect(status(page)).toBe('')
     expect(document.activeElement).toBe(page.dialog().get('[type="submit"]').element)
+    expect(document.activeElement?.textContent?.trim()).toBe('Try again')
     await page.submit()
-    expect(upload.uploads).toHaveLength(2)
+    expect(page.uploads.asked).toEqual(['start', 'stop', 'start'])
+    expect(status(page)).toBe('Sending the file…')
   })
 
-  it('can be sent again after the connection broke', async () => {
+  it('says that a lost connection is tried again, and goes on where it stopped', async () => {
     const page = await sending()
+    page.uploads.found = () => Promise.reject(new TypeError('no connection'))
+    await page.sent.sent(50)
     await page.sent.lose()
-    expect(alert(page)).toBe('The server did not answer. Try again.')
+    expect(status(page)).toBe('The connection was lost. Trying again…')
+    expect(page.dialog().get('progress').attributes('value')).toBe('0.5')
 
-    // Once all has gone out, nobody knows whether it was added.
+    await wait(allAttempts)
+    expect(alert(page)).toBe('The connection was lost. Try again to go on where it stopped.')
+    expect(status(page)).toBe('')
+    expect(document.activeElement?.textContent?.trim()).toBe('Try again')
+    expect(page.loads()).toBe(1)
+
+    page.uploads.found = () => page.uploads.state(3)
     await page.submit()
-    await upload.uploads[1]!.sent(100)
-    await upload.uploads[1]!.lose()
-    expect(alert(page)).toContain('may have been added all the same')
-    expect(page.loads()).toBe(2)
+    expect(page.dialog().get('progress').attributes('value')).toBe('0.5')
+    await upload.uploads.at(-1)!.answer(page.uploads.state(3))
+    expect(upload.uploads.at(-1)!.request).toContain('offset=3')
+    expect(status(page)).toBe('Sending the file…')
+    expect(page.uploads.starts).toHaveLength(1)
+    await upload.uploads.at(-1)!.answer(page.uploads.state(7, withFile))
+    expect(page.blocks()).toEqual([expect.stringContaining('lead.gp')])
   })
 
+  it('says that the device is offline', async () => {
+    const page = await sending()
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await page.sent.lose()
+
+    expect(status(page)).toBe('You are offline. Sending goes on when you are back.')
+  })
+
+  it.each(['another file', 'another library'])(
+    'starts anew after a lost connection when it is %s',
+    async (what) => {
+      const page = await sending({ add_to: [bandFolder, guitarFolder] })
+      page.uploads.found = () => Promise.reject(new TypeError('no connection'))
+      await page.sent.lose()
+      await wait(allAttempts)
+      if (what === 'another file') {
+        await page.choose(new File(['made up'], 'rhythm.gp'))
+        expect(page.dialog().get('[type="submit"]').text()).toBe('Add file')
+      } else {
+        await page.dialog().get('select').setValue('lib-1')
+      }
+      await page.submit()
+
+      expect(page.uploads.starts).toHaveLength(2)
+      expect(page.uploads.asked.filter((asked) => asked === 'stop')).toHaveLength(1)
+      expect(page.dialog().get('progress').attributes('value')).toBe('0')
+    },
+  )
+
+  it('is stopped when the dialog closes after a lost connection', async () => {
+    const page = await sending()
+    page.uploads.found = () => Promise.reject(new TypeError('no connection'))
+    await page.sent.lose()
+    await wait(allAttempts)
+    await page.press('Cancel')
+
+    expect(page.uploads.asked.at(-1)).toBe('stop')
+    expect(page.messages()).toEqual([])
+  })
+
+  it.each(['Stop sending', 'Close'])(
+    'may have been added when it was complete before "%s"',
+    async (name) => {
+      const page = await sending()
+      page.uploads.stopped = () => problem(409, 'upload_finished')
+      await page.press(name)
+
+      const says = 'Sending was stopped. The file may have been added all the same'
+      if (name === 'Close') {
+        expect(page.messages()).toEqual([expect.stringContaining(says)])
+      } else {
+        expect(status(page)).toContain(says)
+      }
+      expect(page.loads()).toBe(2)
+    },
+  )
+
+  it.each(['a piece', 'asking'])('says when the upload is gone, by %s', async (by) => {
+    const page = await sending()
+    const gone = () => problem(404, 'not_found', 'There is no such upload, or it has ended.')
+    if (by === 'a piece') {
+      await page.sent.answer(gone())
+    } else {
+      page.uploads.found = gone
+      await page.sent.lose()
+      await wait(0)
+    }
+
+    expect(alert(page)).toBe(
+      'Sending took too long or the server was restarted. Add the file again.',
+    )
+    expect(page.messages()).toEqual([])
+    await page.submit()
+    expect(page.uploads.starts).toHaveLength(2)
+  })
+
+  it.each(['at once', 'after "Try again"'])(
+    'may have been added when the upload is gone after all was sent, %s',
+    async (when) => {
+      const page = await sending()
+      const gone = () => problem(404, 'not_found', 'There is no such upload, or it has ended.')
+      page.uploads.found = when === 'at once' ? gone : unreachable
+      await page.sent.sent(100)
+      await page.sent.lose()
+      await wait(allAttempts)
+      if (when !== 'at once') {
+        page.uploads.found = gone
+        await page.submit()
+      }
+
+      expect(alert(page)).toBe(
+        'Sending took too long or the server was restarted. The file may have been added all the same: look at the song before you add it again.',
+      )
+      expect(page.loads()).toBe(when === 'at once' ? 2 : 3)
+    },
+  )
+
+  const withFile = {
+    ...longRoad,
+    add_to: [guitarFolder],
+    entries: [entry('tab', 'lead.gp', 'download')],
+  }
   // lost has sent all of a file, and got no answer.
   async function lost(reload: Answer) {
     const page = await sending({ add_to: [bandFolder, guitarFolder] })
     page.server.answer = reload
+    page.uploads.found = unreachable
     await page.sent.sent(100)
     await page.sent.lose()
+    await wait(allAttempts)
+    expect(alert(page)).toContain('may have been added all the same')
+    page.uploads.found = () => page.uploads.state(7, withFile)
 
     return page
   }
-  const withFile = () =>
-    Response.json(
-      { ...longRoad, add_to: [guitarFolder], entries: [entry('tab', 'lead.gp', 'download')] },
-      { status: 201 },
-    )
   const unreachable: Answer = () => Promise.reject(new TypeError('offline'))
 
   it('can be sent again when the page could not be loaded either, and is shown', async () => {
@@ -837,7 +966,6 @@ describe('a file for a song', () => {
     expect(page.wrapper.text()).not.toContain('could not be loaded')
 
     await page.submit()
-    await upload.uploads[1]!.answer(withFile())
     expect(page.blocks()).toEqual([expect.stringContaining('lead.gp')])
     expect(page.loads()).toBe(2)
     expect(page.wrapper.find('[role="alert"]').exists()).toBe(false)
@@ -851,7 +979,6 @@ describe('a file for a song', () => {
     let release = () => {}
     const page = await lost(() => new Promise((resolve) => (release = () => resolve(late()))))
     await page.submit()
-    await upload.uploads[1]!.answer(withFile())
     release()
     await flushPromises()
 
@@ -861,7 +988,7 @@ describe('a file for a song', () => {
 
   it('is looked for again when the dialog closes after such a load failed', async () => {
     const page = await lost(unreachable)
-    page.server.answer = withFile
+    page.server.answer = () => Response.json(withFile)
     await page.press('Cancel')
 
     expect(page.loads()).toBe(3)
@@ -883,9 +1010,12 @@ describe('a file for a song', () => {
   })
 
   it('has no place when the song or the library is gone, and the page is loaded again', async () => {
-    const page = await sending()
+    const page = await opened(answerWith({ add_to: [guitarFolder] }))
+    await page.press('Add a file')
+    await page.choose(lead)
     page.server.answer = answerWith()
-    await page.sent.answer(problem(404, 'not_found', 'You have no song with this ID.'))
+    page.uploads.started = () => problem(404, 'not_found', 'You have no song with this ID.')
+    await page.submit()
 
     expect(page.messages()).toEqual([expect.stringContaining('error: The file was not added')])
     expect(page.wrapper.find('dialog[open]').exists()).toBe(false)

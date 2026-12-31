@@ -198,7 +198,7 @@ func TestNothingOfAFileIsReadBeforeItsOperation(t *testing.T) {
 
 	h := newHarness(t, nil)
 	for _, target := range []string{
-		filesPath(uuid.NewV7().String(), uuid.NewV7(), "a.gp"), factsPath + "?name=a.gp",
+		partsPath(uuid.NewV7().String(), 0), factsPath + "?name=a.gp",
 	} {
 		body := &countingBody{}
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, target, body)

@@ -702,10 +702,16 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
   readers. The `role="status"` below says only "Sending the file…" and then "The file is sent. Adding it to the song…",
   as each number would be read out. Cancel is "Stop sending" then, which leaves the form open. Closing the dialog or
   leaving the page stops it, too, and a toast says so.
-- **When all has gone out** and the answer is lost, nobody knows whether the file was added: the text says so and to look
-  at the song first. The page loads the song again behind the dialog. When that fails, it keeps what it shows, and loads
-  again once the dialog closes. When the server says that the file is in the folder although something failed, its words take the
-  place of the form, so that it is not sent again.
+- **When the connection is lost** the status says "The connection was lost. Trying again…", or "You are offline. Sending
+  goes on when you are back.", and the bar stays where it is (`api/fileUpload.ts`). After the last attempt an alert says
+  "The connection was lost. Try again to go on where it stopped."
+- **After any failure** "Add file" is called "Try again". It goes on after a lost connection, and sends the file from the
+  beginning after a refusal and when the server does not know what was sent any more.
+- **When all has gone out** and the server does not answer, or does not know the upload any more, nobody knows whether
+  the file was added: the text says so and to look at the song first. So does the text after stopping when the server
+  had all of it. The page loads the song again behind the dialog. When that fails, it keeps what it shows, and loads
+  again once the dialog closes. When the server says that the file is in the folder although something failed, its words
+  take the place of the form, so that it is not sent again.
 
 ### The page of an entry
 
@@ -856,7 +862,7 @@ Buttons have words, not icons. The product icon `/icon.svg` has `alt=""` because
 | Something was made by an AI | No page shows such a thing yet. It is marked as generated wherever it is shown. |
 | Editing a document or an entry | Explicit save: the form is saved whole with Save. Typing is never sent by itself, but for a [search](#a-search-and-its-results), which changes nothing. |
 | What the screen shows after a change | What the server answered, never a guess: no optimistic update. |
-| A file is sent | The request goes through the client of the API with `asUpload` of `api/upload.ts`, which tells how much has gone out: see [Adding a file](#adding-a-file). |
+| A file is sent | The request goes through the client of the API with `asUpload` of `api/upload.ts`, which tells how much has gone out. One for a song goes in parts, and on after a lost connection, with `fileUpload` of `api/fileUpload.ts`: see [Adding a file](#adding-a-file). |
 | A request runs | The button that started it gets `v-unavailable="busy"` and keeps the focus; text fields get `readonly`, and a select, which has no such state, `disabled`. A status says what runs where it takes time ("Saving…"). |
 | The server is throttling or busy | The codes `throttled` and `busy` get a sentence that says when to try again, from the `Retry-After` header (`composables/pageRequest.ts`). |
 | A page has just signed the user in | `composables/useEnterApp.ts` goes on to the application. When who is signed in cannot be read, the page says so and offers Try again. |

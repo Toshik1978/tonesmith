@@ -170,18 +170,30 @@ Each entry is written at most once a minute. To get in without Access, go
 
 ## A file cannot be added to a song
 
-There is no log entry about either of these; the app tells the user.
+There is no log entry about any of these; the app tells the user.
 
-### The server does not let a file of this size through
+### The server does not let 20 MB through at once
 
-**What you see.** Adding a small file works. For a larger one the app says "The server does not let a file of this size
-through", or that the server did not answer. In the browser's tools the answer is `413`.
+**What you see.** Adding a small file works. For a larger one the app says "The server does not let 20 MB through at
+once", or after some attempts that the connection was lost. In the browser's tools the answer is `413`.
 
-**Why.** The reverse proxy has a smaller limit than the 500 MB of ToneSmith. nginx takes 1 MB unless told otherwise, and
-Cloudflare 100 MB on its smaller plans.
+**Why.** A file is sent in parts of at most 20 MB, and the reverse proxy has a smaller limit for a request. nginx takes
+1 MB unless told otherwise.
 
-**What to do.** Raise the limit of the proxy ([Reverse proxy](DEPLOYMENT.md#reverse-proxy)). Where that is not possible,
-put the file into the folder of the song yourself.
+**What to do.** Raise the limit of the proxy to 20 MB ([Reverse proxy](DEPLOYMENT.md#reverse-proxy)). Where that is not
+possible, put the file into the folder of the song yourself.
+
+### Sending took too long or the server was restarted
+
+**What you see.** The app says so while a file is sent, and that you should add it again. When all of it had gone out,
+the app says that the file may have been added all the same.
+
+**Why.** An unfinished file is removed when nothing of it came for 15 minutes, and when the service stops. What became
+of a complete one is known for 15 minutes, and also only until the service stops. With several instances it also happens
+when the parts of a file reach different ones.
+
+**What to do.** Add the file again. When it may have been added, look at the song first. With several instances, let the
+balancer keep a client with one of them ([Reverse proxy](DEPLOYMENT.md#reverse-proxy)).
 
 ### The folder cannot be written to
 
