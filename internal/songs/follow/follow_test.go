@@ -150,7 +150,7 @@ func checkNames(t *testing.T, songs []follow.Song) {
 	seen := map[[2]string]bool{}
 
 	for _, song := range songs {
-		key := [2]string{follow.Key(song.Shown.Artist), follow.Key(song.Shown.Title)}
+		key := [2]string{layout.NameKey(song.Shown.Artist), layout.NameKey(song.Shown.Title)}
 		if seen[key] {
 			t.Fatalf("two songs show %q", key)
 		}
@@ -218,7 +218,7 @@ func tell(songs []follow.Song) []string {
 func followed(t *testing.T, files []follow.File, songs []follow.Song) []follow.Song {
 	t.Helper()
 
-	changes := follow.Follow(files, songs, follow.Key)
+	changes := follow.Follow(files, songs, layout.NameKey)
 
 	turnedFiles, turnedSongs := slices.Clone(files), slices.Clone(songs)
 	slices.Reverse(turnedFiles)
@@ -229,12 +229,12 @@ func followed(t *testing.T, files []follow.File, songs []follow.Song) []follow.S
 		slices.Reverse(turnedSongs[i].Attachments)
 	}
 
-	if turned := follow.Follow(turnedFiles, turnedSongs, follow.Key); !reflect.DeepEqual(turned, changes) {
+	if turned := follow.Follow(turnedFiles, turnedSongs, layout.NameKey); !reflect.DeepEqual(turned, changes) {
 		t.Errorf("in another order: %+v, want %+v", turned, changes)
 	}
 
 	after := apply(t, songs, changes)
-	if again := follow.Follow(files, after, follow.Key); !again.Empty() {
+	if again := follow.Follow(files, after, layout.NameKey); !again.Empty() {
 		t.Errorf("a second time: %+v, want nothing, songs are %q", again, tell(after))
 	}
 
@@ -533,29 +533,12 @@ func TestNothingEmptyIsLeft(t *testing.T) {
 	})
 }
 
-func TestKey(t *testing.T) {
-	t.Parallel()
-
-	for name, want := range map[string]string{
-		"CAFE\u0301":                     "caf\u00e9",
-		"Caf\u00c9":                      "caf\u00e9",
-		"Blue  Door":                     "blue  door",
-		"Stra\u00dfe":                    "stra\u00dfe",
-		"STRASSE":                        "strasse",
-		"\u041f\u0435\u0441\u043d\u042f": "\u043f\u0435\u0441\u043d\u044f",
-	} {
-		if got := follow.Key(name); got != want {
-			t.Errorf("Key(%q) = %q, want %q", name, got, want)
-		}
-	}
-}
-
-// A database can find names equal that Key does not, such as the two forms of a small sigma. With what that database
-// says, there is one song.
+// A database can find names equal that NameKey does not, such as the two forms of a small sigma. With what that
+// database says, there is one song.
 func TestNamesAreComparedAsTheCallerSays(t *testing.T) {
 	t.Parallel()
 
-	sigma := func(name string) string { return strings.ReplaceAll(follow.Key(name), "\u03c2", "\u03c3") }
+	sigma := func(name string) string { return strings.ReplaceAll(layout.NameKey(name), "\u03c2", "\u03c3") }
 	files := []follow.File{file(1, "Band/\u039f\u03a3.gp"), file(2, "Band/\u03bf\u03c2.gp")}
 
 	changes := follow.Follow(files, nil, sigma)

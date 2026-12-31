@@ -12,10 +12,11 @@ import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiS
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { installMediaStub } from '../testing/mediaStub'
 import { expectNewLook } from '../testing/newLook'
+import { installUploadStub } from '../testing/uploadStub'
 
 // The page of a song: everything that it has (004/FR-011), what it does not have, with the search sites there
-// (004/FR-012), and links that the user adds, changes and deletes (004/FR-013) and that open outside of ToneSmith
-// (004/FR-014).
+// (004/FR-012), links that the user adds, changes and deletes (004/FR-013) and that open outside of ToneSmith
+// (004/FR-014), and files that the user adds (004/FR-018).
 
 type Song = components['schemas']['Song']
 type SongEntry = components['schemas']['SongEntry']
@@ -69,6 +70,7 @@ const longRoad: Song = {
   entries: [],
   links: [],
   missing: [],
+  add_to: [],
   unreachable_libraries: [],
 }
 
@@ -143,6 +145,17 @@ async function opened(answer: Answer, sites = sitesAre(guitar, web)) {
     router,
     server,
     button,
+    dialog: () => wrapper.get('dialog[open]'),
+    // choose picks a file in the dialog, as the browser does it.
+    async choose(file?: File) {
+      const input = wrapper.get<HTMLInputElement>('dialog input[type="file"]')
+      Object.defineProperty(input.element, 'files', {
+        value: file ? [file] : [],
+        configurable: true,
+      })
+      await input.trigger('change')
+      await flushPromises()
+    },
     async press(name: string) {
       const found = button(name)
       found.element.focus()
@@ -182,14 +195,17 @@ beforeAll(() => {
 afterAll(() => removePolyfill())
 
 let media: ReturnType<typeof installMediaStub>
+let upload: ReturnType<typeof installUploadStub>
 beforeEach(() => {
   media = installMediaStub()
+  upload = installUploadStub()
 })
 
 enableAutoUnmount(afterEach)
 
 afterEach(() => {
   media.restore()
+  upload.restore()
   document.body.innerHTML = ''
 })
 
@@ -515,7 +531,7 @@ describe('the links of a song', () => {
 
     const field = page.wrapper.get('[name="url"]')
     expect(field.attributes('aria-invalid')).toBe('true')
-    expect(page.wrapper.get('dialog').text()).toContain('Enter an address.')
+    expect(page.dialog().text()).toContain('Enter an address.')
     expect(page.shown().url).toBe('javascript:alert(1)')
     expect(document.activeElement).toBe(field.element)
   })
@@ -573,6 +589,284 @@ describe('the links of a song', () => {
 
     expect(page.wrapper.get('h2').text()).toBe('Blue Door')
     expect(page.messages()).toEqual(['success: The link is added.'])
+  })
+})
+
+describe('a file for a song', () => {
+  const guitarFolder = { id: 'lib-1', name: 'Guitar' }
+  const bandFolder = { id: 'lib-2', name: 'Band' }
+  const lead = new File(['made up'], 'lead.gp')
+  const large = (name: string, size: number) =>
+    Object.defineProperty(new File([], name), 'size', { value: size })
+
+  // sending has a file on its way.
+  async function sending(more: Partial<Song> = {}) {
+    const page = await opened(answerWith({ add_to: [guitarFolder], ...more }))
+    await page.press('Add a file')
+    await page.choose(lead)
+    await page.submit()
+
+    return { ...page, sent: upload.uploads[0]! }
+  }
+  const status = (page: { wrapper: { get: (selector: string) => { text: () => string } } }) =>
+    page.wrapper.get('dialog [role="status"]').text()
+  const alert = (page: { wrapper: { get: (selector: string) => { text: () => string } } }) =>
+    page.wrapper.get('dialog [role="alert"]').text()
+
+  it('is not offered without a library that accepts files', async () => {
+    const { button, wrapper } = await opened(answerWith())
+
+    expect(button('Add a file')).toBeUndefined()
+    expect(button('Add a link')).toBeDefined()
+    expect(wrapper.text()).not.toContain('needs an artist')
+  })
+
+  it('needs an artist, and the page says so to a user who could add files', async () => {
+    const { button, wrapper } = await opened(answerWith({ artist: '', add_to: [guitarFolder] }))
+
+    expect(button('Add a file')).toBeUndefined()
+    expect(wrapper.text()).toContain('A song needs an artist before files can be added to it.')
+  })
+
+  it('is not mentioned to a user without such a library, also when there is no artist', async () => {
+    const { button, wrapper } = await opened(answerWith({ artist: '' }))
+
+    expect(button('Add a file')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('needs an artist')
+  })
+
+  it('is sent to the only library, which is named, and is on the page at once', async () => {
+    const page = await opened(answerWith({ missing: ['tab'], add_to: [guitarFolder] }))
+    await page.press('Add a file')
+    expect(page.dialog().get('h2').text()).toBe('Add a file')
+    expect(page.dialog().text()).toContain('Guitar')
+    expect(page.dialog().find('select').exists()).toBe(false)
+    expect(page.dialog().find('[name="title"]').exists()).toBe(false)
+    const input = page.dialog().get('input[type="file"]')
+    expect(input.attributes('accept')).toBeUndefined()
+    expect(document.activeElement).toBe(input.element)
+    expectNewLook(page.wrapper)
+
+    await page.choose(lead)
+    await page.submit()
+    const sent = upload.uploads[0]!
+    expect(sent.request).toBe('POST /api/v1/songs/7/files?library_id=lib-1&name=lead.gp')
+    expect(sent.file).toBe(lead)
+    expect(status(page)).toBe('Sending the file…')
+    expect(page.dialog().get('[type="submit"]').attributes('aria-disabled')).toBe('true')
+
+    // The numbers are not read out: the status stays as it is until all has gone out.
+    await sent.sent(45)
+    expect(page.dialog().get('progress').attributes('value')).toBe('0.45')
+    expect(page.dialog().text()).toContain('45%')
+    expect(status(page)).toBe('Sending the file…')
+    await sent.sent(100)
+    expect(status(page)).toBe('The file is sent. Adding it to the song…')
+
+    await sent.answer(
+      Response.json(
+        { ...longRoad, add_to: [guitarFolder], entries: [entry('tab', 'lead.gp', 'download')] },
+        { status: 201 },
+      ),
+    )
+    expect(page.blocks()).toEqual([expect.stringContaining('lead.gp')])
+    expect(page.missing()).toEqual([])
+    expect(page.loads()).toBe(1)
+    expect(page.wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(page.messages()).toEqual(['success: The file is added.'])
+    expect(document.activeElement).toBe(page.button('Add a file').element)
+  })
+
+  it('goes to the library that the user chooses among several', async () => {
+    const page = await opened(answerWith({ add_to: [bandFolder, guitarFolder] }))
+    await page.press('Add a file')
+    const choice = page.dialog().get<HTMLSelectElement>('select')
+    expect(choice.findAll('option').map((one) => one.text())).toEqual(['Band', 'Guitar'])
+    await choice.setValue('lib-2')
+    await choice.setValue('lib-1')
+    await page.choose(lead)
+    await page.submit()
+
+    expect(upload.uploads[0]!.request).toContain('library_id=lib-1')
+  })
+
+  it.each([
+    ['nothing', undefined, 'Choose a file.'],
+    ['another kind', new File(['x'], 'songs.zip'), 'Only tabs, tracks, videos and documents'],
+    ['an empty file', new File([], 'lead.gp'), 'The file is empty.'],
+    ['one above the limit', large('take.mp4', 500_000_001), 'larger than 500 MB'],
+  ])('is not sent when it is %s', async (_, file, says) => {
+    const page = await opened(answerWith({ add_to: [guitarFolder] }))
+    await page.press('Add a file')
+    await page.choose(file)
+    await page.submit()
+
+    const input = page.dialog().get('input[type="file"]')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    const [error] = input.attributes('aria-describedby')!.split(' ')
+    expect(page.wrapper.get(`[id="${error}"]`).text()).toContain(says)
+    expect(document.activeElement).toBe(input.element)
+    expect(upload.uploads).toEqual([])
+  })
+
+  it('can be stopped, and sent again', async () => {
+    const page = await sending()
+    await page.press('Stop sending')
+
+    expect(page.sent.aborted).toBe(true)
+    expect(status(page)).toBe('Sending was stopped. The file was not added.')
+    expect(page.dialog().find('progress').exists()).toBe(false)
+    expect(document.activeElement?.textContent?.trim()).toBe('Cancel')
+
+    await page.submit()
+    expect(upload.uploads).toHaveLength(2)
+    expect(status(page)).toBe('Sending the file…')
+  })
+
+  it('is not sent on when the dialog is closed, and nothing of it is in a later one', async () => {
+    const page = await sending()
+    await page.wrapper.get('dialog [aria-label="Close"]').trigger('click')
+    await flushPromises()
+
+    expect(page.sent.aborted).toBe(true)
+    expect(page.messages()).toEqual(['info: Sending was stopped. The file was not added.'])
+    await page.press('Add a file')
+    expect(status(page)).toBe('')
+    expect(page.dialog().find('[role="alert"]').exists()).toBe(false)
+    expect(page.dialog().get('[type="submit"]').attributes('aria-disabled')).toBeUndefined()
+  })
+
+  it('is not sent on when the user goes to another page', async () => {
+    const page = await sending()
+    await page.router.push('/songs/8')
+    await flushPromises()
+    expect(page.sent.aborted).toBe(true)
+
+    const other = await sending()
+    await other.router.push('/')
+    await flushPromises()
+    expect(upload.uploads[1]!.aborted).toBe(true)
+  })
+
+  it.each([
+    [
+      problem(409, 'library_not_writable', 'ToneSmith cannot make a file in this folder.'),
+      'ToneSmith cannot make a file in this folder.',
+    ],
+    [problem(413, 'request_too_large'), 'does not let a file of this size through'],
+    [new Response('<h1>413</h1>', { status: 413 }), 'does not let a file of this size through'],
+    [problem(500, 'internal_error'), 'Something went wrong on the server. Try again.'],
+  ])('is refused in words, and can be sent again (%#)', async (answer, says) => {
+    const page = await sending()
+    await page.sent.answer(answer)
+
+    expect(alert(page)).toContain(says)
+    expect(status(page)).toBe('')
+    expect(document.activeElement).toBe(page.dialog().get('[type="submit"]').element)
+    await page.submit()
+    expect(upload.uploads).toHaveLength(2)
+  })
+
+  it('can be sent again after the connection broke', async () => {
+    const page = await sending()
+    await page.sent.lose()
+    expect(alert(page)).toBe('The server did not answer. Try again.')
+
+    // Once all has gone out, nobody knows whether it was added.
+    await page.submit()
+    await upload.uploads[1]!.sent(100)
+    await upload.uploads[1]!.lose()
+    expect(alert(page)).toContain('may have been added all the same')
+    expect(page.loads()).toBe(2)
+  })
+
+  // lost has sent all of a file, and got no answer.
+  async function lost(reload: Answer) {
+    const page = await sending({ add_to: [bandFolder, guitarFolder] })
+    page.server.answer = reload
+    await page.sent.sent(100)
+    await page.sent.lose()
+
+    return page
+  }
+  const withFile = () =>
+    Response.json(
+      { ...longRoad, add_to: [guitarFolder], entries: [entry('tab', 'lead.gp', 'download')] },
+      { status: 201 },
+    )
+  const unreachable: Answer = () => Promise.reject(new TypeError('offline'))
+
+  it('can be sent again when the page could not be loaded either, and is shown', async () => {
+    const page = await lost(unreachable)
+    expect(page.loads()).toBe(2)
+    expect(page.dialog().findAll('option')).toHaveLength(2)
+    expect(page.wrapper.get('h2').text()).toBe('Long Road')
+    expect(page.wrapper.text()).not.toContain('could not be loaded')
+
+    await page.submit()
+    await upload.uploads[1]!.answer(withFile())
+    expect(page.blocks()).toEqual([expect.stringContaining('lead.gp')])
+    expect(page.loads()).toBe(2)
+    expect(page.wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(page.button('Add a file').element)
+  })
+
+  it.each([
+    ['fails', unreachable],
+    ['has the song without it', answerWith({ add_to: [guitarFolder] })],
+  ])('stays on the page when a load that began before %s', async (_, late) => {
+    let release = () => {}
+    const page = await lost(() => new Promise((resolve) => (release = () => resolve(late()))))
+    await page.submit()
+    await upload.uploads[1]!.answer(withFile())
+    release()
+    await flushPromises()
+
+    expect(page.blocks()).toEqual([expect.stringContaining('lead.gp')])
+    expect(page.wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('is looked for again when the dialog closes after such a load failed', async () => {
+    const page = await lost(unreachable)
+    page.server.answer = withFile
+    await page.press('Cancel')
+
+    expect(page.loads()).toBe(3)
+    expect(page.blocks()).toEqual([expect.stringContaining('lead.gp')])
+  })
+
+  it('that is in the folder already is not offered to be sent again', async () => {
+    const page = await sending()
+    await page.sent.answer(problem(500, 'internal_error', 'The file is in the folder.'))
+
+    expect(alert(page)).toBe('The file is in the folder.')
+    expect(page.dialog().find('form').exists()).toBe(false)
+    expect(page.dialog().find('[type="submit"]').exists()).toBe(false)
+    expect(document.activeElement?.textContent?.trim()).toBe('Done')
+    expect(page.loads()).toBe(2)
+
+    await page.press('Done')
+    expect(page.wrapper.find('dialog[open]').exists()).toBe(false)
+  })
+
+  it('has no place when the song or the library is gone, and the page is loaded again', async () => {
+    const page = await sending()
+    page.server.answer = answerWith()
+    await page.sent.answer(problem(404, 'not_found', 'You have no song with this ID.'))
+
+    expect(page.messages()).toEqual([expect.stringContaining('error: The file was not added')])
+    expect(page.wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(page.button('Add a file')).toBeUndefined()
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+  })
+
+  it('leads to the sign-in page when the session has ended', async () => {
+    const page = await sending()
+    page.server.signedIn = false
+    await page.sent.answer(problem(401, 'unauthenticated'))
+
+    expect(page.router.currentRoute.value.name).toBe('sign-in')
+    expect(page.messages()).toEqual(['info: Your session has ended. Sign in again.'])
   })
 })
 

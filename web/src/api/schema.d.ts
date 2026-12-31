@@ -977,8 +977,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename a library, change who sees it or the tag of its books
-         * @description Only the given fields change. Another owner_id files the library anew: its corrections and what was sorted by hand go, but an entry that also has files of another library, or was added by hand, stays with its owner, without the files of this one. Files that are missing are forgotten. The owner_id that it has already changes nothing and needs no confirmation. Sharing it with everyone needs confirm_right_to_share, or it is 400 sharing_unconfirmed. The audience of the library of another user is 403 library_of_other_user. A name or an owner that cannot be is 422 invalid_library naming the field. Another tag, only for a library of Calibre, has it read anew: books without that tag go with their corrections. A tag that no book has is 422 invalid_library, and a Calibre library that cannot be read 422 calibre_unreadable. When something is refused, nothing changes.
+         * Rename a library, change who sees it, the tag of its books or whether files may be added
+         * @description Only the given fields change. Another owner_id files the library anew: its corrections and what was sorted by hand go, but an entry that also has files of another library, or was added by hand, stays with its owner, without the files of this one. Files that are missing are forgotten. The owner_id that it has already changes nothing and needs no confirmation. Sharing it with everyone needs confirm_right_to_share, or it is 400 sharing_unconfirmed. The audience of the library of another user is 403 library_of_other_user. A name or an owner that cannot be is 422 invalid_library naming the field. Another tag, only for a library of Calibre, has it read anew: books without that tag go with their corrections. A tag that no book has is 422 invalid_library, and a Calibre library that cannot be read 422 calibre_unreadable. accepts_files true first tries to make a file in the folder, of which nothing stays, and is 409 library_not_writable when that fails, also when the folder cannot be reached. It is 409 library_not_eligible for a library of Calibre, one that everyone sees, and one that got another user at that moment. Another owner_id sets accepts_files to false. When something is refused, nothing changes.
          */
         patch: operations["adminUpdateLibrary"];
         trace?: never;
@@ -1207,6 +1207,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/songs/file-facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell what a file says about its title and artist
+         * @description Reads the body as a file of this name and answers with the title and the artist that it says, each empty when it does not say it. Nothing is kept. Only .gp and .mp3 files are read: any other ending is 422 invalid_file. A file that is damaged, locked or empty answers with both empty. More than 20 MB are 413 request_too_large.
+         */
+        post: operations["readSongFileFacts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/songs/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a file to a song
+         * @description Stores the body, byte for byte, as a new file in the folder that the song has in the library, and attaches it to the song. Nothing that is there is changed: when the name is taken, the file gets a number, as in "lead (2).gp". The name goes without what no file can be called, and its ending tells the kind. A kind that is none of tab, track, video and document, a file without content and a name of which nothing is left are 422 invalid_file. More than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist. A library that cannot be reached or written to, or whose disk is full, is 409 library_not_writable. A song of another user is 404 not_found, as one that was deleted or does not exist, and so is a library that does not accept files of this user. None of these leaves anything in the folder. When the file is there but could not be added to the song, as when that was deleted meanwhile, the answer is 500 internal_error with a detail that says so, and the next reading of the library finds the file.
+         */
+        post: operations["createSongFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/songs/{id}/links": {
         parameters: {
             query?: never;
@@ -1264,7 +1304,7 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "admin_identity_required" | "authenticator_exists" | "busy" | "calibre_library" | "calibre_unreadable" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_library" | "invalid_link" | "invalid_provider" | "invalid_request" | "invalid_search_site" | "invalid_setting" | "invalid_song" | "last_admin" | "last_sign_in_method" | "limit_reached" | "library_of_other_user" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sharing_unconfirmed" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "too_many" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "admin_identity_required" | "authenticator_exists" | "busy" | "calibre_library" | "calibre_unreadable" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_file" | "invalid_library" | "invalid_link" | "invalid_provider" | "invalid_request" | "invalid_search_site" | "invalid_setting" | "invalid_song" | "last_admin" | "last_sign_in_method" | "limit_reached" | "library_not_eligible" | "library_not_writable" | "library_of_other_user" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sharing_unconfirmed" | "sign_in_expired" | "signed_in" | "slug_taken" | "song_without_artist" | "throttled" | "too_many" | "unauthenticated" | "unsupported_media_type" | "weak_password";
             correlation_id: string;
             errors?: {
                 field: string;
@@ -1641,6 +1681,8 @@ export interface components {
              */
             owner_id?: string | null;
             confirm_right_to_share?: components["schemas"]["ConfirmRightToShare"];
+            /** @description Whether the user of the library may add files to its folder */
+            accepts_files?: boolean;
         };
         /** @description The administrator says that they have the right to share everything in the library. Who said so is recorded, and when; ToneSmith does not check it. */
         ConfirmRightToShare: boolean;
@@ -1668,6 +1710,8 @@ export interface components {
             path: string;
             /** @description The tag of the books that are taken from a library of Calibre; null for any other folder */
             tag: string | null;
+            /** @description Whether its user may add files to the folder; false for a library of Calibre and one that everyone sees */
+            accepts_files: boolean;
             /**
              * @description new before the first reading and after another tag or audience of a library of Calibre, reading during one, ready after a complete one, unreachable when the folder could not be reached or the database of Calibre is in use, no_tagged_books when no book of a library of Calibre has the tag, which changes nothing else, and failed after another failure. The hourly reading tries again in any state.
              * @enum {string}
@@ -1961,9 +2005,22 @@ export interface components {
             songs: components["schemas"]["SongSummary"][];
             /** @description Null on the last page */
             next_cursor: string | null;
+            /** @description The libraries to which the user may add files, by name, on every page of the list */
+            add_to: components["schemas"]["LibraryName"][];
+        };
+        LibraryName: {
+            /** Format: uuid */
+            id: string;
+            name: string;
         };
         RecentSongs: {
             songs: components["schemas"]["SongSummary"][];
+        };
+        SongFileFacts: {
+            /** @description Empty when the file does not say it */
+            title: string;
+            /** @description Empty when the file does not say it */
+            artist: string;
         };
         SongName: {
             /** Format: uuid */
@@ -1994,6 +2051,8 @@ export interface components {
             links: components["schemas"]["SongLink"][];
             /** @description What the song does not have, in the order of the enum. A video, a book and a course are lessons, a link counts as its kind, and an entry of which all files are missing does not count. */
             missing: ("tab" | "track" | "lesson")[];
+            /** @description The libraries to which the user may add files, by name, also one that cannot be reached now. They are here while the song has no artist, too, but it takes a file only once it has one. */
+            add_to: components["schemas"]["LibraryName"][];
             /** @description Which of the libraries with files of the song could not be reached at the last reading, by name */
             unreachable_libraries: components["schemas"]["LibraryUnreachable"][];
         };
@@ -4494,6 +4553,86 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["Problem"];
             421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    readSongFileFacts: {
+        parameters: {
+            query: {
+                /** @description The name of the file with its ending, which tells how it is read. */
+                name: string;
+            };
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description What the file says */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongFileFacts"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["Problem"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createSongFile: {
+        parameters: {
+            query: {
+                /** @description The library that gets the file, one of the add_to of the song. */
+                library_id: string;
+                /** @description The name of the file with its ending. One that is too long is cut. */
+                name: string;
+            };
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The song with the file */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Song"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["Problem"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

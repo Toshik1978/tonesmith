@@ -3,10 +3,7 @@
 package follow
 
 import (
-	"strings"
 	"uuid"
-
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/Toshik1978/tonesmith/internal/library/layout"
 )
@@ -58,16 +55,11 @@ func (c Changes) Empty() bool {
 	return len(c.Changed)+len(c.Made)+len(c.Removed)+len(c.Added)+len(c.Gone) == 0
 }
 
-// Key is the form of a name in which two spellings of it are the same: upper and lower case do not count, nor whether a
-// letter and its accent are one character or two. The database that ToneSmith comes with finds no two names equal that
-// differ here.
-func Key(name string) string { return strings.ToLower(norm.NFC.String(name)) }
-
 // Follow compares the songs of a user with the places of the files that they may see, below the folder Songs, and tells
 // what has to change. The order of files and songs does not matter. Once the changes are stored, it finds nothing more.
 //
-// The key of a name is that of the function key: Key, or what the database makes of the name. With the latter the
-// changes never give two songs a name that the database takes for one, whatever it knows of rare letters.
+// The key of a name is that of the function key: [layout.NameKey], or what the database makes of the name. With the
+// latter the changes never give two songs a name that the database takes for one, whatever it knows of rare letters.
 func Follow(files []File, songs []Song, key func(name string) string) Changes {
 	c := newComparison(files, songs, key)
 	c.adoptPlaces()

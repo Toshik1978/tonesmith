@@ -15,8 +15,8 @@ export const textareaClass = text
 // A select cannot be read-only: while its form is sent it is disabled, and looks as a read-only field.
 export const selectClass = `${box} select-arrow pr-10 pl-3 cursor-pointer disabled:cursor-default disabled:bg-muted disabled:opacity-100`
 
-// file: draws the button that the browser puts in the field.
-export const fileInputClass = `${box} px-3 cursor-pointer file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-0.5 file:text-sm file:font-semibold file:text-foreground`
+// It cannot be read-only either. file: draws the button that the browser puts in the field.
+export const fileInputClass = `${box} px-3 cursor-pointer disabled:cursor-default disabled:bg-muted file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-0.5 file:text-sm file:font-semibold file:text-foreground`
 
 // The browser draws a checkbox and a radio well in both themes, in the colour that accent- gives it. They are smaller
 // than a finger: the label around one is the 44 px target.

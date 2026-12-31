@@ -1,0 +1,503 @@
+package songs_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"uuid"
+
+	"github.com/Toshik1978/tonesmith/internal/library"
+	"github.com/Toshik1978/tonesmith/internal/songs"
+	"github.com/Toshik1978/tonesmith/internal/store/dbq"
+)
+
+// The tests in this file prove that a file goes to the folder of its song (004/FR-019), by its user only and to a
+// library that accepts files (004/FR-018), only when it is of a kind that belongs to a song (004/FR-023), that it is at
+// once with its song and stays there (004/FR-022), and that what is refused leaves nothing, while what was there stays
+// as it was (004/FR-020, 004/FR-021, 004/SC-006).
+
+const content = "six strings"
+
+// accepting connects the folder Ada with these files for f.user, who may add files to it.
+func (f *fixture) accepting(t *testing.T, files ...string) uuid.UUID {
+	t.Helper()
+	requireNoError(t, "making the folder", os.MkdirAll(filepath.Join(f.root, "Ada"), 0o750))
+
+	id := f.connect(t, "Ada", f.user, files...)
+	f.accept(t, id, true)
+
+	return id
+}
+
+func (f *fixture) accept(t *testing.T, id uuid.UUID, accepts bool) {
+	t.Helper()
+	requireNoError(t, "Change",
+		f.libraries.Change(t.Context(), f.admin, id, library.ChangeInput{AcceptsFiles: &accepts}, client()))
+}
+
+// disk returns what is in the folder of the test: the content of each file, and "/" for a folder.
+func (f *fixture) disk(t *testing.T) map[string]string {
+	t.Helper()
+
+	found := map[string]string{}
+	root := os.DirFS(f.root)
+
+	requireNoError(
+		t,
+		"walking the folder",
+		fs.WalkDir(root, ".", func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				found[path] = "/"
+
+				return err
+			}
+
+			read, err := fs.ReadFile(root, path)
+			found[path] = string(read)
+
+			return err //nolint:wrapcheck // The test prints it as it is.
+		}),
+	)
+
+	return found
+}
+
+// song returns the ID of a song of f.user with this name, which it makes when there is none.
+func (f *fixture) song(t *testing.T, artist, title string) uuid.UUID {
+	t.Helper()
+
+	song, _, err := f.songs.Create(t.Context(), f.user, title, artist)
+	requireNoError(t, "Create", err)
+
+	return song.ID
+}
+
+func newFile(to uuid.UUID, name string, from io.Reader) songs.NewFile {
+	return songs.NewFile{Library: to, Name: name, Content: from}
+}
+
+func (f *fixture) add(t *testing.T, song, to uuid.UUID, name string) songs.Details {
+	t.Helper()
+
+	added, err := f.songs.AddFile(t.Context(), f.user, song, newFile(to, name, strings.NewReader(content)))
+	requireNoError(t, "AddFile", err)
+
+	return added
+}
+
+// during is the content of a file, before whose first part something happens.
+type during struct {
+	io.Reader
+
+	happens func()
+	once    sync.Once
+}
+
+func (d *during) Read(into []byte) (int, error) {
+	d.once.Do(d.happens)
+
+	return d.Reader.Read(into) //nolint:wrapcheck // The error of a reader has to stay as it is.
+}
+
+func TestAnAddedFileIsWithItsSongAtOnceAndStaysThere(t *testing.T) {
+	t.Parallel()
+
+	const folder = "Ada/Songs/ANN example/Old Tune"
+
+	f := newFixture(t)
+	id := f.accepting(t, "Songs/ANN example/Old Tune/tab.gp", "Tracks/Drums.mp3")
+	f.follow(t, f.user)
+
+	song := f.ids(t, f.user)["Old Tune"]
+	f.exec(t, `UPDATE songs SET title = 'New Name', corrected = true WHERE id = $1`, song)
+
+	want := f.disk(t)
+	want[folder+"/solo.gp"], want[folder+"/tab (2).gp"] = content, content
+
+	added := f.add(t, song, id, "../solo.gp")
+	if len(added.Entries) != 2 || added.Entries[0].FileName != "solo.gp" || added.Entries[0].Automatic ||
+		added.Title != "New Name" {
+		t.Errorf("song = %+v, want one with solo.gp by the user, too", added)
+	}
+
+	f.add(t, song, id, "tab.gp")
+
+	if got := f.disk(t); !maps.Equal(got, want) {
+		t.Errorf("the disk has %q, want %q", got, want)
+	}
+
+	var facts int
+
+	requireNoError(t, "counting the facts", f.pool.QueryRow(t.Context(),
+		`SELECT count(*) FROM files WHERE facts_state = 'waiting'`).Scan(&facts))
+
+	if facts != 0 {
+		t.Errorf("%d files wait to be asked for their facts, want none", facts)
+	}
+
+	all := "ANN example|New Name|Songs/ANN example/Old Tune/solo.gp Songs/ANN example/Old Tune/tab (2).gp " +
+		"Songs/ANN example/Old Tune/tab.gp"
+	f.requireSongs(t, "at once", f.user, all)
+	f.read(t, id)
+	f.requireSongs(t, "after a reading", f.user, all)
+}
+
+func TestWhereAnAddedFileGoes(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	other := f.connect(t, "Bea", f.user, "Songs/BOB sample/Far Away/tab.gp")
+	id := f.accepting(t, longRoad)
+	f.follow(t, f.user)
+
+	for _, tc := range []struct{ what, artist, title, want string }{
+		{"a song that is one file", "Ann Example", "Long Road", "Songs/Ann Example/Long Road/new.mp3"},
+		{"a song of another library", "Bob Sample", "Far Away", "Songs/BOB sample/Far Away/new.mp3"},
+		{"a song without a place", "Cat/Dog", "What?..", "Songs/Cat Dog/What?/new.mp3"},
+	} {
+		song := f.song(t, tc.artist, tc.title)
+		f.add(t, song, id, "new.mp3")
+
+		if got := f.disk(t)["Ada/"+tc.want]; got != content {
+			t.Errorf("%s: there is no %s", tc.what, tc.want)
+		}
+
+		f.read(t, id)
+		f.follow(t, f.user)
+
+		var attached int
+
+		requireNoError(t, tc.what, f.pool.QueryRow(t.Context(), `SELECT count(*) FROM song_entries
+			JOIN files USING (entry_id) WHERE song_id = $1 AND path = $2 AND NOT automatic`, song, tc.want).Scan(&attached))
+
+		if attached != 1 {
+			t.Errorf("%s: the file is not with the song", tc.what)
+		}
+	}
+
+	if got := f.ids(t, f.user); len(got) != 3 || got["What?.."] == uuid.Nil() {
+		t.Errorf("songs = %v, want no other one, and each by its name", got)
+	}
+
+	refused := newFile(other, "new.mp3", strings.NewReader(content))
+	if _, err := f.songs.AddFile(t.Context(), f.user, f.song(t, "Bob Sample", "Far Away"), refused); !errors.Is(
+		err, library.ErrLibraryNotFound,
+	) {
+		t.Errorf("a library that does not accept files: %v, want ErrLibraryNotFound", err)
+	}
+}
+
+// A song keeps its place when the user corrects its title, so a file goes there, and no folder makes a second song when
+// the title is corrected again.
+func TestAnAddedFileGoesToThePlaceOfACorrectedSong(t *testing.T) {
+	t.Parallel()
+
+	for what, tc := range map[string]struct{ title, want string }{
+		"a song that is one file":   {"Long Road", "Songs/Ann Example/Long Road/new.mp3"},
+		"a song of another library": {"Far Away", "Songs/BOB sample/Far Away/new.mp3"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.connect(t, "Bea", f.user, "Songs/BOB sample/Far Away/tab.gp")
+			id := f.accepting(t, longRoad)
+			f.follow(t, f.user)
+
+			song := f.ids(t, f.user)[tc.title]
+			correct := func(title string) {
+				f.exec(t, `UPDATE songs SET title = $2, corrected = true WHERE id = $1`, song, title)
+			}
+
+			correct("New Name")
+			f.add(t, song, id, "new.mp3")
+
+			if got := f.disk(t); got["Ada/"+tc.want] != content {
+				t.Errorf("the disk has %q, want %s", got, tc.want)
+			}
+
+			correct("Newer Name")
+			f.read(t, id)
+			f.follow(t, f.user)
+
+			if got := f.ids(t, f.user); len(got) != 2 || got["Newer Name"] != song {
+				t.Errorf("songs = %v, want the corrected one and the other one", got)
+			}
+		})
+	}
+}
+
+// Nobody who is refused has sent the file in vain, and nothing is made.
+func TestWhatIsRefusedBeforeTheContentIsRead(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	id := f.accepting(t, oldTune)
+	theirs := f.connect(t, "Bea", f.admin, "Tracks/Drums.mp3")
+	f.accept(t, theirs, true)
+	shared := f.connect(t, "Cid", uuid.Nil(), "Tracks/Drums.mp3")
+
+	song, noArtist, unsafe := f.song(t, "Ann Example", "Old Tune"), f.song(t, "", "Old Tune"), f.song(t, "...", "Dots")
+	deleted := f.song(t, "Ann Example", "Gone")
+	f.exec(t, `UPDATE songs SET deleted = true, place_title = title WHERE id = $1`, deleted)
+
+	before := f.disk(t)
+
+	for what, tc := range map[string]struct {
+		user, song, library uuid.UUID
+		name                string
+		want                error
+	}{
+		"the song of another user":    {f.admin, song, theirs, "new.gp", songs.ErrSongNotFound},
+		"an unknown song":             {f.user, uuid.NewV7(), id, "new.gp", songs.ErrSongNotFound},
+		"a deleted song":              {f.user, deleted, id, "new.gp", songs.ErrSongNotFound},
+		"no artist":                   {f.user, noArtist, id, "new.gp", songs.ErrSongWithoutArtist},
+		"no artist nor a library":     {f.user, noArtist, theirs, "new.gp", songs.ErrSongWithoutArtist},
+		"the library of another user": {f.user, song, theirs, "new.gp", library.ErrLibraryNotFound},
+		"a shared library":            {f.user, song, shared, "new.gp", library.ErrLibraryNotFound},
+		"no library and no kind":      {f.user, song, uuid.NewV7(), "new.exe", library.ErrLibraryNotFound},
+		"an e-book":                   {f.user, song, id, "new.epub", library.ErrFileKind},
+		"no kind":                     {f.user, song, id, "gp", library.ErrFileKind},
+		"nothing but an ending":       {f.user, song, id, "...gp", library.ErrFileName},
+		"no name for a folder":        {f.user, unsafe, id, "new.gp", library.ErrFileName},
+	} {
+		body := &during{strings.NewReader(content), func() { t.Errorf("%s: the content was read", what) }, sync.Once{}}
+
+		_, err := f.songs.AddFile(t.Context(), tc.user, tc.song, newFile(tc.library, tc.name, body))
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v, want %v", what, err, tc.want)
+		}
+	}
+
+	if got := f.disk(t); !maps.Equal(got, before) {
+		t.Errorf("the disk has %q, want %q", got, before)
+	}
+}
+
+func TestAFileThatDoesNotArriveLeavesNothing(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	id := f.accepting(t, oldTune)
+	song := f.song(t, "Bob Sample", "New")
+	before := f.disk(t)
+	broken := errors.New("the client is gone")
+
+	for what, tc := range map[string]struct {
+		content io.Reader
+		want    error
+	}{
+		"empty":       {strings.NewReader(""), library.ErrFileEmpty},
+		"interrupted": {io.MultiReader(strings.NewReader(content), &during{happens: func() {}, Reader: failing{broken}}), broken},
+	} {
+		_, err := f.songs.AddFile(t.Context(), f.user, song, newFile(id, "new.gp", tc.content))
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v, want %v", what, err, tc.want)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	body := &during{strings.NewReader(content), cancel, sync.Once{}}
+
+	if _, err := f.songs.AddFile(ctx, f.user, song, newFile(id, "new.gp", body)); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %v, want context.Canceled", err)
+	}
+
+	if got := f.disk(t); !maps.Equal(got, before) {
+		t.Errorf("the disk has %q, want %q", got, before)
+	}
+}
+
+type failing struct{ err error }
+
+func (f failing) Read([]byte) (int, error) { return 0, f.err }
+
+func TestAFolderThatCannotBeWrittenToIsToldWithoutItsName(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root may write to every folder")
+	}
+
+	f := newFixture(t)
+	id := f.accepting(t, oldTune, "Songs/Bob Sample/New") // a file in the place of a folder
+	old, taken := f.song(t, "Ann Example", "Old Tune"), f.song(t, "Bob Sample", "New")
+	folder := filepath.Join(f.root, "Ada", "Songs", "Ann Example", "Old Tune")
+
+	refused := func(what string, song uuid.UUID) {
+		t.Helper()
+
+		_, err := f.songs.AddFile(t.Context(), f.user, song, newFile(id, "new.gp", strings.NewReader(content)))
+		if !errors.Is(err, library.ErrLibraryNotWritable) || strings.Contains(err.Error(), "Tune") {
+			t.Errorf("%s: %v, want ErrLibraryNotWritable without a name", what, err)
+		}
+	}
+
+	refused("a file in the place of the folder", taken)
+	requireNoError(t, "taking the right to write away", os.Chmod(folder, 0o500))
+	refused("without the right to write", old)
+	requireNoError(t, "giving the right back", os.Chmod(folder, 0o700))
+	requireNoError(t, "moving the library", os.Rename(filepath.Join(f.root, "Ada"), filepath.Join(f.root, "Away")))
+	refused("out of reach", old)
+
+	// It is offered all the same: whether it can be reached shows only when a file is added.
+	f.read(t, id)
+
+	if got, err := f.songs.AddTo(t.Context(), f.user); err != nil || len(got) != 1 || got[0].ID != id {
+		t.Errorf("AddTo = %v, %v, want the library", got, err)
+	}
+}
+
+// What changes while the content comes in does not take back that the file is there.
+func TestWhatHappensWhileAFileComesIn(t *testing.T) {
+	t.Parallel()
+
+	const added = "Ada/Songs/Ann Example/Old Tune/new.gp"
+
+	for what, tc := range map[string]struct {
+		happens func(t *testing.T, f *fixture, id, song uuid.UUID)
+		want    error
+		moved   bool
+	}{
+		"adding ended": {happens: func(t *testing.T, f *fixture, id, _ uuid.UUID) {
+			t.Helper()
+			f.accept(t, id, false)
+		}},
+		"the song was deleted": {happens: func(t *testing.T, f *fixture, _, song uuid.UUID) {
+			t.Helper()
+			f.exec(t, `UPDATE songs SET deleted = true WHERE id = $1`, song)
+		}, want: library.ErrFileKept},
+		"the library got another user": {happens: func(t *testing.T, f *fixture, id, _ uuid.UUID) {
+			t.Helper()
+			f.exec(t, `UPDATE libraries SET owner_id = $2 WHERE id = $1`, id, f.admin)
+		}, want: library.ErrFileKept},
+		"the library was disconnected": {happens: func(t *testing.T, f *fixture, id, _ uuid.UUID) {
+			t.Helper()
+			requireNoError(t, "Disconnect", f.libraries.Disconnect(t.Context(), f.admin, id, client()))
+		}, want: library.ErrFileKept},
+		"the folder was moved": {happens: func(t *testing.T, f *fixture, _, _ uuid.UUID) {
+			t.Helper()
+			f.move(t, "Songs/Ann Example", "Songs/Away")
+		}, want: library.ErrFileKept, moved: true},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			id := f.accepting(t, oldTune)
+			song := f.song(t, "Ann Example", "Old Tune")
+
+			body := &during{Reader: strings.NewReader(content), happens: func() {
+				if held := f.pool.Stat().AcquiredConns(); held != 0 {
+					t.Errorf("%d connections are held while the content comes in", held)
+				}
+
+				tc.happens(t, f, id, song)
+			}}
+
+			details, err := f.songs.AddFile(t.Context(), f.user, song, newFile(id, "new.gp", body))
+			if !errors.Is(err, tc.want) || err != nil && strings.Contains(err.Error(), "Example") {
+				t.Fatalf("AddFile = %v, want %v without a name", err, tc.want)
+			}
+
+			if tc.want == nil && len(details.Entries) != 2 {
+				t.Errorf("entries = %+v, want the new one, too", details.Entries)
+			}
+
+			path := added
+			if tc.moved {
+				path = "Ada/Songs/Away/Old Tune/new.gp"
+			}
+
+			if got := f.disk(t); got[path] != content {
+				t.Errorf("the disk has %q, want %s", got, path)
+			}
+		})
+	}
+}
+
+// whileOthersWork runs work while the library is read, and the songs of f.user follow it, again and again.
+func (f *fixture) whileOthersWork(t *testing.T, id uuid.UUID, work func()) {
+	t.Helper()
+
+	var (
+		done   atomic.Bool
+		others sync.WaitGroup
+	)
+
+	for _, again := range []func() error{
+		func() error { return f.readings.Read(t.Context(), id) },
+		func() error { return f.songs.Follow(t.Context(), f.user) },
+	} {
+		others.Go(func() {
+			for !done.Load() {
+				if err := again(); err != nil {
+					t.Errorf("at the same time: %v", err)
+
+					return
+				}
+			}
+		})
+	}
+
+	work()
+	done.Store(true)
+	others.Wait()
+}
+
+// A reading that lists the folder at any moment of the adding, and songs that follow it, neither lose a file nor have
+// it twice.
+func TestAFileIsAddedDuringAReading(t *testing.T) {
+	t.Parallel()
+
+	const adding = 12
+
+	f := newFixture(t)
+	id := f.accepting(t, oldTune)
+	song := f.song(t, "Ann Example", "Old Tune")
+
+	// The first comes in while a whole reading runs.
+	_, err := f.songs.AddFile(t.Context(), f.user, song, newFile(id, "0.gp",
+		&during{Reader: strings.NewReader(content), happens: func() { f.read(t, id) }}))
+	requireNoError(t, "AddFile", err)
+
+	f.whileOthersWork(t, id, func() {
+		var adders sync.WaitGroup
+
+		for i := range adding {
+			adders.Go(func() { f.add(t, song, id, fmt.Sprintf("%d.gp", i+1)) })
+		}
+
+		adders.Wait()
+	})
+	f.read(t, id)
+	f.follow(t, f.user)
+
+	rows, err := dbq.New(f.pool).ListFilesForReading(t.Context(), id)
+	requireNoError(t, "ListFilesForReading", err)
+
+	if len(rows) != adding+2 || slices.ContainsFunc(rows, func(row dbq.ListFilesForReadingRow) bool {
+		return row.MissingSince != nil || row.EntryID == nil
+	}) {
+		t.Errorf("files = %+v, want %d that are there and filed", rows, adding+2)
+	}
+
+	var attached int
+
+	requireNoError(t, "counting", f.pool.QueryRow(t.Context(),
+		`SELECT count(*) FROM song_entries WHERE song_id = $1 AND NOT automatic`, song).Scan(&attached))
+
+	if attached != adding+1 {
+		t.Errorf("%d files are with the song by the user, want %d", attached, adding+1)
+	}
+}

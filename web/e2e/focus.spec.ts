@@ -123,10 +123,13 @@ const song = {
   entries: [],
   links: [],
   missing: [],
+  add_to: [],
   unreachable_libraries: [],
 }
 const songPage = `/songs/${song.id}`
 const addSong = 'POST /api/v1/songs'
+const addFile = `POST /api/v1/songs/${song.id}/files`
+const addTo = [{ id: library.id, name: library.name }]
 const addLink = `POST /api/v1/songs/${song.id}/links`
 const entryPage = `/library/entries/${entry.id}`
 const placements = '/api/v1/library/placements'
@@ -167,7 +170,7 @@ async function open(page: Page, path: string, routes: Record<string, Responder> 
     }),
     [`GET /api/v1/library/entries/${entry.id}`]: () => ({ json: entry }),
     [`GET ${searchSites}`]: () => ({ json: { sites } }),
-    'GET /api/v1/songs': () => ({ json: { songs: [], next_cursor: null } }),
+    'GET /api/v1/songs': () => ({ json: { songs: [], next_cursor: null, add_to: [] } }),
     'GET /api/v1/songs/recent': () => ({ json: { songs: [] } }),
     [`GET /api/v1/songs/${song.id}`]: () => ({ json: song }),
     ...routes,
@@ -227,6 +230,22 @@ const startChange = async (page: Page) => {
 }
 const startSite = (page: Page) => named('Add a site')(page).click()
 const startSong = (page: Page) => named('New song')(page).click()
+const startFile = async (page: Page) => {
+  await named('Add a file')(page).click()
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({ name: 'Long Road.pdf', mimeType: '', buffer: Buffer.from('made up') })
+}
+// On the start page a file needs the names of its song.
+const startNamedFile = async (page: Page) => {
+  await startFile(page)
+  await page.getByRole('textbox', { name: 'Artist' }).fill(song.artist)
+}
+const acceptingFiles = {
+  'GET /api/v1/songs': () => ({ json: { songs: [], next_cursor: null, add_to: addTo } }),
+  [`GET /api/v1/songs/${song.id}`]: () => ({ json: { ...song, add_to: addTo } }),
+  [addSong]: () => ({ status: 201, json: song }),
+}
 const startLink = (page: Page) => named('Add a link')(page).click()
 const startRename = (page: Page) => named('Rename')(page).click()
 
@@ -348,6 +367,22 @@ const actions: Action[] = [
     prepare: startLink,
     button: 'Add link',
     request: addLink,
+  },
+  {
+    name: 'adding a file to a song',
+    path: songPage,
+    routes: acceptingFiles,
+    prepare: startFile,
+    button: 'Add file',
+    request: addFile,
+  },
+  {
+    name: 'adding a file on the start page',
+    path: '/',
+    routes: acceptingFiles,
+    prepare: startNamedFile,
+    button: 'Add file',
+    request: addFile,
   },
   {
     name: 'completing an invite link',
@@ -474,6 +509,17 @@ const refusedFields: RefusedField[] = [
     field: 'Title',
   },
   {
+    name: 'a refused title of the song of a file',
+    path: '/',
+    routes: {
+      ...acceptingFiles,
+      [addSong]: () => problem(422, 'invalid_song', ['title', 'Enter a title.']),
+    },
+    prepare: startNamedFile,
+    button: 'Add file',
+    field: 'Title',
+  },
+  {
     name: 'a refused address of a link',
     path: songPage,
     routes: { [addLink]: () => problem(422, 'invalid_link', ['url', 'Enter an address.']) },
@@ -525,6 +571,30 @@ test('a saved identity provider gives the focus back to what opened its dialog',
 
   await expect(page.getByRole('dialog')).toBeHidden()
   await expect(named('Edit')(page)).toBeFocused()
+})
+
+test('a file that is added gives the focus back to what opened its dialog', async ({ page }) => {
+  await open(page, songPage, {
+    ...acceptingFiles,
+    [addFile]: () => ({ status: 201, json: { ...song, add_to: addTo } }),
+  })
+  await startFile(page)
+
+  await named('Add file')(page).press('Enter')
+
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(named('Add a file')(page)).toBeFocused()
+})
+
+test('a file that is added on the start page gives the focus to the title of its song', async ({
+  page,
+}) => {
+  await open(page, '/', { ...acceptingFiles, [addFile]: () => ({ status: 201, json: song }) })
+  await startNamedFile(page)
+
+  await named('Add file')(page).press('Enter')
+
+  await expect(heading(page, song.title)).toBeFocused()
 })
 
 // A browser takes the focus from a button that is moved in the page, so both directions are tried, to the end.

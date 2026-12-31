@@ -4,8 +4,9 @@ How the Library works: how to lay out your folders, connect them, sort what Tone
 folder with everyone on the instance.
 
 The Library makes your tabs, books, courses, backing tracks and videos searchable, and plays or opens them in the
-browser. The files stay where they are, in folders of the server. ToneSmith only reads them: **it never writes, renames,
-moves or deletes anything in a connected folder.** What you change in the app is kept in its database.
+browser. The files stay where they are, in folders of the server. ToneSmith only reads them: **it never changes,
+renames, moves or deletes one of your files**, and makes new ones only in a folder for which an administrator
+[allowed it](#allow-adding-files). What you change in the app is kept in its database.
 
 The search looks in titles, persons, descriptions and names of files and folders, and the beginning of a word is enough.
 When no word begins with what you typed, it forgives a typing error in a whole word of a title, a person or the name of
@@ -111,9 +112,9 @@ out yourself.
 
 ## Connect a folder
 
-First the operator opens folders to ToneSmith: they are mounted into the container, read-only, and listed in
-`TONESMITH_LIBRARY_ROOTS` ([Folders for the Library](DEPLOYMENT.md#folders-for-the-library)). Only these folders and
-those below them can be connected.
+First the operator opens folders to ToneSmith: they are mounted into the container, read-only unless files are to be
+[added](#allow-adding-files), and listed in `TONESMITH_LIBRARY_ROOTS` ([Folders for the
+Library](DEPLOYMENT.md#folders-for-the-library)). Only these folders and those below them can be connected.
 
 Then an administrator opens **Settings**, **Libraries**, and there **Connect a folder**:
 
@@ -125,6 +126,17 @@ Then an administrator opens **Settings**, **Libraries**, and there **Connect a f
 
 A folder can be connected only once, and not inside or around another connected one. A user can have several libraries.
 For several users, make a folder for each, side by side, and connect each for its user.
+
+### Allow adding files
+
+With **Allow adding files** on the page of the libraries, an administrator lets ToneSmith make new files and folders in
+one folder of one user, for that user only. This cannot be allowed for a Calibre library or a shared one, and it ends
+when somebody else gets to see the library. ToneSmith first tries whether it can make a file there: it needs the right to
+write, and a file system with hard links. **Stop adding files** ends it; what was added stays.
+
+The user then has **Add a file** on the page of each song that has an artist, and on the start page, where ToneSmith
+proposes title and artist from the file and makes the song if it is new. It takes one tab, track, video or document of at
+most 500 MB at a time.
 
 ### Connect a Calibre library
 
@@ -167,10 +179,10 @@ ToneSmith cannot do, as it never writes there. Nothing that was found is lost me
 
 ### What the administrator sees
 
-The page shows of each library who sees it, its folder, the tag of a Calibre library, when it was last read, how many
-files it has and how many files or folders could not be read. It shows no name of a file. While choosing a folder to
-connect, though, the administrator sees the names of the folders in it, which can be those of artists and books. The
-state is one of these:
+The page shows of each library who sees it, its folder, the tag of a Calibre library, for any other of one user whether
+files may be added, when it was last read, how many files it has and how many files or folders could not be read. It
+shows no name of a file. While choosing a folder to connect, though, the administrator sees the names of the folders in
+it, which can be those of artists and books. The state is one of these:
 
 | State | What it means |
 |---|---|
@@ -321,7 +333,8 @@ or video plays also depends on your browser. If it does not, the player says so;
 
 ## Limits
 
-- Files get into the Library through the folder only. There is no upload.
+- Files get into the Library through the folder. Only to a song can a file be added in the app, where that is
+  [allowed](#allow-adding-files).
 - The text of PDFs and e-books is not searched, only what they say about themselves.
 - E-books in the format `.djvu`, tabs other than `.gp` and tracks other than `.mp3` go by their names.
 - A PDF or e-book that takes longer than a minute to read goes by its name, too.

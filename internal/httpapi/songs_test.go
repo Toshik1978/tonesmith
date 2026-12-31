@@ -90,7 +90,7 @@ func TestAUserListsAndSearchesTheirSongs(t *testing.T) {
 		"with a wrong word": {url.Values{"q": {"exampel"}}, oldTune},
 		"nothing":           {url.Values{"q": {"xylophone"}}, []any{}},
 	} {
-		want := map[string]any{"songs": tc.want, "next_cursor": nil}
+		want := map[string]any{"songs": tc.want, "next_cursor": nil, "add_to": []any{}}
 		if got := getSongs(t, member, tc.query); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s = %v, want %v", name, got, want)
 		}
@@ -137,7 +137,7 @@ func TestNobodyListsOrFindsTheSongsOfAnotherUser(t *testing.T) {
 	w.f.exec(t, `UPDATE songs SET opened_at = $1`, readAt())
 
 	for _, query := range []url.Values{{}, {"q": {"tune"}}, {"q": {"tuen"}}, {"q": {"example"}}} {
-		want := map[string]any{"songs": []any{}, "next_cursor": nil}
+		want := map[string]any{"songs": []any{}, "next_cursor": nil, "add_to": []any{}}
 		if got := getSongs(t, w.admin, query); !reflect.DeepEqual(got, want) {
 			t.Errorf("%v: another user is told %v", query, got)
 		}
@@ -273,6 +273,7 @@ func TestAUserOpensASong(t *testing.T) {
 			"id": link.String(), "url": "https://example.com/a", "kind": "track", "name": "Slow",
 		}},
 		"missing":               []any{"lesson"},
+		"add_to":                []any{},
 		"unreachable_libraries": []any{map[string]any{"name": "Guitar", "last_read_at": "2026-12-09T10:01:00Z"}},
 	}
 	if got := decodedSongs(t, member.Get(songsPath+"/"+id)); !reflect.DeepEqual(got, want) {
@@ -345,8 +346,14 @@ func TestAUserMakesASong(t *testing.T) {
 	made := songAnswered(t, makeSong(member, map[string]any{"title": " Old Tune ", "artist": "Ann Example"}),
 		http.StatusCreated)
 	want := map[string]any{
-		"id": w.songID(t, "Old Tune"), "title": "Old Tune", "artist": "Ann Example", "entries": []any{},
-		"links": []any{}, "missing": []any{"tab", "track", "lesson"}, "unreachable_libraries": []any{},
+		"id":                    w.songID(t, "Old Tune"),
+		"title":                 "Old Tune",
+		"artist":                "Ann Example",
+		"entries":               []any{},
+		"links":                 []any{},
+		"missing":               []any{"tab", "track", "lesson"},
+		"add_to":                []any{},
+		"unreachable_libraries": []any{},
 	}
 
 	if !reflect.DeepEqual(made, want) {

@@ -64,6 +64,10 @@ func setAudience(c *testutil.Contract, id string, owner any, more map[string]any
 	return c.JSON(http.MethodPatch, librariesPath+"/"+id, body)
 }
 
+func allowAdding(c *testutil.Contract, id string, allowed bool) *http.Response {
+	return c.JSON(http.MethodPatch, librariesPath+"/"+id, map[string]bool{"accepts_files": allowed})
+}
+
 func disconnectLibrary(c *testutil.Contract, id string) *http.Response {
 	return c.JSON(http.MethodDelete, librariesPath+"/"+id, nil)
 }
@@ -157,6 +161,7 @@ func TestAdminChoosesAFolderLevelByLevelAndConnectsItForAUser(t *testing.T) {
 	want := []map[string]any{{
 		"id": id, "owner_id": memberID.String(), "name": "Guitar", "path": w.path("Grace"), "tag": nil, "state": "new",
 		"last_read_at": nil, "files": 0.0, "unreadable_files": 0.0, "shared_by": nil, "shared_at": nil,
+		"accepts_files": false,
 	}}
 
 	if got := listLibraries(t, w.admin); !reflect.DeepEqual(got, want) {
@@ -384,6 +389,62 @@ func TestAdminDoesNotShowTheLibraryOfAnotherUser(t *testing.T) {
 	}
 }
 
+// 004/FR-017: adding is off until an administrator allows it, also for the folder of another user. Why it cannot be is
+// told, without the path.
+func TestAdminAllowsFilesToBeAdded(t *testing.T) {
+	t.Parallel()
+
+	w := newLibraryWorld(t, "Grace")
+	_, memberID := w.join(t, memberEmail)
+	id := w.connect(t, memberID, "Guitar", "Grace")
+	requireAccepts := func(want any) {
+		t.Helper()
+
+		if got := listLibraries(t, w.admin)[0]["accepts_files"]; got != want {
+			t.Errorf("accepts_files = %v, want %v", got, want)
+		}
+	}
+
+	wantStatus(t, allowAdding(w.admin, id, true), http.StatusNoContent)
+	requireAccepts(true)
+
+	if err := os.Rename(w.path("Grace"), w.path("Away")); err != nil {
+		t.Fatalf("moving the folder: %v", err)
+	}
+
+	wantStatus(t, allowAdding(w.admin, id, false), http.StatusNoContent)
+	requireAccepts(false)
+
+	p := wantProblem(t, allowAdding(w.admin, id, true), http.StatusConflict, "library_not_writable")
+	if !strings.Contains(p.Detail, "right to write") || strings.Contains(p.Detail, w.f.libraryRoot) {
+		t.Errorf("detail = %q, want what to do and no path", p.Detail)
+	}
+
+	requireAccepts(false)
+	wantProblem(t, allowAdding(w.admin, unknownID, true), http.StatusNotFound, "not_found")
+
+	if w.h.logs.Contains(w.f.libraryRoot) || w.h.logs.Contains("Guitar") {
+		t.Errorf("the log tells of which library it was:\n%s", w.h.logs.String())
+	}
+}
+
+func TestNoFilesAreAddedToASharedLibrary(t *testing.T) {
+	t.Parallel()
+
+	w, id := newSharingWorld(t)
+	wantStatus(t, allowAdding(w.admin, id, true), http.StatusNoContent)
+	wantStatus(t, setAudience(w.admin, id, nil, confirmed()), http.StatusNoContent)
+
+	p := wantProblem(t, allowAdding(w.admin, id, true), http.StatusConflict, "library_not_eligible")
+	if p.Detail == "" {
+		t.Error("the refusal does not explain itself")
+	}
+
+	if one := listLibraries(t, w.admin)[0]; !reflect.DeepEqual(one["accepts_files"], false) {
+		t.Errorf("library = %v, want one that accepts no files", one)
+	}
+}
+
 // Whoever is no administrator is refused alike for what is there and what is not, for their own library too, and the
 // refusal names nothing of it.
 func TestLibrariesAreAdministeredByAdministratorsOnly(t *testing.T) {
@@ -408,6 +469,8 @@ func TestLibrariesAreAdministeredByAdministratorsOnly(t *testing.T) {
 		"connecting for everyone":      connectShared(member, w.path("Grace"), confirmed()),
 		"sharing":                      setAudience(member, id, nil, confirmed()),
 		"sharing one not there":        setAudience(member, unknownID, nil, confirmed()),
+		"allowing files to be added":   allowAdding(member, id, true),
+		"allowing it for one unknown":  allowAdding(member, unknownID, true),
 		"disconnecting":                disconnectLibrary(member, id),
 		"disconnecting one not there":  disconnectLibrary(member, unknownID),
 		"reading":                      readLibrary(member, id),

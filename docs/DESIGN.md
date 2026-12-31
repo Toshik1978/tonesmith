@@ -277,6 +277,7 @@ rather than writing the markup again.
 | `songs/SongEntry` | An entry of the Library that a song has. Only on a page that calls `provideFilePlayer`. | `entry`. |
 | `songs/SongLink` | A link that a song has, with "Change" and "Delete". | `link`, `busy`, `failure`; events `change`, `remove(button)`. |
 | `songs/LinkForm` | The dialog that adds a link to a song or changes one. | `song` (its ID), `link` (none: adds one), `kind` (what a new one starts with); `v-model:open`; events `saved(song)`, `gone`. |
+| `songs/AddFile` | The dialog that [adds a file](#adding-a-file) to a song. Without a song it asks for title and artist and leads to the page of that song. | `libraries` (those that take files), `song` (its ID); `v-model:open`; events `saved(song)`, `stale` (the page may show no longer what there is). |
 | `songs/NewSong` | The dialog that adds a song and leads to its page, or to that of the song that has this name already. | `words` (what the title starts with); `v-model:open`. |
 | `songs/SiteLinks` | The search sites of the user with the words filled in ([The start page](#the-start-page)). The page loads them with `composables/useSearchSites.ts`. | `sites`, `words`, `missing` (the kind that is looked for). |
 | `library/KindLabel` | The name of a kind in its colour, of a result, an [entry](#the-page-of-an-entry) or what a song has. Both are in `library/kinds.ts`. | `kind`. |
@@ -392,14 +393,15 @@ button that is `disabled` or `aria-disabled` (`v-unavailable`) looks the same: `
 - **Hints**: a `<p data-hint class="text-sm text-muted-foreground">` between the label and the control, referenced by
   `aria-describedby`.
 - **Validation**: the server validates. Forms have `novalidate`, and the app checks nothing before it sends but what
-  the contract states as a limit. A text over the limit is marked, not cut (no `maxlength`).
+  the contract states as a limit. A text over the limit is marked, not cut (no `maxlength`). The exception is
+  [a file](#adding-a-file), whose refusal could come only after minutes: the app checks it and its form before it sends.
 - **Errors**: a refused field gets `aria-invalid="true"`, and its message in `<p class="text-destructive">` below the
   control, first in its `aria-describedby`. The message is the server's, from `fieldErrors(problem)` of
   `api/problems.ts`. An error that is about no field is an `alertVariants({ variant: 'destructive' })` with
   `role="alert"` at the top of the form. After a refusal the focus goes to the first refused field.
 - **Inputs**: the constants of `components/ui/field.ts`, each for the native element: `inputClass`, `textareaClass`,
   `selectClass`, `fileInputClass`, `checkboxClass` and `radioClass`. `autocomplete` names what the browser may fill,
-  `off` otherwise. No page has a file input yet.
+  `off` otherwise.
 - **Checkboxes** are for a choice that is saved with the form; the label wraps the box and its text:
   `<label class="flex min-h-11 items-center gap-2"><input type="checkbox" :class="checkboxClass" />…</label>`.
 - **A choice that takes effect at once**, such as "I own a paper copy" in `pages/Entry.vue`, is such a checkbox too,
@@ -412,7 +414,8 @@ How the fields look:
 
 - A text field, textarea, select and file input is at least 44 px high, as wide as its place, with text of 1rem (a phone
   zooms in on a smaller field), the border `input` and, with `aria-invalid="true"`, `destructive`. A placeholder is
-  `muted-foreground`. A `readonly` text field or textarea stands on `muted`, and so does a select that is `disabled` while its form is sent.
+  `muted-foreground`. A `readonly` text field or textarea stands on `muted`, and so does a select or a file input that
+  is `disabled` while its form is sent.
 - The browser draws the checkbox and the radio. They take `primary` as their `accent-color` and are smaller than 44 px,
   so the label around one is the target.
 - The arrow of a select is ours (`select-arrow` in `style.css`), as far from the border as the text: that of the browser
@@ -602,6 +605,8 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
   the title in its dialog (`songs/NewSong`) then starts with. The page of the song follows, and a toast says whether it is
   new or was there already.
 - **Each list has a "Show more" of its own** that names it: "Show more songs", "Show more from the Library".
+- **"Add a file"** (`outline`) stands beside "New song" in both places, for a user with a library that takes files. It
+  opens the dialog of [Adding a file](#adding-a-file), and the page of the song follows.
 - **A user without any song** reads in an `EmptyState` "No songs yet" which place of a folder makes one, and is led to
   the Library. "New song" stands above it.
 
@@ -636,6 +641,9 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
 - **"Add a link"** (`outline`) stands below the artist, always, and in each outline of what is missing, there named "Add
   a link to a track". Both open `songs/LinkForm`, whose kind starts with what is missing there, else with the tab. The
   page shows the song that the server answers with.
+- **"Add a file"** (`outline`) stands before it when the user has a library that takes files (`add_to`), and opens the
+  dialog of [Adding a file](#adding-a-file). When the song has no artist, a sentence that it needs one first stands below
+  in place of the button. Without such a library there is neither.
 - **A tab, track, video or document** (`songs/SongEntry`) has the name of its file as its title, which downloads, plays
   or opens it as [everywhere](#files-and-the-player), and below it `text-sm` the tuning, where it is known, and the note
   of the user ("Note: …"). The one in the player says "In the player" and keeps its colour. The player has no "Next"
@@ -654,6 +662,26 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
   the part is left out.
 - **No song at the address**, or one of another user: an `EmptyState` "Song not found" in place of the page, with a link
   to the songs.
+
+### Adding a file
+
+`songs/AddFile` sends one file to a song, from the page of the song or from the start page.
+
+- **The file comes first.** The app checks its ending, that it is not empty and its size (`songs/files.ts`), and says at
+  the field what is wrong. The file input has no `accept`: phones do not know the type of a `.gp` file and would not let
+  the user choose it.
+- **On the start page** title and artist appear with the file, both required. The name of the file without its ending is
+  proposed as the title at once, and what the file says replaces it when the server has read it, but never what the user
+  typed. Confirming makes or finds the song, then sends the file. When that fails the song stays, and the form says so.
+- **The library** is named when there is one, and is a select when there are several.
+- **While it is sent** a `<progress>` bar shows how much has gone out, with the percentage beside it, hidden from screen
+  readers. The `role="status"` below says only "Sending the file…" and then "The file is sent. Adding it to the song…",
+  as each number would be read out. Cancel is "Stop sending" then, which leaves the form open. Closing the dialog or
+  leaving the page stops it, too, and a toast says so.
+- **When all has gone out** and the answer is lost, nobody knows whether the file was added: the text says so and to look
+  at the song first. The page loads the song again behind the dialog. When that fails, it keeps what it shows, and loads
+  again once the dialog closes. When the server says that the file is in the folder although something failed, its words take the
+  place of the form, so that it is not sent again.
 
 ### The page of an entry
 
@@ -790,6 +818,7 @@ Buttons have words, not icons. The product icon `/icon.svg` has `alt=""` because
 | Something was made by an AI | No page shows such a thing yet. It is marked as generated wherever it is shown. |
 | Editing a document or an entry | Explicit save: the form is saved whole with Save. Typing is never sent by itself, but for a [search](#a-search-and-its-results), which changes nothing. |
 | What the screen shows after a change | What the server answered, never a guess: no optimistic update. |
+| A file is sent | The request goes through the client of the API with `asUpload` of `api/upload.ts`, which tells how much has gone out: see [Adding a file](#adding-a-file). |
 | A request runs | The button that started it gets `v-unavailable="busy"` and keeps the focus; text fields get `readonly`, and a select, which has no such state, `disabled`. A status says what runs where it takes time ("Saving…"). |
 | The server is throttling or busy | The codes `throttled` and `busy` get a sentence that says when to try again, from the `Retry-After` header (`composables/pageRequest.ts`). |
 | A page has just signed the user in | `composables/useEnterApp.ts` goes on to the application. When who is signed in cannot be read, the page says so and offers Try again. |

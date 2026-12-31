@@ -99,10 +99,14 @@ Applied to its own result, the function changes nothing.
 ## Adding a file
 
 The library belongs to the user, accepts files and is reachable; the song has an artist. The folder is that of the song's
-place, or `Songs/<artist>/<title>` of the names shown. A name of a folder is made safe: `/`, `\` and control characters
-become a blank, dots, underscores and blanks at the beginning and dots and blanks at the end are dropped, and it is cut to
-200 bytes at a character. An empty result is refused. A name of a file is treated alike and keeps its ending, which decides
-the kind: tab, track, video or document.
+place, also when the song shows other names, or `Songs/<artist>/<title>` of the names shown for a song without a place, or
+with one that has no artist. When the library has no folder of the place, it is made from the names of the place. A name
+of a folder is made safe: `/`, `\` and control characters become a blank, dots, underscores and blanks at the beginning
+and dots and blanks at the end are dropped, and it is cut to 200 bytes at a character. An empty result is refused. A name of a file is treated alike and keeps its ending, which decides
+the kind: tab, track, video or document. The 200 bytes count the whole name, with the ending and the number that a taken
+name gets.
 
 Steps are in [research](./research.md#4-writing-a-file) and [there](./research.md#5-an-added-file-in-the-database). The
-entry of the file is attached as by the user, so that it stays with this song whatever its place says.
+entry of the file is attached as by the user, so that it stays with this song whatever its place says. A song without a
+place gets that of its first added file, unless another song has it or shows its name: the folder can be called otherwise
+than the song, and would make a second song then.

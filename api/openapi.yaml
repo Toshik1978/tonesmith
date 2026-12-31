@@ -1383,7 +1383,7 @@ paths:
     patch:
       tags: [admin]
       operationId: adminUpdateLibrary
-      summary: Rename a library, change who sees it or the tag of its books
+      summary: Rename a library, change who sees it, the tag of its books or whether files may be added
       description: >
         Only the given fields change. Another owner_id files the library anew: its corrections and what was sorted by hand
         go, but an entry that also has files of another library, or was added by hand, stays with its owner, without the
@@ -1392,7 +1392,10 @@ paths:
         The audience of the library of another user is 403 library_of_other_user. A name or an owner that cannot be is
         422 invalid_library naming the field. Another tag, only for a library of Calibre, has it read anew: books without
         that tag go with their corrections. A tag that no book has is 422 invalid_library, and a Calibre library that
-        cannot be read 422 calibre_unreadable. When something is refused, nothing changes.
+        cannot be read 422 calibre_unreadable. accepts_files true first tries to make a file in the folder, of which
+        nothing stays, and is 409 library_not_writable when that fails, also when the folder cannot be reached. It is
+        409 library_not_eligible for a library of Calibre, one that everyone sees, and one that got another user at that
+        moment. Another owner_id sets accepts_files to false. When something is refused, nothing changes.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -1882,6 +1885,88 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/songs/file-facts:
+    post:
+      tags: [songs]
+      operationId: readSongFileFacts
+      summary: Tell what a file says about its title and artist
+      description: >
+        Reads the body as a file of this name and answers with the title and the artist that it says, each empty when it
+        does not say it. Nothing is kept. Only .gp and .mp3 files are read: any other ending is 422 invalid_file. A file
+        that is damaged, locked or empty answers with both empty. More than 20 MB are 413 request_too_large.
+      parameters:
+        - name: name
+          in: query
+          required: true
+          description: The name of the file with its ending, which tells how it is read.
+          schema: { type: string, maxLength: 1000 }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: What the file says
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SongFileFacts" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/songs/{id}/files:
+    post:
+      tags: [songs]
+      operationId: createSongFile
+      summary: Add a file to a song
+      description: >
+        Stores the body, byte for byte, as a new file in the folder that the song has in the library, and attaches it to
+        the song. Nothing that is there is changed: when the name is taken, the file gets a number, as in "lead (2).gp".
+        The name goes without what no file can be called, and its ending tells the kind. A kind that is none of tab,
+        track, video and document, a file without content and a name of which nothing is left are 422 invalid_file. More
+        than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist. A library that
+        cannot be reached or written to, or whose disk is full, is 409 library_not_writable. A song of another user is
+        404 not_found, as one that was deleted or does not exist, and so is a library that does not accept files of this
+        user. None of these leaves anything in the folder. When the file is there but could not be added to the song, as
+        when that was deleted meanwhile, the answer is 500 internal_error with a detail that says so, and the next
+        reading of the library finds the file.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - name: library_id
+          in: query
+          required: true
+          description: The library that gets the file, one of the add_to of the song.
+          schema: { type: string, format: uuid }
+        - name: name
+          in: query
+          required: true
+          description: The name of the file with its ending. One that is too long is cut.
+          schema: { type: string, maxLength: 1000 }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: The song with the file
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Song" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/songs/{id}/links:
     post:
       tags: [songs]
@@ -2100,6 +2185,7 @@ components:
             - invalid_credentials
             - invalid_display_name
             - invalid_entry
+            - invalid_file
             - invalid_library
             - invalid_link
             - invalid_provider
@@ -2110,6 +2196,8 @@ components:
             - last_admin
             - last_sign_in_method
             - limit_reached
+            - library_not_eligible
+            - library_not_writable
             - library_of_other_user
             - link_gone
             - method_not_allowed
@@ -2132,6 +2220,7 @@ components:
             - sign_in_expired
             - signed_in
             - slug_taken
+            - song_without_artist
             - throttled
             - too_many
             - unauthenticated
@@ -2575,6 +2664,7 @@ components:
           x-go-type: json.RawMessage
           x-go-type-skip-optional-pointer: true
         confirm_right_to_share: { $ref: "#/components/schemas/ConfirmRightToShare" }
+        accepts_files: { type: boolean, description: Whether the user of the library may add files to its folder }
     ConfirmRightToShare:
       type: boolean
       description: >
@@ -2583,7 +2673,8 @@ components:
     AdminLibrary:
       type: object
       description: A library as administrators see it, which holds no name of a file.
-      required: [id, owner_id, shared_by, shared_at, name, path, tag, state, last_read_at, files, unreadable_files]
+      required:
+        [id, owner_id, shared_by, shared_at, name, path, tag, accepts_files, state, last_read_at, files, unreadable_files]
       properties:
         id: { type: string, format: uuid }
         owner_id:
@@ -2607,6 +2698,10 @@ components:
           type: string
           nullable: true
           description: The tag of the books that are taken from a library of Calibre; null for any other folder
+        accepts_files:
+          type: boolean
+          description: >
+            Whether its user may add files to the folder; false for a library of Calibre and one that everyone sees
         state:
           type: string
           description: >
@@ -2983,15 +3078,31 @@ components:
         opens_as: { $ref: "#/components/schemas/LibraryOpensAs" }
     SongPage:
       type: object
-      required: [songs, next_cursor]
+      required: [songs, next_cursor, add_to]
       properties:
         songs: { type: array, items: { $ref: "#/components/schemas/SongSummary" } }
         next_cursor: { type: string, nullable: true, description: Null on the last page }
+        add_to:
+          type: array
+          description: The libraries to which the user may add files, by name, on every page of the list
+          items: { $ref: "#/components/schemas/LibraryName" }
+    LibraryName:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
     RecentSongs:
       type: object
       required: [songs]
       properties:
         songs: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/SongSummary" } }
+    SongFileFacts:
+      type: object
+      required: [title, artist]
+      properties:
+        title: { type: string, description: Empty when the file does not say it }
+        artist: { type: string, description: Empty when the file does not say it }
     SongName:
       type: object
       required: [id, title, artist]
@@ -3015,7 +3126,7 @@ components:
           items: { $ref: "#/components/schemas/SongHas" }
     Song:
       type: object
-      required: [id, title, artist, entries, links, missing, unreachable_libraries]
+      required: [id, title, artist, entries, links, missing, add_to, unreachable_libraries]
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
@@ -3036,6 +3147,12 @@ components:
             What the song does not have, in the order of the enum. A video, a book and a course are lessons, a link
             counts as its kind, and an entry of which all files are missing does not count.
           items: { type: string, enum: [tab, track, lesson] }
+        add_to:
+          type: array
+          description: >
+            The libraries to which the user may add files, by name, also one that cannot be reached now. They are here
+            while the song has no artist, too, but it takes a file only once it has one.
+          items: { $ref: "#/components/schemas/LibraryName" }
         unreachable_libraries:
           type: array
           description: Which of the libraries with files of the song could not be reached at the last reading, by name

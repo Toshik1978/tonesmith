@@ -1321,6 +1321,37 @@ func (q *Queries) ListLibrariesOfAnyOwner(ctx context.Context) ([]ListLibrariesO
 	return items, nil
 }
 
+const listLibrariesToAddTo = `-- name: ListLibrariesToAddTo :many
+SELECT id, name, path FROM libraries WHERE owner_id = $1::uuid AND accepts_files ORDER BY lower(name), id
+`
+
+type ListLibrariesToAddToRow struct {
+	ID   uuid.UUID
+	Name string
+	Path string
+}
+
+// ListLibrariesToAddTo returns the libraries of the given user that accept files, by name.
+func (q *Queries) ListLibrariesToAddTo(ctx context.Context, userID uuid.UUID) ([]ListLibrariesToAddToRow, error) {
+	rows, err := q.db.Query(ctx, listLibrariesToAddTo, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLibrariesToAddToRow{}
+	for rows.Next() {
+		var i ListLibrariesToAddToRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Path); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLibrariesToExport = `-- name: ListLibrariesToExport :many
 SELECT id, name, kind, created_at, last_read_at FROM libraries WHERE owner_id = $1::uuid ORDER BY id
 `
@@ -1490,6 +1521,40 @@ func (q *Queries) ListOtherFilesBelow(ctx context.Context, arg ListOtherFilesBel
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPathsInFoldersOfSongs = `-- name: ListPathsInFoldersOfSongs :many
+SELECT files.path
+FROM files JOIN libraries ON libraries.id = files.library_id
+WHERE files.library_id = $1 AND libraries.owner_id = $2::uuid AND files.path ILIKE 'songs/%/%/%'
+ORDER BY files.missing_since IS NOT NULL, files.path COLLATE "C"
+`
+
+type ListPathsInFoldersOfSongsParams struct {
+	LibraryID uuid.UUID
+	UserID    uuid.UUID
+}
+
+// ListPathsInFoldersOfSongs returns the paths of the files of a library of the given user that lie in the folder of a
+// song, Songs/<artist>/<title>, those that are there before the missing ones.
+func (q *Queries) ListPathsInFoldersOfSongs(ctx context.Context, arg ListPathsInFoldersOfSongsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listPathsInFoldersOfSongs, arg.LibraryID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		items = append(items, path)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2783,9 +2848,45 @@ func (q *Queries) SetKindOfPlacedEntry(ctx context.Context, arg SetKindOfPlacedE
 	return err
 }
 
+const setLibraryAcceptsFiles = `-- name: SetLibraryAcceptsFiles :one
+UPDATE libraries SET accepts_files = $1
+WHERE id = $2 AND accepts_files <> $1
+RETURNING id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at, accepts_files
+`
+
+type SetLibraryAcceptsFilesParams struct {
+	AcceptsFiles bool
+	ID           uuid.UUID
+}
+
+// SetLibraryAcceptsFiles says whether the user of a library may add files to its folder, for the administration; no row
+// when that is so already.
+func (q *Queries) SetLibraryAcceptsFiles(ctx context.Context, arg SetLibraryAcceptsFilesParams) (Library, error) {
+	row := q.db.QueryRow(ctx, setLibraryAcceptsFiles, arg.AcceptsFiles, arg.ID)
+	var i Library
+	err := row.Scan(
+		&i.ID,
+		&i.CreatedAt,
+		&i.OwnerID,
+		&i.Name,
+		&i.Kind,
+		&i.Path,
+		&i.Tag,
+		&i.State,
+		&i.LastReadAt,
+		&i.Fingerprint,
+		&i.SkippedFiles,
+		&i.SharedBy,
+		&i.SharedAt,
+		&i.AcceptsFiles,
+	)
+	return i, err
+}
+
 const setLibraryAudience = `-- name: SetLibraryAudience :one
 UPDATE libraries
-SET owner_id = $1, shared_by = $2, shared_at = $3
+SET owner_id = $1, shared_by = $2, shared_at = $3,
+    accepts_files = false
 WHERE id = $4
 RETURNING id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at, accepts_files
 `
@@ -2798,7 +2899,7 @@ type SetLibraryAudienceParams struct {
 }
 
 // SetLibraryAudience makes a library that of another user or, without one, of everyone, for the administration, with who
-// confirmed the right to share it and when.
+// confirmed the right to share it and when. Whether its user may add files was said of the user before.
 func (q *Queries) SetLibraryAudience(ctx context.Context, arg SetLibraryAudienceParams) (Library, error) {
 	row := q.db.QueryRow(ctx, setLibraryAudience,
 		arg.OwnerID,

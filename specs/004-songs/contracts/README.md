@@ -43,7 +43,8 @@ for a song, link, entry or library that is not there or belongs to somebody else
 - `links`: by kind, then in the order in which they were added.
 - `missing`: those of `tab`, `track` and `lesson` that it does not have. A link counts as its kind. A video, a course and
   a book are lessons. A file that is missing does not count.
-- `add_to` as in the list; empty while the song has no artist.
+- `add_to` as in the list, also while the song has no artist, so that the page can say that it needs one before a file
+  can be added.
 - `unreachable_libraries` as in an entry of the Library.
 
 ## Adding a file
@@ -52,8 +53,8 @@ for a song, link, entry or library that is not there or belongs to somebody else
 - `422` `invalid_file`: the kind is none of tab, track, video and document, the file is empty, or no safe name is left.
   `413` above 500 MB. `409` `song_without_artist`. `404` for a library that does not accept files, too.
 - `409` `library_not_writable`: the library cannot be reached or written to, or the disk is full. Nothing was added.
-- When the file lies in the folder but could not be stored in the database, the answer is `500`, and the next reading
-  finds the file.
+- When the file lies in the folder but could not be stored in the database or attached, as when the song was deleted
+  meanwhile, the answer is `500` `internal_error` with a `detail` that says so, and the next reading finds the file.
 
 What is written into a folder, and nothing else:
 
@@ -72,7 +73,8 @@ say it. Only `.gp` and `.mp3` are read; any other name is `422` `invalid_file`. 
 ## Allowing files to be added
 
 `accepts_files: true` tries the folder first: `409` `library_not_writable` when no file can be made and named there. For a
-Calibre library or a shared one it is `409` `library_not_eligible`. A change of the audience sets it to false.
+Calibre library or a shared one it is `409` `library_not_eligible`, also when it got another user meanwhile. A change of
+the audience sets it to false.
 
 ## Pages
 

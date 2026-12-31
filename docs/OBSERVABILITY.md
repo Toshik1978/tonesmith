@@ -96,6 +96,7 @@ that enqueued it.
 | `reencryption deferred` | `info` | The job is for another primary key and was put back: `job_primary_key_id`, `primary_key_id`, `waited`. |
 | `reencryption cancelled` | `warn` | No instance with the job's primary key took it in 30 minutes: the same attributes. |
 | `library read` | `info` | A library was read: `library_id`, `files` that are there now, and of this reading `new`, `changed`, `missing`, `returned`, `skipped` (could not be read), `facts_read` (tabs, tracks, PDFs and e-books that were read for what they say about themselves), `facts_unreadable` (damaged or locked) and `duration`. |
+| `file added` | `info` | A user added a file to a song: `library_id` and `size` in bytes. |
 | `reader of a book crashed` | `warn` | A PDF or e-book made its reader crash, and goes by its name: `format`, such as `epub`, and `operation`, `metadata` or `cover`. |
 | `library unreachable` | `warn` | The folder of `library_id` cannot be reached. Logged when it becomes so, not in each reading. |
 | `library without tagged books` | `warn` | No book in the Calibre library `library_id` has its tag, so nothing was changed. Logged when it becomes so, not in each reading. |

@@ -178,8 +178,20 @@ func (v *requestValidator) middleware(next http.Handler) http.Handler {
 			return
 		}
 
+		checked, options := r, v.options
+
+		if maxFileOf(r.Pattern, MaxFileBytes) > 0 {
+			// Checking a body reads all of it into memory, and so does checking the security requirements of an
+			// operation, whatever the options say. A file has no schema, and the operation checks it: the check gets
+			// the request without it.
+			withoutBody := *v.options
+			withoutBody.ExcludeRequestBody = true
+			checked, options = r.Clone(r.Context()), &withoutBody
+			checked.Body = http.NoBody
+		}
+
 		err = openapi3filter.ValidateRequest(r.Context(), &openapi3filter.RequestValidationInput{
-			Request: r, PathParams: pathParams, Route: route, Options: v.options,
+			Request: checked, PathParams: pathParams, Route: route, Options: options,
 		})
 		if err != nil {
 			refuseInvalidRequest(w, r, err)

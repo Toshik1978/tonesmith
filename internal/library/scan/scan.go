@@ -1,5 +1,6 @@
-// Package scan walks a connected folder and gives each of its files an identity. It only reads, logs nothing and knows
-// no database. Its errors can hold names of files, so they must not be logged.
+// Package scan walks a connected folder, gives each of its files an identity, and adds a new file. Only that, in
+// write.go, writes into a folder, and never changes what is there. The package logs nothing and knows no database. Its
+// errors can hold names of files, so they must not be logged.
 package scan
 
 import (
@@ -42,9 +43,12 @@ type Listing struct {
 	// Skipped counts what was left out although it should have been listed: the unread, and the names that are not
 	// valid UTF-8, which the database cannot store.
 	Skipped int
+	// Unfinished are the files with a name that [Folder.Add] gives while a file comes in. They are no files of the
+	// folder, and are neither in Files nor counted.
+	Unfinished []string
 }
 
-// Folder is a connected folder that is open for reading. Nothing outside it can be reached through it.
+// Folder is a connected folder that is open. Nothing outside it can be reached through it.
 type Folder struct {
 	root *os.Root
 }
@@ -174,6 +178,8 @@ func (f *Folder) visit(listing *Listing, path string, entry fs.DirEntry) error {
 	ignored := strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")
 
 	switch {
+	case isUnfinished(name) && entry.Type().IsRegular():
+		listing.Unfinished = append(listing.Unfinished, path)
 	case ignored:
 	case !utf8.ValidString(name):
 		listing.Skipped++

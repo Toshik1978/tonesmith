@@ -40,7 +40,8 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/store"
 )
 
-// Timeouts of the public listener. They bound slow or idle clients; no operation is expected to come near them.
+// Timeouts of the public listener. They bound slow or idle clients. No operation is expected to come near them but the
+// two that send or take a file, for which each part has the whole timeout.
 const (
 	readHeaderTimeout = 10 * time.Second
 	readTimeout       = 30 * time.Second
@@ -461,7 +462,9 @@ func (a *App) startPublic(
 	opts.Placements = library.NewPlacements(db)
 	opts.Files = library.NewFiles(db, a.cfg.LibraryRoots)
 	opts.Covers = library.NewCovers(db, a.cfg.LibraryRoots, readers, a.deps.Logger)
-	opts.Songs = songs.NewSongs(db, a.deps.Clock)
+	opts.Songs = songs.NewSongs(db, a.deps.Clock, library.NewAdditions(library.ReadingsConfig{
+		DB: db, Roots: a.cfg.LibraryRoots, Clock: a.deps.Clock, Facts: readers, Logger: a.deps.Logger,
+	}))
 
 	handler, err := httpapi.NewHandler(opts)
 	if err != nil {

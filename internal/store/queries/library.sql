@@ -82,11 +82,31 @@ RETURNING *;
 
 -- name: SetLibraryAudience :one
 -- SetLibraryAudience makes a library that of another user or, without one, of everyone, for the administration, with who
--- confirmed the right to share it and when.
+-- confirmed the right to share it and when. Whether its user may add files was said of the user before.
 UPDATE libraries
-SET owner_id = sqlc.narg(owner_id), shared_by = sqlc.narg(shared_by), shared_at = sqlc.narg(shared_at)
+SET owner_id = sqlc.narg(owner_id), shared_by = sqlc.narg(shared_by), shared_at = sqlc.narg(shared_at),
+    accepts_files = false
 WHERE id = @id
 RETURNING *;
+
+-- name: SetLibraryAcceptsFiles :one
+-- SetLibraryAcceptsFiles says whether the user of a library may add files to its folder, for the administration; no row
+-- when that is so already.
+UPDATE libraries SET accepts_files = @accepts_files
+WHERE id = @id AND accepts_files <> @accepts_files
+RETURNING *;
+
+-- name: ListLibrariesToAddTo :many
+-- ListLibrariesToAddTo returns the libraries of the given user that accept files, by name.
+SELECT id, name, path FROM libraries WHERE owner_id = @user_id::uuid AND accepts_files ORDER BY lower(name), id;
+
+-- name: ListPathsInFoldersOfSongs :many
+-- ListPathsInFoldersOfSongs returns the paths of the files of a library of the given user that lie in the folder of a
+-- song, Songs/<artist>/<title>, those that are there before the missing ones.
+SELECT files.path
+FROM files JOIN libraries ON libraries.id = files.library_id
+WHERE files.library_id = @library_id AND libraries.owner_id = @user_id::uuid AND files.path ILIKE 'songs/%/%/%'
+ORDER BY files.missing_since IS NOT NULL, files.path COLLATE "C";
 
 -- name: ResetLibraryOfAnyOwner :exec
 -- ResetLibraryOfAnyOwner puts a library of Calibre back to before its first reading, for the administration. The caller

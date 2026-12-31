@@ -15,6 +15,10 @@ type Querier interface {
 	// AdvanceUserLastSignIn records a sign-in of an active user like SetUserLastSignIn, unless one of the same time or later
 	// is recorded: every request of a sign-in outside the service names its time, and only the first of them is news.
 	AdvanceUserLastSignIn(ctx context.Context, arg AdvanceUserLastSignInParams) (int64, error)
+	// AttachFileToSong attaches the entry of a file in a library of the given user to a song of theirs, as the user does it:
+	// also when its place brought it before, or the user had taken it off. It returns 0 for a song that is not theirs or was
+	// deleted, and for a file without an entry.
+	AttachFileToSong(ctx context.Context, arg AttachFileToSongParams) (int64, error)
 	// BringSongBack makes a deleted song of the given user one that they named. Its place stays.
 	BringSongBack(ctx context.Context, arg BringSongBackParams) error
 	// BrowseEntries returns the entries that the given user may see, by title, after a position in that order; an empty
@@ -281,7 +285,8 @@ type Querier interface {
 	GetSessionAndUserStatusByTokenHash(ctx context.Context, tokenHash []byte) (GetSessionAndUserStatusByTokenHashRow, error)
 	// GetSetting returns the stored setting of a scope, owner and key.
 	GetSetting(ctx context.Context, arg GetSettingParams) (Setting, error)
-	// GetSong returns the names of a song of the given user; no row for one of another user or a deleted one.
+	// GetSong returns the names of a song of the given user and those of its place, which are empty without one; no row for a
+	// song of another user or a deleted one.
 	GetSong(ctx context.Context, arg GetSongParams) (GetSongRow, error)
 	// GetStartedSignIn returns the sign-in in progress with the given token, with the email of its user, whose sign-in
 	// throttle a wrong code counts against. It returns no row for one that has expired at the given time or whose user is
@@ -290,6 +295,10 @@ type Querier interface {
 	// GetUserByEmail returns the account of an email, disabled or not, ignoring case.
 	GetUserByEmail(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
+	// GivePlaceToSong gives a song of the given user that has no place the one where its first file was put, unless that is
+	// the place or the name of another song of theirs. The folder can be called otherwise than the song, as not every
+	// character can be in its name, and would make a song of its own then.
+	GivePlaceToSong(ctx context.Context, arg GivePlaceToSongParams) error
 	// HasCalibreLibraryAt tells whether the folder at a path is connected as a library of Calibre, for the administration.
 	HasCalibreLibraryAt(ctx context.Context, path string) (bool, error)
 	// HasLibraries tells whether there is a library that the given user may see.
@@ -368,6 +377,8 @@ type Querier interface {
 	// there and of what could not be read: those among them whose facts could not, and what the last complete reading had to
 	// skip. It tells no names of files.
 	ListLibrariesOfAnyOwner(ctx context.Context) ([]ListLibrariesOfAnyOwnerRow, error)
+	// ListLibrariesToAddTo returns the libraries of the given user that accept files, by name.
+	ListLibrariesToAddTo(ctx context.Context, userID uuid.UUID) ([]ListLibrariesToAddToRow, error)
 	// ListLibrariesToExport returns the libraries of the given user, no shared one, in the order in which they were connected.
 	ListLibrariesToExport(ctx context.Context, userID uuid.UUID) ([]ListLibrariesToExportRow, error)
 	// ListLibraryIDsForReading returns the ids of all libraries, whoever owns them, each of which is to be read.
@@ -389,6 +400,9 @@ type Querier interface {
 	ListOtherFilesBelow(ctx context.Context, arg ListOtherFilesBelowParams) ([]ListOtherFilesBelowRow, error)
 	// ListPasskeys returns the passkeys of a user, the first added first.
 	ListPasskeys(ctx context.Context, userID uuid.UUID) ([]Passkey, error)
+	// ListPathsInFoldersOfSongs returns the paths of the files of a library of the given user that lie in the folder of a
+	// song, Songs/<artist>/<title>, those that are there before the missing ones.
+	ListPathsInFoldersOfSongs(ctx context.Context, arg ListPathsInFoldersOfSongsParams) ([]string, error)
 	// ListPlacements returns the decisions about the libraries that the given user decides about, their own and for an
 	// administrator the shared ones, in no order, with the entry that a decision names as it is shown. made_kind is what a
 	// new one was made as.
@@ -531,6 +545,10 @@ type Querier interface {
 	// LockSongs is taken by each transaction that changes the songs of a user or what belongs to them, before it reads what
 	// it decides by, so that the changes of one user run one after another. No row is locked: whoever only refers to the
 	// user, or reads the songs, does not wait. OpenSong alone needs no lock.
+	//
+	// The order of the locks, for whoever needs several: the row of the library (LockLibraryOfAnyOwner), then this one, then
+	// rows of entries, then those of song_entries. A reading takes the first and the third, Follow the second and those after
+	// it, and the adding of a file all of them, so none of them waits for one that waits for it.
 	LockSongs(ctx context.Context, userID uuid.UUID) error
 	// LockSource takes the transaction-scoped advisory lock (class, hash of source) that serialises the starts of one kind
 	// by one source, so that counting what it has open and storing one more happen as one step.
@@ -688,8 +706,11 @@ type Querier interface {
 	// SetKindOfPlacedEntry says which of the two a book or course is that a user made of a folder, in place of what they
 	// said before. The caller took the ID from the decision.
 	SetKindOfPlacedEntry(ctx context.Context, arg SetKindOfPlacedEntryParams) error
+	// SetLibraryAcceptsFiles says whether the user of a library may add files to its folder, for the administration; no row
+	// when that is so already.
+	SetLibraryAcceptsFiles(ctx context.Context, arg SetLibraryAcceptsFilesParams) (Library, error)
 	// SetLibraryAudience makes a library that of another user or, without one, of everyone, for the administration, with who
-	// confirmed the right to share it and when.
+	// confirmed the right to share it and when. Whether its user may add files was said of the user before.
 	SetLibraryAudience(ctx context.Context, arg SetLibraryAudienceParams) (Library, error)
 	// SetLibraryStateForReading records that a reading started or failed; CompleteLibraryReading records its success.
 	SetLibraryStateForReading(ctx context.Context, arg SetLibraryStateForReadingParams) error

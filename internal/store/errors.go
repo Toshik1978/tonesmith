@@ -13,6 +13,8 @@ const (
 	uniqueViolationCode = "23505"
 	// foreignKeyViolationCode is the code of a reference to a row that does not exist.
 	foreignKeyViolationCode = "23503"
+	// checkViolationCode is the code of a row that a check constraint refuses.
+	checkViolationCode = "23514"
 	// serializationFailureCode is the code of a transaction that could not go on from the snapshot it reads, because
 	// another one changed what it wanted to lock or write.
 	serializationFailureCode = "40001"
@@ -36,6 +38,13 @@ func IsForeignKeyViolation(err error, constraint string) bool {
 	pgErr, ok := errors.AsType[*pgconn.PgError](err)
 
 	return ok && pgErr.Code == foreignKeyViolationCode && pgErr.ConstraintName == constraint
+}
+
+// IsCheckViolation reports whether err, or an error it wraps, is a row that the named check constraint refuses.
+func IsCheckViolation(err error, constraint string) bool {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+
+	return ok && pgErr.Code == checkViolationCode && pgErr.ConstraintName == constraint
 }
 
 // IsSchemaMissing reports whether err, or an error it wraps, is a query on a table that does not exist: the

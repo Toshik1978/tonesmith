@@ -74,9 +74,11 @@ page at all. Go's `http.CrossOriginProtection` decides it, with the origin of `P
 The browser tells in `Sec-Fetch-Site` where a request comes from: `same-origin`, or `none` for a request the user
 started, passes, and any other value is refused. A browser that does not send that header sends `Origin`, which must
 name the host of the request or be the origin of `PUBLIC_URL`. A request with neither header passes: it does not come
-from a browser, and a program can send whatever it likes anyway. The body of such a request must be JSON, which a plain
-form on another site cannot send. Every request body is limited to 1 MiB, and no other site is allowed to read an answer
-of the API.
+from a browser, and a program can send whatever it likes anyway. The body of such a request must be JSON, or
+`application/octet-stream` for the two operations that take a file: the one that adds it to a song and the one that
+tells what it says about its title and artist. A plain form on another site can send neither. A request body is limited
+to 1 MiB, a file that is added to 500 MB, and one that is only read to 20 MB, and no other site is allowed to read an
+answer of the API.
 
 Requests with `GET` are not checked, so an operation with `GET` must not change anything. The two steps of a sign-in
 at an identity provider are `GET`s that do, because the browser navigates to them, and each has a rule of its own:
@@ -148,7 +150,8 @@ never shown. The tests fail when one of the secrets they use turns up in the log
 - A PDF or e-book in a connected folder that was made to do harm can take a lot of memory, about 2.3 GB by estimate,
   while the service reads its title or its cover. Only one is read at a time. After a minute no more of the file is read, but the work
   on what was read by then can take longer. The service can still be stopped by a memory limit that is smaller. So
-  connect only folders into which nobody puts files that you would not trust.
+  connect only folders into which nobody puts files that you would not trust, and allow adding files only for users whose
+  files you trust.
 - The database of a connected Calibre library that was made to do harm can take many gigabytes of memory within seconds,
   whatever its size, and so crash the service or slow the server down. Neither the limit of one minute nor its size
   prevents that. So connect a Calibre library only when you trust everyone who can write to its folder. This holds from
@@ -171,7 +174,7 @@ Who is expected to attack, and which rules hold against them, is in the [threat 
 - Use an encrypted connection to the database when it is not on a trusted network.
 - Make backups of the database, and protect them like the database.
 - Keep a copy of the [encryption keys](ENCRYPTION-KEYS.md) apart from those backups.
-- Mount the folders of the Library read-only, and open only those that ToneSmith is meant to read
-  ([DEPLOYMENT](DEPLOYMENT.md#folders-for-the-library)).
+- Mount the folders of the Library read-only, but for those to which files may be added, and open only those that
+  ToneSmith is meant to read ([DEPLOYMENT](DEPLOYMENT.md#folders-for-the-library)).
 - Keep `DEV` off. It allows an instance without HTTPS.
 - Upgrade: only the latest release gets fixes.

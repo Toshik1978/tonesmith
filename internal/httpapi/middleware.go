@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,12 +18,16 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 )
 
-// MaxRequestBodyBytes is the largest request body an operation accepts. The request bodies of the API are small JSON
-// documents, so 1 MiB leaves ample room while keeping a single request from tying up memory.
+// MaxRequestBodyBytes is the largest request body of every operation but the two that take a file, which have
+// [MaxFileBytes] and [MaxFactsFileBytes]. These bodies are small JSON documents, so 1 MiB leaves ample room while
+// keeping a single request from tying up memory.
 const MaxRequestBodyBytes = 1 << 20
 
-// mediaTypeJSON is the media type of every request body of the API.
-const mediaTypeJSON = "application/json"
+// The media types of the request bodies: a file is sent as it is, and everything else is JSON.
+const (
+	mediaTypeJSON = "application/json"
+	mediaTypeFile = "application/octet-stream"
+)
 
 // contentSecurityPolicy lets the single-page app load its own scripts, styles, images, fonts and API responses and
 // nothing else: no inline or evaluated script, no plugins, no framing by any site, and forms post only back here.
@@ -177,11 +182,13 @@ func isAnswerOfTheServer(p string) bool {
 }
 
 // guardRequests returns the middleware that holds requests to the public URL: first the host ([pinHost]), then the
-// CSRF rule and the media types ([guardStateChanges]).
-func guardRequests(publicURL *url.URL, logger *slog.Logger) (func(http.Handler) http.Handler, error) {
+// CSRF rule and the media types ([guardStateChanges]). takesFile tells the requests that send a file.
+func guardRequests(
+	publicURL *url.URL, takesFile func(*http.Request) bool, logger *slog.Logger,
+) (func(http.Handler) http.Handler, error) {
 	publicOrigin, _ := originOf(publicURL) // checkOptions verified that the URL has an origin
 
-	guard, err := guardStateChanges(publicOrigin, logger)
+	guard, err := guardStateChanges(publicOrigin, takesFile, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -249,11 +256,16 @@ func canonicalHost(host, defaultPort string) string {
 //     the user started directly. Otherwise an Origin header must name the host of the request, which [pinHost] has
 //     pinned to the host of the public URL, or be publicOrigin. A request with neither header passes: it does not
 //     come from a browser, which sends at least one of them with every state-changing request.
-//   - A request with a body must send it as application/json. A cross-site HTML form can only send form, multipart or
-//     plain-text bodies, so this rule alone keeps it from every operation.
+//   - A request with a body must send it as application/json, or as application/octet-stream when takesFile says that
+//
+// it sends a file. A cross-site HTML form can only send form, multipart or plain-text bodies, so this rule alone keeps
+//
+//	it from every operation.
 //
 // It does not copy the request, so it may sit between the metrics middleware and the mux.
-func guardStateChanges(publicOrigin string, logger *slog.Logger) (func(http.Handler) http.Handler, error) {
+func guardStateChanges(
+	publicOrigin string, takesFile func(*http.Request) bool, logger *slog.Logger,
+) (func(http.Handler) http.Handler, error) {
 	protection := http.NewCrossOriginProtection()
 	if err := protection.AddTrustedOrigin(publicOrigin); err != nil {
 		return nil, fmt.Errorf("trusting the public origin: %w", err)
@@ -278,9 +290,14 @@ func guardStateChanges(publicOrigin string, logger *slog.Logger) (func(http.Hand
 				return
 			}
 
-			if !hasJSONBody(r) {
+			mediaType := mediaTypeJSON
+			if takesFile(r) {
+				mediaType = mediaTypeFile
+			}
+
+			if !hasBodyOf(r, mediaType) {
 				writeProblem(w, r, http.StatusUnsupportedMediaType, codeUnsupportedMediaType,
-					"The request body must be "+mediaTypeJSON+".")
+					"The request body must be "+mediaType+".")
 
 				return
 			}
@@ -388,32 +405,37 @@ func defaultPortOf(scheme string) (string, bool) {
 	}
 }
 
-// hasJSONBody reports whether r has no body or declares its body as JSON.
-func hasJSONBody(r *http.Request) bool {
+// hasBodyOf reports whether r has no body or declares its body as one of mediaType.
+func hasBodyOf(r *http.Request, mediaType string) bool {
 	contentType := r.Header.Get("Content-Type")
 	if contentType == "" {
 		return r.ContentLength == 0
 	}
 
-	mediaType, _, err := mime.ParseMediaType(contentType)
+	declared, _, err := mime.ParseMediaType(contentType)
 
-	return err == nil && mediaType == mediaTypeJSON
+	return err == nil && declared == mediaType
 }
 
-// limitBodies refuses bodies larger than [MaxRequestBodyBytes]: at once when Content-Length announces one, and when the
-// handler reads past the limit otherwise (the validator or the generated server then reports a 413 problem). It
-// replaces the body of the request it receives instead of copying the request, so it may sit between the metrics
-// middleware and the mux.
-func limitBodies(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.ContentLength > MaxRequestBodyBytes {
-			writeProblem(w, r, http.StatusRequestEntityTooLarge, codeRequestTooLarge, "")
+// limitBodies refuses bodies larger than [MaxRequestBodyBytes], or than what maxFile says of a request that sends a
+// file, which is 0 for every other: at once when Content-Length announces one, and when the handler reads past the
+// limit otherwise (the validator, the generated server or the operation then reports a 413 problem). It replaces the
+// body of the request it receives instead of copying the request, so it may sit between the metrics middleware and the
+// mux.
+func limitBodies(maxFile func(*http.Request) int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			limit := cmp.Or(maxFile(r), MaxRequestBodyBytes)
 
-			return
-		}
+			if r.ContentLength > limit {
+				writeProblem(w, r, http.StatusRequestEntityTooLarge, codeRequestTooLarge, "")
 
-		r.Body = http.MaxBytesReader(w, r.Body, MaxRequestBodyBytes)
+				return
+			}
 
-		next.ServeHTTP(w, r)
-	})
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+
+			next.ServeHTTP(w, r)
+		})
+	}
 }

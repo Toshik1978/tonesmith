@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/auth"
+	"github.com/Toshik1978/tonesmith/internal/library/scan"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
@@ -21,6 +22,11 @@ type ChangeInput struct {
 	// OwnerID and ConfirmRight are as in [ConnectInput].
 	OwnerID      *uuid.UUID
 	ConfirmRight bool
+	// AcceptsFiles says whether the owner may add files to the folder.
+	AcceptsFiles *bool
+
+	// triedFor is the owner of the library when a file could be made in its folder, if files are to be accepted.
+	triedFor uuid.UUID
 }
 
 // Change changes the library id on behalf of the administrator actor, who acts from client. Another audience files the
@@ -34,9 +40,13 @@ type ChangeInput struct {
 // A library of Calibre has all of its books go then, and is read anew. So it is with another tag, for which the books
 // stay until the reading.
 //
+// Files may be added only to a folder of one user, and once one could be made there; another audience ends that. It is
+// recorded as library_adding_allowed or library_adding_ended when it changes, but not beside a change of the audience
+// that ended it.
+//
 // It returns [ErrInvalidName], [ErrInvalidTag], [ErrCalibreUnreadable], [ErrLibraryNotFound], [ErrLibraryOfOther] for
-// the audience of a library of another user than the actor, [ErrSharingUnconfirmed] or [ErrOwnerNotFound] for what it
-// refuses, and changes nothing then.
+// the audience of a library of another user than the actor, [ErrSharingUnconfirmed], [ErrOwnerNotFound],
+// [ErrLibraryNotEligible], [ErrLibraryNotWritable] or [ErrNoHardLinks] for what it refuses, and changes nothing then.
 func (l *Libraries) Change(
 	ctx context.Context, actor, id uuid.UUID, change ChangeInput, client auth.ClientInfo,
 ) error {
@@ -46,30 +56,13 @@ func (l *Libraries) Change(
 	}
 
 	err = l.db.InTx(ctx, func(tx store.Tx) error {
-		queries := dbq.New(tx)
-
 		// A reading files under the same lock, for the owner that it finds then.
-		row, txErr := lockLibrary(ctx, queries, id)
+		row, txErr := lockLibrary(ctx, dbq.New(tx), id)
 		if txErr != nil {
 			return txErr
 		}
 
-		_, txErr = queries.UpdateLibraryOfAnyOwner(ctx, dbq.UpdateLibraryOfAnyOwnerParams{
-			ID: id, Name: valueOr(change.Name, row.Name), Tag: valueOr(change.Tag, row.Tag),
-		})
-		if txErr != nil {
-			return fmt.Errorf("storing the name and the tag: %w", txErr)
-		}
-
-		if change.OwnerID != nil && *change.OwnerID != libraryOf(row).OwnerID {
-			return l.changeAudience(ctx, tx, actor, row, change, client)
-		}
-
-		if valueOr(change.Tag, row.Tag) != row.Tag {
-			return l.enqueueReading(ctx, tx, id)
-		}
-
-		return nil
+		return l.change(ctx, tx, actor, row, change, client)
 	})
 	if err != nil {
 		return fmt.Errorf("changing a library: %w", err)
@@ -78,8 +71,100 @@ func (l *Libraries) Change(
 	return nil
 }
 
+// change does what [Libraries.Change] says to the library row, which is locked. What is to change was checked.
+func (l *Libraries) change(
+	ctx context.Context, tx store.Tx, actor uuid.UUID, row dbq.Library, change ChangeInput, client auth.ClientInfo,
+) error {
+	owner := libraryOf(row).OwnerID
+	if change.acceptsFiles() && owner != change.triedFor {
+		return ErrLibraryNotEligible
+	}
+
+	_, err := dbq.New(tx).UpdateLibraryOfAnyOwner(ctx, dbq.UpdateLibraryOfAnyOwnerParams{
+		ID: row.ID, Name: valueOr(change.Name, row.Name), Tag: valueOr(change.Tag, row.Tag),
+	})
+	if err != nil {
+		return fmt.Errorf("storing the name and the tag: %w", err)
+	}
+
+	switch {
+	case change.OwnerID != nil && *change.OwnerID != owner:
+		err = l.changeAudience(ctx, tx, actor, row, change, client)
+	case valueOr(change.Tag, row.Tag) != row.Tag:
+		err = l.enqueueReading(ctx, tx, row.ID)
+	}
+
+	if err != nil || change.AcceptsFiles == nil {
+		return err
+	}
+
+	return l.setAccepting(ctx, tx, actor, row.ID, *change.AcceptsFiles, client)
+}
+
+// acceptsFiles reports whether files are to be accepted from now on.
+func (c ChangeInput) acceptsFiles() bool { return c.AcceptsFiles != nil && *c.AcceptsFiles }
+
+// tryAdding tries whether a file can be made in the folder of the library id, and returns the owner of the library. It
+// returns [ErrLibraryNotEligible] without a try for a library that is none of a user or not a plain folder.
+func (l *Libraries) tryAdding(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row, err := dbq.New(l.db).GetLibraryOfAnyOwner(ctx, id)
+
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return uuid.Nil(), ErrLibraryNotFound
+	case err != nil:
+		return uuid.Nil(), fmt.Errorf("looking the library up: %w", err)
+	case row.Kind != KindFolder || row.OwnerID == nil:
+		return uuid.Nil(), ErrLibraryNotEligible
+	}
+
+	folder, err := openFolder(l.roots, row.Path)
+	if err != nil {
+		return uuid.Nil(), ErrLibraryNotWritable
+	}
+	defer folder.Close()
+
+	return *row.OwnerID, refusalOfAdding(folder.TryAdding())
+}
+
+// refusalOfAdding returns what err says of a folder to which no file could be added, without the cause.
+func refusalOfAdding(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, scan.ErrNoHardLinks):
+		return ErrNoHardLinks
+	default:
+		return ErrLibraryNotWritable
+	}
+}
+
+// setAccepting stores, in tx, whether files may be added to the library id, whose row is locked, and records it if that
+// is a change.
+func (l *Libraries) setAccepting(
+	ctx context.Context, tx store.Tx, actor, id uuid.UUID, accepts bool, client auth.ClientInfo,
+) error {
+	row, err := dbq.New(tx).SetLibraryAcceptsFiles(ctx, dbq.SetLibraryAcceptsFilesParams{ID: id, AcceptsFiles: accepts})
+
+	switch {
+	case errors.Is(err, sql.ErrNoRows): // it is so already
+		return nil
+	case store.IsCheckViolation(err, acceptsFilesCheck):
+		return ErrLibraryNotEligible
+	case err != nil:
+		return fmt.Errorf("storing whether files may be added: %w", err)
+	}
+
+	kind := securitylog.LibraryAddingEnded
+	if accepts {
+		kind = securitylog.LibraryAddingAllowed
+	}
+
+	return l.record(ctx, tx, kind, actor, row, client)
+}
+
 // checked returns change, of the library id, with the name as it is stored, or an error for a name or tag that cannot
-// be.
+// be and for a folder to which no file can be added. That is tried here, so that no transaction waits for a disk.
 func (l *Libraries) checked(ctx context.Context, id uuid.UUID, change ChangeInput) (ChangeInput, error) {
 	if change.Name != nil {
 		name, err := normalizeName(*change.Name)
@@ -94,6 +179,15 @@ func (l *Libraries) checked(ctx context.Context, id uuid.UUID, change ChangeInpu
 		if err := l.requireTagOf(ctx, id, *change.Tag); err != nil {
 			return ChangeInput{}, err
 		}
+	}
+
+	if change.acceptsFiles() {
+		owner, err := l.tryAdding(ctx, id)
+		if err != nil {
+			return ChangeInput{}, err
+		}
+
+		change.triedFor = owner
 	}
 
 	return change, nil

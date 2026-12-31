@@ -102,17 +102,17 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: Allow adding for a folder, add a tab from a phone, look at the folder on the server.
 
-- [ ] T014 [P] [US3] Safe names in `internal/library/layout/names.go`
+- [x] T014 [P] [US3] Safe names in `internal/library/layout/names.go`
   - The names of folders and files of data-model.md "Adding a file", and the next name when one is taken; a pure function. No result leads to another folder, is ignored by a reading, or changes the kind of the file.
-- [ ] T015 [US3] Writing a new file in `internal/library/scan/write.go`
+- [x] T015 [US3] Writing a new file in `internal/library/scan/write.go`
   - The steps, rights, refused links and left-over files of research.md, section 4 (FR-019, FR-020, FR-021). Tests: a taken name, one that is taken at the last moment, an interruption at each step, a folder without the right to write, and that every other file is byte for byte what it was (SC-006).
-- [ ] T016 [US3] Allowing it in `internal/library/libraries.go`, `internal/library/audience.go`, `internal/library/read.go`, `api/openapi.yaml`, `internal/httpapi/admin_libraries.go` and `web/src/pages/admin/Libraries.vue`
+- [x] T016 [US3] Allowing it in `internal/library/libraries.go`, `internal/library/audience.go`, `internal/library/read.go`, `api/openapi.yaml`, `internal/httpapi/admin_libraries.go` and `web/src/pages/admin/Libraries.vue`
   - `libraries.accepts_files` of data-model.md and contracts/README.md "Allowing files to be added": the text before it, the trial, the refusals and the security events (FR-017, FR-024). A reading removes left-over files of such a library only.
-- [ ] T017 [US3] Adding in `internal/library/add.go`, `internal/songs/files.go`, `api/openapi.yaml`, `internal/httpapi/songs_files.go`, `internal/httpapi/middleware.go` and `internal/httpapi/validation.go`
+- [x] T017 [US3] Adding in `internal/library/add.go`, `internal/songs/files.go`, `api/openapi.yaml`, `internal/httpapi/songs_files.go`, `internal/httpapi/middleware.go` and `internal/httpapi/validation.go`
   - `POST /api/v1/songs/{id}/files` as contracts/README.md "Adding a file" and research.md, sections 5 and 6, have it (FR-018, FR-022, FR-023); `add_to` in the list and the song. Tests: a reading at the same time, a slow client, a body above the limit with and without a stated length, a request from another site, and that every other operation keeps its limit and its rule about JSON.
-- [ ] T018 [US3] What a file says in `internal/songs/files.go` and `internal/httpapi/songs_files.go`
+- [x] T018 [US3] What a file says in `internal/songs/files.go` and `internal/httpapi/songs_files.go`
   - `POST /api/v1/songs/file-facts` (research.md, section 7).
-- [ ] T019 [US3] "Add a file" in `web/src/components/songs/AddFile.vue`, `web/src/pages/Song.vue` and `web/src/pages/Songs.vue`
+- [x] T019 [US3] "Add a file" in `web/src/components/songs/AddFile.vue`, `web/src/pages/Song.vue` and `web/src/pages/Songs.vue`
   - On the page of a song, and on the start page with title and artist to check (FR-028); progress, cancelling, each refusal in words, a choice of the library when there are several. Not offered without such a library.
 
 **Checkpoint**: SC-003 holds; the folder has the file and nothing else new.

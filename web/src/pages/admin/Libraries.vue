@@ -108,6 +108,9 @@ function sharerOf(library: Library) {
 const isOfAnother = (library: Library) =>
   library.owner_id !== null && library.owner_id !== session.user.value?.id
 
+// Only a plain folder of one user can accept files: the server refuses any other.
+const canAccept = (library: Library) => library.owner_id !== null && library.tag === null
+
 function buttonOf(event: Event) {
   return event.currentTarget as HTMLElement
 }
@@ -126,9 +129,9 @@ const busy = ref(false)
 // What the server refused to do with a library, said at that library.
 const failure = ref<{ id: string; reason: string } | null>(null)
 
-// The question before a library is disconnected, shared or no longer shared, or before the tag of its books changes, and
-// the button that put it.
-type Question = 'disconnect' | 'share' | 'unshare' | 'retag'
+// The question before a library is disconnected, shared or no longer shared, before the tag of its books changes or
+// before files may be added, and the button that put it.
+type Question = 'disconnect' | 'share' | 'unshare' | 'retag' | 'allow'
 const question = ref<Question | null>(null)
 const asked = ref<Library | null>(null)
 let trigger: HTMLElement | null = null
@@ -145,6 +148,7 @@ const disconnecting = isAsking('disconnect')
 const sharing = isAsking('share')
 const unsharing = isAsking('unshare')
 const retagging = isAsking('retag')
+const allowing = isAsking('allow')
 
 function put(which: Question, library: Library, event: Event) {
   trigger = buttonOf(event)
@@ -257,6 +261,27 @@ function retag(library: Library) {
   )
 }
 
+function setAccepting(library: Library, accepts: boolean, button: HTMLElement | null) {
+  const body = { accepts_files: accepts }
+
+  return perform(
+    library,
+    () => api.PATCH('/api/v1/admin/libraries/{id}', { ...path(library), body }),
+    accepts
+      ? `Files can be added to ${library.name}.`
+      : `Files can no longer be added to ${library.name}. Those that were added stay.`,
+    button,
+  )
+}
+
+// Nothing is lost when it ends, so only allowing it asks first.
+function changeAccepting(library: Library, event: Event) {
+  if (library.accepts_files) {
+    return setAccepting(library, false, buttonOf(event))
+  }
+  put('allow', library, event)
+}
+
 function disconnect(library: Library) {
   return perform(
     library,
@@ -272,7 +297,7 @@ function disconnect(library: Library) {
     <h3 id="libraries-heading" ref="heading" tabindex="-1" class="title-section">Libraries</h3>
     <p>
       Folders of the server that ToneSmith reads for one user or for everyone, at least once an
-      hour. It never changes what is in them.
+      hour. It never changes what is in them, and adds files only where you allow it.
     </p>
 
     <LoadFailure
@@ -341,6 +366,10 @@ function disconnect(library: Library) {
             <template v-if="library.tag !== null">
               <dt class="font-semibold">Tag</dt>
               <dd class="wrap-anywhere">{{ library.tag }}</dd>
+            </template>
+            <template v-if="canAccept(library)">
+              <dt class="font-semibold">Adding files</dt>
+              <dd>{{ library.accepts_files ? 'Allowed' : 'Not allowed' }}</dd>
             </template>
             <dt class="font-semibold">State</dt>
             <dd>{{ states[library.state] }}</dd>
@@ -415,6 +444,16 @@ function disconnect(library: Library) {
               @click="askForTheTag(library, $event)"
             >
               Change tag
+            </button>
+            <button
+              v-if="canAccept(library)"
+              v-unavailable="busy"
+              type="button"
+              :class="buttonVariants({ variant: 'outline' })"
+              :aria-describedby="titleId(library)"
+              @click="changeAccepting(library, $event)"
+            >
+              {{ library.accepts_files ? 'Stop adding files' : 'Allow adding files' }}
             </button>
             <button
               v-if="!isOfAnother(library)"
@@ -492,6 +531,24 @@ function disconnect(library: Library) {
           made to them. This cannot be undone. Nothing changes in Calibre.
         </p>
         <TagSelect v-if="asked" v-model="newTag" :path="asked.path" />
+      </div>
+    </ConfirmDialog>
+    <ConfirmDialog
+      v-model:open="allowing"
+      :title="`Allow adding files to ${asked?.name ?? ''}?`"
+      confirm="Allow adding files"
+      consent
+      @confirm="asked && setAccepting(asked, true, trigger)"
+    >
+      <div class="flex flex-col gap-2">
+        <p>
+          ToneSmith will make new files and folders in this folder. It never changes or deletes one
+          that is there.
+        </p>
+        <p class="wrap-anywhere">
+          Only {{ asked ? audienceOf(asked) : '' }} can add files. It ends when somebody else gets
+          to see the library.
+        </p>
       </div>
     </ConfirmDialog>
     <LibraryDialog

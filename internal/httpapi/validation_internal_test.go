@@ -150,7 +150,8 @@ func sampleRequest(t *testing.T, target, body string) *http.Request {
 func TestARequestThatBreaksTheDocumentIsRefusedWithItsFields(t *testing.T) {
 	t.Parallel()
 
-	validator := limitBodies(sampleValidator(t).middleware(http.HandlerFunc(
+	limited := limitBodies(func(*http.Request) int64 { return 0 })
+	validator := limited(sampleValidator(t).middleware(http.HandlerFunc(
 		func(http.ResponseWriter, *http.Request) { t.Error("the operation was reached") },
 	)))
 

@@ -12,11 +12,13 @@ import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
 import SearchField from '../components/SearchField.vue'
 import ShowMore from '../components/ShowMore.vue'
+import AddFile from '../components/songs/AddFile.vue'
 import NewSong from '../components/songs/NewSong.vue'
 import SiteLinks from '../components/songs/SiteLinks.vue'
 import SongRow from '../components/songs/SongRow.vue'
 import { buttonVariants } from '../components/ui/button'
 import { linkClass } from '../components/ui/link'
+import { focusAfterAction } from '../composables/focusAfterAction'
 import { latestLoad } from '../composables/latestLoad'
 import { ask, type PageAnswer } from '../composables/pageRequest'
 import { provideFilePlayer } from '../composables/useFilePlayer'
@@ -30,7 +32,7 @@ defineOptions({ name: 'SongsPage' })
 
 // The start page: the songs of the user, before a search those that they opened last and all of them. A search, whose
 // words q are in the address (router.ts), finds songs and below them what else the Library has. Below these stand the
-// sites to look further, and "New song".
+// sites to look further, "New song" and "Add a file".
 const props = defineProps<{ q: string }>()
 
 type Song = components['schemas']['SongSummary']
@@ -59,6 +61,8 @@ const { playing, play, close } = provideFilePlayer(() => heading.value)
 const found = shallowRef<{ q: string } | null>(null)
 const recent = shallowRef<Song[]>([])
 const songs = shallowRef<Listed<Song>>({ items: [], cursor: '' })
+// The libraries to which the user may add files.
+const addTo = shallowRef<components['schemas']['LibraryName'][]>([])
 // null when there was no search, or the Library failed.
 const results = shallowRef<Listed<Result> | null>(null)
 // A new object for each failure, so that a second one is told again.
@@ -134,6 +138,7 @@ const load = latestLoad(async () => {
     found.value = { q }
     recent.value = last?.data?.songs ?? []
     songs.value = { items: data.songs, cursor: data.next_cursor ?? '' }
+    addTo.value = data.add_to
     results.value = fromLibrary
     if (q && !fromLibrary) {
       failure.value = { message: 'The Library could not be searched.' }
@@ -167,6 +172,13 @@ const {
 // What is looked for elsewhere is what stands in the field, also while the search for it has not started.
 const typedWords = computed(() => words.value.trim())
 const adding = ref(false)
+const addingFile = ref(false)
+
+// reload is for what changed while the dialog was open. "Add a file" can go with it.
+async function reload() {
+  await load()
+  await focusAfterAction(() => heading.value)
+}
 
 const songsMore = useShowMore({
   async next() {
@@ -278,13 +290,21 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
     </p>
 
     <template v-if="found">
-      <div v-if="!found.q">
+      <div v-if="!found.q" class="flex flex-wrap gap-2">
         <button
           type="button"
           :class="buttonVariants({ variant: 'outline' })"
           @click="adding = true"
         >
           New song
+        </button>
+        <button
+          v-if="addTo.length"
+          type="button"
+          :class="buttonVariants({ variant: 'outline' })"
+          @click="addingFile = true"
+        >
+          Add a file
         </button>
       </div>
       <EmptyState
@@ -415,12 +435,27 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
         @retry="retrySites"
       />
       <SiteLinks v-if="sites" :sites="sites" :words="typedWords" />
-      <button type="button" :class="buttonVariants({ variant: 'outline' })" @click="adding = true">
-        New song
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          :class="buttonVariants({ variant: 'outline' })"
+          @click="adding = true"
+        >
+          New song
+        </button>
+        <button
+          v-if="addTo.length"
+          type="button"
+          :class="buttonVariants({ variant: 'outline' })"
+          @click="addingFile = true"
+        >
+          Add a file
+        </button>
+      </div>
     </section>
 
     <NewSong v-model:open="adding" :words="typedWords" />
+    <AddFile v-model:open="addingFile" :libraries="addTo" @stale="reload" />
 
     <MediaPlayer v-if="playing" :file="playing" @play="play" @close="close" />
   </section>

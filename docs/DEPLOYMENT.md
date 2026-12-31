@@ -200,7 +200,9 @@ to it, uncomment the two lines in `compose.yaml`: the mount, with your folder in
 `TONESMITH_LIBRARY_ROOTS`, which names the folder as the container sees it. Then run
 `docker compose up --detach --wait`, and connect the folder, or folders below it, under **Settings**, **Libraries**.
 
-- **Mount it read-only**, with `:ro`. ToneSmith only reads your files, and the mount makes sure of it.
+- **Mount it read-only**, with `:ro`. ToneSmith only reads your files, and the mount makes sure of it. Leave `:ro`
+  out only for a folder to which [files may be added](LIBRARY.md#allow-adding-files); the user `65532` then needs the
+  right to write there, too.
 - **The user `65532` must be able to read it**: the files need the right to read, the folders also the right to enter
   (`r-x`), for that user, for one of its groups or for everybody. What it cannot read is counted under **Could not be
   read** on the page **Libraries**.
@@ -312,6 +314,13 @@ sent, not put the address of the container in its place:
 
 The health probes under `/healthz/` are answered at any host, so an orchestrator can ask the listener at its own
 address. The proxy must also pass `Origin` and `Sec-Fetch-Site` on as the browser sent them.
+
+Where [adding files](LIBRARY.md#allow-adding-files) is allowed, the proxy must let request bodies of 500 MB through. A
+smaller limit of its own refuses larger files before they reach the service:
+
+- Caddy has no limit unless told otherwise.
+- nginx takes 1 MB; add `client_max_body_size 500m;`.
+- Cloudflare takes 100 MB on its smaller plans, also through a tunnel, and that cannot be raised there.
 
 List the address of the proxy in `TRUSTED_PROXIES` ([Trusted proxies](CONFIGURATION.md#trusted-proxies)): the service
 then takes the client's address from `X-Forwarded-For`. Sessions and security events record that address, and failed

@@ -1,6 +1,6 @@
 // Package library keeps the libraries: the folders of the server that administrators connect, and what is found in
-// them. It never writes to a connected folder. Paths and names of files are private to the owner of a library, so its
-// errors hold none and may be logged.
+// them. It writes to a connected folder only what scan adds to one for which an administrator allowed it. Paths and
+// names of files are private to the owner of a library, so its errors hold none and may be logged.
 package library
 
 import (
@@ -29,6 +29,9 @@ import (
 // ownerKey is the foreign key by which a library names its owner.
 const ownerKey = "libraries_owner_id_fkey"
 
+// acceptsFilesCheck is the constraint that lets only the plain folder of one user accept files.
+const acceptsFilesCheck = "libraries_accepts_files_check"
+
 // The kinds of a library.
 const (
 	// KindFolder is a folder with files.
@@ -50,6 +53,15 @@ var (
 	ErrSharingUnconfirmed = errors.New("library: the right to share is not confirmed")
 	// ErrLibraryOfOther is returned to an administrator who would show the library of another user to somebody else.
 	ErrLibraryOfOther = errors.New("library: only its user decides who sees a library")
+	// ErrLibraryNotEligible is returned for a library to which no files may be added: one of Calibre, of everyone, or
+	// that got another audience while that was asked for.
+	ErrLibraryNotEligible = errors.New("library: files can be added only to the folder of one user")
+	// ErrLibraryNotWritable is returned when no file can be made in the folder of a library, also when it is out of
+	// reach.
+	ErrLibraryNotWritable = errors.New("library: no file can be made in the folder")
+	// ErrNoHardLinks is returned when the file system of the folder knows no hard links, without which no file is
+	// added.
+	ErrNoHardLinks = errors.New("library: the file system of the folder has no hard links")
 	// ErrOwnerNotFound is returned for an owner who has no account.
 	ErrOwnerNotFound = errors.New("library: no such owner")
 	// ErrFolderNotFound is returned for a path that leads to no folder, and likewise for one outside the roots, so that
@@ -81,6 +93,8 @@ type Library struct {
 	Kind string
 	// Tag is the tag of the books that are taken from a library of Calibre; empty for any other.
 	Tag string
+	// AcceptsFiles says that the owner may add files to the folder.
+	AcceptsFiles bool
 	// Path is the folder, with every symbolic link resolved.
 	Path string
 	// State is new, reading, ready, unreachable, no_tagged_books or failed.
@@ -570,8 +584,7 @@ func normalizeName(name string) (string, error) {
 func libraryOf(row dbq.Library) Library {
 	described := Library{
 		ID: row.ID, Name: row.Name, Kind: row.Kind, Tag: row.Tag, Path: row.Path, State: row.State,
-		LastReadAt: inUTC(row.LastReadAt),
-		SharedAt:   inUTC(row.SharedAt),
+		AcceptsFiles: row.AcceptsFiles, LastReadAt: inUTC(row.LastReadAt), SharedAt: inUTC(row.SharedAt),
 	}
 
 	if row.OwnerID != nil {

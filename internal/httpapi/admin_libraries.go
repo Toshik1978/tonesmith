@@ -154,9 +154,10 @@ func (a *adminAPI) AdminCreateLibrary(
 	return gen.AdminCreateLibrary201JSONResponse(adminLibraryOf(connected)), nil
 }
 
-// AdminUpdateLibrary gives a library another name, tag or audience. Sharing it without the confirmation gets a 400
-// sharing_unconfirmed problem, the audience of the library of another user a 403 library_of_other_user one, and an
-// unknown ID a 404 one.
+// AdminUpdateLibrary gives a library another name, tag or audience, or says whether files may be added to it. Sharing
+// it without the confirmation gets a 400 sharing_unconfirmed problem, the audience of the library of another user a 403
+// library_of_other_user one, a library to which no files can be added a 409 library_not_eligible or
+// library_not_writable one, and an unknown ID a 404 one.
 func (a *adminAPI) AdminUpdateLibrary(
 	ctx context.Context,
 	request gen.AdminUpdateLibraryRequestObject,
@@ -175,6 +176,12 @@ func (a *adminAPI) AdminUpdateLibrary(
 
 	if problem := unprocessableLibrary(ctx, err); problem != nil {
 		return gen.AdminUpdateLibrary422ApplicationProblemPlusJSONResponse(*problem), nil
+	}
+
+	if code, detail := addingRefused(err); code != "" {
+		return gen.AdminUpdateLibrary409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, code, detail),
+		}, nil
 	}
 
 	switch {
@@ -252,7 +259,7 @@ func (a *adminAPI) AdminReadLibrary(
 func adminLibraryOf(l library.Library) gen.AdminLibrary {
 	described := gen.AdminLibrary{
 		Id: l.ID, Name: l.Name, Path: l.Path, State: gen.AdminLibraryState(l.State), SharedAt: l.SharedAt,
-		LastReadAt: l.LastReadAt, Files: l.Files, UnreadableFiles: l.UnreadableFiles,
+		AcceptsFiles: l.AcceptsFiles, LastReadAt: l.LastReadAt, Files: l.Files, UnreadableFiles: l.UnreadableFiles,
 	}
 
 	if l.Kind == library.KindCalibre {
@@ -281,7 +288,10 @@ func sharingUnconfirmed(ctx context.Context) gen.ProblemApplicationProblemPlusJS
 
 // libraryChangeOf returns what body asks to change. An owner of null is everyone.
 func libraryChangeOf(body *gen.LibraryUpdate) (library.ChangeInput, error) {
-	change := library.ChangeInput{Name: body.Name, Tag: body.Tag, ConfirmRight: isConfirmed(body.ConfirmRightToShare)}
+	change := library.ChangeInput{
+		Name: body.Name, Tag: body.Tag, ConfirmRight: isConfirmed(body.ConfirmRightToShare),
+		AcceptsFiles: body.AcceptsFiles,
+	}
 
 	if body.OwnerId != nil {
 		// Null leaves the ID of no user, which is the domain's word for everyone. The contract was checked before.
@@ -317,6 +327,24 @@ func unprocessableLibrary(ctx context.Context, err error) *gen.Problem {
 	}
 
 	return &problem
+}
+
+// addingRefused returns the code and the detail of the problem for err when it says that no files can be added to a
+// library, and else nothing.
+func addingRefused(err error) (code, detail string) {
+	switch {
+	case errors.Is(err, library.ErrLibraryNotEligible):
+		return codeLibraryNotEligible, "Files can be added only to a folder of one user that is not a Calibre library."
+	case errors.Is(err, library.ErrLibraryNotWritable):
+		return codeLibraryNotWritable, "ToneSmith cannot make a file in this folder. Whoever runs this instance can " +
+			"check that the folder can be reached, that its disk is not full, and that ToneSmith has the right to " +
+			"write to it."
+	case errors.Is(err, library.ErrNoHardLinks):
+		return codeLibraryNotWritable, "The file system of this folder has no hard links, which ToneSmith needs to " +
+			"add files safely. Whoever runs this instance can move the folder to one that has them, such as ext4."
+	default:
+		return "", ""
+	}
 }
 
 // invalidLibrary is the problem for a field of a library that is refused, with the reason.

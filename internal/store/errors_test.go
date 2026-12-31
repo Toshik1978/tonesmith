@@ -65,6 +65,30 @@ func TestIsForeignKeyViolation(t *testing.T) {
 	}
 }
 
+func TestIsCheckViolation(t *testing.T) {
+	t.Parallel()
+
+	_, err := testutil.MigratedPool(t).Exec(t.Context(),
+		`INSERT INTO libraries (id, created_at, name, kind, path, state, accepts_files)
+		VALUES (gen_random_uuid(), now(), 'Guitar', 'folder', '/music', 'new', true)`)
+
+	tests := map[string]struct {
+		err        error
+		constraint string
+		want       bool
+	}{
+		"the constraint":     {fmt.Errorf("storing: %w", err), "libraries_accepts_files_check", true},
+		"another constraint": {err, "libraries_kind_check", false},
+		"another error":      {errors.New("libraries_accepts_files_check"), "libraries_accepts_files_check", false},
+	}
+
+	for name, tc := range tests {
+		if got := store.IsCheckViolation(tc.err, tc.constraint); got != tc.want {
+			t.Errorf("%s: %t, want %t (%v)", name, got, tc.want, tc.err)
+		}
+	}
+}
+
 func TestIsSchemaMissing(t *testing.T) {
 	t.Parallel()
 

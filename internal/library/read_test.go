@@ -811,3 +811,46 @@ func TestAReadingThatIsStoppedBetweenFactsGoesOnNextTime(t *testing.T) {
 		t.Errorf("log = %v, want only the facts of the last file read", log)
 	}
 }
+
+// 004/FR-021: only a folder that accepts files is written to, and only by removing what ToneSmith left there itself.
+func TestAReadingRemovesLeftOverFilesWhereFilesAreAccepted(t *testing.T) {
+	t.Parallel()
+
+	const leftOver = "Songs/The Placeholders/.tonesmith-0198c0de-0000-7000-8000-000000000001.part"
+
+	f, id := newReadFixture(t)
+	f.write(t, leftOver, "half a file")
+
+	longAgo := connectedAt().Add(-25 * time.Hour)
+	if err := os.Chtimes(f.file(leftOver), longAgo, longAgo); err != nil {
+		t.Fatalf("setting the time of a file: %v", err)
+	}
+
+	before := snapshot(t, f.path("Ada"))
+
+	f.read(t, id, "ready")
+
+	if !maps.Equal(before, snapshot(t, f.path("Ada"))) {
+		t.Error("the reading changed a folder that accepts no files")
+	}
+
+	f.exec(t, `UPDATE libraries SET accepts_files = true WHERE id = $1`, id)
+	f.read(t, id, "ready")
+
+	after := snapshot(t, f.path("Ada"))
+	if _, ok := after[f.file(leftOver)]; ok {
+		t.Error("the left-over file is still there")
+	}
+
+	folder := filepath.Dir(f.file(leftOver)) // whose time is another now
+	for _, name := range []string{folder, f.file(leftOver)} {
+		delete(before, name)
+		delete(after, name)
+	}
+
+	if !maps.Equal(before, after) {
+		t.Error("the reading changed more than the left-over file")
+	}
+
+	f.requireNoNamesInTheLog(t)
+}

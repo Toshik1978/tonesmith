@@ -31,6 +31,10 @@ ORDER BY files.path COLLATE "C", files.library_id;
 -- LockSongs is taken by each transaction that changes the songs of a user or what belongs to them, before it reads what
 -- it decides by, so that the changes of one user run one after another. No row is locked: whoever only refers to the
 -- user, or reads the songs, does not wait. OpenSong alone needs no lock.
+--
+-- The order of the locks, for whoever needs several: the row of the library (LockLibraryOfAnyOwner), then this one, then
+-- rows of entries, then those of song_entries. A reading takes the first and the third, Follow the second and those after
+-- it, and the adding of a file all of them, so none of them waits for one that waits for it.
 SELECT pg_advisory_xact_lock(hashtextextended('songs.' || (@user_id::uuid)::text, 0));
 
 -- name: ListNameKeys :many
@@ -108,8 +112,9 @@ WHERE id = @id AND user_id = @user_id::uuid AND NOT deleted
 RETURNING id, title, artist;
 
 -- name: GetSong :one
--- GetSong returns the names of a song of the given user; no row for one of another user or a deleted one.
-SELECT id, title, artist FROM songs WHERE id = @id AND user_id = @user_id::uuid AND NOT deleted;
+-- GetSong returns the names of a song of the given user and those of its place, which are empty without one; no row for a
+-- song of another user or a deleted one.
+SELECT id, title, artist, place_title, place_artist FROM songs WHERE id = @id AND user_id = @user_id::uuid AND NOT deleted;
 
 -- name: FindSongByName :one
 -- FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included.
@@ -206,3 +211,28 @@ ON CONFLICT (user_id) DO UPDATE SET sites = excluded.sites;
 -- name: DeleteSearchSites :exec
 -- DeleteSearchSites makes the list of search sites of the given user that of the start again.
 DELETE FROM search_site_lists WHERE user_id = @user_id::uuid;
+
+-- name: AttachFileToSong :execrows
+-- AttachFileToSong attaches the entry of a file in a library of the given user to a song of theirs, as the user does it:
+-- also when its place brought it before, or the user had taken it off. It returns 0 for a song that is not theirs or was
+-- deleted, and for a file without an entry.
+INSERT INTO song_entries (song_id, entry_id)
+SELECT songs.id, files.entry_id
+FROM songs, files JOIN libraries ON libraries.id = files.library_id
+WHERE songs.id = @song_id AND songs.user_id = @user_id::uuid AND NOT songs.deleted
+    AND files.id = @file_id AND files.entry_id IS NOT NULL AND libraries.owner_id = @user_id::uuid
+ON CONFLICT (song_id, entry_id) DO UPDATE SET automatic = false, detached = false;
+
+-- name: GivePlaceToSong :exec
+-- GivePlaceToSong gives a song of the given user that has no place the one where its first file was put, unless that is
+-- the place or the name of another song of theirs. The folder can be called otherwise than the song, as not every
+-- character can be in its name, and would make a song of its own then.
+UPDATE songs SET place_title = @place_title::text, place_artist = @place_artist::text
+WHERE songs.id = @id AND songs.user_id = @user_id::uuid AND songs.place_title = '' AND NOT EXISTS (
+    SELECT 1 FROM songs AS others
+    WHERE others.user_id = @user_id::uuid AND others.id <> songs.id
+        AND ARRAY[lower(normalize(@place_artist::text, NFC)), lower(normalize(@place_title::text, NFC))] IN (
+            others.name_key,
+            ARRAY[lower(normalize(others.place_artist, NFC)), lower(normalize(others.place_title, NFC))]
+        )
+);

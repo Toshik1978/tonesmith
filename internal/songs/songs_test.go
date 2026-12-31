@@ -63,16 +63,17 @@ func newFixtureOn(t *testing.T, pool *pgxpool.Pool) *fixture {
 	requireNoError(t, "resolving the folder of the test", err)
 
 	db, clk, roots := store.NewDB(pool), clock.NewFakeClock(madeAt()), []string{root}
+	reading := library.ReadingsConfig{
+		DB: db, Roots: roots, Clock: clk, Facts: facts.NewReaders(), Logger: testutil.NewLogCapture(t).Logger(),
+	}
 	f := &fixture{
 		pool:  pool,
-		songs: songs.NewSongs(db, clk),
+		songs: songs.NewSongs(db, clk, library.NewAdditions(reading)),
 		libraries: library.NewLibraries(library.Config{
 			DB: db, Roots: roots, Clock: clk,
 			EnqueueReading: func(context.Context, store.Tx, uuid.UUID) error { return nil },
 		}),
-		readings: library.NewReadings(library.ReadingsConfig{
-			DB: db, Roots: roots, Clock: clk, Facts: facts.NewReaders(), Logger: testutil.NewLogCapture(t).Logger(),
-		}),
+		readings:   library.NewReadings(reading),
 		placements: library.NewPlacements(db),
 		root:       root,
 	}

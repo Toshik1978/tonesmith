@@ -58,7 +58,8 @@ type FactsReader interface {
 	Read(ctx context.Context, name string, content io.ReaderAt, size int64) (facts.Facts, error)
 }
 
-// Readings reads connected folders and files what it finds there. It writes nothing into them.
+// Readings reads connected folders and files what it finds there. It writes nothing into them, and removes only what
+// ToneSmith itself left unfinished in one that accepts files.
 type Readings struct {
 	db     *store.DB
 	roots  []string
@@ -231,7 +232,7 @@ func (r *Readings) read(ctx context.Context, row dbq.Library) (changes, int, err
 		return changes{}, 0, err
 	}
 
-	found, err := r.compare(ctx, folder, row.ID)
+	found, err := r.compare(ctx, folder, row)
 	if err != nil {
 		return changes{}, 0, err
 	}
@@ -252,9 +253,10 @@ func (r *Readings) read(ctx context.Context, row dbq.Library) (changes, int, err
 	return found, files, r.complete(ctx, dbq.New(r.db), row.ID, "", found.skipped)
 }
 
-// compare walks the folder of the library id and compares it with the files that are stored.
-func (r *Readings) compare(ctx context.Context, folder *scan.Folder, id uuid.UUID) (changes, error) {
-	rows, err := dbq.New(r.db).ListFilesForReading(ctx, id)
+// compare walks the folder of the library row and compares it with the files that are stored. In one that accepts files
+// it removes what was left unfinished.
+func (r *Readings) compare(ctx context.Context, folder *scan.Folder, row dbq.Library) (changes, error) {
+	rows, err := dbq.New(r.db).ListFilesForReading(ctx, row.ID)
 	if err != nil {
 		return changes{}, fmt.Errorf("listing the known files: %w", err)
 	}
@@ -268,6 +270,14 @@ func (r *Readings) compare(ctx context.Context, folder *scan.Folder, id uuid.UUI
 	// What an unmounted disk leaves behind is an empty folder.
 	if len(listing.Files) == 0 && slices.ContainsFunc(rows, isThere) {
 		return changes{}, scan.ErrUnreachable
+	}
+
+	if row.AcceptsFiles {
+		// Nobody sees these files, so the reading goes on with them.
+		if err := folder.RemoveUnfinished(listing, r.clock.Now()); err != nil {
+			r.logger.WarnContext(ctx, "unfinished files not removed", // without the error, which names them
+				slog.String("library_id", row.ID.String()))
+		}
 	}
 
 	return differences(ctx, folder, rows, listing)
@@ -555,12 +565,8 @@ func storeFiles(
 			continue
 		}
 
-		_, err := queries.UpsertFileForReading(ctx, dbq.UpsertFileForReadingParams{
-			ID: uuid.NewV7(), LibraryID: id, Path: file.Path, Size: file.Size, ModifiedAt: file.ModTime,
-			Identity: file.identity, Kind: string(layout.KindOf(file.Path)),
-		})
-		if err != nil {
-			return nil, fmt.Errorf("storing a file: %w", err)
+		if _, err := storeFile(ctx, queries, id, file); err != nil {
+			return nil, err
 		}
 	}
 
@@ -580,6 +586,19 @@ func storeFiles(
 	found.count(known, moved, renamed, int(missing))
 
 	return moved, nil
+}
+
+// storeFile stores a file of the library id that is new, has changed or is there again, and returns its ID.
+func storeFile(ctx context.Context, queries *dbq.Queries, id uuid.UUID, file identified) (uuid.UUID, error) {
+	stored, err := queries.UpsertFileForReading(ctx, dbq.UpsertFileForReadingParams{
+		ID: uuid.NewV7(), LibraryID: id, Path: file.Path, Size: file.Size, ModifiedAt: file.ModTime,
+		Identity: file.identity, Kind: string(layout.KindOf(file.Path)),
+	})
+	if err != nil {
+		return uuid.Nil(), fmt.Errorf("storing a file: %w", err)
+	}
+
+	return stored, nil
 }
 
 // factsOf reads what the file at path says about itself. It returns that with the state of the facts, which is empty

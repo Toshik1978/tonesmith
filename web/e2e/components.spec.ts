@@ -354,7 +354,7 @@ async function openSignedIn(page: Page, path: string, displayName = 'Ada Example
     }),
   )
   await page.route('**/api/v1/songs*', (route) =>
-    route.fulfill({ json: { songs: [], next_cursor: null } }),
+    route.fulfill({ json: { songs: [], next_cursor: null, add_to: [] } }),
   )
   await page.route('**/api/v1/songs/recent', (route) => route.fulfill({ json: { songs: [] } }))
   await page.route('**/api/v1/me/search-sites', (route) => route.fulfill({ json: { sites: [] } }))

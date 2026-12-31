@@ -175,7 +175,10 @@ func (f *accountsFixture) harnessWith(t *testing.T, adjust func(*httpapi.Options
 		opts.Covers = library.NewCovers(
 			store.NewDB(f.pool), []string{f.libraryRoot}, facts.NewReaders(), opts.Logger,
 		)
-		opts.Songs = songs.NewSongs(store.NewDB(f.pool), f.clock)
+		opts.Songs = songs.NewSongs(store.NewDB(f.pool), f.clock, library.NewAdditions(library.ReadingsConfig{
+			DB: store.NewDB(f.pool), Roots: []string{f.libraryRoot}, Clock: f.clock, Facts: facts.NewReaders(),
+			Logger: opts.Logger,
+		}))
 		opts.Libraries = library.NewLibraries(library.Config{
 			DB: store.NewDB(f.pool), Roots: []string{f.libraryRoot}, Clock: f.clock,
 			EnqueueReading: func(_ context.Context, _ store.Tx, id uuid.UUID) error {

@@ -1,5 +1,5 @@
-// Package layout says what the files of a connected folder are by where they lie in it and what they are called. It
-// knows only paths: it opens no file and no database.
+// Package layout says what the files of a connected folder are by where they lie in it and what they are called, and
+// makes the names of those that are added. It knows only paths: it opens no file and no database.
 package layout
 
 import (

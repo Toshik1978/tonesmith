@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -111,6 +112,8 @@ type Options struct {
 	Covers *library.Covers
 	// Songs finds the songs of the signed-in user.
 	Songs *songs.Songs
+	// maxFileBytes replaces [MaxFileBytes] in the tests, unless it is 0.
+	maxFileBytes int64
 	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
 	SignInMetrics *observability.SignInMetrics
 	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
@@ -222,6 +225,8 @@ type libraryAPI struct {
 // songsAPI is what the signed-in user does with their songs.
 type songsAPI struct {
 	songs *songs.Songs
+	// filesLog gets why a file that is in its folder could not be added to its song.
+	filesLog *slog.Logger
 }
 
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
@@ -252,12 +257,15 @@ func NewHandler(opts Options) (http.Handler, error) {
 		return nil, fmt.Errorf("creating the HTTP handler: %w", err)
 	}
 
-	guard, err := guardRequests(publicURL, opts.Logger)
+	mux := http.NewServeMux()
+	addFileLimit := cmp.Or(opts.maxFileBytes, MaxFileBytes)
+	maxFile := func(r *http.Request) int64 { return maxFileOf(routeOf(mux, r), addFileLimit) }
+	takesFile := func(r *http.Request) bool { return maxFile(r) > 0 }
+
+	guard, err := guardRequests(publicURL, takesFile, opts.Logger)
 	if err != nil {
 		return nil, fmt.Errorf("creating the HTTP handler: %w", err)
 	}
-
-	mux := http.NewServeMux()
 
 	cookie := auth.NewSessionCookie(opts.Dev)
 	sessions := sessionMiddleware{
@@ -290,7 +298,8 @@ func NewHandler(opts Options) (http.Handler, error) {
 		mux.Handle("/", newSPA(opts.Assets))
 	}
 
-	handler := guard(guardExternally(opts)(limitBodies(mux)))
+	limited := limitBodies(maxFile)
+	handler := guard(guardExternally(opts)(limited(mux)))
 	handler = opts.Metrics.Middleware()(handler)
 	handler = newClientIPResolver(opts.TrustedProxies, opts.Logger).middleware(handler)
 	handler = recoverPanics(opts.Logger)(handler)
@@ -298,6 +307,13 @@ func NewHandler(opts Options) (http.Handler, error) {
 	handler = observability.Correlation(opts.Random)(handler)
 
 	return handler, nil
+}
+
+// routeOf returns the route to which mux will send r, for what has to know it before that.
+func routeOf(mux *http.ServeMux, r *http.Request) string {
+	_, pattern := mux.Handler(r)
+
+	return pattern
 }
 
 // operationMiddlewares returns the middlewares of the operations: the recent sign-in, the session, then what hands the
@@ -315,7 +331,7 @@ func operationMiddlewares(
 
 	middlewares = append(middlewares,
 		sessions.middleware, startedSignInToken(startedCookie), flowState(auth.NewFlowCookie(opts.Dev)),
-		inviteToken(auth.NewInviteCookie(opts.Dev)), tellOwnPage, tellFileRequest,
+		inviteToken(auth.NewInviteCookie(opts.Dev)), tellOwnPage, tellFileRequest, receiveFile,
 	)
 
 	if opts.External != nil {
@@ -345,7 +361,7 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 		search: opts.Search, entries: opts.Entries, placements: opts.Placements, files: opts.Files,
 		covers: opts.Covers, namesOfSongs: opts.Songs,
 
-		songs: opts.Songs,
+		songs: opts.Songs, filesLog: opts.Logger,
 
 		providers: opts.Providers, inviteCookie: auth.NewInviteCookie(opts.Dev),
 

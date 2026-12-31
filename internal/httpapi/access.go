@@ -120,13 +120,15 @@ var operationAccess = map[string]access{
 	"GetLibraryEntryCover":  accessUser,
 
 	// The songs of the signed-in user, which nobody else sees, administrators included.
-	"ListSongs":       accessUser,
-	"ListRecentSongs": accessUser,
-	"CreateSong":      accessUser,
-	"GetSong":         accessUser,
-	"CreateSongLink":  accessUser,
-	"UpdateSongLink":  accessUser,
-	"DeleteSongLink":  accessUser,
+	"ListSongs":        accessUser,
+	"ListRecentSongs":  accessUser,
+	"CreateSong":       accessUser,
+	"GetSong":          accessUser,
+	"CreateSongLink":   accessUser,
+	operationAddFile:   accessUser,
+	operationFileFacts: accessUser,
+	"UpdateSongLink":   accessUser,
+	"DeleteSongLink":   accessUser,
 	// Where the signed-in user searches, a list of their own.
 	"GetMySearchSites": accessUser,
 	"PutMySearchSites": accessUser,

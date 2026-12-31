@@ -30,6 +30,9 @@ type Details struct {
 	// Missing are those of tab, track and lesson that the song does not have, in this order. A video, a book and a
 	// course are lessons, a link counts as its kind, and an entry of which all files are missing does not count.
 	Missing []string
+	// AddTo are the libraries to which the user may add a file for the song, by name. The song takes one
+	// only once it has an artist.
+	AddTo []library.AcceptingLibrary
 	// Unreachable are the libraries with files of the song that could not be reached, by name.
 	Unreachable []library.UnreachableLibrary
 }
@@ -97,7 +100,9 @@ func (s *Songs) details(ctx context.Context, user uuid.UUID, song Details) (Deta
 
 	song.Missing = missingFrom(&song)
 
-	return song, nil
+	song.AddTo, err = s.AddTo(ctx, user)
+
+	return song, err
 }
 
 // addEntries adds to song its entries, as the Library describes them, and the libraries that could not be reached.

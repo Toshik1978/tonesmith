@@ -32,6 +32,11 @@ func (a *songsAPI) ListSongs(
 		query.Text = *request.Params.Q
 	}
 
+	addTo, err := a.songs.AddTo(ctx, p.User.ID)
+	if err != nil {
+		return nil, fmt.Errorf("listing the songs: %w", err)
+	}
+
 	page, err := a.songs.Find(ctx, p.User.ID, query)
 	if errors.Is(err, library.ErrInvalidCursor) {
 		return gen.ListSongsdefaultApplicationProblemPlusJSONResponse{
@@ -44,7 +49,7 @@ func (a *songsAPI) ListSongs(
 	}
 
 	return gen.ListSongs200JSONResponse{
-		Songs: songSummariesOf(page.Songs), NextCursor: nextCursor(page.NextCursor),
+		Songs: songSummariesOf(page.Songs), NextCursor: nextCursor(page.NextCursor), AddTo: libraryNamesOf(addTo),
 	}, nil
 }
 
@@ -250,7 +255,7 @@ func songOf(song *songs.Details) gen.Song {
 	described := gen.Song{
 		Id: song.ID, Title: song.Title, Artist: song.Artist, Entries: make([]gen.SongEntry, len(song.Entries)),
 		Links: make([]gen.SongLink, len(song.Links)), Missing: make([]gen.SongMissing, len(song.Missing)),
-		UnreachableLibraries: unreachableLibrariesOf(song.Unreachable),
+		AddTo: libraryNamesOf(song.AddTo), UnreachableLibraries: unreachableLibrariesOf(song.Unreachable),
 	}
 
 	for i := range song.Entries {

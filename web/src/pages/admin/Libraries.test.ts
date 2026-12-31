@@ -46,6 +46,7 @@ const guitar: Library = {
   name: 'Guitar',
   path: '/srv/music/grace',
   tag: null,
+  accepts_files: false,
   state: 'ready',
   last_read_at: '2026-12-01T10:00:00Z',
   files: 1234,
@@ -104,6 +105,7 @@ async function opened(options: { libraries?: Library[]; routes?: Record<string, 
         ...guitar,
         ...body,
         id: '33333333-3333-4333-8333-333333333333',
+        accepts_files: false,
         state: 'new',
         last_read_at: null,
         files: 0,
@@ -661,6 +663,67 @@ describe('the libraries page, changing', () => {
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
     expect(messages()).toEqual(['error: No library has this ID.'])
     expect(document.activeElement).toBe(wrapper.get('h3').element)
+  })
+})
+
+// 004/FR-017
+describe('the libraries page, adding files', () => {
+  const patch = `PATCH /api/v1/admin/libraries/${guitar.id}`
+
+  it('allows it for the folder of any user once it is said what happens, and ends it', async () => {
+    const { wrapper, fetch, messages } = await opened()
+    expect(card(wrapper, 'Guitar').text()).toContain('Adding filesNot allowed')
+
+    await press(card(wrapper, 'Guitar'), 'Allow adding files')
+    expect(focused()).toBe('Cancel')
+    for (const words of [
+      'Allow adding files to Guitar?',
+      'ToneSmith will make new files and folders in this folder.',
+      'It never changes or deletes one that is there.',
+      'Only Grace User (grace@example.com) can add files.',
+    ]) {
+      expect(question(wrapper).text()).toContain(words)
+    }
+    expectNewLook(wrapper)
+    await press(question(wrapper), 'Cancel')
+    expect(sent(fetch)).toEqual([])
+
+    await press(card(wrapper, 'Guitar'), 'Allow adding files')
+    await press(question(wrapper), 'Allow adding files')
+    expect(await sent(fetch)[0]!.json()).toEqual({ accepts_files: true })
+    expect(card(wrapper, 'Guitar').text()).toContain('Adding filesAllowed')
+    expect(focused()).toBe('Stop adding files')
+
+    await press(card(wrapper, 'Guitar'), 'Stop adding files')
+    expect(await sent(fetch)[1]!.json()).toEqual({ accepts_files: false })
+    expect(card(wrapper, 'Guitar').text()).toContain('Adding filesNot allowed')
+    expect(focused()).toBe('Allow adding files')
+    expect(messages()).toEqual([
+      'success: Files can be added to Guitar.',
+      'success: Files can no longer be added to Guitar. Those that were added stay.',
+    ])
+  })
+
+  it.each([
+    ['shared', shared],
+    ['of Calibre', calibre],
+  ])('does not offer it for a library that is %s', async (_, library) => {
+    const { wrapper } = await opened({ libraries: [library] })
+
+    expect(card(wrapper, 'Guitar').text()).not.toMatch(/adding files/i)
+  })
+
+  it('says at the library what to do when no file can be made there', async () => {
+    const reason = 'ToneSmith cannot make a file in this folder.'
+    const { wrapper } = await opened({
+      routes: { [patch]: () => problem(409, 'library_not_writable', reason) },
+    })
+    await press(card(wrapper, 'Guitar'), 'Allow adding files')
+    await press(question(wrapper), 'Allow adding files')
+
+    expect(card(wrapper, 'Guitar').get('[role="alert"]').text()).toBe(reason)
+    expect(card(wrapper, 'Guitar').text()).toContain('Adding filesNot allowed')
+    expect(focused()).toBe('Allow adding files')
   })
 })
 

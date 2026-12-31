@@ -84,11 +84,12 @@ A request to the public listener passes these steps in this order:
    [SECURITY](SECURITY.md#cross-site-requests) says what both rules leave open.
 7. With Cloudflare Access as the login, a request without its valid token, or of a person who may not use the instance,
    is refused, except the two health probes. Otherwise this step does nothing.
-8. The size of the body is limited.
+8. The size of the body is limited: to that of a file for the two operations that take one, each with its own limit,
+   and else to 1 MiB.
 9. The router picks an operation of the API, or else the web app. An unknown path under `/api/` or `/auth/` is an error,
    not a page. A path outside the API whose last segment has a file extension, such as a missing image, is an error too:
    it gets a 404 problem, not the web app's HTML.
-10. For an operation, the request is checked against the OpenAPI document.
+10. For an operation, the request is checked against the OpenAPI document, but for the content of a file.
 11. The access class of the operation is checked. Every operation has one, and an operation without one is not served.
     Unless the operation is public, the session of the request is checked, its use is recorded, and the status of the
     account and its administrator rights are read, afresh for each request. An operation for users is refused without a
@@ -101,6 +102,12 @@ A file of a library is the one answer that may take longer than the write timeou
 from the disk gives the client that minute again, so a long video arrives, and a client that stopped reading is dropped.
 It replaces the Content-Security-Policy and `Cache-Control` of step 2 with [its own](SECURITY.md#headers), and so does
 the cover of a book.
+
+A file is the one body that may take longer than the read timeout of 30 seconds, which begins again with each part.
+Nothing of it is read before its operation takes it, so nothing is for a request without a session. For a file that is
+added to a song, the song, its library and the name are checked before the first byte is read, and nothing is locked
+while the file comes in. The minute for the answer begins when the file is stored. A file of which only title and artist
+are asked is held in memory while it comes in and is read, four at a time, whoever asks, and nothing of it is kept.
 
 Steps 1 to 8 apply to the web app as well as to the API. A refusal at a later step still has the correlation ID and the
 security headers.
@@ -159,16 +166,17 @@ asks for songs and for entries of the Library side by side (`GET /api/v1/songs`,
 page leaves out the entries that belong to a song that it shows, as the server names the songs of each entry.
 `/songs/:id` is the page of one song, with everything that the server lists for it. Both offer the search sites of the
 user as links: the page puts the words into their addresses (`components/songs/addresses.ts`), and nothing but the press
-of the user leads to a site. A link of the user and a search site become links of the page only when their address is one
-of the web. `/library` is the Library; the words of both searches are in the
-address of the page. `/library/entries/:id` is the page of one entry, which the results link to. The start page, the
-page of a song, the Library and the page of an entry play audio and video in one player (`composables/useFilePlayer.ts`)
-with the controls of the browser, which asks the server for the parts of a file that it needs; the server says of each
-file whether it plays, opens or is downloaded. `/library/to-sort` lists what could not be filed and what was decided
-about it; the same dialog (`components/library/SortDialog.vue`) decides on the page of an entry. A route that carries a
-`section` (a label and an icon) is a section of the app, together with its child routes, and one navigation,
-`SectionNav.vue`, lists the sections that the routes declare: in the top bar, or in a narrow window at the bottom. The
-look is made of the colour, font and shape tokens of `web/src/style.css` and of class recipes in
+of the user leads to a site. A file that the user adds goes through the same API client as every request, but is sent by
+`XMLHttpRequest` (`api/upload.ts`), as `fetch` does not tell how much of it has gone out. A link of the user and a
+search site become links of the page only when their address is one of the web. `/library` is the Library; the words of
+both searches are in the address of the page. `/library/entries/:id` is the page of one entry, which the results link
+to. The start page, the page of a song, the Library and the page of an entry play audio and video in one player
+(`composables/useFilePlayer.ts`) with the controls of the browser, which asks the server for the parts of a file that it
+needs; the server says of each file whether it plays, opens or is downloaded. `/library/to-sort` lists what could not be
+filed and what was decided about it; the same dialog (`components/library/SortDialog.vue`) decides on the page of an
+entry. A route that carries a `section` (a label and an icon) is a section of the app, together with its child routes,
+and one navigation, `SectionNav.vue`, lists the sections that the routes declare: in the top bar, or in a narrow window
+at the bottom. The look is made of the colour, font and shape tokens of `web/src/style.css` and of class recipes in
 `web/src/components/ui`, which go on native elements; the shared components are in `web/src/components`.
 [DESIGN](DESIGN.md) has the rules.
 
@@ -221,7 +229,7 @@ may use another name for an icon or a script.
 | `internal/httpapi` | The handlers of the API, the middleware and the delivery of the web app. |
 | `internal/jobs` | The runner of background jobs, on the River queue in PostgreSQL, its jobs and its metrics. |
 | `internal/keyset` | The cursors of the lists that are read page by page. |
-| `internal/library` | The libraries: the folders of the server that administrators connect, the reading that files what is in them, the search over what a user may see, an entry with its files, the opening of a file for those who may see it, the cover of a book, which is read from its file each time, the paper books that users add by hand, their corrections of entries, and what waits to be sorted with their decisions about folders and files. A decision, and a change of who sees a library, file the known files anew by the same rules as a reading, without the disk. Below it, `scan` walks a folder, identifies its files and recognises renamed ones, `layout` tells from their paths and the decisions what they belong to, and `facts` reads what a file says about itself, e-books and PDFs one at a time in the process, with the module `ebook`. The database of a Calibre library is asked in `calibre.go` alone, with a package of the same module, and `shelving.go` makes the entries agree with it. What names an entry is decided in one place, `naming.go`, after every change of its files; a book of Calibre has the names that Calibre gives it. `join.go` joins equal books of two libraries by decisions like those of a user. |
+| `internal/library` | The libraries: the folders of the server that administrators connect, the reading that files what is in them, the search over what a user may see, an entry with its files, the opening of a file for those who may see it, the cover of a book, which is read from its file each time, the paper books that users add by hand, their corrections of entries, and what waits to be sorted with their decisions about folders and files. A decision, and a change of who sees a library, file the known files anew by the same rules as a reading, without the disk. Below it, `scan` walks a folder, identifies its files and recognises renamed ones, and its `write.go` is the only code that writes into a connected folder: it adds a new file under a name that is free, and changes nothing that is there; `layout` tells from their paths and the decisions what they belong to, and `facts` reads what a file says about itself, e-books and PDFs one at a time in the process, with the module `ebook`. The database of a Calibre library is asked in `calibre.go` alone, with a package of the same module, and `shelving.go` makes the entries agree with it. What names an entry is decided in one place, `naming.go`, after every change of its files; a book of Calibre has the names that Calibre gives it. `join.go` joins equal books of two libraries by decisions like those of a user. `add.go` adds a file for a song: once it is in the folder, it is filed as a reading does it. |
 | `internal/names` | The rules for a name that a person types, such as a display name or the name of a passkey, and for any other text, such as the title of a book or a song. |
 | `internal/observability` | Logs, correlation IDs and metrics. |
 | `internal/oidc` | Sign-in through an OpenID Connect provider: discovery, the authorization URL, the exchange of a code and the check of the ID token. Also the providers that administrators manage, with their client secrets, and what keeps a provider that somebody needs to sign in from being disabled or deleted. Also the flows that sign a person in through a provider, link an identity to their account or let an invitee join, and the unlinking of identities. |
@@ -229,7 +237,7 @@ may use another name for an icon or a script.
 | `internal/secrets` | Encryption of secret values with the configured keys, and the check of the keys at start. |
 | `internal/securitylog` | Records the security events, in the transaction of the change they describe, and lists them page by page for administrators. |
 | `internal/settings` | Declares the settings of the instance and of users, checks their values, and stores them. |
-| `internal/songs` | The songs of the users: what each has for a song, in one place, and the sites where each searches. Before songs are read, `Follow` makes them those of the files below the folder Songs that the user may see: it compares without a lock and writes only a difference, under a lock for that user, which what the user changes takes, too. The search takes words as the Library does, whose known words include those of the own songs, and the Library describes the entries of a song by their IDs. Below it, `follow` is that comparison, which reads and stores nothing. |
+| `internal/songs` | The songs of the users: what each has for a song, in one place, and the sites where each searches. Before songs are read, `Follow` makes them those of the files below the folder Songs that the user may see: it compares without a lock and writes only a difference, under a lock for that user, which what the user changes takes, too. The search takes words as the Library does, whose known words include those of the own songs, and the Library describes the entries of a song by their IDs. It also writes the files that a user adds to a song, which are attached in the transaction that files them. Whoever needs several locks takes them in one order: the library, the songs of the user, entries, their attachments. Below it, `follow` is that comparison, which reads and stores nothing. |
 | `internal/store` | Migrations, queries and transactions: the only place with SQL. |
 | `internal/testutil` | Helpers of the tests: databases, made-up e-books and Calibre libraries, the contract check, captured logs, an OpenID provider, a team of Cloudflare Access. |
 | `web` | The web app, and the Go file that embeds its build. |

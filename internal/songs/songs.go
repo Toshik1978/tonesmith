@@ -23,11 +23,18 @@ type Songs struct {
 	clock clock.Clock
 	// library knows the words that a user can mean, so that a word is the same in both.
 	library *library.Search
+	// additions writes the files that users add to their songs.
+	additions *library.Additions
+	// reading has room for as many values as files may be read at once.
+	reading chan struct{}
 }
 
-// NewSongs returns a Songs service that works on db and times new songs by clk.
-func NewSongs(db *store.DB, clk clock.Clock) *Songs {
-	return &Songs{db: db, clock: clk, library: library.NewSearch(db)}
+// NewSongs returns a Songs service that works on db, times new songs by clk and adds files with additions.
+func NewSongs(db *store.DB, clk clock.Clock, additions *library.Additions) *Songs {
+	return &Songs{
+		db: db, clock: clk, library: library.NewSearch(db), additions: additions,
+		reading: make(chan struct{}, factsAtOnce),
+	}
 }
 
 // Create returns the song of user with this title and artist, and whether it is new to them. Artist may be empty. When
@@ -82,7 +89,7 @@ func (s *Songs) Follow(ctx context.Context, user uuid.UUID) error {
 
 	// The keys that need no query. Where the database takes other names for the same, this can find a difference that
 	// is none, which the comparison below then settles.
-	if follow.Follow(files, songs, follow.Key).Empty() {
+	if follow.Follow(files, songs, layout.NameKey).Empty() {
 		return nil
 	}
 
@@ -233,9 +240,9 @@ func keysOfDatabase(
 // store stores changes. Songs come in the order in which they are given, so that no two have one name at any moment.
 //
 // Entries are attached before any is taken off, for the order of the locks: first the songs of the user, then the rows
-// of entries, then those of attachments. Whoever deletes an entry has its row and then takes its attachments, so with
-// an
-// attachment taken first both would wait for each other. No entry is both added to a song and taken off it.
+// of entries, then those of attachments. Before all of them comes the row of a library, for whoever needs that, too
+// (LockSongs). Whoever deletes an entry has its row and then takes its attachments, so with an attachment taken first
+// both would wait for each other. No entry is both added to a song and taken off it.
 func (s *Songs) store(ctx context.Context, queries *dbq.Queries, user uuid.UUID, changes follow.Changes) error {
 	for _, song := range changes.Changed {
 		err := queries.NameSongToFollow(ctx, dbq.NameSongToFollowParams{

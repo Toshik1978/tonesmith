@@ -6,6 +6,9 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -144,6 +147,43 @@ func TestTabUnreadable(t *testing.T) {
 
 			if err.Error() != facts.ErrUnreadable.Error() {
 				t.Errorf("Tab() error text = %q, which says more than that it is unreadable", err)
+			}
+		})
+	}
+}
+
+// A tab that lost bytes before the directory of its archive sends the reader to before its start. That is damage of the
+// file, not a disk that cannot be read, from memory as from the disk.
+func TestTabThatLostBytesIsUnreadable(t *testing.T) {
+	t.Parallel()
+
+	whole := archive(t, scoreName, score(header("Paper Lanterns", "Nobody")+tracks(staffTrack(standard))))
+	middle := len(whole) / 3
+
+	for name, content := range map[string][]byte{
+		"its first bytes":     whole[20:],
+		"bytes in the middle": slices.Concat(whole[:middle], whole[middle+20:]),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			onDisk := filepath.Join(t.TempDir(), "tab.gp")
+			if err := os.WriteFile(onDisk, content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			file, err := os.Open(onDisk)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			defer func() { _ = file.Close() }() // nothing was written
+
+			for from, r := range map[string]io.ReaderAt{"memory": bytes.NewReader(content), "the disk": file} {
+				got, err := facts.Tab(r, int64(len(content)))
+				if !errors.Is(err, facts.ErrUnreadable) || got != (facts.Facts{}) {
+					t.Errorf("Tab() from %s = %+v, %v, want ErrUnreadable", from, got, err)
+				}
 			}
 		})
 	}

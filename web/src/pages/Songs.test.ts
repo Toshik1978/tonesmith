@@ -12,12 +12,14 @@ import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiS
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { installMediaStub } from '../testing/mediaStub'
 import { expectNewLook } from '../testing/newLook'
+import { installUploadStub } from '../testing/uploadStub'
 
 // The start page (004/FR-007): the songs before a search (004/FR-008), what a search shows, with the search sites and
-// "New song" below it (004/FR-009), and what each song has (004/FR-010).
+// "New song" below it (004/FR-009), what each song has (004/FR-010), and a file that goes to its song (004/FR-028).
 
 type Song = components['schemas']['SongSummary']
 type Result = components['schemas']['LibrarySearchResult']
+type Folder = components['schemas']['LibraryName']
 type Asked = Record<string, string>
 type Answer = (asked: Asked) => Response | Promise<Response>
 
@@ -45,9 +47,9 @@ const result = (title: string, songs: Song[] = [], more: Partial<Result> = {}): 
 })
 
 const songsAre =
-  (songs: Song[], next_cursor: string | null = null): Answer =>
+  (songs: Song[], next_cursor: string | null = null, add_to: Folder[] = []): Answer =>
   () =>
-    Response.json({ songs, next_cursor })
+    Response.json({ songs, next_cursor, add_to })
 
 const resultsAre =
   (results: Result[], next_cursor: string | null = null): Answer =>
@@ -76,6 +78,7 @@ const paperLanterns: components['schemas']['Song'] = {
   entries: [],
   links: [],
   missing: [],
+  add_to: [],
   unreachable_libraries: [],
 }
 
@@ -168,6 +171,17 @@ async function opened({
     sites: () =>
       wrapper.findAll('a[target="_blank"]').map((one) => [one.text(), one.attributes('href')]),
     messages: () => toasts.items.value.map(({ kind, message }) => `${kind}: ${message}`),
+    // choose picks a file in the dialog, as the browser does it.
+    async choose(file: File) {
+      const input = wrapper.get<HTMLInputElement>('dialog input[type="file"]')
+      Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+      await input.trigger('change')
+      await flushPromises()
+    },
+    names: () =>
+      ['title', 'artist'].map(
+        (name) => wrapper.get<HTMLInputElement>(`dialog [name="${name}"]`).element.value,
+      ),
     field: (name: string) => wrapper.get<HTMLInputElement>(`dialog [name="${name}"]`),
     async submit() {
       wrapper.get<HTMLElement>('dialog [type="submit"]').element.focus()
@@ -196,8 +210,10 @@ beforeAll(() => {
 afterAll(() => removePolyfill())
 
 let media: ReturnType<typeof installMediaStub>
+let upload: ReturnType<typeof installUploadStub>
 beforeEach(() => {
   media = installMediaStub()
+  upload = installUploadStub()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 })
 
@@ -205,6 +221,7 @@ enableAutoUnmount(afterEach)
 
 afterEach(() => {
   media.restore()
+  upload.restore()
   vi.useRealTimers()
   document.body.innerHTML = ''
   // The address that a sign-in returns to.
@@ -584,5 +601,168 @@ describe('a new song', () => {
 
     expect(page.router.currentRoute.value.fullPath).toBe('/')
     expect(page.messages()).toEqual(['success: The song is added.'])
+  })
+})
+
+describe('a file on the start page', () => {
+  const folder = { id: 'lib-1', name: 'Guitar' }
+  const tab = new File(['made up'], 'lanterns_v2.gp')
+  const says = (title: string, artist: string) => Response.json({ title, artist })
+
+  async function choosing(file: File, path = '/') {
+    const page = await opened({ path, songs: songsAre([blueDoor], null, [folder]) })
+    page.server.created = () => Response.json(paperLanterns, { status: 201 })
+    await page.press('Add a file')
+    await page.choose(file)
+
+    return page
+  }
+
+  it('is not offered without a library that accepts files', async () => {
+    const page = await opened()
+
+    expect(page.wrapper.text()).toContain('New song')
+    expect(page.wrapper.text()).not.toContain('Add a file')
+  })
+
+  it('names its song, which is opened with the file in it', async () => {
+    const page = await opened({ songs: songsAre([], null, [folder]) })
+    await page.press('Add a file')
+    // The file comes first.
+    expect(page.wrapper.find('dialog [name="title"]').exists()).toBe(false)
+    await page.choose(tab)
+    const [facts] = upload.uploads
+    expect(facts!.request).toBe('POST /api/v1/songs/file-facts?name=lanterns_v2.gp')
+    expect(facts!.file).toBe(tab)
+    expect(page.names()).toEqual(['lanterns_v2', ''])
+    expect(page.wrapper.get('dialog [role="status"]').text()).toBe(
+      'Reading title and artist from the file…',
+    )
+
+    await facts!.answer(says('Paper Lanterns', 'The Placeholders'))
+    expect(page.names()).toEqual(['Paper Lanterns', 'The Placeholders'])
+    expect(page.wrapper.get('dialog [role="status"]').text()).toBe('')
+    expectNewLook(page.wrapper)
+    expect(page.server.sent).toEqual([])
+
+    page.server.created = () => Response.json(paperLanterns, { status: 201 })
+    await page.submit()
+    expect(page.server.sent).toEqual([{ title: 'Paper Lanterns', artist: 'The Placeholders' }])
+    expect(upload.uploads[1]!.request).toBe(
+      'POST /api/v1/songs/new/files?library_id=lib-1&name=lanterns_v2.gp',
+    )
+    await upload.uploads[1]!.answer(Response.json(paperLanterns, { status: 201 }))
+
+    expect(page.router.currentRoute.value.fullPath).toBe('/songs/new')
+    expect(page.messages()).toEqual(['success: The file is added.'])
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+  })
+
+  it('is offered below a search, too', async () => {
+    const page = await choosing(tab, '/?q=lanterns')
+
+    expect(page.names()).toEqual(['lanterns_v2', ''])
+  })
+
+  it.each([
+    ['cannot be asked', new File(['x'], 'Paper Lanterns.gp5')],
+    ['fails to say', new File(['x'], 'Paper Lanterns.gp')],
+  ])('proposes its name when it %s', async (_, file) => {
+    const page = await choosing(file)
+    await upload.uploads[0]?.answer(problem(500, 'internal_error'))
+
+    expect(page.names()).toEqual(['Paper Lanterns', ''])
+    expect(page.alerts()).toEqual([])
+  })
+
+  it('does not write over what the user typed, but over what another file proposed', async () => {
+    const page = await choosing(tab)
+    await page.field('artist').setValue('Jane Example')
+    await upload.uploads[0]!.answer(says('Paper Lanterns', 'The Placeholders'))
+    expect(page.names()).toEqual(['Paper Lanterns', 'Jane Example'])
+
+    await page.choose(new File(['x'], 'Blue Door.pdf'))
+    expect(page.names()).toEqual(['Blue Door', 'Jane Example'])
+  })
+
+  it('takes nothing from a file that was replaced by another', async () => {
+    const page = await choosing(tab)
+    await page.choose(new File(['x'], 'Blue Door.pdf'))
+
+    expect(upload.uploads[0]!.aborted).toBe(true)
+    expect(page.names()).toEqual(['Blue Door', ''])
+    expect(page.wrapper.get('dialog [role="status"]').text()).toBe('')
+  })
+
+  it('needs a title and an artist', async () => {
+    const page = await choosing(new File(['x'], 'Blue Door.pdf'))
+    await page.submit()
+    expect(page.field('artist').attributes('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(page.field('artist').element)
+
+    await page.field('title').setValue(' ')
+    await page.submit()
+    expect(document.activeElement).toBe(page.field('title').element)
+    expect(page.server.sent).toEqual([])
+  })
+
+  it('is not sent when the song is refused, at the field', async () => {
+    const page = await choosing(new File(['x'], 'Blue Door.pdf'))
+    await page.field('artist').setValue('The Placeholders')
+    page.server.created = () =>
+      problemWithFields([{ field: 'artist', message: 'Too long.' }], 422, 'invalid_song')
+    await page.submit()
+
+    expect(page.wrapper.get('dialog[open]').text()).toContain('Too long.')
+    expect(document.activeElement).toBe(page.field('artist').element)
+    expect(upload.uploads).toEqual([])
+  })
+
+  it('leaves the song when it is refused, says so, and can be sent again', async () => {
+    const page = await choosing(new File(['x'], 'Paper Lanterns.pdf'))
+    await page.field('artist').setValue('The Placeholders')
+    await page.submit()
+    await upload.uploads[0]!.answer(problem(409, 'library_not_writable', 'The disk is full.'))
+
+    expect(page.alerts()).toEqual(['The disk is full.'])
+    expect(page.wrapper.get('dialog[open]').text()).toContain(
+      'The song is there now, without the file.',
+    )
+    // The list behind the dialog has the song.
+    expect(page.asked.songs).toHaveLength(2)
+
+    page.server.created = () => Response.json(paperLanterns)
+    await page.submit()
+    await upload.uploads[1]!.answer(Response.json(paperLanterns, { status: 201 }))
+    expect(page.router.currentRoute.value.fullPath).toBe('/songs/new')
+  })
+
+  it('is not sent after the dialog was closed while the song was made', async () => {
+    const page = await choosing(new File(['x'], 'Paper Lanterns.pdf'))
+    await page.field('artist').setValue('The Placeholders')
+    let release = () => {}
+    page.server.created = () =>
+      new Promise((resolve) => (release = () => resolve(Response.json(paperLanterns))))
+    await page.submit()
+    await page.wrapper.get('dialog [aria-label="Close"]').trigger('click')
+    release()
+    await flushPromises()
+
+    expect(upload.uploads).toEqual([])
+    expect(page.router.currentRoute.value.fullPath).toBe('/')
+    // The song was made all the same, so the list is loaded again.
+    expect(page.asked.songs).toHaveLength(2)
+  })
+
+  it('that is in the folder already leads to its song', async () => {
+    const page = await choosing(new File(['x'], 'Paper Lanterns.pdf'))
+    await page.field('artist').setValue('The Placeholders')
+    await page.submit()
+    await upload.uploads[0]!.answer(problem(500, 'internal_error', 'It is in the folder.'))
+    expect(page.alerts()).toEqual(['It is in the folder.'])
+
+    await page.press('Go to the song')
+    expect(page.router.currentRoute.value.fullPath).toBe('/songs/new')
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
   })
 })

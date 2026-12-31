@@ -73,7 +73,8 @@ type source struct {
 
 func (s *source) ReadAt(p []byte, off int64) (int, error) {
 	n, err := s.r.ReadAt(p, off)
-	if err != nil && !errors.Is(err, io.EOF) {
+	// An offset before the start comes from what a damaged file says about itself, and is no failure of the reader.
+	if err != nil && off >= 0 && !errors.Is(err, io.EOF) {
 		s.err = err
 
 		// The error of a file names it.

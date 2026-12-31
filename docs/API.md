@@ -34,8 +34,11 @@ says where it comes from on its own, and a program sends neither `Sec-Fetch-Site
 that sends one of them must send what a page of the instance would: `Sec-Fetch-Site: same-origin`, or `Origin` with the
 origin of `PUBLIC_URL`; anything else is answered with `403` and the code `cross_site_request`.
 
-A request body must be `application/json` and may have 1 MiB, and one with the answer of a passkey 64 KiB. A larger one is refused with `413` and the code
-`request_too_large`, one of another media type with `415` and the code `unsupported_media_type`.
+A request body must be `application/json` and may have 1 MiB, and one with the answer of a passkey 64 KiB. The
+exceptions are the two operations that take a file: their body is the file itself, as `application/octet-stream`. A file
+that is added to a song may have 500 MB. One of which the service only tells what it says, before it is added, may have
+20 MB. A larger body is refused with `413` and the code `request_too_large`, one of another media type with `415` and
+the code `unsupported_media_type`.
 
 ## Errors
 

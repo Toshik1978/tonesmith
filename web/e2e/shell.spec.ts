@@ -140,6 +140,17 @@ const longSites = (page: Page) =>
     }),
   )
 
+// What a user adds to a song, and the libraries that take it.
+const madeUpTab = {
+  name: `${'copper_lantern_road_'.repeat(4)}.gp`,
+  mimeType: 'application/octet-stream',
+  buffer: Buffer.from('made up'),
+}
+const folders = ['a', 'b'].map((end) => ({
+  id: `5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9e${end}`,
+  name: 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbibliothek',
+}))
+
 // The start page with what takes the most room. The answers are made up, so that nothing is left in the database.
 for (const width of [360, 1280]) {
   test(`the songs and what a search finds fit ${width} px and are accessible in both themes`, async ({
@@ -174,7 +185,7 @@ for (const width of [360, 1280]) {
       songs: [{ ...long, id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9ae' }],
     }
     await page.route('**/api/v1/songs*', (route) =>
-      route.fulfill({ json: { songs, next_cursor: 'more' } }),
+      route.fulfill({ json: { songs, next_cursor: 'more', add_to: folders } }),
     )
     await page.route('**/api/v1/songs/recent', (route) => route.fulfill({ json: { songs } }))
     await longSites(page)
@@ -206,6 +217,44 @@ for (const width of [360, 1280]) {
     await page.getByRole('button', { name: 'New song' }).click()
     const dialog = page.getByRole('dialog', { name: 'New song' })
     await expectToFit(page, width, dialog.locator('button, input'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await page.keyboard.press('Escape')
+
+    // The service itself is asked what the file says, which is nothing.
+    await page.getByRole('button', { name: 'Add a file' }).click()
+    const adding = page.getByRole('dialog', { name: 'Add a file' })
+    const facts = page.waitForResponse('**/api/v1/songs/file-facts?*')
+    await adding.getByLabel('File').setInputFiles({ ...madeUpTab, name: 'Paper Lanterns.gp' })
+    expect((await facts).status()).toBe(200)
+    await expect(adding.getByRole('textbox', { name: 'Title' })).toHaveValue('Paper Lanterns')
+    await adding.getByRole('button', { name: 'Add file' }).click()
+    await expect(adding.getByRole('textbox', { name: 'Artist' })).toBeFocused()
+    await expectToFit(page, width, adding.locator('button, input, select'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+  })
+}
+
+for (const width of [360, 1280]) {
+  test(`a file on its way to a song fits ${width} px and is accessible in both themes`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await openSong(page, { add_to: folders.slice(0, 1) })
+    // The answer never comes.
+    await page.route('**/api/v1/songs/*/files?*', () => {})
+    await page.getByRole('button', { name: 'Add a file' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add a file' })
+    await expect(dialog.getByLabel('File')).toBeFocused()
+    await dialog.getByLabel('File').setInputFiles(madeUpTab)
+    await dialog.getByRole('button', { name: 'Add file' }).press('Enter')
+
+    await expect(dialog.getByRole('progressbar', { name: 'Sent' })).toBeVisible()
+    await expectToFit(page, width, dialog.locator('button, input'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+
+    await dialog.getByRole('button', { name: 'Stop sending' }).press('Enter')
+    await expect(dialog.getByRole('status')).toContainText('Sending was stopped.')
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
     await expectNoViolations(page, { within: 'dialog[open]' })
   })
 }
@@ -255,6 +304,7 @@ async function openSong(page: Page, more: object = {}) {
         ],
         links: [link(1, 'tab', long), link(2, 'lesson', ''), link(3, 'page', 'About it')],
         missing: ['tab', 'track', 'lesson'],
+        add_to: [],
         unreachable_libraries: [{ name: 'Guitar', last_read_at: '2026-01-02T03:04:05Z' }],
         ...more,
       },
@@ -651,6 +701,7 @@ for (const width of [360, 1280]) {
         name: folder,
         path: `${parent}/${folder}`,
         tag: null,
+        accepts_files: false,
         state: 'unreachable',
         last_read_at: '2026-01-02T03:04:05Z',
         files: 1234567,
@@ -741,6 +792,15 @@ for (const width of [360, 1280]) {
     await expectNoViolations(page, { within: 'dialog[open]' })
     await page.keyboard.press('Escape')
     await expect(share).toBeFocused()
+
+    const allow = page.getByRole('button', { name: 'Allow adding files' })
+    await expect(allow).toHaveCount(1) // neither for a shared library nor for one of Calibre
+    await allow.press('Enter')
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await expectToFit(page, width, question.locator('button'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await page.keyboard.press('Escape')
+    await expect(allow).toBeFocused()
 
     const unshare = page.getByRole('button', { name: 'Stop sharing' })
     await unshare.press('Enter')

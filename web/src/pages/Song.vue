@@ -12,6 +12,7 @@ import UnreachableLibrary from '../components/library/UnreachableLibrary.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
 import type { Missing } from '../components/songs/addresses'
+import AddFile from '../components/songs/AddFile.vue'
 import LinkForm from '../components/songs/LinkForm.vue'
 import SiteLinks from '../components/songs/SiteLinks.vue'
 import SongEntry from '../components/songs/SongEntry.vue'
@@ -50,8 +51,15 @@ const loadError = ref('')
 const heading = ref<HTMLElement | null>(null)
 const songsLink = ref<ComponentPublicInstance | null>(null)
 
-// load fetches the song of the address. A load that a newer one overtook changes nothing (latestLoad).
+// The dialog that adds a file, and whether loading the song again failed behind it.
+const adding = ref(false)
+let outdated = false
+
+// load fetches the song of the address. A load that a newer one overtook changes nothing (latestLoad), and neither does
+// one during which the server answered a change with the song (show). Behind the dialog that adds a file a failure leaves
+// the song there, as the dialog goes on with it, and the song is loaded again when the dialog closes.
 const load = latestLoad(async () => {
+  const before = song.value
   const { data, response } = await ask(() =>
     api.GET('/api/v1/songs/{id}', { params: { path: { id: props.id } } }),
   )
@@ -60,8 +68,16 @@ const load = latestLoad(async () => {
   }
 
   return () => {
+    if (song.value !== before) {
+      return
+    }
     // An address with something that is no id is refused with 400: there is no song at it either.
     notFound.value = response?.status === 404 || response?.status === 400
+    if (!data && !notFound.value && song.value && adding.value) {
+      outdated = true
+
+      return
+    }
     loadError.value = data || notFound.value ? '' : 'The song could not be loaded.'
     song.value = data ?? null
   }
@@ -100,7 +116,9 @@ watch(
   () => props.id,
   () => {
     void close()
+    outdated = false
     editing.value = false
+    adding.value = false
     asking.value = false
     song.value = null
     notFound.value = false
@@ -138,16 +156,24 @@ function askFirst(link: Link, button: HTMLElement) {
 async function show(changed: Song) {
   if (changed.id === props.id) {
     song.value = changed
+    outdated = false
     failure.value = { link: '', reason: '' }
     await focusHeading()
   }
 }
 
-// reload is for a link or a song that is no more.
+// reload is for what is no more, such as a link or the song.
 async function reload() {
+  outdated = false
   await load()
   await focusHeading()
 }
+
+watch(adding, async (isOpen) => {
+  if (!isOpen && outdated) {
+    await reload()
+  }
+})
 
 // The control that started a change can go with it.
 const focusHeading = () =>
@@ -218,11 +244,22 @@ const lacks: Record<Missing, { says: string; line: string }> = {
           <h2 id="song-heading" ref="heading" tabindex="-1" class="title-page">{{ song.title }}</h2>
           <p class="wrap-anywhere text-muted-foreground">{{ song.artist || 'No artist' }}</p>
         </div>
-        <div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            v-if="song.artist && song.add_to.length"
+            type="button"
+            :class="buttonVariants({ variant: 'outline' })"
+            @click="adding = true"
+          >
+            Add a file
+          </button>
           <button type="button" :class="buttonVariants({ variant: 'outline' })" @click="edit()">
             Add a link
           </button>
         </div>
+        <p v-if="!song.artist && song.add_to.length" class="text-muted-foreground">
+          A song needs an artist before files can be added to it.
+        </p>
       </div>
 
       <div v-if="song.unreachable_libraries.length" class="flex flex-col gap-4">
@@ -302,6 +339,13 @@ const lacks: Record<Missing, { says: string; line: string }> = {
       <MediaPlayer v-if="playing" :file="playing" @play="play" @close="close" />
     </section>
 
+    <AddFile
+      v-model:open="adding"
+      :libraries="song?.add_to ?? []"
+      :song="id"
+      @saved="show"
+      @stale="reload"
+    />
     <LinkForm
       v-model:open="editing"
       :song="id"
