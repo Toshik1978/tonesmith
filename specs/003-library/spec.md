@@ -119,6 +119,8 @@ every correction still holds.
    back to what the files say.
 4. **Given** any correction, **When** the folder on the server is compared before and after, **Then** nothing in it has
    changed.
+5. **Given** a folder that holds different things, **When** the user opens it, **Then** they see what it and
+   each part of it count as, and can sort each part by itself, also when the folder was sorted before.
 
 ---
 

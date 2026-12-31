@@ -116,6 +116,7 @@ var operationAccess = map[string]access{
 	"PutLibraryPlacement":    accessUser,
 	"DeleteLibraryPlacement": accessUser,
 	"PreviewLibrarySongs":    accessUser,
+	"ListLibraryFolder":      accessUser,
 	// The files of these libraries.
 	"GetLibraryFileContent": accessUser,
 	"GetLibraryEntryCover":  accessUser,

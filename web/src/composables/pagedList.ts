@@ -68,5 +68,13 @@ export function pagedList<T>(
     }
   })
 
-  return { items, cursor, loadError, loadingMore, moreError, load, showMore }
+  // clear takes away what is shown, before the list of something else is loaded.
+  function clear() {
+    items.value = null
+    cursor.value = ''
+    loadError.value = ''
+    moreError.value = ''
+  }
+
+  return { items, cursor, loadError, loadingMore, moreError, load, showMore, clear }
 }

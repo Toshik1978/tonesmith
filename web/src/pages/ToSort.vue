@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, useId } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 
 import { useApi } from '../api/client'
 import type { components } from '../api/schema'
@@ -10,7 +10,13 @@ import LossDialog from '../components/library/LossDialog.vue'
 import PathName from '../components/library/PathName.vue'
 import SharedBadge from '../components/library/SharedBadge.vue'
 import SortDialog from '../components/library/SortDialog.vue'
-import type { Place } from '../components/library/sorting'
+import {
+  contentsOf,
+  countOf,
+  folderAddress,
+  placeOf,
+  type Place,
+} from '../components/library/sorting'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
 import ShowMore from '../components/ShowMore.vue'
@@ -35,6 +41,7 @@ type Placement = components['schemas']['LibraryPlacement']
 const api = useApi()
 const sessionEnded = useSessionEnded()
 const unsorted = useUnsorted()
+const route = useRoute()
 
 const id = useId()
 const heading = ref<HTMLElement | null>(null)
@@ -97,7 +104,16 @@ const decided = pagedList<Placement>(
 const load = async () => {
   await Promise.all([waiting.load(), decided.load()])
 }
-onMounted(load)
+onMounted(async () => {
+  await load()
+  // The page of a folder leads to what was decided, which is there only now and stands below all that waits.
+  if (route.hash === '#decided') {
+    await focusAfterAction(
+      () => decidedHeading.value,
+      () => heading.value,
+    )
+  }
+})
 
 const retryWaiting = useRetryLoad(waiting.load, () => heading.value)
 const retryDecided = useRetryLoad(
@@ -125,30 +141,13 @@ function status() {
   return waiting.cursor.value ? `${all} The first ${number.format(listed.length)} are listed.` : all
 }
 
-const words = {
-  tab: ['tab', 'tabs'],
-  track: ['track', 'tracks'],
-  video: ['video', 'videos'],
-  document: ['document', 'documents'],
-  ebook: ['e-book', 'e-books'],
-  other: ['other file', 'other files'],
-} as const
-const kinds = Object.keys(words) as (keyof typeof words)[]
-
-const contentsOf = ({ files }: Item) =>
-  kinds
-    .filter((kind) => files[kind] > 0)
-    .map((kind) => `${number.format(files[kind])} ${words[kind][files[kind] === 1 ? 0 : 1]}`)
-    .join(', ')
-
 // namesOf are the first few files of a folder. A file has its name already.
 function namesOf({ is_folder, files, names }: Item) {
   if (!is_folder) {
     return ''
   }
-  const count = kinds.reduce((sum, kind) => sum + files[kind], 0)
 
-  return `${count > names.length ? 'Such as ' : ''}${names.join(', ')}`
+  return `${countOf(files) > names.length ? 'Such as ' : ''}${names.join(', ')}`
 }
 
 // becameOf says what a decision made of its folder or file; before the name of the entry when there is one.
@@ -173,9 +172,8 @@ function becameOf({ choice, entry }: Placement) {
 const place = ref<Place | null>(null)
 const sorting = ref(false)
 
-function sort({ library_id, path, is_folder, files, shared }: Item) {
-  const file_kind = is_folder ? null : kinds.find((kind) => files[kind] > 0)!
-  place.value = { library_id, path, shared, file_kind }
+function sort(item: Item) {
+  place.value = placeOf(item)
   sorting.value = true
 }
 
@@ -258,18 +256,27 @@ async function takeBack({ library_id, path }: Placement, event: Event) {
             </p>
             <SharedBadge v-if="item.shared" />
           </div>
-          <p>{{ contentsOf(item) }}</p>
+          <p>{{ contentsOf(item.files) }}</p>
           <p v-if="namesOf(item)" class="text-sm wrap-anywhere text-muted-foreground">
             {{ namesOf(item) }}
           </p>
-          <button
-            type="button"
-            :class="buttonVariants({ variant: 'outline' })"
-            :aria-describedby="`${id}-item-${index}`"
-            @click="sort(item)"
-          >
-            Sort
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              :class="buttonVariants({ variant: 'outline' })"
+              :aria-describedby="`${id}-item-${index}`"
+              @click="sort(item)"
+            >
+              Sort
+            </button>
+            <RouterLink
+              v-if="item.is_folder"
+              :to="folderAddress(item.library_id, item.path)"
+              :class="buttonVariants({ variant: 'outline' })"
+              :aria-describedby="`${id}-item-${index}`"
+              >Open</RouterLink
+            >
+          </div>
         </li>
       </ul>
       <ShowMore
@@ -341,15 +348,24 @@ async function takeBack({ library_id, path }: Placement, event: Event) {
               Joined by itself, as title and author are equal
             </p>
           </div>
-          <button
-            v-unavailable="busy"
-            type="button"
-            :class="buttonVariants({ variant: 'outline' })"
-            :aria-describedby="`${id}-decision-${index}`"
-            @click="takeBack(placement, $event)"
-          >
-            Undo
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button
+              v-unavailable="busy"
+              type="button"
+              :class="buttonVariants({ variant: 'outline' })"
+              :aria-describedby="`${id}-decision-${index}`"
+              @click="takeBack(placement, $event)"
+            >
+              Undo
+            </button>
+            <RouterLink
+              v-if="placement.is_folder"
+              :to="folderAddress(placement.library_id, placement.path)"
+              :class="buttonVariants({ variant: 'outline' })"
+              :aria-describedby="`${id}-decision-${index}`"
+              >Open</RouterLink
+            >
+          </div>
         </li>
       </ul>
       <ShowMore

@@ -947,8 +947,7 @@ func TestThePreviewIsWhatADecisionMakes(t *testing.T) {
 }
 
 // requirePreview requires the numbers of these songs, which are in the order of the start page. Of more than five,
-// whose
-// last one has no artist, the examples are the first four and the first without an artist.
+// whose last one has no artist, the examples are the first four and the first without an artist.
 func requirePreview(t *testing.T, got library.SongPreview, want []layout.SongPlace, artists int) {
 	t.Helper()
 
@@ -1007,22 +1006,25 @@ func TestAPreviewNamesASongWithoutAnArtist(t *testing.T) {
 	}
 }
 
-// 003/FR-025: whoever may not decide about a folder does not learn what is in it either.
-func TestAPreviewIsRefusedAsADecisionIs(t *testing.T) {
-	t.Parallel()
+// refusal is a folder or file that a user asks about, and why they may not decide that it holds songs.
+type refusal struct {
+	name    string
+	isAdmin bool
+	library uuid.UUID
+	path    string
+	want    error
+}
+
+// forEachRefusal runs check for what is theirs and what is not, or is no folder.
+func forEachRefusal(t *testing.T, check func(s *shelf, tc refusal)) {
+	t.Helper()
 
 	s, _, _ := sortedShelf(t)
 	calibre := s.library(t, &s.owner)
 	s.loose(t, calibre, "track", "Old/1.mp3")
 	s.exec(t, `UPDATE libraries SET kind = 'calibre' WHERE id = $1`, calibre)
 
-	for _, tc := range []struct {
-		name    string
-		isAdmin bool
-		library uuid.UUID
-		path    string
-		want    error
-	}{
+	for _, tc := range []refusal{
 		{"their own", false, s.mine, "Old mine", nil},
 		{"another user's", false, s.theirs, "Old theirs", library.ErrPlaceNotFound},
 		{"another user's, as an administrator", true, s.theirs, "Old theirs", library.ErrPlaceNotFound},
@@ -1036,6 +1038,15 @@ func TestAPreviewIsRefusedAsADecisionIs(t *testing.T) {
 		{"a path that nothing can have", false, s.mine, "Old\x00", library.ErrPlaceNotFound},
 		{"a file", false, s.mine, "Old mine/1.mp3", library.ErrPlaceNotFound},
 	} {
+		check(s, tc)
+	}
+}
+
+// 003/FR-025: whoever may not decide about a folder does not learn what is in it either.
+func TestAPreviewIsRefusedAsADecisionIs(t *testing.T) {
+	t.Parallel()
+
+	forEachRefusal(t, func(s *shelf, tc refusal) {
 		for _, choice := range []string{library.ChoiceSongs, library.ChoiceSong} {
 			_, err := s.placements().PreviewSongs(t.Context(), s.owner, tc.isAdmin, tc.library, tc.path, choice)
 			_, decideErr := s.placements().Decide(t.Context(), s.owner, tc.isAdmin, library.Decision{
@@ -1043,15 +1054,315 @@ func TestAPreviewIsRefusedAsADecisionIs(t *testing.T) {
 			})
 
 			if !errors.Is(err, tc.want) || !errors.Is(decideErr, tc.want) {
-				t.Errorf(
-					"%s, %s: the preview says %v and the decision %v, want %v",
-					tc.name,
-					choice,
-					err,
-					decideErr,
-					tc.want,
-				)
+				t.Errorf("%s, %s: the preview says %v and the decision %v, want %v",
+					tc.name, choice, err, decideErr, tc.want)
 			}
 		}
+	})
+}
+
+// folder returns what is directly in a folder of the user, each as "path: what it counts as", with the mark for parts,
+// the decision and the numbers of files.
+func (f *fixture) folder(t *testing.T, id uuid.UUID, path string) []string {
+	t.Helper()
+
+	page, err := f.placements().Folder(t.Context(), f.owner, false, id, path, "", 100)
+	if err != nil {
+		t.Fatalf("Folder %q: %v", path, err)
 	}
+
+	return folderLines(page)
+}
+
+func folderLines(page library.FolderPage) []string { return itemLines(page.Items...) }
+
+func itemLines(items ...library.FolderItem) []string {
+	lines := make([]string, len(items))
+
+	for i, item := range items {
+		slash, parts, by := "", "", ""
+		if item.IsFolder {
+			slash = "/"
+		}
+
+		if item.InParts {
+			parts = " in parts"
+		}
+
+		if item.Decided != "" {
+			by = " by " + item.Decided
+		}
+
+		var files strings.Builder
+		for _, kind := range slices.Sorted(maps.Keys(item.Files)) {
+			fmt.Fprintf(&files, ", %d %s", item.Files[kind], kind)
+		}
+
+		lines[i] = item.Path + slash + ": " + item.CountsAs + parts + by + files.String()
+	}
+
+	return lines
+}
+
+// 003/FR-015, 003/FR-016: a user looks into a folder and sees what each part of it is, to sort it by itself.
+func TestAFolderListsWhatIsDirectlyInIt(t *testing.T) {
+	t.Parallel()
+
+	f, id := sorted(
+		t,
+		"Tabs/Bands/Ann Example/Waltz.gp",
+		"Tabs/Bands/Ann Example/Etude/lead.gp",
+		"Tabs/Bands/Ann Example/Etude/drums.mp3",
+		"Tabs/Pack 10/lead.gp",
+		"Tabs/Pack 2/lead.gp",
+		"Tabs/Pack 2/notes.txt",
+		"Tabs/Gone/1.gp",
+		"Tabs/Method/1.pdf",
+		"Tabs/Lessons/1.mp4",
+		"Tabs/Discs/1.mp3",
+		"Tabs/Rest/Deep/1.zip",
+		"Tabs/Lick 10.gp",
+		"Tabs/lick 9.gp",
+		"Tabs/Lost.gp",
+		"Tabs/sounds.zip",
+		"Tabs of others/1.gp",
+		"Books/Scales/Scales.pdf",
+	)
+
+	requireNames(t, "a folder that waits", f.folder(t, id, "Tabs/Bands"),
+		"Tabs/Bands/Ann Example/: waiting, 2 tab, 1 track")
+
+	f.decide(t, id, "Tabs", library.ChoiceSingle)
+	f.decide(t, id, "Tabs/Bands", library.ChoiceSongs)
+	f.decide(t, id, "Tabs/Pack 2", library.ChoiceSong)
+	f.decide(t, id, "Tabs/Method", library.ChoiceBook)
+	f.decide(t, id, "Tabs/Lessons", library.ChoiceCourse)
+	f.decide(t, id, "Tabs/Discs", library.ChoiceEntry, f.entryID(t, "Scales"))
+	f.decide(t, id, "Tabs/Rest/Deep", library.ChoiceLeftOut)
+	f.decide(t, id, "Tabs/Lick 10.gp", library.ChoiceLeftOut)
+	f.move(t, "Tabs/Gone", "_gone")
+	f.move(t, "Tabs/Lost.gp", "_lost")
+	f.read(t, id, "ready")
+
+	want := []string{
+		"Tabs/Bands/: songs by Tabs/Bands, 2 tab, 1 track",
+		"Tabs/Discs/: entry by Tabs/Discs, 1 track",
+		"Tabs/Lessons/: course by Tabs/Lessons, 1 video",
+		"Tabs/Method/: book by Tabs/Method, 1 document",
+		"Tabs/Pack 2/: song by Tabs/Pack 2, 1 document, 1 tab",
+		"Tabs/Pack 10/: single by Tabs, 1 tab",
+		"Tabs/Rest/: single in parts by Tabs, 1 other",
+		"Tabs/lick 9.gp: single by Tabs, 1 tab",
+		"Tabs/Lick 10.gp: left_out by Tabs/Lick 10.gp, 1 tab",
+		"Tabs/sounds.zip: single by Tabs, 1 other",
+	}
+	requireNames(t, "the folder", f.folder(t, id, "Tabs"), want...)
+	requireNames(t, "a folder in it, by the decision further up", f.folder(t, id, "Tabs/Bands"),
+		"Tabs/Bands/Ann Example/: songs by Tabs/Bands, 2 tab, 1 track")
+	requireNames(t, "a folder whose files are all missing", f.folder(t, id, "Tabs/Gone"))
+
+	var (
+		paged  []string
+		cursor string
+	)
+
+	for range want {
+		page, err := f.placements().Folder(t.Context(), f.owner, false, id, "Tabs", cursor, 3)
+		if err != nil {
+			t.Fatalf("Folder at %q: %v", cursor, err)
+		}
+
+		if len(page.Items) > 3 || page.LibraryName == "" || page.Shared {
+			t.Errorf("the page is %+v, want at most 3 items of a library that is not shared", page)
+		}
+
+		requireNames(t, "the folder itself, on every page", itemLines(page.Self),
+			"Tabs/: single in parts by Tabs, 2 document, 2 other, 6 tab, 2 track, 1 video")
+
+		paged = append(paged, folderLines(page)...)
+		if cursor = page.NextCursor; cursor == "" {
+			break
+		}
+	}
+
+	requireNames(t, "the folder, page by page", paged, want...)
+
+	for _, wrong := range []string{"x", "Zm9sZGVyLw=", "b3RoZXIveA"} { // Not base64, padded, "other/x".
+		_, err := f.placements().Folder(t.Context(), f.owner, false, id, "Tabs", wrong, 3)
+		if !errors.Is(err, library.ErrInvalidCursor) {
+			t.Errorf("Folder at the cursor %q: %v, want ErrInvalidCursor", wrong, err)
+		}
+	}
+}
+
+// What a decision is not about, the layout says, in the words of a decision.
+func TestAFolderSaysWhatTheLayoutMakesOfIt(t *testing.T) {
+	t.Parallel()
+
+	f, id := sorted(t,
+		"Songs/Ann Example/Waltz.gp", "Songs/Riff.gp", "Songs/sounds.zip", "Tracks/Drills/1.mp3", "Exercises/1.gp",
+		"Books/Scales/CD/1.mp3", "Books/Chords.epub", "Books/riff.gp", "Books/sounds.zip", "Courses/Care/1.mp4",
+	)
+
+	for path, want := range map[string][]string{
+		"Songs": {
+			"Songs/Ann Example/: songs, 1 tab", "Songs/Riff.gp: songs, 1 tab", "Songs/sounds.zip: songs, 1 other",
+		},
+		"Tracks":    {"Tracks/Drills/: single, 1 track"},
+		"Exercises": {"Exercises/1.gp: single, 1 tab"},
+		"Books": {
+			"Books/Scales/: book, 1 track", "Books/Chords.epub: book, 1 ebook", "Books/riff.gp: waiting, 1 tab",
+			"Books/sounds.zip: single, 1 other",
+		},
+		"Books/Scales": {"Books/Scales/CD/: book, 1 track"},
+		"Courses":      {"Courses/Care/: course, 1 video"},
+	} {
+		requireNames(t, path, f.folder(t, id, path), want...)
+	}
+}
+
+// What belongs to a book or course is what the Library shows of that, wherever it lies and whatever was decided first.
+func TestAFolderSaysWhatTheLibraryShows(t *testing.T) {
+	t.Parallel()
+
+	f, id := sorted(t,
+		"Books/Scales/Scales.pdf", "Books/Scales/CD/1.mp3", "Books/Moved/Moved.pdf", "Books/Moved/CD/2.mp3",
+		"Books/Mixed/Mixed.pdf", "Old/Method/1.pdf", "Songs/Ann Example/Waltz.gp", "Tracks/Chart.pdf", "Tracks/1.mp3",
+		"Books/Chords.pdf", "Books/Rhythm.pdf", "Books/Tunes/Tunes.pdf", "Exercises/Pack/1.gp", "Exercises/Pack/2.gp",
+	)
+	f.decide(t, id, "Old/Method", library.ChoiceBook)
+	f.exec(t, `UPDATE entries SET own_kind = 'course' WHERE title IN ('Scales', 'Method')`)
+	f.exec(t, `UPDATE entries SET own_kind = 'book' WHERE title = 'Chart'`)
+	f.exec(t, `UPDATE entries SET own_kind = 'document' WHERE title = 'Chords'`)
+	f.exec(t, `UPDATE entries SET own_title = 'My Rhythm' WHERE title = 'Rhythm'`)
+	f.write(t, "New/Method/Workbook.pdf", "new exercises")
+	f.move(t, "Books/Tunes", "New/Method/Tunes")
+	mkdir(t, f.file("Later"))
+	f.move(t, "Exercises/Pack", "Later/Pack")
+	f.move(t, "Books/Moved", "Songs/Moved")
+	f.move(t, "Books/Mixed", "Songs/Mixed")
+	f.write(t, "Songs/Mixed/new.gp", "new")
+	f.write(t, "Songs/Moved/sounds.zip", "nothing by itself")
+	f.read(t, id, "ready")
+
+	for _, tc := range []struct {
+		path, self string
+		want       []string
+		made       map[string][]string
+	}{
+		{"Books", "Books/: , 3 document, 1 track", []string{
+			"Books/Scales/: course, 1 document, 1 track", "Books/Chords.pdf: single, 1 document",
+			"Books/Rhythm.pdf: book, 1 document",
+		}, map[string][]string{
+			"Books/Scales": {"course", "book"}, "Books/Chords.pdf": {"book"}, "Books/Rhythm.pdf": {"book"},
+		}},
+		// A book that was moved to new files is not made of the folder that holds both, which can become one.
+		{"New", "New/: waiting, 2 document", []string{"New/Method/: waiting, 2 document"}, nil},
+		{"New/Method", "New/Method/: waiting, 2 document", []string{
+			"New/Method/Tunes/: book, 1 document", "New/Method/Workbook.pdf: waiting, 1 document",
+		}, nil},
+		// Single entries stay that outside the layout.
+		{"Later", "Later/: single, 2 tab", []string{"Later/Pack/: single, 2 tab"}, nil},
+		{"Books/Scales", "Books/Scales/: course, 1 document, 1 track", []string{
+			"Books/Scales/CD/: course, 1 track", "Books/Scales/Scales.pdf: course, 1 document",
+		}, map[string][]string{"Books/Scales": {"course", "book"}}},
+		{"Old", "Old/:  in parts, 1 document", []string{
+			"Old/Method/: course by Old/Method, 1 document",
+		}, map[string][]string{"Old/Method": {"course", "book"}}},
+		{"Old/Method", "Old/Method/: course by Old/Method, 1 document", []string{
+			"Old/Method/1.pdf: course by Old/Method, 1 document",
+		}, map[string][]string{"Old/Method": {"course", "book"}}},
+		// Only some of the files of Mixed are of the book.
+		{"Songs", "Songs/: songs, 2 document, 1 other, 2 tab, 1 track", []string{
+			"Songs/Ann Example/: songs, 1 tab", "Songs/Mixed/: songs, 1 document, 1 tab",
+			"Songs/Moved/: book, 1 document, 1 other, 1 track",
+		}, nil},
+		{"Songs/Mixed", "Songs/Mixed/: songs, 1 document, 1 tab", []string{
+			"Songs/Mixed/Mixed.pdf: book, 1 document", "Songs/Mixed/new.gp: songs, 1 tab",
+		}, nil},
+		{"Tracks", "Tracks/: single, 1 document, 1 track", []string{
+			"Tracks/1.mp3: single, 1 track", "Tracks/Chart.pdf: book, 1 document",
+		}, nil},
+	} {
+		page, err := f.placements().Folder(t.Context(), f.owner, false, id, tc.path, "", 100)
+		if err != nil {
+			t.Fatalf("Folder %q: %v", tc.path, err)
+		}
+
+		requireNames(t, tc.path+" itself", itemLines(page.Self), tc.self)
+		requireNames(t, tc.path, folderLines(page), tc.want...)
+
+		made := make(map[string][]string)
+
+		for _, item := range append(page.Items, page.Self) {
+			if len(item.Made) > 0 {
+				made[item.Path] = item.Made
+			}
+		}
+
+		if !maps.EqualFunc(made, tc.made, slices.Equal) {
+			t.Errorf("in %s these were made: %v, want %v", tc.path, made, tc.made)
+		}
+	}
+}
+
+// A folder is sorted in parts when a nearer decision makes something else of a part of it.
+func TestAFolderSaysThatItIsSortedInParts(t *testing.T) {
+	t.Parallel()
+
+	f, id := sorted(t,
+		"Old/All/CD 1/1.gp", "Old/All/CD 2/1.gp", "Old/Some/CD 1/1.gp", "Old/Some/CD 2/1.gp",
+		"Old/Alike/CD 1/1.gp", "Old/Books/CD 1/1.pdf", "Old/Books/CD 2/1.pdf", "Old/Renamed/1.gp",
+		"Old/Joined/CD 1/1.mp3", "Old/Joined/CD 2/1.mp3", "Old/Gone/CD 1/1.gp", "Old/Gone/2.gp", "Books/A/A.pdf",
+		"Old/Order/1.gp", "Old/Order/2.gp", "Old/Order/3.gp",
+	)
+
+	for path, choice := range map[string]string{
+		"Old/All/CD 1": library.ChoiceSingle, "Old/All/CD 2": library.ChoiceSong, "Old/Some/CD 1": library.ChoiceSingle,
+		"Old/Alike": library.ChoiceSingle, "Old/Alike/CD 1": library.ChoiceSingle, "Old/Books": library.ChoiceBook,
+		"Old/Books/CD 1": library.ChoiceBook, "Old/Gone/CD 1": library.ChoiceSingle,
+		"Old/Order/2.gp": library.ChoiceSingle,
+	} {
+		f.decide(t, id, path, choice)
+	}
+
+	f.decide(t, id, "Old/Joined", library.ChoiceEntry, f.entryID(t, "A"))
+	f.decide(t, id, "Old/Joined/CD 1", library.ChoiceEntry, f.entryID(t, "A"))
+	f.move(t, "Old/Gone/CD 1", "_gone")
+	f.read(t, id, "ready")
+	// As a folder with an entry that was moved here: To sort does not list it either.
+	f.exec(t, `UPDATE files SET entry_id = (SELECT id FROM entries WHERE title = 'A') WHERE path = 'Old/Renamed/1.gp'`)
+	// The same with a single entry, before the part that is one by its decision and the file that waits.
+	f.exec(t, `UPDATE files SET entry_id = (SELECT entry_id FROM files WHERE path = 'Old/Order/2.gp')
+		WHERE path = 'Old/Order/1.gp'`)
+
+	requireNames(t, "the folder", f.folder(t, id, "Old"),
+		"Old/Alike/: single by Old/Alike, 1 tab",
+		"Old/All/:  in parts, 2 tab", // Nothing waits in it any more.
+		"Old/Books/: book in parts by Old/Books, 2 document",
+		"Old/Gone/: waiting, 1 tab",
+		"Old/Joined/: entry by Old/Joined, 2 track",
+		"Old/Order/: waiting in parts, 3 tab",
+		"Old/Renamed/: book, 1 tab",
+		"Old/Some/: waiting in parts, 2 tab")
+}
+
+// 003/FR-025: whoever may not decide about a folder does not learn what is in it either.
+func TestAFolderIsRefusedAsADecisionIs(t *testing.T) {
+	t.Parallel()
+
+	forEachRefusal(t, func(s *shelf, tc refusal) {
+		page, err := s.placements().Folder(t.Context(), s.owner, tc.isAdmin, tc.library, tc.path, "", 10)
+		_, decideErr := s.placements().Decide(t.Context(), s.owner, tc.isAdmin, library.Decision{
+			Library: tc.library, Path: tc.path, Choice: library.ChoiceSongs,
+		})
+
+		if !errors.Is(err, tc.want) || !errors.Is(decideErr, tc.want) {
+			t.Errorf("%s: the folder says %v and the decision %v, want %v", tc.name, err, decideErr, tc.want)
+		}
+
+		if tc.want == nil && (len(page.Items) != 1 || page.Shared != (tc.library == s.shared)) {
+			t.Errorf("%s: the folder is %+v, want one item", tc.name, page)
+		}
+	})
 }

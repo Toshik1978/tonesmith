@@ -88,7 +88,8 @@ A signed-in user downloads the archive of their own data in the web app, under *
       does not show it.
     - `created_at`, and `opened_at`: when its page was last opened, `null` before the first time.
     - `place`: the `title` and `artist` of the folder that the song follows, the artist empty for a file directly in
-      `Songs`; `null` when there is none.
+      `Songs` or in a folder with songs by artist, and for a folder that is one song and whose tabs name none; `null`
+      when there is none.
     - `entries`: what is attached to the song, in the order of the `entry_id`s. One that was joined to
       another entry is listed as that one, once, and one that the user may not see any more is left out, as in the app.
       Each has `entry_id`, the `id` of the entry; `kind` and `title`, as the app shows them; `shared`: whether the entry

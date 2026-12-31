@@ -158,6 +158,7 @@ describe('the sections of the application', () => {
     ['/library?q=setup', 'library'],
     ['/library/entries/7', 'library'],
     ['/library/to-sort', 'to-sort'],
+    ['/library/folder?library=7&path=Tabs', 'to-sort'],
     ['/settings/account', undefined],
     ['/settings/admin/users', undefined],
     ['/no/such/page', undefined],

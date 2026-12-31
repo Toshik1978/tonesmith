@@ -68,7 +68,13 @@ const pages = [
   { path: '/', heading: 'Songs', controls: fieldsAndButtons, current: 'Songs' },
   { path: '/library', heading: 'Library', controls: fieldsAndButtons, current: 'Library' },
   { path: '/library/to-sort', heading: 'To sort', controls: fieldsAndButtons, current: 'To sort' },
-  // Addresses of a song and of an entry that there are not.
+  // Addresses of a folder, a song and an entry that there are not.
+  {
+    path: '/library/folder?library=00000000-0000-4000-8000-000000000001&path=Old',
+    heading: 'Folder not found',
+    controls: fieldsAndButtons,
+    current: 'To sort',
+  },
   {
     path: '/songs/00000000-0000-4000-8000-000000000001',
     heading: 'Song not found',

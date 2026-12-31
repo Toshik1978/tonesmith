@@ -1749,6 +1749,42 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/library/folder:
+    get:
+      tags: [library]
+      operationId: listLibraryFolder
+      summary: List what is directly in a folder
+      description: >
+        The folders and files directly in a folder of a library, each with what it counts as now, so that a user can
+        decide about it with putLibraryPlacement. Folders come first, then files, numbers in names counted as numbers.
+        Missing files are left out: a folder of which nothing else is known is empty. The refusals are those of
+        putLibraryPlacement for a folder; a file is 404 not_found.
+      parameters:
+        - name: library_id
+          in: query
+          required: true
+          description: The library of the folder
+          schema: { type: string, format: uuid }
+        - name: path
+          in: query
+          required: true
+          description: Relative to the folder of the library
+          schema: { type: string, minLength: 1, maxLength: 4096 }
+        - { $ref: "#/components/parameters/ListCursor" }
+        - { $ref: "#/components/parameters/ListLimit" }
+      responses:
+        "200":
+          description: A page of what is in the folder
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibraryFolderPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/library/entries/{id}/cover:
     get:
       tags: [library]
@@ -3185,7 +3221,7 @@ components:
           items: { type: string }
     LibraryFileCounts:
       type: object
-      description: How many files of each kind wait
+      description: How many files there are of each kind; for what waits to be sorted, only those that wait
       required: [tab, track, video, document, ebook, other]
       properties:
         tab: { type: integer }
@@ -3194,6 +3230,53 @@ components:
         document: { type: integer }
         ebook: { type: integer }
         other: { type: integer }
+    LibraryFolderPage:
+      type: object
+      required: [library, shared, in_parts, decided, made, items]
+      description: What a folder counts as itself, the same on every page, and a page of what is directly in it
+      properties:
+        library: { type: string, description: The name of the library }
+        shared: { type: boolean, description: Every user sees what is in the library }
+        counts_as: { $ref: "#/components/schemas/LibraryStanding" }
+        in_parts: { type: boolean, description: As in LibraryFolderItem }
+        decided: { type: string, description: As in LibraryFolderItem }
+        made: { $ref: "#/components/schemas/LibraryMade" }
+        items: { type: array, items: { $ref: "#/components/schemas/LibraryFolderItem" } }
+        next_cursor: { type: string, nullable: true, description: Null on the last page }
+    LibraryFolderItem:
+      type: object
+      required: [path, is_folder, files, in_parts, decided, made]
+      properties:
+        path: { type: string, description: Relative to the folder of the library }
+        is_folder: { type: boolean, description: "A folder with everything below it, not a single file" }
+        files: { $ref: "#/components/schemas/LibraryFileCounts" }
+        counts_as: { $ref: "#/components/schemas/LibraryStanding" }
+        in_parts:
+          type: boolean
+          description: Something in the folder has a nearer decision that makes something else of it
+        decided:
+          type: string
+          description: >
+            The path of the decision that counts for it: its own, or that of a folder further up. Empty when the layout
+            or an entry says what it is, or it waits.
+        made: { $ref: "#/components/schemas/LibraryMade" }
+    LibraryMade:
+      type: array
+      description: >
+        When its own decision or, without any, the layout made a book or course of the folder or file, the kinds of that
+        one, as it is shown and as it was made. Another such decision would make a new entry without what was corrected.
+        Empty else, also for a part of a book, and for a book that was moved to where the layout makes none.
+      items: { type: string, enum: [book, course] }
+    LibraryStanding:
+      type: string
+      description: >
+        What a folder or file counts as: a choice of LibraryPlacementChoice, by the nearest decision or else by the
+        layout, or waiting, when nothing says what it is. A book or course is what its entry is shown as, also when that
+        was corrected, or when it lies where the layout has something else. Of a folder without a decision the entry
+        counts only when all its files with an entry are of that one. Missing for a folder of which nothing can be said as
+        a whole: Books and Courses at the top, and one outside the layout in which nothing waits, as all was decided
+        further down or belongs to several entries with a book or course among them.
+      enum: [waiting, book, course, entry, single, songs, song, left_out]
     LibraryPlacementChoice:
       type: string
       description: >
@@ -3249,12 +3332,13 @@ components:
         next_cursor: { type: string, nullable: true, description: Null on the last page }
     LibraryPlacement:
       type: object
-      required: [library_id, library, shared, path, choice, entry, automatic]
+      required: [library_id, library, shared, path, is_folder, choice, entry, automatic]
       properties:
         library_id: { type: string, format: uuid }
         library: { type: string, description: The name of the library }
         shared: { type: boolean, description: Every user sees what is in the library }
         path: { type: string, description: Relative to the folder of the library }
+        is_folder: { type: boolean, description: "A folder with everything below it, not a single file" }
         choice: { $ref: "#/components/schemas/LibraryPlacementChoice" }
         entry: { $ref: "#/components/schemas/LibraryPlacedEntry" }
         automatic:

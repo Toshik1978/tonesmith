@@ -1123,6 +1123,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what is directly in a folder
+         * @description The folders and files directly in a folder of a library, each with what it counts as now, so that a user can decide about it with putLibraryPlacement. Folders come first, then files, numbers in names counted as numbers. Missing files are left out: a folder of which nothing else is known is empty. The refusals are those of putLibraryPlacement for a folder; a file is 404 not_found.
+         */
+        get: operations["listLibraryFolder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/library/entries/{id}/cover": {
         parameters: {
             query?: never;
@@ -1989,7 +2009,7 @@ export interface components {
             /** @description The names of the first few of its files that wait, without their folders */
             names: string[];
         };
-        /** @description How many files of each kind wait */
+        /** @description How many files there are of each kind; for what waits to be sorted, only those that wait */
         LibraryFileCounts: {
             tab: number;
             track: number;
@@ -1998,6 +2018,42 @@ export interface components {
             ebook: number;
             other: number;
         };
+        /** @description What a folder counts as itself, the same on every page, and a page of what is directly in it */
+        LibraryFolderPage: {
+            /** @description The name of the library */
+            library: string;
+            /** @description Every user sees what is in the library */
+            shared: boolean;
+            counts_as?: components["schemas"]["LibraryStanding"];
+            /** @description As in LibraryFolderItem */
+            in_parts: boolean;
+            /** @description As in LibraryFolderItem */
+            decided: string;
+            made: components["schemas"]["LibraryMade"];
+            items: components["schemas"]["LibraryFolderItem"][];
+            /** @description Null on the last page */
+            next_cursor?: string | null;
+        };
+        LibraryFolderItem: {
+            /** @description Relative to the folder of the library */
+            path: string;
+            /** @description A folder with everything below it, not a single file */
+            is_folder: boolean;
+            files: components["schemas"]["LibraryFileCounts"];
+            counts_as?: components["schemas"]["LibraryStanding"];
+            /** @description Something in the folder has a nearer decision that makes something else of it */
+            in_parts: boolean;
+            /** @description The path of the decision that counts for it: its own, or that of a folder further up. Empty when the layout or an entry says what it is, or it waits. */
+            decided: string;
+            made: components["schemas"]["LibraryMade"];
+        };
+        /** @description When its own decision or, without any, the layout made a book or course of the folder or file, the kinds of that one, as it is shown and as it was made. Another such decision would make a new entry without what was corrected. Empty else, also for a part of a book, and for a book that was moved to where the layout makes none. */
+        LibraryMade: ("book" | "course")[];
+        /**
+         * @description What a folder or file counts as: a choice of LibraryPlacementChoice, by the nearest decision or else by the layout, or waiting, when nothing says what it is. A book or course is what its entry is shown as, also when that was corrected, or when it lies where the layout has something else. Of a folder without a decision the entry counts only when all its files with an entry are of that one. Missing for a folder of which nothing can be said as a whole: Books and Courses at the top, and one outside the layout in which nothing waits, as all was decided further down or belongs to several entries with a book or course among them.
+         * @enum {string}
+         */
+        LibraryStanding: "waiting" | "book" | "course" | "entry" | "single" | "songs" | "song" | "left_out";
         /**
          * @description A new book or course that is named after the folder or file; part of the entry that entry_id names; each file an entry of its own; songs, a folder that is read as the folder Songs is, by artist and title; song, a folder that is one song, named after it, by the artist that its first tab says; or left out of the library, where neither To sort nor the search shows it. The files of songs are entries of their own, too.
          * @enum {string}
@@ -2052,6 +2108,8 @@ export interface components {
             shared: boolean;
             /** @description Relative to the folder of the library */
             path: string;
+            /** @description A folder with everything below it, not a single file */
+            is_folder: boolean;
             choice: components["schemas"]["LibraryPlacementChoice"];
             entry: components["schemas"]["LibraryPlacedEntry"];
             /** @description No user decided this: a reading joined the book to an equal one of another library. Taking it back makes it a book of its own by a decision, so that it is not joined again. */
@@ -4527,6 +4585,42 @@ export interface operations {
                     "application/json": components["schemas"]["LibrarySongPreview"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listLibraryFolder: {
+        parameters: {
+            query: {
+                /** @description The library of the folder */
+                library_id: string;
+                /** @description Relative to the folder of the library */
+                path: string;
+                /** @description The next_cursor of the page before; without it, the first items. One that the server did not issue is 400 invalid_request. */
+                cursor?: components["parameters"]["ListCursor"];
+                /** @description How many items the page holds at most. */
+                limit?: components["parameters"]["ListLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of what is in the folder */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFolderPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["Problem"];

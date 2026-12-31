@@ -23,7 +23,8 @@ Songs/
   Old Riff.gp                         Song: Old Riff, without an artist
 ```
 
-- Title and artist come from the names of the folders, even when a file says something else about itself.
+- Title and artist come from the names of the folders, even when a file says something else about itself. Only a folder
+  that you sort as "One song" has its artist from its tabs.
 - The same artist and title is one song, in whichever of your libraries its files lie. Upper and lower case do not
   matter. "The Placeholders" and "Placeholders" are two artists, though: see [Two songs that are
   one](#two-songs-that-are-one).
@@ -135,10 +136,10 @@ If you do not see **Add a file**, you have no folder for which it is allowed.
 ### What ToneSmith writes
 
 ```text
-Songs/<artist>/<title>/                          the folder of the song, made when there is none
-Songs/<artist>/<title>/.tonesmith-<id>.part      while the file comes in, then gone
-Songs/<artist>/<title>/lead.gp                   the file, byte for byte
-.tonesmith-<id>.part                             for a moment, when adding is allowed, to try it
+<folder of the song>/                       such as Songs/<artist>/<title>, made when there is none
+<folder of the song>/.tonesmith-<id>.part   while the file comes in, then gone
+<folder of the song>/lead.gp                the file, byte for byte
+.tonesmith-<id>.part                        for a moment, when adding is allowed, to try it
 ```
 
 - **The file goes to the folder of the song**, also when you corrected the title or artist, and also when that is a
@@ -181,7 +182,8 @@ before that reading, the file goes to a new folder of the old name, and the rena
 
 When an administrator disconnects a library or changes who sees it, its files leave the songs, with your notes on them.
 Songs with links, and those that you made or corrected, stay. If you still see the library, the files in `Songs` come
-back to their songs by themselves, also those that you had detached; anything else you attach again. A folder that is
+back to their songs by themselves, also those that you had detached; anything else you attach again. What was decided
+under To sort goes as well: once a folder is sorted as songs again, its files come back, too. A folder that is
 disconnected and connected again can also bring back songs that you had deleted.
 
 ## Limits

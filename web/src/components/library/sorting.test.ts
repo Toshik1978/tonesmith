@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { choicesFor, nameOf, songsMade, type FileKind, type Place } from './sorting'
+import { choicesFor, nameOf, placeOf, songsMade, type FileKind, type Place } from './sorting'
 import type { EntryKind } from './kinds'
 
 // The choices about a folder or a file (003/FR-016): those that would change nothing or make nothing are left out.
@@ -50,6 +50,25 @@ describe('choicesFor', () => {
     ['a book of one file', 'document', ['book'], ['entry', 'single', 'left_out']],
   ] as const)('does not offer again what the place of %s is', (_, kind, made, choices) => {
     expect(choicesFor(place(kind, [...made]))).toEqual(choices)
+  })
+})
+
+describe('placeOf', () => {
+  const files = { tab: 0, track: 0, video: 0, document: 1, ebook: 0, other: 0 }
+  const item = { library_id: 'l', path: 'Old/A', shared: false, files }
+
+  it.each([
+    ['a folder of single entries by the layout', true, '', [], false],
+    ['a folder that was decided about', true, 'Old', [], true],
+    ['a file among single entries', false, 'Old', [], false],
+    ['a book corrected to a document', false, '', ['book'], false],
+  ] as const)('knows whether %s can become single', (_, is_folder, decided, made, can) => {
+    const choices = choicesFor(
+      placeOf({ ...item, is_folder, decided, made: [...made], counts_as: 'single' }),
+    )
+
+    expect(choices.includes('single')).toBe(can)
+    expect(choices.includes('book')).toBe(made.length === 0)
   })
 })
 

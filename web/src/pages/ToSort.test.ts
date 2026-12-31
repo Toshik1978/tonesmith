@@ -48,6 +48,7 @@ const placed = (path: string, more: Partial<Placement> = {}): Placement => ({
   library: 'Guitar',
   shared: false,
   path,
+  is_folder: true,
   choice: 'left_out',
   entry: null,
   automatic: false,
@@ -84,6 +85,7 @@ async function opened({
   decisions = [] as Placement[],
   libraries = 1,
   isAdmin = false,
+  address = '/library/to-sort',
 } = {}) {
   const server = {
     items,
@@ -197,7 +199,7 @@ async function opened({
   const router = createAppRouter(createMemoryHistory(), session)
   const toasts = createToasts()
   const unsorted = createUnsorted()
-  await router.push('/library/to-sort')
+  await router.push(address)
   const wrapper = mount(defineComponent({ render: () => h(RouterView) }), {
     attachTo: document.body,
     global: {
@@ -305,6 +307,40 @@ describe('what waits to be sorted', () => {
     // 003/FR-016: in plain words.
     expect(page.text()).toContain('the files on the server are never moved or changed')
     expectNewLook(page.wrapper)
+  })
+
+  it('can be opened when it is a folder, and so can what was decided', async () => {
+    const page = await opened({
+      items: [discs, riff],
+      decisions: [placed('Old & new/Disc #1'), placed('Tabs/riff.gp', { is_folder: false })],
+    })
+    const links = (list: string) =>
+      page.wrapper
+        .findAll(`${list} > li`)
+        .map((row) =>
+          row.findAll('a').map((link) => [link.text(), pathIn(link.attributes('href')!)]),
+        )
+    const pathIn = (address: string) => {
+      const { pathname, searchParams } = new URL(address, 'http://x')
+
+      return [pathname, searchParams.get('library'), searchParams.get('path')]
+    }
+
+    expect(links('[data-items]')).toEqual([
+      [['Open', ['/library/folder', library, 'Discs of 2009']]],
+      [],
+    ])
+    expect(links('[data-decisions]')).toEqual([
+      [['Open', ['/library/folder', library, 'Old & new/Disc #1']]],
+      [],
+    ])
+    for (const [list, name] of [
+      ['[data-items]', 'Discs of 2009'],
+      ['[data-decisions]', 'Old & new/Disc #1'],
+    ] as const) {
+      const described = page.wrapper.get(`${list} a`).attributes('aria-describedby')!
+      expect(document.getElementById(described)!.textContent).toBe(name)
+    }
   })
 
   it('names all files of a folder that has only a few', async () => {
@@ -871,6 +907,15 @@ describe('what was decided', () => {
     )
     expect(page.button('Undo')!.attributes('aria-describedby')).toBeTruthy()
     expectNewLook(page.wrapper)
+  })
+
+  it.each([
+    [[joined], 'What was decided'],
+    [[], 'To sort'],
+  ])('has the focus when a link leads to it, or else the title', async (decisions, focused) => {
+    await opened({ decisions, address: '/library/to-sort#decided' })
+
+    expect(document.activeElement?.textContent?.trim()).toBe(focused)
   })
 
   it('says which join a reading made by itself', async () => {

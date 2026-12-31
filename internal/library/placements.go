@@ -69,7 +69,9 @@ type Placement struct {
 	// Shared says that every user sees what is in the library.
 	Shared bool
 	Path   string
-	Choice string
+	// IsFolder says that it is about a folder with everything below it, and not about a single file.
+	IsFolder bool
+	Choice   string
 	// Entry is the entry that was made or joined; nil for the other choices.
 	Entry *PlacedEntry
 	// Automatic says that no user decided it: a reading joined the book to an equal one of another library.
@@ -109,7 +111,7 @@ func (p *Placements) List(
 		return PlacementPage{}, err
 	}
 
-	page, next, err := pageOfPlaces(placements, cursor, size, func(placement *Placement) libraryPlace {
+	page, next, err := pageOfPlaces(placements, cursor, size, parsePlace, func(placement *Placement) libraryPlace {
 		return libraryPlace{library: placement.Library, path: placement.Path}
 	})
 
@@ -205,7 +207,7 @@ func ListPlacements(ctx context.Context, queries *dbq.Queries, user uuid.UUID, i
 		row := &rows[i]
 		placements[i] = Placement{
 			Library: row.LibraryID, LibraryName: row.LibraryName, Shared: row.Shared, Path: row.Path,
-			Choice: row.Choice, Automatic: row.Automatic,
+			IsFolder: !row.IsFile, Choice: row.Choice, Automatic: row.Automatic,
 		}
 
 		if row.EntryID != nil {

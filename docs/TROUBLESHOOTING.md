@@ -204,7 +204,7 @@ folder" or "The file system of this folder has no hard links". Nothing was added
 
 - The folder is mounted without `:ro`, and its disk is mounted and not full.
 - The user `65532` may write to it. When it was allowed and a file is refused all the same, look at the rights of
-  `Songs` and of the folders of the artist and the song.
+  the folder of the song and of those above it: `Songs`, or the folder that is sorted as songs, and that of the artist.
 - The file system has hard links.
 
 ## Asking for help

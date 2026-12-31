@@ -19,6 +19,7 @@ import SecurityEvents from './pages/admin/SecurityEvents.vue'
 import Users from './pages/admin/Users.vue'
 import Entry from './pages/Entry.vue'
 import Library from './pages/Library.vue'
+import LibraryFolder from './pages/LibraryFolder.vue'
 import LinkComplete from './pages/LinkComplete.vue'
 import NotFound from './pages/NotFound.vue'
 import Account from './pages/settings/Account.vue'
@@ -66,8 +67,11 @@ function takeReturnPath(): string | null {
   return kept
 }
 
+// textOf returns a value of the query of an address as it is there; empty when there is none, or several.
+const textOf = (value: unknown) => (typeof value === 'string' ? value : '')
+
 // wordsOf returns the words of a search from the query of an address.
-const wordsOf = (q: unknown) => (typeof q === 'string' ? q.trim() : '')
+const wordsOf = (q: unknown) => textOf(q).trim()
 
 // createAppRouter returns the application's router. Every route needs a signed-in user unless it is public, and a route
 // marked admin an administrator; the session says who is signed in.
@@ -113,9 +117,20 @@ export function createAppRouter(
       },
       {
         path: '/library/to-sort',
-        name: 'to-sort',
-        component: ToSort,
         meta: { section: { label: 'To sort', icon: Inbox } },
+        children: [
+          { path: '', name: 'to-sort', component: ToSort },
+          // The names of folders can contain a dot, and anything else.
+          {
+            path: '/library/folder',
+            name: 'library-folder',
+            component: LibraryFolder,
+            props: ({ query: { library, path } }) => ({
+              library: textOf(library),
+              path: textOf(path),
+            }),
+          },
+        ],
       },
       {
         path: '/sign-in',

@@ -82,7 +82,7 @@ func (p *Placements) Unsorted(
 	items := itemsOf(files, choices)
 	total := len(items)
 
-	page, next, err := pageOfPlaces(items, cursor, size, func(item *UnsortedItem) libraryPlace {
+	page, next, err := pageOfPlaces(items, cursor, size, parsePlace, func(item *UnsortedItem) libraryPlace {
 		return libraryPlace{library: item.Library, path: item.Path}
 	})
 
@@ -159,13 +159,22 @@ func parsePlace(cursor string) (libraryPlace, error) {
 	return place, nil
 }
 
+// place is where an item stands in a list that is ordered by it.
+type place[P any] interface {
+	compare(other P) int
+	// cursor encodes it, as the last place of a page.
+	cursor() string
+}
+
 // pageOfPlaces sorts items and returns those that come after cursor, at most size, and the cursor of the next page,
-// which is empty on the last one.
-func pageOfPlaces[T any](items []T, cursor string, size int, placeOf func(*T) libraryPlace) ([]T, string, error) {
+// which is empty on the last one. parse reads a cursor.
+func pageOfPlaces[T any, P place[P]](
+	items []T, cursor string, size int, parse func(cursor string) (P, error), placeOf func(*T) P,
+) ([]T, string, error) {
 	slices.SortFunc(items, func(a, b T) int { return placeOf(&a).compare(placeOf(&b)) })
 
 	if cursor != "" {
-		after, err := parsePlace(cursor)
+		after, err := parse(cursor)
 		if err != nil {
 			return nil, "", err
 		}

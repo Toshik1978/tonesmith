@@ -250,6 +250,22 @@ are read again, and the form still shows what the files say, with **Use this** t
 A book needs no file: **Add a paper book** in the Library adds one that stands on your shelf. For a book that you have
 as a file as well, tick **I own a paper copy** on its page.
 
+### Open a folder
+
+One folder can hold different things: tabs that are single entries, and among them a folder with songs by artist.
+**Open**, at each folder under To sort and What was decided, shows what is directly in it: how many files each part has
+and what it counts as now, such as "Single entries, as the folder Tabs" when you decided about a folder further up.
+Below its title the folder says the same of itself. A book or course is called what the Library shows, also after you
+corrected its kind.
+
+**Sort** says something else about one part alone, or, below the title, about the whole folder, and can be used again to
+change it. What a folder or file is already is not offered. **Open** goes on to a folder in it, and the path above the
+title leads back.
+
+For each file the nearest decision counts: that about itself, or about the closest folder above it. "Sorted in parts"
+marks a folder in which something was sorted differently from the folder itself. To take a decision back, follow **What
+was decided** to the list on the page To sort, where each has **Undo**. Files that are missing are not shown.
+
 ### A folder with songs
 
 Your songs can lie in a folder with another name than `Songs`. Two choices make [songs](SONGS.md) of it, and no file is
@@ -262,10 +278,12 @@ moved:
 Before you save, the app says how many songs by how many artists the files in the folder make, or how many of the songs
 have no artist, and names up to five. A song that you have already counts, too, as the files join it, and so does one
 that you deleted, which does not come back. Look at the names: when they are not songs and artists, or many songs have
-no artist, the folder is arranged in another way, and another choice fits better. E-books and other files, such as archives, make no song.
+no artist, the folder is arranged in another way, and another choice fits better. E-books and other files, such as
+archives, make no song.
 
 What you decided about a folder or file further down stays, and counts there: a folder that you keep as single entries
-makes no songs. **Undo** takes away the songs that came of it, but one that you corrected or gave a link stays.
+makes no songs. **Undo** takes away the songs that came of it, but not one that you corrected, or that
+has a link or something that you attached or added.
 
 ### One book in two libraries
 

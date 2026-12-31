@@ -20,6 +20,7 @@ const (
 	unsortedPath   = "/api/v1/library/unsorted"
 	placementsPath = "/api/v1/library/placements"
 	previewPath    = "/api/v1/library/song-preview"
+	folderPath     = "/api/v1/library/folder"
 )
 
 func decide(c *testutil.Contract, library uuid.UUID, path, choice string, entry *uuid.UUID) *http.Response {
@@ -41,6 +42,12 @@ func previewSongs(c *testutil.Contract, library uuid.UUID, path, choice string) 
 	query := url.Values{"library_id": {library.String()}, "path": {path}, "choice": {choice}}
 
 	return c.Get(previewPath + "?" + query.Encode())
+}
+
+func openFolder(c *testutil.Contract, library uuid.UUID, path string) *http.Response {
+	query := url.Values{"library_id": {library.String()}, "path": {path}}
+
+	return c.Get(folderPath + "?" + query.Encode())
 }
 
 func listed(t *testing.T, c *testutil.Contract, path string) map[string]any {
@@ -99,6 +106,7 @@ func TestAUserSortsWhatWaits(t *testing.T) {
 		"library":    "Guitar",
 		"shared":     false,
 		"path":       "Old",
+		"is_folder":  true,
 		"choice":     "entry",
 		"automatic":  false,
 		"entry":      map[string]any{"id": book.String(), "kind": "book", "title": "Scales"},
@@ -134,6 +142,7 @@ func TestAUserSortsWhatWaits(t *testing.T) {
 			"library":    "Guitar",
 			"shared":     false,
 			"path":       "riff.gp",
+			"is_folder":  false,
 			"choice":     "left_out",
 			"automatic":  false,
 			"entry":      nil,
@@ -196,6 +205,80 @@ func TestAUserSeesWhichSongsAFolderMakes(t *testing.T) {
 		}
 
 		wantProblem(t, decide(w.admin, mine, "Bands/Old Riff.gp", choice, nil), http.StatusNotFound, "not_found")
+	}
+}
+
+// 003/FR-016: a user opens a folder, whatever its name is, and sorts what is in it.
+func TestAUserOpensAFolder(t *testing.T) {
+	t.Parallel()
+
+	const folder = "Tabs #1 & 50% + <b>more?"
+
+	w := newAdministration(t)
+	mine := w.storedLibrary(t, &w.adminID)
+	w.storedFile(t, mine, nil, "tab", folder+"/Bands/Ann Example/Waltz.gp")
+	w.storedFile(t, mine, nil, "track", folder+"/Drills/1.mp3")
+	w.storedFile(t, mine, nil, "tab", folder+"/riff.gp")
+	wantEntry(t, decide(w.admin, mine, folder+"/Bands", "songs", nil), http.StatusOK)
+	wantEntry(t, decide(w.admin, mine, folder+"/Drills/1.mp3", "left_out", nil), http.StatusOK)
+
+	item := func(name string, isFolder bool, kind string, more map[string]any) map[string]any {
+		files := map[string]any{"tab": 0.0, "track": 0.0, "video": 0.0, "document": 0.0, "ebook": 0.0, "other": 0.0}
+		files[kind] = 1.0
+		item := map[string]any{
+			"path": folder + "/" + name, "is_folder": isFolder, "files": files, "in_parts": false, "decided": "",
+			"made": []any{},
+		}
+		maps.Copy(item, more)
+
+		return item
+	}
+
+	want := map[string]any{
+		"library": "Guitar", "shared": false, "next_cursor": nil, "counts_as": "waiting",
+		"in_parts": true, "decided": "", "made": []any{}, "items": []any{
+			item("Bands", true, "tab", map[string]any{"counts_as": "songs", "decided": folder + "/Bands"}),
+			// Nothing in it waits any more.
+			item("Drills", true, "track", map[string]any{"in_parts": true}),
+			item("riff.gp", false, "tab", map[string]any{"counts_as": "waiting"}),
+		},
+	}
+	if got := wantEntry(t, openFolder(w.admin, mine, folder), http.StatusOK); !reflect.DeepEqual(got, want) {
+		t.Errorf("the folder is %v, want %v", got, want)
+	}
+
+	query := url.Values{"library_id": {mine.String()}, "path": {folder}, "limit": {"2"}}
+	page := listed(t, w.admin, folderPath+"?"+query.Encode())
+	query.Set("cursor", fmt.Sprint(page["next_cursor"]))
+
+	last := listed(t, w.admin, folderPath+"?"+query.Encode())
+	if last["counts_as"] != "waiting" || fmt.Sprint(last["in_parts"]) != "true" {
+		t.Errorf("the second page is %v, want the folder as on the first", last)
+	}
+
+	if rest, _ := last["items"].([]any); len(rest) != 1 || !strings.Contains(fmt.Sprint(rest), "riff.gp") {
+		t.Errorf("the second page is %v, want the file", rest)
+	}
+
+	query.Set("cursor", "x")
+	wantFields(t, wantProblem(t, w.admin.Get(folderPath+"?"+query.Encode()), http.StatusBadRequest, "invalid_request"),
+		"cursor")
+}
+
+// A book that the user made of a folder and corrected to a course is what the Library shows.
+func TestAFolderSaysTheKindOfItsEntry(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	mine := w.storedLibrary(t, &w.adminID)
+	w.storedFile(t, mine, nil, "document", "Old/Method/1.pdf")
+	wantEntry(t, decide(w.admin, mine, "Old/Method", "book", nil), http.StatusOK)
+	w.f.exec(t, "UPDATE entries SET own_kind = 'course'")
+
+	got := wantEntry(t, openFolder(w.admin, mine, "Old/Method"), http.StatusOK)
+	if got["counts_as"] != "course" || got["decided"] != "Old/Method" ||
+		!reflect.DeepEqual(got["made"], []any{"course", "book"}) {
+		t.Errorf("the folder is %v, want a course that was made as a book", got)
 	}
 }
 
@@ -266,7 +349,7 @@ func TestNobodySortsTheBooksOfCalibre(t *testing.T) {
 
 	for _, resp := range []*http.Response{
 		decide(w.admin, mine, "Chords", "left_out", nil), undo(w.admin, mine, "Chords"),
-		previewSongs(w.admin, mine, "Chords", "songs"),
+		previewSongs(w.admin, mine, "Chords", "songs"), openFolder(w.admin, mine, "Chords"),
 	} {
 		wantProblem(t, resp, http.StatusConflict, "calibre_library")
 	}
@@ -293,13 +376,14 @@ func TestNobodySortsWhatIsNotTheirs(t *testing.T) {
 	adminsBook := w.storedEntry(t, theirs, "book", "", "Scales", "")
 	unknown := uuid.NewV7()
 
-	details := make([]string, 0, 9)
+	details := make([]string, 0, 12)
 
 	for _, resp := range []*http.Response{
 		decide(member, theirs, "Old", "single", nil), decide(member, unknown, "Old", "single", nil),
 		decide(member, mine, "Older", "single", nil), decide(member, mine, "Old", "entry", &adminsBook),
 		decide(member, mine, "Old", "entry", &unknown), undo(member, theirs, "Left"), undo(member, mine, "Left"),
 		previewSongs(member, theirs, "Old", "songs"), previewSongs(member, mine, "Older", "songs"),
+		openFolder(member, theirs, "Old"), openFolder(member, mine, "Older"), openFolder(member, mine, "Old/1.mp3"),
 	} {
 		details = append(details, wantProblem(t, resp, http.StatusNotFound, "not_found").Detail)
 	}
@@ -315,6 +399,7 @@ func TestNobodySortsWhatIsNotTheirs(t *testing.T) {
 	wantProblem(t, decide(member, shared, "Old", "single", nil), http.StatusForbidden, "forbidden")
 	wantProblem(t, undo(member, shared, "Left"), http.StatusForbidden, "forbidden")
 	wantProblem(t, previewSongs(member, shared, "Old", "songs"), http.StatusForbidden, "forbidden")
+	wantProblem(t, openFolder(member, shared, "Old"), http.StatusForbidden, "forbidden")
 	wantProblem(t, decide(w.admin, mine, "Old", "single", nil), http.StatusNotFound, "not_found")
 
 	for name, tc := range map[string]struct {
@@ -332,6 +417,7 @@ func TestNobodySortsWhatIsNotTheirs(t *testing.T) {
 	for _, resp := range []*http.Response{
 		stranger.Get(unsortedPath), stranger.Get(placementsPath), decide(stranger, mine, "Old", "single", nil),
 		undo(stranger, theirs, "Left"), previewSongs(stranger, mine, "Old", "songs"),
+		openFolder(stranger, mine, "Old"),
 	} {
 		wantProblem(t, resp, http.StatusUnauthorized, "unauthenticated")
 	}
@@ -364,6 +450,7 @@ func TestTheNamesOfWhatIsSortedAreNotRecorded(t *testing.T) {
 	wantStatus(t, decide(w.admin, mine, "Quizzaciously", "book", nil), http.StatusOK)
 	wantStatus(t, undo(w.admin, mine, "Quizzaciously"), http.StatusNoContent)
 	wantStatus(t, previewSongs(w.admin, mine, "Quizzaciously", "song"), http.StatusOK)
+	wantStatus(t, openFolder(w.admin, mine, "Quizzaciously"), http.StatusOK)
 
 	// Failures of the database, which are logged.
 	w.f.exec(t, "ALTER TABLE placements RENAME TO gone")
@@ -371,6 +458,7 @@ func TestTheNamesOfWhatIsSortedAreNotRecorded(t *testing.T) {
 	for _, resp := range []*http.Response{
 		w.admin.Get(unsortedPath), decide(w.admin, mine, "Quizzaciously", "book", nil),
 		undo(w.admin, mine, "Quizzaciously"), previewSongs(w.admin, mine, "Quizzaciously", "songs"),
+		openFolder(w.admin, mine, "Quizzaciously"),
 	} {
 		wantStatus(t, resp, http.StatusInternalServerError)
 	}

@@ -250,6 +250,15 @@ migration gets a new template on the next run. The old templates stay on the ser
 drop them (`DROP DATABASE`) on a server of your own named by `TONESMITH_TEST_DATABASE_URL`. A database of your own
 that holds data you need to keep must be migrated by hand or recreated.
 
+By hand, one that was made before folders could be sorted as songs needs this. Without it, saving "Songs by artist" or
+"One song" fails:
+
+```sql
+ALTER TABLE placements DROP CONSTRAINT placements_choice_check,
+    ADD CONSTRAINT placements_choice_check
+        CHECK (choice IN ('new', 'entry', 'single', 'songs', 'song', 'left_out'));
+```
+
 ## Changing the logo or the icons
 
 The artwork is two drawings: `docs/assets/logo.svg`, the full logo for the README, the documents and the icons of 180 px

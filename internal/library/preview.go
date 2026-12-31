@@ -20,8 +20,7 @@ type SongPreview struct {
 	// WithoutArtist is how many of the songs have no artist.
 	WithoutArtist int
 	// Examples are the first few of the songs, by artist and then title, those without an artist last. When there is
-	// one
-	// without an artist, at least one of them is among these.
+	// one without an artist, at least one of them is among these.
 	Examples []layout.SongPlace
 }
 
@@ -36,26 +35,9 @@ func (p *Placements) PreviewSongs(
 ) (SongPreview, error) {
 	queries := dbq.New(p.db)
 
-	row, err := queries.GetLibraryToDecide(ctx, dbq.GetLibraryToDecideParams{ID: library, UserID: user})
-
-	err = whyNotToDecide(&row, err, isAdmin)
+	_, files, err := filesToDecide(ctx, queries, user, isAdmin, library, path)
 	if err != nil {
 		return SongPreview{}, err
-	}
-
-	if !isStorable(path) {
-		return SongPreview{}, ErrPlaceNotFound
-	}
-
-	files, err := queries.ListFilesBelowFolder(ctx, dbq.ListFilesBelowFolderParams{
-		LibraryID: library, UserID: user, IsAdmin: isAdmin, Folder: path,
-	})
-	if err != nil {
-		return SongPreview{}, fmt.Errorf("listing the files of a folder: %w", err)
-	}
-
-	if len(files) == 0 {
-		return SongPreview{}, ErrPlaceNotFound
 	}
 
 	made, err := decisionsAbout(ctx, queries, library)
@@ -75,6 +57,37 @@ func (p *Placements) PreviewSongs(
 	}
 
 	return previewOf(PlacesOfSongs(ofSongs, map[uuid.UUID]map[string]layout.Choice{library: after})), nil
+}
+
+// filesToDecide returns the files below the folder path of a library, the missing ones included, with the library, if
+// user, who may be an administrator, decides about it. Else, and for a path that is no folder, it returns the error of
+// [Placements.Decide]. The path is compared with those of known files, and leads to nothing on the disk.
+func filesToDecide(
+	ctx context.Context, queries *dbq.Queries, user uuid.UUID, isAdmin bool, id uuid.UUID, path string,
+) (dbq.Library, []dbq.ListFilesBelowFolderRow, error) {
+	library, err := queries.GetLibraryToDecide(ctx, dbq.GetLibraryToDecideParams{ID: id, UserID: user})
+
+	err = whyNotToDecide(&library, err, isAdmin)
+	if err != nil {
+		return library, nil, err
+	}
+
+	if !isStorable(path) {
+		return library, nil, ErrPlaceNotFound
+	}
+
+	files, err := queries.ListFilesBelowFolder(ctx, dbq.ListFilesBelowFolderParams{
+		LibraryID: id, UserID: user, IsAdmin: isAdmin, Folder: path,
+	})
+	if err != nil {
+		return library, nil, fmt.Errorf("listing the files of a folder: %w", err)
+	}
+
+	if len(files) == 0 {
+		return library, nil, ErrPlaceNotFound
+	}
+
+	return library, files, nil
 }
 
 // kindOfEntry returns the kind of the entry that file has once the choices change from before to after by a decision
@@ -146,8 +159,7 @@ func previewOf(places []layout.SongPlace) SongPreview {
 }
 
 // examplesOf returns the first few of songs, those without an artist last. When there is one without an artist, the
-// last
-// of the few is none that has one.
+// last of the few is none that has one.
 func examplesOf(songs []layout.SongPlace) []layout.SongPlace {
 	if len(songs) <= previewExamples {
 		return songs

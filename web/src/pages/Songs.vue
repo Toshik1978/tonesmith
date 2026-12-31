@@ -328,9 +328,15 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
         description="A tab, track, video or sheet in the folder Songs/artist/title of a library becomes a song by itself, and so does a file such as Songs/The Placeholders/Long Road.gp. You can also add one yourself with New song. What else you have is in the Library."
       >
         <template #action>
-          <RouterLink :to="{ name: 'library' }" :class="buttonVariants()"
-            >Go to the Library</RouterLink
-          >
+          <div class="flex flex-col items-center gap-3">
+            <p>
+              Songs in another folder? Say so under
+              <RouterLink :to="{ name: 'to-sort' }" :class="linkClass">To sort</RouterLink>.
+            </p>
+            <RouterLink :to="{ name: 'library' }" :class="buttonVariants()"
+              >Go to the Library</RouterLink
+            >
+          </div>
         </template>
       </EmptyState>
 

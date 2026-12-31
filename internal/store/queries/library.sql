@@ -137,10 +137,11 @@ ORDER BY files.missing_since IS NOT NULL, files.path COLLATE "C";
 
 -- name: ListFilesBelowFolder :many
 -- ListFilesBelowFolder returns the files below a folder of a library of the given user, or of a shared one for an
--- administrator, by path, the missing ones included. Of the entry that a file has it tells the kind as it is shown, empty
--- without an entry, and the one that a user corrected it to, empty without that.
+-- administrator, by path, the missing ones included. Of the entry that a file has it tells the kind as it is shown and as
+-- it was made, empty without an entry, and the one that a user corrected it to, empty without that.
 SELECT files.path, files.person, (files.missing_since IS NOT NULL)::boolean AS missing,
-    coalesce(entries.own_kind, entries.kind, '')::text AS entry_kind, coalesce(entries.own_kind, '')::text AS own_kind
+    coalesce(entries.own_kind, entries.kind, '')::text AS entry_kind, coalesce(entries.own_kind, '')::text AS own_kind,
+    files.entry_id, coalesce(entries.kind, '')::text AS made_kind
 FROM files JOIN libraries ON libraries.id = files.library_id
     LEFT JOIN entries ON entries.id = files.entry_id
 WHERE files.library_id = @library_id
@@ -639,9 +640,12 @@ SELECT path, choice, entry_id, automatic FROM placements WHERE library_id = $1 O
 -- name: ListPlacements :many
 -- ListPlacements returns the decisions about the libraries that the given user decides about, their own and for an
 -- administrator the shared ones, in no order, with the entry that a decision names as it is shown. made_kind is what a
--- new one was made as.
+-- new one was made as. Any other than that about a file is about a folder.
 SELECT placements.library_id, libraries.name AS library_name, (libraries.owner_id IS NULL)::boolean AS shared,
     placements.path, placements.choice, placements.entry_id, placements.automatic,
+    EXISTS (
+        SELECT 1 FROM files WHERE files.library_id = placements.library_id AND files.path = placements.path
+    ) AS is_file,
     coalesce(entries.kind, '')::text AS made_kind,
     coalesce(entries.own_kind, entries.kind, '')::text AS kind,
     coalesce(entries.own_title, entries.title, '')::text AS title

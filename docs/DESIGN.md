@@ -297,6 +297,7 @@ rather than writing the markup again.
 | `library/EntryForm` | The dialog with the form that adds a paper book, changes one that was added by hand, or [corrects](#the-page-of-an-entry) any other entry. The focus starts on the first field. | `entry` (none: adds a book), `reload`; `v-model:open`; event `gone` (the entry is no more, and with it what opened the dialog). |
 | `library/WhatFilesSay` | Below a corrected field of that form: what the files say, with "Use this". | `said`, `busy`; event `use`. |
 | `library/SortDialog` | The dialog that asks what a folder or a file is ([The list to sort](#the-list-to-sort)). | `place`, `reload`; `v-model:open`. |
+| `library/FolderStanding` | What a folder or file counts as, on [the page of a folder](#the-page-of-a-folder), as the text of a paragraph. | `item`. |
 | `library/SongPreview` | In that dialog, between the choices and the buttons: how many songs come of the folder, and a few of them. | `place`, `choice` (none: it is empty). |
 | `library/LossDialog` | The question before a decision about a folder or file loses [corrections](#the-list-to-sort), with `useLossQuestion`. | `v-model:open`; event `confirm`. |
 | `library/EntryPicker` | The search for an entry: in that dialog for the book or course to join to, in `songs/AddFromLibrary` for anything. | `shared` (none: entries of every kind, own and shared), `except`, `has` (marked as in the song), `error`, `busy`; slots `fields` (below the search), `refusal` (below a result, with its `entry`); event `choose(entry)`; exposes `focus()`. |
@@ -616,7 +617,7 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
 - **"Add a file"** (`outline`) stands beside "New song" in both places, for a user with a library that takes files. It
   opens the dialog of [Adding a file](#adding-a-file), and the page of the song follows.
 - **A user without any song** reads in an `EmptyState` "No songs yet" which place of a folder makes one, and is led to
-  the Library. "New song" stands above it.
+  the Library. A sentence before that leads who has songs in another folder to To sort. "New song" stands above it.
 
 ### Kinds of material
 
@@ -784,10 +785,11 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
 - **What waits** is a `<ul role="list" class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">`, one item for a
   folder with everything in it. An item is a bordered box (`flex min-w-0 flex-col items-start gap-2 rounded-lg border
   border-border p-4`) with its path (`library/PathName`), the library when the user has several, the badge "Shared"
-  (`library/SharedBadge`) for one that everyone sees, how many files of each kind lie in it, a few of their names and one
-  action, an `outline` button "Sort" with `aria-describedby` on the path. A line above says how many wait, in a
-  `role="status"` that is always in the page. Without any, an `EmptyState` says what comes here, and to a user without a
-  library where it comes from.
+  (`library/SharedBadge`) for one that everyone sees, how many files of each kind lie in it, a few of their names, an
+  `outline` button "Sort" and for a folder a link "Open" that looks like it and leads to [its
+  page](#the-page-of-a-folder), both with `aria-describedby` on the path. A line above says how many wait, in a
+  `role="status"` that is always in the page. Without any, an `EmptyState` says what comes here, and to a user without
+  a library where it comes from.
 - **The dialog** (`library/SortDialog`) is the same here and on the [page of an entry](#the-page-of-an-entry): one group
   of radios with a hint each, and one Save. It says that nothing is changed on the server. Choices that would make
   nothing of a file, or what the entry is already, are not shown (`library/sorting.ts`). "Belongs to a book or course"
@@ -808,9 +810,38 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
 - **After a decision** the item goes, a toast says what became of it with a link to the entry, and the focus is on the
   title of the page.
 - **"What was decided"** is a bordered list below: the path, the library and the badge "Shared" as above, what it became
-  with a link to the entry, below that "Joined by itself, as title and author are equal" for what no user decided, and
-  "Undo".
+  with a link to the entry, below that "Joined by itself, as title and author are equal" for what no user decided,
+  "Undo", and "Open" for a folder.
 - Each list has its own `LoadFailure` and "Show more", as [a search](#a-search-and-its-results) has.
+
+### The page of a folder
+
+`pages/LibraryFolder.vue` lists what is directly in a folder, to sort a part of it differently. It belongs to the
+section To sort.
+
+- **The address** has the library and the path (`?library=&path=`), as a name can hold any character. Another address is
+  another page: the list of the folder before goes at once, and the focus is on the title.
+- **The way there** stands above the title: a `<nav aria-label="Folders above">` with an `<ol role="list">` of links,
+  "To sort" first and then each folder above, with a slash between them that a screen reader skips. The title is the
+  name of the folder alone.
+- **A name from the disk** that stands in a line with other text is in a `<bdi>`, so that one that is written from
+  right to left does not turn the text around it.
+- **The folder itself** says below its title what it counts as, in the words of its parts, with "Sort" beside it, which
+  is described by the title. Nothing is said of a folder of which nothing can be said as a whole, such as `Books`, and
+  one whose files are all missing has no "Sort".
+- **The parts** are the rows of one bordered list, folders first: the name, how many files of each kind, and what it
+  counts as, "Waits to be sorted" or a choice of the dialog, with "as the folder Tabs" when a decision further up says
+  so. The badge "Sorted in parts" (`neutral`) stands beside that when something in the folder was sorted differently,
+  and alone when there is nothing else to say. Each row has "Sort", and a folder "Open", as in the list to sort. An
+  e-book or another file among single entries is "Found by its name only". A book or course is called what the Library
+  shows, the corrected kind included. As on the page of an entry, the dialog leaves out what the part is already: the
+  book or course that its own decision or the layout made of it, and "single" for a file, or for a folder that is that
+  by the layout.
+- **After a decision** the row stays, so the focus goes from its button to the title: what is said there is new for the
+  whole list. "What was decided", a link above the list, leads to the section of that name on the page To sort
+  (`#decided`), with "Undo". Its heading takes the focus once the lists are there, or the title when nothing is decided.
+- **Nothing to show**: "Nothing in this folder" when all its files are missing, "Folder not found", and "You cannot sort
+  this folder" with the reason of the server.
 
 ### Files and the player
 

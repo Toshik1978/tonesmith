@@ -300,14 +300,19 @@ describe('Songs before a search', () => {
     expect(page.wrapper.text()).not.toContain('Show more')
   })
 
-  it('leads a user without any song to the layout and to the Library', async () => {
+  it('leads a user without any song to the layout, to To sort and to the Library', async () => {
     const page = await opened({ songs: songsAre([]) })
 
     expect(page.headings()).toEqual(['No songs yet'])
     expect(page.wrapper.text()).toContain('Songs/The Placeholders/Long Road.gp')
-    const link = page.wrapper.get('[data-empty-action] a')
-    expect(link.text()).toBe('Go to the Library')
-    expect(link.attributes('href')).toBe('/library')
+    expect(page.wrapper.get('[data-empty-action] p').text()).toBe(
+      'Songs in another folder? Say so under To sort.',
+    )
+    const links = page.wrapper.findAll('[data-empty-action] a')
+    expect(links.map((link) => [link.text(), link.attributes('href')])).toEqual([
+      ['To sort', '/library/to-sort'],
+      ['Go to the Library', '/library'],
+    ])
     expect(page.wrapper.find('input[type="search"]').exists()).toBe(true)
   })
 

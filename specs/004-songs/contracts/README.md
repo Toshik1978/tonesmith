@@ -76,11 +76,14 @@ for a song, link, entry, library or upload that is not there or belongs to someb
 What is written into a folder, and nothing else:
 
 ```text
-Songs/<artist>/<title>/                          folders, when they are not there
-Songs/<artist>/<title>/.tonesmith-<uuid>.part    while the file comes in; then gone
-Songs/<artist>/<title>/<name>                    the file; "lead (2).gp" when "lead.gp" is taken
-.tonesmith-<uuid>.part                           for a moment, to try whether files can be added
+<folder of the song>/.tonesmith-<uuid>.part    while the file comes in; then gone
+<folder of the song>/<name>                    the file; "lead (2).gp" when "lead.gp" is taken
+.tonesmith-<uuid>.part                         for a moment, to try whether files can be added
 ```
+
+The folder of the song lies below `Songs` or below a folder that is sorted as songs, or is itself sorted as one song. When
+there is none, it is made: in the folder of the artist if there is one, else as `Songs/<artist>/<title>/`
+([data model](../data-model.md#adding-a-file)).
 
 ## What a file says
 

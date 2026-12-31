@@ -218,10 +218,10 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
     `internal/library/calibre.go` `kindOfError`.
   - I31 A user sorts and changes only what is theirs, and only an administrator what is shared; files are joined only to
     an entry of the owner of their library. A path to sort is compared with the known files and never opened. Enforced:
-    `internal/library/placements.go` `lockToDecide`, `isKnown`, `internal/library/preview.go` `PreviewSongs`,
-    `internal/library/changes.go` `changeable`, `internal/store/queries/library.sql` `LockEntryToJoin`. Equal books that
-    a reading joins are of one owner, or both shared. Enforced: `internal/store/queries/library.sql`
-    `ListBooksToCompare`.
+    `internal/library/placements.go` `lockToDecide`, `whyNotToDecide`, `isKnown`, and for what is in a folder and which
+    songs it would make `internal/library/preview.go` `filesToDecide`, `internal/library/changes.go` `changeable`,
+    `internal/store/queries/library.sql` `LockEntryToJoin`. Equal books that a reading joins are of one owner, or both
+    shared. Enforced: `internal/store/queries/library.sql` `ListBooksToCompare`.
   - I32 A library is shared only after the administrator confirmed the right to; who did and when is stored, with a
     security event. Enforced: `internal/library/libraries.go` `Connect`, `internal/library/audience.go` `changeAudience`.
   - I33 An administrator is shown no name or content of a file in the library of another user, and cannot share it or

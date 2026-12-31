@@ -366,8 +366,8 @@ type Querier interface {
 	// order they were linked.
 	ListExternalIdentitiesForUser(ctx context.Context, userID uuid.UUID) ([]ListExternalIdentitiesForUserRow, error)
 	// ListFilesBelowFolder returns the files below a folder of a library of the given user, or of a shared one for an
-	// administrator, by path, the missing ones included. Of the entry that a file has it tells the kind as it is shown, empty
-	// without an entry, and the one that a user corrected it to, empty without that.
+	// administrator, by path, the missing ones included. Of the entry that a file has it tells the kind as it is shown and as
+	// it was made, empty without an entry, and the one that a user corrected it to, empty without that.
 	ListFilesBelowFolder(ctx context.Context, arg ListFilesBelowFolderParams) ([]ListFilesBelowFolderRow, error)
 	// ListFilesForReading returns the files of a library, missing ones included, to compare them with the folder.
 	ListFilesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListFilesForReadingRow, error)
@@ -436,7 +436,7 @@ type Querier interface {
 	ListPasskeys(ctx context.Context, userID uuid.UUID) ([]Passkey, error)
 	// ListPlacements returns the decisions about the libraries that the given user decides about, their own and for an
 	// administrator the shared ones, in no order, with the entry that a decision names as it is shown. made_kind is what a
-	// new one was made as.
+	// new one was made as. Any other than that about a file is about a folder.
 	ListPlacements(ctx context.Context, arg ListPlacementsParams) ([]ListPlacementsRow, error)
 	// ListPlacementsAroundEntry returns what was decided in the libraries that have files of an entry of the given user or of
 	// a shared one; no row for an entry of another user.

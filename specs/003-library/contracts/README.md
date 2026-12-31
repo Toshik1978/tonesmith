@@ -15,8 +15,9 @@ cursor, but for those of administrators, which are short and come whole.
 | `GET /api/v1/library/entries/{id}/cover` | User | the [cover](#covers) of a book |
 | `GET /api/v1/library/files/{id}/content` | User | the [file](#files), also one without an entry, with ranges; `download=true` always as an attachment |
 | `GET /api/v1/library/unsorted` | User | what [waits in To sort](#sorting), with the total; pages by `cursor` and `limit` |
-| `GET /api/v1/library/placements` | User | the decisions, each with library, whether that is shared, path, choice, entry and whether it is `automatic`, to take them back; pages alike |
+| `GET /api/v1/library/placements` | User | the decisions, each with library, whether that is shared, path, whether it is a folder, choice, entry and whether it is `automatic`, to take them back; pages alike |
 | `PUT /api/v1/library/placements` | User | [decides](#sorting) about a folder or file by `library_id`, `path` and `choice`: `book`, `course`, `entry` with `entry_id`, `single`, `songs`, `song` or `left_out`; answers the decision |
+| `GET /api/v1/library/folder` | User | what is directly in a [folder](#sorting) (`library_id`, `path`), each with the number of its files by kind, and of these and the folder itself what it counts as and by which decision; pages by `cursor` and `limit` |
 | `GET /api/v1/library/song-preview` | User | the [songs](#sorting) that `PUT placements` would make of a folder (`library_id`, `path`) with `choice` `songs` or `song`: how many, by how many artists, how many without one, and at most five of them |
 | `DELETE /api/v1/library/placements` | User | takes the decision about `library_id` and `path`, both in the query, back |
 | `GET /api/v1/admin/library-folders` | Administrator | the folders that can be connected, one level at a time |
@@ -72,6 +73,22 @@ cursor, but for those of administrators, which are short and come whole.
 - `song-preview` puts the choice in the place of the decision about the folder, with all others as they are, and stores
   nothing. Its numbers are those of the songs that the files below the folder are of after such a decision, also of songs
   that the user has already. It is refused as the decision is, but does not tell of `corrections_lost`.
+- `folder` lists folders first, then files, by name, numbers counted as numbers, without missing files. The folder
+  itself has `counts_as`, `in_parts`, `decided` and `made` as each item has, the same on every page. It is refused as a
+  decision about a folder is.
+  - `counts_as` is `waiting` or a choice, by the nearest decision, whose path is `decided`, and else by the layout. A
+    file that is nothing by itself, such as an archive, is `songs` below `Songs` and else `single`.
+  - A book or course is what its entry is shown as: a corrected kind counts before the decision that made the entry, and
+    before the layout, also when the entry was moved to where the layout has something else. Of a folder without a
+    decision the entry counts only when nothing in it waits and all its files with an entry are of that one.
+  - `counts_as` is missing when nothing can be said of a folder as a whole: of `Books` and `Courses`, and of a folder
+    outside the layout without a decision in which nothing waits, as all in it was decided further down or belongs to
+    several entries with a book or course among them. Several others that were moved there are `single`.
+  - `in_parts` says that a nearer decision makes something else of a part of a folder.
+  - `made` has the kinds, shown and read, of the book or course that was made of just this folder or file: by its own
+    decision or, without any, by the layout. It is empty for anything else, such as a folder that waits with a book in
+    it, or a book that was moved out of `Books`. Another such decision would make a new entry without its corrections, so
+    the app does not offer it.
 - An item that waits has its library, path, whether it is a folder, the number of its files by kind and the names of the
   first three; only the files that wait count. Items and decisions are ordered by library, in the order of connecting, then
   by path.

@@ -48,10 +48,7 @@ func (a *libraryAPI) ListLibraryUnsorted(
 		response.Items[i] = gen.LibraryUnsortedItem{
 			LibraryId: item.Library, Library: item.LibraryName, Shared: item.Shared, Path: item.Path,
 			IsFolder: item.IsFolder, Names: item.Names,
-			Files: gen.LibraryFileCounts{
-				Tab: item.Files["tab"], Track: item.Files["track"], Video: item.Files["video"],
-				Document: item.Files["document"], Ebook: item.Files["ebook"], Other: item.Files["other"],
-			},
+			Files: libraryFileCountsOf(item.Files),
 		}
 	}
 
@@ -232,6 +229,88 @@ func (a *libraryAPI) PreviewLibrarySongs(
 	return response, nil
 }
 
+// ListLibraryFolder lists what is directly in a folder, a page at a time. The refusals are those of
+// [libraryAPI.PutLibraryPlacement], and a cursor the server did not issue gets a 400 problem.
+func (a *libraryAPI) ListLibraryFolder(
+	ctx context.Context,
+	request gen.ListLibraryFolderRequestObject,
+) (gen.ListLibraryFolderResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	cursor, limit := pageAsked(request.Params.Cursor, request.Params.Limit)
+
+	page, err := a.placements.Folder(
+		ctx, p.User.ID, p.IsAdmin, request.Params.LibraryId, request.Params.Path, cursor, limit,
+	)
+
+	switch {
+	case errors.Is(err, library.ErrInvalidCursor):
+		return gen.ListLibraryFolder400ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: gen.ProblemApplicationProblemPlusJSONResponse(
+				invalidCursor(ctx),
+			),
+		}, nil
+	case errors.Is(err, library.ErrPlaceNotFound):
+		return gen.ListLibraryFolder404ApplicationProblemPlusJSONResponse(placeNotFound(ctx)), nil
+	case errors.Is(err, library.ErrLibraryShared):
+		return gen.ListLibraryFolder403ApplicationProblemPlusJSONResponse{
+			ForbiddenApplicationProblemPlusJSONResponse: libraryShared(ctx),
+		}, nil
+	case errors.Is(err, library.ErrLibraryOfCalibre):
+		return gen.ListLibraryFolder409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: libraryOfCalibre(ctx),
+		}, nil
+	case err != nil:
+		return nil, fmt.Errorf("listing a folder: %w", err)
+	}
+
+	response := gen.ListLibraryFolder200JSONResponse{
+		Library:    page.LibraryName,
+		Shared:     page.Shared,
+		CountsAs:   libraryStandingOf(page.Self),
+		InParts:    page.Self.InParts,
+		Decided:    page.Self.Decided,
+		Made:       append(gen.LibraryMade{}, page.Self.Made...),
+		Items:      make([]gen.LibraryFolderItem, len(page.Items)),
+		NextCursor: nextCursor(page.NextCursor),
+	}
+
+	for i, item := range page.Items {
+		standing := libraryStandingOf(item)
+		response.Items[i] = gen.LibraryFolderItem{
+			Path:     item.Path,
+			IsFolder: item.IsFolder,
+			Files:    libraryFileCountsOf(item.Files),
+			CountsAs: standing,
+			InParts:  item.InParts,
+			Decided:  item.Decided,
+			Made:     append(gen.LibraryMade{}, item.Made...),
+		}
+	}
+
+	return response, nil
+}
+
+// libraryStandingOf is what a folder or file counts as, or nil when nothing can be said of it as a whole.
+func libraryStandingOf(item library.FolderItem) *gen.LibraryStanding {
+	if item.CountsAs == "" {
+		return nil
+	}
+
+	return new(gen.LibraryStanding(item.CountsAs))
+}
+
+// libraryFileCountsOf is how many files there are of each kind, as the contract has it.
+func libraryFileCountsOf(files map[string]int) gen.LibraryFileCounts {
+	return gen.LibraryFileCounts{
+		Tab: files["tab"], Track: files["track"], Video: files["video"], Document: files["document"],
+		Ebook: files["ebook"], Other: files["other"],
+	}
+}
+
 // placeNotFound is the problem for a decision that names something that is not there or that the user may not reach. It
 // does not tell what.
 func placeNotFound(ctx context.Context) gen.ProblemApplicationProblemPlusJSONResponse {
@@ -287,8 +366,13 @@ func nextCursor(cursor string) *string {
 // libraryPlacementOf describes a decision as the contract does.
 func libraryPlacementOf(placement library.Placement) gen.LibraryPlacement {
 	described := gen.LibraryPlacement{
-		LibraryId: placement.Library, Library: placement.LibraryName, Shared: placement.Shared, Path: placement.Path,
-		Choice: gen.LibraryPlacementChoice(placement.Choice), Automatic: placement.Automatic,
+		LibraryId: placement.Library,
+		Library:   placement.LibraryName,
+		Shared:    placement.Shared,
+		Path:      placement.Path,
+		IsFolder:  placement.IsFolder,
+		Choice:    gen.LibraryPlacementChoice(placement.Choice),
+		Automatic: placement.Automatic,
 	}
 
 	if entry := placement.Entry; entry != nil {

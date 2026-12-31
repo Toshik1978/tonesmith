@@ -225,7 +225,8 @@ files.
 #### Folders to which files are added
 
 An administrator can let a user [add files to songs](SONGS.md#add-a-file) in the app. ToneSmith then makes new files and
-folders in the folder of that user, below `Songs`, and changes nothing that is there. It needs three things for that:
+folders in the folder of that user, below `Songs` or a folder that the user [sorts as
+songs](LIBRARY.md#a-folder-with-songs), and changes nothing that is there. It needs three things for that:
 
 - **A mount to write to.** Keep the others read-only, and mount the folder of the user once more without `:ro`:
 
@@ -239,8 +240,8 @@ folders in the folder of that user, below `Songs`, and changes nothing that is t
   rights of all files there, as said above. Give `fsGroup` the number of the group that the files have already, in place
   of `65532`: it serves the secrets as well. That keeps the group, but Kubernetes can still give it the right to write to
   all files there.
-- **The right to write** for the user `65532`, in the folder itself, in `Songs` and in the folders below it. When a
-  group gives it the right, as above, let the folders pass their group on:
+- **The right to write** for the user `65532`, in the folder itself, in `Songs`, in each folder that the user sorts as
+  songs, and in the folders below these. When a group gives it the right, as above, let the folders pass their group on:
 
   ```bash
   chgrp -R 1000 /srv/music/anna

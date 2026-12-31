@@ -986,7 +986,8 @@ func (q *Queries) ListEntriesToName(ctx context.Context, ids []uuid.UUID) ([]Lis
 
 const listFilesBelowFolder = `-- name: ListFilesBelowFolder :many
 SELECT files.path, files.person, (files.missing_since IS NOT NULL)::boolean AS missing,
-    coalesce(entries.own_kind, entries.kind, '')::text AS entry_kind, coalesce(entries.own_kind, '')::text AS own_kind
+    coalesce(entries.own_kind, entries.kind, '')::text AS entry_kind, coalesce(entries.own_kind, '')::text AS own_kind,
+    files.entry_id, coalesce(entries.kind, '')::text AS made_kind
 FROM files JOIN libraries ON libraries.id = files.library_id
     LEFT JOIN entries ON entries.id = files.entry_id
 WHERE files.library_id = $1
@@ -1008,11 +1009,13 @@ type ListFilesBelowFolderRow struct {
 	Missing   bool
 	EntryKind string
 	OwnKind   string
+	EntryID   *uuid.UUID
+	MadeKind  string
 }
 
 // ListFilesBelowFolder returns the files below a folder of a library of the given user, or of a shared one for an
-// administrator, by path, the missing ones included. Of the entry that a file has it tells the kind as it is shown, empty
-// without an entry, and the one that a user corrected it to, empty without that.
+// administrator, by path, the missing ones included. Of the entry that a file has it tells the kind as it is shown and as
+// it was made, empty without an entry, and the one that a user corrected it to, empty without that.
 func (q *Queries) ListFilesBelowFolder(ctx context.Context, arg ListFilesBelowFolderParams) ([]ListFilesBelowFolderRow, error) {
 	rows, err := q.db.Query(ctx, listFilesBelowFolder,
 		arg.LibraryID,
@@ -1033,6 +1036,8 @@ func (q *Queries) ListFilesBelowFolder(ctx context.Context, arg ListFilesBelowFo
 			&i.Missing,
 			&i.EntryKind,
 			&i.OwnKind,
+			&i.EntryID,
+			&i.MadeKind,
 		); err != nil {
 			return nil, err
 		}
@@ -1716,6 +1721,9 @@ func (q *Queries) ListOtherFilesBelow(ctx context.Context, arg ListOtherFilesBel
 const listPlacements = `-- name: ListPlacements :many
 SELECT placements.library_id, libraries.name AS library_name, (libraries.owner_id IS NULL)::boolean AS shared,
     placements.path, placements.choice, placements.entry_id, placements.automatic,
+    EXISTS (
+        SELECT 1 FROM files WHERE files.library_id = placements.library_id AND files.path = placements.path
+    ) AS is_file,
     coalesce(entries.kind, '')::text AS made_kind,
     coalesce(entries.own_kind, entries.kind, '')::text AS kind,
     coalesce(entries.own_title, entries.title, '')::text AS title
@@ -1737,6 +1745,7 @@ type ListPlacementsRow struct {
 	Choice      string
 	EntryID     *uuid.UUID
 	Automatic   bool
+	IsFile      bool
 	MadeKind    string
 	Kind        string
 	Title       string
@@ -1744,7 +1753,7 @@ type ListPlacementsRow struct {
 
 // ListPlacements returns the decisions about the libraries that the given user decides about, their own and for an
 // administrator the shared ones, in no order, with the entry that a decision names as it is shown. made_kind is what a
-// new one was made as.
+// new one was made as. Any other than that about a file is about a folder.
 func (q *Queries) ListPlacements(ctx context.Context, arg ListPlacementsParams) ([]ListPlacementsRow, error) {
 	rows, err := q.db.Query(ctx, listPlacements, arg.UserID, arg.IsAdmin)
 	if err != nil {
@@ -1762,6 +1771,7 @@ func (q *Queries) ListPlacements(ctx context.Context, arg ListPlacementsParams) 
 			&i.Choice,
 			&i.EntryID,
 			&i.Automatic,
+			&i.IsFile,
 			&i.MadeKind,
 			&i.Kind,
 			&i.Title,

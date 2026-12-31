@@ -1046,6 +1046,112 @@ test('sorts a folder as songs, which are on the start page', async ({ page }) =>
   await expect(found).toHaveCount(0)
 })
 
+// 003/FR-016, 004/FR-002: a folder of tabs is single entries, but for a folder of songs by artist and a pack for one song.
+test('opens a folder and sorts what is in it differently', async ({ page }) => {
+  const pack = 'Gong Pack #1 & more + 50%?'
+  const tabs = [
+    'Tabs/Bands/Ann Example/Slow Gong.gp',
+    'Tabs/Bands/Bob Sample/Fast Gong/lead.gp',
+    'Tabs/Bands/Bob Sample/Fast Gong/drums.mp3',
+    `Tabs/${pack}/gong lead.gp`,
+    `Tabs/${pack}/gong rhythm.gp`,
+    'Tabs/Gong drill 10.gp',
+    'Tabs/Gong drill 9.gp',
+  ]
+  onDisk(() => {
+    for (const file of tabs) {
+      mkdirSync(dirname(join(folder, file)), { recursive: true })
+      writeFileSync(join(folder, file), `made up for ${file}`)
+    }
+  })
+  await readAgain(page)
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/library/to-sort')
+  await openSort(page, 'Tabs', 'Keep the files as single entries')
+  await save(page, 'Tabs', 'Tabs is kept as single entries.')
+
+  const decided = (path: string) =>
+    decisions(page).filter({ has: page.locator('[data-path]').getByText(path, { exact: true }) })
+  const heading = (name: string) => page.getByRole('heading', { name, level: 2, exact: true })
+  const parts = page.locator('[data-items]').getByRole('listitem')
+  const part = (name: string) =>
+    parts.filter({ has: page.locator('[data-name]').getByText(name, { exact: true }) })
+  await decided('Tabs').getByRole('link', { name: 'Open' }).press('Enter')
+  await expect(heading('Tabs')).toBeVisible()
+  await expect(parts.locator('[data-name]')).toHaveText([
+    'Bands',
+    pack,
+    'Gong drill 9.gp',
+    'Gong drill 10.gp',
+  ])
+  await expect(part('Bands')).toContainText('Single entries, as the folder Tabs')
+  await expect(part('Bands').getByRole('button', { name: 'Sort' })).toHaveAccessibleDescription(
+    'Bands',
+  )
+  await expect(part(pack).getByRole('link', { name: 'Open' })).toHaveAccessibleDescription(pack)
+  await expectToFit(page, 320, controls(page))
+  await expectNoViolations(page)
+
+  const sortPart = async (name: string, choice: string, said: string) => {
+    await part(name).getByRole('button', { name: 'Sort' }).press('Enter')
+    await sortDialog(page, name).getByRole('radio', { name: choice }).check()
+    await save(page, name, said)
+    await expect(heading('Tabs')).toBeFocused()
+  }
+  await sortPart('Bands', 'Songs by artist', 'Bands is sorted as songs by artist.')
+  await sortPart(pack, 'One song', `${pack} is one song.`)
+  await expect(part('Bands')).toContainText('Songs by artist')
+  await expect(part(pack)).toContainText('One song')
+  await expect(part('Gong drill 9.gp')).toContainText('Single entry, as the folder Tabs')
+  // The folder says both of itself: what it is, and that it holds something else.
+  await expect(page.locator('[data-self]')).toHaveText(/^\s*Single entries\s+Sorted in parts\s*$/)
+  await expectToFit(page, 320, controls(page))
+  await expectNoViolations(page)
+
+  // The address holds any name, also after a reload, and Back leads to the folder before.
+  await part(pack).getByRole('link', { name: 'Open' }).press('Enter')
+  await expect(heading(pack)).toBeFocused()
+  await page.reload()
+  await expect(heading(pack)).toBeVisible()
+  await expect(parts).toHaveCount(2)
+  await expect(parts.first()).toContainText(`One song, as the folder ${pack}`)
+  await expectToFit(page, 320, controls(page))
+  await page.goBack()
+  await expect(heading('Tabs')).toBeVisible()
+  await expect(parts).toHaveCount(4)
+
+  const songs = page.getByRole('list', { name: 'Matching songs' }).locator('[data-title]')
+  await page.goto('/?q=gong')
+  await expect(songs).toHaveText(['Slow Gong', 'Fast Gong', pack])
+  await page.goto('/library?q=gong+drill')
+  await expect(results(page)).toHaveCount(2)
+
+  // From the page of the folder the user finds the way to Undo, which takes only the songs of Bands away.
+  await page.goto('/library/to-sort')
+  await decided('Tabs').getByRole('link', { name: 'Open' }).press('Enter')
+  await page.getByRole('link', { name: 'What was decided' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'What was decided' })).toBeFocused()
+  await decided('Tabs/Bands').getByRole('button', { name: 'Undo' }).press('Enter')
+  await expect(decided('Tabs/Bands')).toHaveCount(0)
+  await expectToFit(page, 320, controls(page))
+  await page.goto('/?q=gong')
+  await expect(songs).toHaveText([pack])
+  await page.goto('/library?q=gong+drill')
+  await expect(results(page)).toHaveCount(2)
+
+  // Nothing of it is left for the tests that follow.
+  await page.goto('/library/to-sort')
+  for (const path of [`Tabs/${pack}`, 'Tabs']) {
+    await decided(path).getByRole('button', { name: 'Undo' }).press('Enter')
+    await expect(decided(path)).toHaveCount(0)
+  }
+  onDisk(() => rmSync(join(folder, 'Tabs'), { recursive: true }))
+  await readAgain(page)
+  await page.goto('/library/to-sort')
+  await expect(items(page).first()).toBeVisible()
+  await expect(itemOf(page, 'Tabs')).toHaveCount(0)
+})
+
 test('corrects a title, which stays, and goes back to what the files say', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await openBook(page, 'Guitar Care at Home')
