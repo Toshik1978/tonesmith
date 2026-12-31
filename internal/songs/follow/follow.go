@@ -1,6 +1,6 @@
 // Package follow tells what has to change in the songs of a user so that they follow the files that are of songs.
-// Whoever reads the files says their places, as decisions and what a tab says count for these, too. The package reads
-// and stores nothing.
+// The place of a file, which whoever reads the files says, tells which song it is of. What tabs say is only the name
+// that a song shows. The package reads and stores nothing.
 package follow
 
 import (
@@ -16,6 +16,8 @@ type File struct {
 	Entry uuid.UUID
 	// Place names the song that the file is of. It has a title.
 	Place layout.SongPlace
+	// Said is how the file calls the song, title and artist each empty when it does not say it.
+	Said layout.SongPlace
 }
 
 // Song is a song of the user as it is stored, a deleted one included.
@@ -47,7 +49,7 @@ type SongEntry struct {
 // in the order of the fields, and each in the order that it has: then no two songs show the same name at any moment. No
 // entry is both removed from a song and added to it, so these two parts can be stored in either order.
 type Changes struct {
-	Changed []Song      // each change of Shown and Place, of which a song can have several; only these and ID are set
+	Changed []Song      // new Shown and Place; only these and ID are set. One whose name is needed first has two
 	Made    []Song      // new songs with their attachments, still without an ID
 	Removed []SongEntry // attachments that go
 	Added   []SongEntry // new attachments of songs that are there already
@@ -61,6 +63,9 @@ func (c Changes) Empty() bool {
 
 // Follow compares the songs of a user with the places of the files of songs that they may see, and tells what
 // has to change. The order of files and songs does not matter. Once the changes are stored, it finds nothing more.
+//
+// A song is found by its place. Only one that the user named, or that has no place, is also found by the name that it
+// shows. Any other shows the name that its tabs say, or that of its place while another song has that one.
 //
 // The key of a name is that of the function key: [layout.NameKey], or what the database makes of the name. With the
 // latter the changes never give two songs a name that the database takes for one, whatever it knows of rare letters.
@@ -76,6 +81,7 @@ func Follow(files []File, songs []Song, key func(name string) string) Changes {
 	}
 
 	c.spellPlaces()
+	c.nameSongs()
 
 	return c.changes()
 }

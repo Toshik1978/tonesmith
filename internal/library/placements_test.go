@@ -878,11 +878,15 @@ func bands(t *testing.T) (*fixture, uuid.UUID) {
 }
 
 // The numbers and the names are those of the songs that come of the decision, 004/FR-002, 004/FR-003: with nearer
-// decisions, two spellings of one name, files that are missing or never of a song, and a corrected kind.
+// decisions, tabs that name their songs, two spellings of one folder, files that are missing or never of a song, and a
+// corrected kind.
 func TestThePreviewIsWhatADecisionMakes(t *testing.T) {
 	t.Parallel()
 
 	place := func(artist, title string) layout.SongPlace { return layout.SongPlace{Artist: artist, Title: title} }
+	door := place("Said Later", "Said by Bands/The Placeholders/Blue Door.gp")
+	waltz := place("The Examples", "Said by Bands/Cy Placeholder/Waltz.gp")
+	reel := place("Nobody", "Said by Bands/Later Gone/Reel.gp")
 
 	for _, tc := range []struct {
 		name string
@@ -893,20 +897,18 @@ func TestThePreviewIsWhatADecisionMakes(t *testing.T) {
 	}{
 		{"waiting, songs by artist", "", library.ChoiceSongs, 4, []layout.SongPlace{
 			place("Ann Example", "Chart"), place("Ann Example", "Etude"), place("Bob Sample", "Slow Tune"),
-			place("Cy Placeholder", "Waltz"), place("The Placeholders", "Blue Door"), place("", "Old Riff"),
+			door, waltz, place("", "Old Riff"),
 		}},
 		{"waiting, one song", "", library.ChoiceSong, 2, []layout.SongPlace{
 			place("Bob Sample", "Slow Tune"), place("The Examples", "Bands"),
 		}},
 		// The document that was corrected to a book is of no song. The tab that went missing later had an entry.
 		{"single entries, songs by artist", library.ChoiceSingle, library.ChoiceSongs, 5, []layout.SongPlace{
-			place("Ann Example", "Etude"), place("Bob Sample", "Slow Tune"), place("Cy Placeholder", "Waltz"),
-			place("Later Gone", "Reel"), place("The Placeholders", "Blue Door"), place("", "Old Riff"),
+			place("Ann Example", "Etude"), place("Bob Sample", "Slow Tune"), reel, door, waltz, place("", "Old Riff"),
 		}},
 		{"a book, songs by artist", library.ChoiceBook, library.ChoiceSongs, 5, []layout.SongPlace{
 			place("Ann Example", "Chart"), place("Ann Example", "Etude"), place("Bob Sample", "Slow Tune"),
-			place("Cy Placeholder", "Waltz"), place("Later Gone", "Reel"), place("The Placeholders", "Blue Door"),
-			place("", "Old Riff"),
+			reel, door, waltz, place("", "Old Riff"),
 		}},
 		{"left out, one song", library.ChoiceLeftOut, library.ChoiceSong, 2, []layout.SongPlace{
 			place("Bob Sample", "Slow Tune"), place("The Examples", "Bands"),
@@ -943,6 +945,31 @@ func TestThePreviewIsWhatADecisionMakes(t *testing.T) {
 
 			requirePreview(t, preview, tc.want, tc.artists)
 		})
+	}
+}
+
+// 004/FR-002: a tab elsewhere names a song that has files in the folder, too.
+func TestThePreviewKnowsTheTabsElsewhere(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, "Ada")
+	f.write(t, "Songs/Placeholders/LR.gp", gp(t, "Long Road", "The Placeholders"))
+	f.write(t, "Bands/Placeholders/LR/drums.mp3", "drums")
+
+	id := f.connect(t, f.path("Ada")).ID
+	f.read(t, id, "ready")
+
+	preview, err := f.placements().PreviewSongs(t.Context(), f.owner, false, id, "Bands", library.ChoiceSongs)
+	if err != nil {
+		t.Fatalf("PreviewSongs: %v", err)
+	}
+
+	want := []layout.SongPlace{{Artist: "The Placeholders", Title: "Long Road"}}
+	requirePreview(t, preview, want, 1)
+	f.decide(t, id, "Bands", library.ChoiceSongs)
+
+	if made := f.songsNow(t); !slices.Equal(made, want) {
+		t.Errorf("the decision makes %q, want %q", made, want)
 	}
 }
 

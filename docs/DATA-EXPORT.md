@@ -83,7 +83,7 @@ A signed-in user downloads the archive of their own data in the web app, under *
 - `songs.json`: an object with `songs` and `search_sites`.
   - `songs`: the user's songs, the first made first, those that they deleted included. Each has:
     - `id`, `title` and `artist`, the last empty when there is none.
-    - `corrected`: whether title and artist are what the user gave. Else they are those of the folder.
+    - `corrected`: whether title and artist are what the user gave. Else they are those of the tabs or of the folder.
     - `deleted`: whether the user deleted the song. It is kept, so that its folder does not bring it again, and the app
       does not show it.
     - `created_at`, and `opened_at`: when its page was last opened, `null` before the first time.

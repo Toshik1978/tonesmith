@@ -17,7 +17,7 @@ const (
 )
 
 // nameKey is artist and title in the form in which they are compared. Without a title it is no name.
-type nameKey struct{ artist, title string }
+type nameKey layout.SongPlace
 
 // place is a place of files.
 type place struct {
@@ -32,6 +32,7 @@ type song struct {
 
 	before *Song   // nil for a new one
 	place  nameKey // of its place
+	isGone bool    // It is to be deleted for good.
 }
 
 type comparison struct {
@@ -40,8 +41,9 @@ type comparison struct {
 	placesOf map[uuid.UUID][]*place // of an entry, in that order
 	songs    []*song                // in the order of their IDs, then the new ones
 	byPlace  map[nameKey]*song
-	byName   map[nameKey]*song
-	changed  []Song // what each change of a name or place made of a song, in the order in which they were made
+	byName   map[nameKey]*song // only those whose name is not made of their place and its tabs
+	tabs     *layout.TabNames
+	changed  []Song // in the order in which they are to be stored
 }
 
 func newComparison(files []File, songs []Song, key func(name string) string) *comparison {
@@ -50,6 +52,7 @@ func newComparison(files []File, songs []Song, key func(name string) string) *co
 		placesOf: map[uuid.UUID][]*place{},
 		byPlace:  map[nameKey]*song{},
 		byName:   map[nameKey]*song{},
+		tabs:     layout.NewTabNames(key),
 	}
 	c.readFiles(files)
 
@@ -74,6 +77,8 @@ func (c *comparison) readFiles(files []File) {
 			cmp.Compare(a.Place.Artist, b.Place.Artist), cmp.Compare(a.Place.Title, b.Place.Title),
 		)
 	}) {
+		c.tabs.Add(file.Path, file.Place, file.Said)
+
 		key := c.keyOf(file.Place)
 
 		at := byKey[key]
@@ -91,7 +96,7 @@ func (c *comparison) readFiles(files []File) {
 }
 
 func (c *comparison) keyOf(name layout.SongPlace) nameKey {
-	return nameKey{artist: c.key(name.Artist), title: c.key(name.Title)}
+	return nameKey{Artist: c.key(name.Artist), Title: c.key(name.Title)}
 }
 
 func (c *comparison) addSong(one *song) {
@@ -101,13 +106,13 @@ func (c *comparison) addSong(one *song) {
 		c.byPlace[one.place] = one
 	}
 
-	if name := c.keyOf(one.Shown); c.byName[name] == nil {
+	if name := c.keyOf(one.Shown); (one.Corrected || !one.hasPlace()) && c.byName[name] == nil {
 		c.byName[name] = one
 	}
 }
 
-// songOf is the song that a place belongs to: the one that was made of it or follows it, else the one that shows its
-// name, or nil.
+// songOf is the song that a place belongs to: the one that was made of it or follows it, else the one that the user
+// gave its name, or nil. A name from a tab does not count: a folder that is called so is another song.
 func (c *comparison) songOf(at *place) *song {
 	if one := c.byPlace[at.key]; one != nil {
 		return one
@@ -129,7 +134,7 @@ func (c *comparison) adoptPlaces() {
 // that, as a song can leave the place that another one waits for. It ends, as a song stays where the entries are that
 // brought it there.
 func (c *comparison) followFolders() bool {
-	before := len(c.changed)
+	follows := false
 
 	for again := true; again; {
 		again = false
@@ -140,13 +145,13 @@ func (c *comparison) followFolders() bool {
 				if at := c.newPlace(one, group); at != nil {
 					c.take(one, at)
 
-					again = true
+					again, follows = true, true
 				}
 			}
 		}
 	}
 
-	return len(c.changed) > before
+	return follows
 }
 
 // newPlace is the place that all entries of the given group of a song now have, unless it belongs to another song. Only
@@ -216,41 +221,21 @@ func isIn(key nameKey, places []*place) bool {
 	return slices.ContainsFunc(places, func(at *place) bool { return at.key == key })
 }
 
-// take gives a song a place that belongs to no other, and its name unless the user corrected that.
+// take gives a song a place that belongs to no other.
 func (c *comparison) take(one *song, at *place) {
 	if c.byPlace[one.place] == one {
 		delete(c.byPlace, one.place)
 	}
 
 	c.byPlace[at.key] = one
-	one.place = at.key
-
-	if !one.Corrected {
-		if name := c.keyOf(one.Shown); c.byName[name] == one {
-			delete(c.byName, name)
-		}
-
-		c.byName[at.key] = one
-	}
-
-	c.spell(one, at)
-}
-
-// spell writes the place of a song, and its name unless the user corrected that, as at is spelled, and records it.
-func (c *comparison) spell(one *song, at *place) {
-	one.Place = at.spelled
-	if !one.Corrected {
-		one.Shown = at.spelled
-	}
-
-	c.changed = append(c.changed, Song{ID: one.ID, Shown: one.Shown, Place: one.Place})
+	one.place, one.Place = at.key, at.spelled
 }
 
 func (c *comparison) makeSongs() {
 	for _, at := range c.places {
 		if c.songOf(at) == nil {
 			made := &song{place: at.key}
-			made.Shown, made.Place = at.spelled, at.spelled
+			made.Place = at.spelled
 			c.addSong(made)
 		}
 	}
@@ -288,26 +273,61 @@ func (c *comparison) moveEntries() {
 	}
 }
 
-// spellPlaces writes the places, and the names that come from them, as the first path does. The name stays the same to
-// whoever compares names, so no other song can have it.
+// spellPlaces writes the places of songs as the first path does.
 func (c *comparison) spellPlaces() {
 	for _, at := range c.places {
-		one := c.byPlace[at.key]
-		if one != nil && (one.Place != at.spelled || !one.Corrected && one.Shown != at.spelled) {
-			c.spell(one, at)
+		if one := c.byPlace[at.key]; one != nil {
+			one.Place = at.spelled
 		}
 	}
 }
 
+// nameSongs names the songs that the user did not name.
+func (c *comparison) nameSongs() {
+	for _, one := range c.songs {
+		one.isGone = one.before != nil && c.isEmpty(one)
+	}
+
+	byTabs := c.tabs.ByTabs()
+
+	for _, one := range c.songs {
+		if one.Corrected || !one.hasPlace() || one.isGone {
+			continue
+		}
+
+		// No other song shows this name: a tab cannot give it to one, and neither can the user while this song has the
+		// place. The files of a place whose name they gave to a song before are of that one.
+		one.Shown = one.Place
+
+		if name, isNamed := byTabs[layout.SongPlace(one.place)]; isNamed && !c.isOfAnother(name, one) {
+			one.Shown = name
+		}
+	}
+}
+
+// isOfAnother tells whether a name is that of the place of another song than the given one, or what its user called it.
+func (c *comparison) isOfAnother(name layout.SongPlace, one *song) bool {
+	key := c.keyOf(name)
+
+	return slices.ContainsFunc([]*song{c.byPlace[key], c.byName[key]}, func(other *song) bool {
+		return other != nil && other != one && !other.isGone
+	})
+}
+
 // changes is the difference between the songs before and now.
 func (c *comparison) changes() Changes {
+	// Nearly always nobody has another name, and then nobody has to make way.
+	if slices.ContainsFunc(c.songs, (*song).isRenamed) {
+		c.renameSongs()
+	}
+
 	result := Changes{Changed: c.changed}
 
 	for _, one := range c.songs {
 		switch {
 		case one.before == nil:
 			result.Made = append(result.Made, one.Song)
-		case c.isEmpty(one):
+		case one.isGone:
 			result.Gone = append(result.Gone, one.ID)
 		default:
 			one.compareAttachments(&result)
@@ -315,6 +335,42 @@ func (c *comparison) changes() Changes {
 	}
 
 	return result
+}
+
+// renameSongs records the new names and places. A song that still shows a name that another one gets makes way first,
+// with its ID as a name, which no other song has: it is to be deleted, or its own turn comes later.
+func (c *comparison) renameSongs() {
+	showing := make(map[nameKey]*song, len(c.songs))
+
+	for _, one := range c.songs {
+		if one.before != nil {
+			showing[c.keyOf(one.before.Shown)] = one
+		}
+	}
+
+	for _, one := range c.songs {
+		if !one.isRenamed() {
+			continue
+		}
+
+		if other := showing[c.keyOf(one.Shown)]; other != nil && other != one {
+			c.show(other, layout.SongPlace{Title: other.ID.String()})
+		}
+
+		if one.before != nil {
+			c.show(one, one.Shown)
+
+			if before := c.keyOf(one.before.Shown); showing[before] == one {
+				delete(showing, before)
+			}
+		}
+
+		showing[c.keyOf(one.Shown)] = one
+	}
+}
+
+func (c *comparison) show(one *song, name layout.SongPlace) {
+	c.changed = append(c.changed, Song{ID: one.ID, Shown: name, Place: one.Place})
 }
 
 // isEmpty tells that nothing is left of a song that came by itself, or that is deleted. What the user detached keeps
@@ -329,6 +385,11 @@ func (c *comparison) isEmpty(one *song) bool {
 		!slices.ContainsFunc(one.Attachments, func(attached Attachment) bool {
 			return !attached.Detached || c.brings(one, attached.Entry)
 		})
+}
+
+// isRenamed tells whether the name or the place of a song is new.
+func (s *song) isRenamed() bool {
+	return s.before == nil || s.Shown != s.before.Shown || s.Place != s.before.Place
 }
 
 func (s *song) hasPlace() bool { return s.Place.Title != "" }

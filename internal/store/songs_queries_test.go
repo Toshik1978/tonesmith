@@ -117,9 +117,9 @@ func TestFilesOfSongsAreListed(t *testing.T) {
 	}
 
 	mustExec(t, pool, `UPDATE files SET missing_since = $1 WHERE path = 'Songs/A/One.gp'`, schemaNow())
-	mustExec(t, pool, `UPDATE files SET person = 'The Placeholders' WHERE path = 'Pack/One.gp'`)
+	mustExec(t, pool, `UPDATE files SET title = 'Long Road', person = 'The Placeholders' WHERE path = 'Pack/One.gp'`)
 
-	want[5].Person = "The Placeholders"
+	want[5].Title, want[5].Person = "Long Road", "The Placeholders"
 
 	decision(foreign, "Theirs", "song")
 	placedFile(t, pool, foreign, "Theirs/One.gp", tab)

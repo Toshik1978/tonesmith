@@ -17,7 +17,7 @@ adds the kinds of [security events](./contracts/README.md#security-events) to th
 | `user_id` | the only one who sees the song |
 | `title`, `artist` | 1 to 300 and 0 to 300 characters, as shown; an empty artist is none |
 | `place_title`, `place_artist` | the names of the place that the song was made of or follows; empty for a song without one |
-| `corrected` | whether the user gave title and artist; else they are those of the place |
+| `corrected` | whether the user gave title and artist; else they are [those of the tabs or of the place](#the-name-of-a-song) |
 | `opened_at` | when its page was last opened; empty before the first time |
 | `deleted` | the user deleted a song that has a place: it is in no answer, and stays so that it does not come again. A check allows it only for a song with a place |
 | `name_key` | generated, the list of `artist` and `title`: lower case, NFC; unique for each user, deleted songs included |
@@ -89,19 +89,18 @@ missing file keeps its last place.
 
 What must hold afterwards, in this order:
 
-1. **A song follows its folder.** When all automatic entries of a song now have one and the same other place, and no other
-   song has that place or shows its name, the song takes that place. A song that is not corrected shows its names. While
-   an attached entry is still in the song's own place, the song keeps it. In a song without automatic entries those count
-   that the user attached, as files added in the app are. In a song with neither, the detached ones count: it stays while
-   one is in its own place and else follows them, so that what the user deleted or detached does not come back as a song.
-   What the user attached or detached does not count when it lies in the place of another song. An entry that is here only
-   because its place has the name that the song shows counts last, when no other does, so that a corrected song keeps its
-   own folder.
+1. **A song follows its folder.** When all automatic entries of a song now have one and the same other place, and no
+   other song has that place or is found by its name, the song takes that place. While an attached entry is still in the
+   song's own place, the song keeps it. In a song without automatic entries those count that the user attached, as files
+   added in the app are. In a song with neither, the detached ones count: it stays while one is in its own place and
+   else follows them, so that what the user deleted or detached does not come back as a song. What the user attached or
+   detached does not count when it lies in the place of another song. An entry that is here only because its place has
+   the name that the song shows counts last, when no other does, so that a corrected song keeps its own folder.
 2. **An entry is where its place is.** An automatic attachment whose place belongs to another song moves there. One that a
    user made, or detached, stays as it is. That an entry is detached is not carried over to another song: when a folder
    that is one song becomes the place of a song that is there, as its tab says the artist later, the entry is attached
    there.
-3. **Each place has a song.** Of several spellings of one place, the first by path is shown. An entry without an
+3. **Each place has a song.** Of several spellings of one place, the first by path is stored. An entry without an
    attachment to the song of its place gets an automatic one. A deleted song gets it, too, and stays deleted.
 4. **Nothing empty is left.** A song with a place, which the user neither corrected nor gave a link, is deleted for good
    when it has no attachment, or only detached ones of which none is in its place any more, as after a decision is
@@ -109,23 +108,43 @@ What must hold afterwards, in this order:
    one on an automatic attachment does not keep a song whose file left.
 
 An entry with files in several places, as equal files are one entry, belongs to the song of each of them; an automatic
-attachment stays while one of these places belongs to its song, and goes when none does. A song without a place that shows
-the name of a place takes that place as its own, so that it follows a renamed folder later; a song with another place keeps
-its own and only gets the entry, unless rule 1 then holds for it.
+attachment stays while one of these places belongs to its song, and goes when none does. A song is found by its place,
+and by the name that it shows only when it is corrected or has no place: a folder that is called like the name that
+another song has from its tab makes a song of its own. A song without a place that shows the name of a place takes that
+place as its own, so that it follows a renamed folder later; a song with another place keeps its own and only gets the
+entry, unless rule 1 then holds for it.
+
+### The name of a song
+
+A song that is not corrected shows the name that the tabs of its place say. Title and artist are each what these say,
+missing ones included, spelled as in the first by path. When no tab says one, or two say different ones, that of the
+place counts. The tabs of a folder that is one song do not count: it has their artist in its place. The song shows the
+title and the artist of its place when the name by its tabs is one of these:
+
+- the place of another song, or of files that go to one,
+- what the tabs of another place say; both then show their places,
+- the name of a song that is corrected, made by hand or deleted.
+
+So does a song whose place has no file any more. When the folder that was called so goes, with its song, the first song
+shows the name of its tabs again. No other song can ever have the name of the place, so it is always free.
+
+No two songs show one name at any moment while the names are stored. A song that still shows a name that another one
+gets has its ID as the title until its own name is stored, or until it is deleted.
 
 Applied to its own result, the function changes nothing.
 
 ## Changes by the user
 
-- **New song**: title and artist, trimmed. If a song of the user shows this name, that one is the answer; a deleted one
-  comes back, with its files and without links, and with the name as it is typed now. A new song and one that comes back
-  are `corrected`, as title and artist are the user's: neither goes when its files go, nor gets the name of a renamed
-  folder.
-- **Correcting** sets `corrected`, also when the name stays. A name that another song has is refused with that song; its
-  own name in another spelling is none of another. A deleted song makes way: what it has goes to the corrected song, and
-  so does its place if that song has none. A song with a place keeps it and has the files of the other place by its name.
-  When the place of the deleted song has another name, because the user had corrected that one, too, the deleted song
-  takes the name of its place and stays, or its files would make a new song.
+- **New song**: title and artist, trimmed. If a song of the user shows this name, or is not corrected and has a place of
+  this name, that one is the answer; a deleted one comes back, with its files and without links, and with the name as it
+  is typed now. A new song and one that comes back are `corrected`, as title and artist are the user's: neither goes
+  when its files go, nor gets the name of a renamed folder.
+- **Correcting** sets `corrected`, also when the name stays. A name that another song has, as for a new song, is refused
+  with that song; its own name in another spelling is none of another. A deleted song makes way: what it has goes to the
+  corrected song, and so does its place if that song has none. A song with a place keeps it and has the files of the
+  other place by its name. When the place of the deleted song has another name, because that one was corrected, too, or
+  shows the name of its tabs, the deleted song takes the name of its place and stays, or its files would make a new
+  song.
 - **Attaching** sets `automatic` and `detached` to false. An entry that is attached and not detached only gets the note,
   and stays `automatic` if it was. A song has at most 200 entries that a user attached: rows that are neither `automatic`
   nor `detached`, so an added file counts. That is checked before the file is read; two files at the same moment can be
@@ -141,8 +160,9 @@ Applied to its own result, the function changes nothing.
 The library belongs to the user, accepts files and is reachable; the song has an artist. The folder is the first of
 these:
 
-1. The folder that the place of the song has in this library, also when the song shows other names: the decided folder for
-   the decision `song`, else `<artist>/<title>` below `Songs` or below a folder that is decided as `songs`.
+1. The folder that the place of the song has in this library, also when its tabs or its user name it otherwise: the
+   decided folder for the decision `song`, else `<artist>/<title>` below `Songs` or below a folder that is decided as
+   `songs`.
 2. `<title>` in a folder of the artist, below `Songs` or a folder that is decided as `songs`: first in the one where the
    song is a single file.
 3. `Songs/<artist>/<title>`.

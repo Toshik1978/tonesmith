@@ -1,6 +1,7 @@
 package songs_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -448,7 +449,7 @@ func TestAnAddedFileGoesToTheSortedFolderOfACorrectedSong(t *testing.T) {
 	for what, tc := range map[string]struct{ said, folder, choice, title, want string }{
 		"one song without an artist": {"", pack, "song", "Long Road", pack},
 		"one song":                   {"The Examples", pack, "song", "Long Road", pack},
-		"songs by artist":            {"", "Packs", "songs", "a", "Packs/Long Road/a"},
+		"songs by artist":            {"", "Packs", "songs", "Said by " + packFirst, "Packs/Long Road/a"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -509,6 +510,208 @@ func TestAnAddedTabCanSayAnotherArtistForItsFolder(t *testing.T) {
 	if f.ids(t, f.user)["Long Road"] != song {
 		t.Error("the song is another one")
 	}
+}
+
+// The folder that a song has counts, whatever its tab calls it. In a library without one, the new folder is called like
+// that of the other library.
+func TestAnAddedFileGoesToTheFolderOfASongThatItsTabNames(t *testing.T) {
+	t.Parallel()
+
+	const (
+		inSongs = "Songs/Placeholders/Long Road"
+		inBands = "Tabs/Bands/Placeholders/Long Road"
+	)
+
+	for what, tc := range map[string]struct {
+		tab    string // with its library
+		artist string
+		want   string
+	}{
+		"a single file":                    {"Ada/" + inSongs + ".gp", "The/Placeholders", inSongs},
+		"a folder":                         {"Ada/" + inSongs + "/lead.gp", "The/Placeholders", inSongs},
+		"a single file in a sorted folder": {"Ada/" + inBands + ".gp", "The/Placeholders", inBands},
+		"a folder in a sorted one":         {"Ada/" + inBands + "/lead.gp", "The/Placeholders", inBands},
+		"a single file of another library": {"Bea/" + inSongs + ".gp", "The/Placeholders", inSongs},
+		"a folder of another library":      {"Bea/" + inSongs + "/lead.gp", "The/Placeholders", inSongs},
+		// No folder is the same place as this one, so the names of the tab count.
+		"a file directly in Songs": {"Ada/Songs/x1.gp", "The Placeholders", "Tabs/Bands/The Placeholders/Road No. 1"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.writeAs(t, tc.tab, tc.artist, "Road No. 1")
+			f.connect(t, "Bea", f.user, "Tracks/1.mp3")
+
+			// The folder of an artist that is called as the tab says is not that of the song.
+			id := f.accepting(t, "Tracks/2.mp3", "Tabs/Bands/The Placeholders/Other.gp")
+			f.decide(t, id, "Tabs/Bands", library.ChoiceSongs)
+			f.follow(t, f.user)
+
+			song := f.ids(t, f.user)["Road No. 1"]
+			f.requireAddedTo(t, id, song, tc.want)
+
+			if got := f.ids(t, f.user)["Road No. 1"]; got != song {
+				t.Errorf("the song is %s, want %s as before", got, song)
+			}
+		})
+	}
+}
+
+// The new tab can say other names than the ones before it. Then the folder names the song, which stays the same one.
+func TestAnAddedTabThatDisagreesMakesNoSecondSong(t *testing.T) {
+	t.Parallel()
+
+	for what, there := range map[string]string{
+		"a single file":            "Ada/Songs/Placeholders/LR.gp",
+		"a folder":                 "Ada/" + leadOfTab,
+		"a folder of another one":  "Bea/" + leadOfTab,
+		"a file of another folder": "Bea/Songs/Placeholders/LR.gp",
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.writeAs(t, there, "The Placeholders", "Long Road")
+			f.connect(t, "Bea", f.user, "Tracks/1.mp3")
+			id := f.accepting(t, "Tracks/2.mp3")
+			f.follow(t, f.user)
+
+			song := f.ids(t, f.user)["Long Road"]
+			f.link(t, song, "tab")
+
+			_, err := f.songs.AddFile(t.Context(), f.user, song,
+				newFile(id, "new.gp", bytes.NewReader(tab(t, "The Examples", "Old Tune"))))
+			requireNoError(t, "AddFile", err)
+
+			_, path, _ := strings.Cut(there, "/")
+			for _, when := range []string{"at once", "after a reading"} {
+				f.requireSongs(t, when, f.user, "Placeholders|LR|"+path+" "+folderOfTab+"/new.gp")
+				f.requireKept(t, when, song, 1, 0)
+				f.read(t, id)
+			}
+		})
+	}
+}
+
+// 004/FR-019, 004/FR-022: a user tells two versions apart by the title, though their tabs say the same one.
+func TestAddedTabsThatSayOneNameStayWithTheirSongs(t *testing.T) {
+	t.Parallel()
+
+	const byArtist = "Songs/The Placeholders/"
+
+	for what, tc := range map[string]struct {
+		there  string // a tab that says the name, too
+		byHand bool   // whether the user made a song of the name
+		titles []string
+	}{
+		"beside a song of that name": {byArtist + "Long Road/lead.gp", false, []string{"Long Road (Acoustic)"}},
+		"beside a song made by hand": {"", true, []string{"Long Road (Acoustic)"}},
+		"two new songs":              {"", false, []string{"One", "Two"}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+
+			var want []string
+
+			if tc.there != "" {
+				f.writeAs(t, "Ada/"+tc.there, "The Placeholders", "Long Road")
+				want = append(want, "The Placeholders|Long Road|"+tc.there)
+			}
+
+			id := f.accepting(t, "Tracks/1.mp3")
+
+			if tc.byHand {
+				f.song(t, "The Placeholders", "Long Road")
+
+				want = append(want, "The Placeholders|Long Road")
+			}
+
+			for _, title := range tc.titles {
+				song := f.song(t, "The Placeholders", title)
+
+				for name, content := range map[string][]byte{
+					"a.gp": tab(t, "The Placeholders", "Long Road"), "b.mp3": []byte(title),
+				} {
+					_, err := f.songs.AddFile(t.Context(), f.user, song, newFile(id, name, bytes.NewReader(content)))
+					requireNoError(t, title+", "+name, err)
+				}
+
+				folder := byArtist + title
+				want = append(want, "The Placeholders|"+title+"|"+folder+"/a.gp "+folder+"/b.mp3")
+			}
+
+			f.requireSongs(t, "at once", f.user, want...)
+			f.read(t, id)
+			f.requireSongs(t, "after a reading", f.user, want...)
+		})
+	}
+}
+
+// The folder made for the song of a file directly in Songs is only its by its name, and that of a folder of another
+// library that is one song has the names of that one. Neither makes a second song, whatever the new tab says.
+func TestAnAddedTabMakesNoSecondSongWithoutAFolderInTheLayout(t *testing.T) {
+	t.Parallel()
+
+	const loose = "Songs/x1.gp"
+
+	for what, tc := range map[string]struct{ there, sorted, title, want string }{
+		"a file directly in Songs": {
+			"Ada/" + loose, "", "Long Road",
+			"The Placeholders|Long Road|Songs/The Placeholders/Long Road/new.gp " + loose,
+		},
+		"one song of another library": {
+			"Bea/" + packFirst, pack, "Long Road",
+			"The Examples|Old Tune|" + packFirst + " Songs/The Placeholders/Long Road/new.gp",
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.writeAs(t, tc.there, "The Placeholders", "Long Road")
+			theirs := f.connect(t, "Bea", f.user, "Tracks/1.mp3")
+			id := f.accepting(t, "Tracks/2.mp3")
+
+			if tc.sorted != "" {
+				f.decide(t, theirs, tc.sorted, library.ChoiceSong)
+			}
+
+			f.follow(t, f.user)
+
+			song := f.ids(t, f.user)[tc.title]
+			f.link(t, song, "tab")
+
+			_, err := f.songs.AddFile(t.Context(), f.user, song,
+				newFile(id, "new.gp", bytes.NewReader(tab(t, "The Examples", "Old Tune"))))
+			requireNoError(t, "AddFile", err)
+
+			for _, when := range []string{"at once", "after a reading"} {
+				f.requireSongs(t, when, f.user, tc.want)
+				f.requireKept(t, when, song, 1, 0)
+				f.read(t, id)
+			}
+		})
+	}
+}
+
+// The folder of the song is called as the tab of another one says, which then has the name of its own folder.
+func TestTheFolderOfAnAddedFileCanHaveTheNameOfAnotherTab(t *testing.T) {
+	t.Parallel()
+
+	const lead = "Songs/The Placeholders/LR/lead.gp"
+
+	f := newFixture(t)
+	f.writeAs(t, "Ada/"+lead, "The Placeholders", "What")
+	id := f.accepting(t)
+	f.follow(t, f.user)
+
+	song := f.song(t, "The Placeholders", "What/..") // no name for a folder
+	f.requireAddedTo(t, id, song, "Songs/The Placeholders/What")
+	f.requireSongs(t, "after it", f.user, "The Placeholders|LR|"+lead,
+		"The Placeholders|What/..|Songs/The Placeholders/What/new.mp3")
 }
 
 // Nowhere in the library would the file be of this song.

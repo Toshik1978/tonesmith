@@ -99,7 +99,8 @@ type attached struct {
 }
 
 // attachFile attaches the file one to the song id of user. A song without a place follows the folder of the file from
-// now on. The caller has locked the songs of user.
+// now on. One that is a file directly in a folder of songs keeps its name, though it can be from a tab: no folder is
+// its place, and the new one is found by that name. The caller has locked the songs of user.
 func attachFile(ctx context.Context, queries *dbq.Queries, user, id uuid.UUID, one attached) error {
 	rows, err := queries.AttachFileToSong(ctx, dbq.AttachFileToSongParams{SongID: id, UserID: user, FileID: one.file})
 	if err != nil {
@@ -108,6 +109,11 @@ func attachFile(ctx context.Context, queries *dbq.Queries, user, id uuid.UUID, o
 
 	if rows == 0 {
 		return ErrSongNotFound
+	}
+
+	err = queries.KeepNameOfLooseSong(ctx, dbq.KeepNameOfLooseSongParams{ID: id, UserID: user})
+	if err != nil {
+		return fmt.Errorf("keeping the name of the song: %w", err)
 	}
 
 	at, err := library.PlaceOfFile(ctx, queries, one.library, one.path)

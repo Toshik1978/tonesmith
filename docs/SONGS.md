@@ -10,7 +10,7 @@ yours alone: no other user sees them, also when they come from a shared library.
 ## Songs that come by themselves
 
 A tab, track, video or document that lies in the folder `Songs` of a [library](LIBRARY.md#prepare-the-folders) becomes a
-song, without a question. The folders name it:
+song, without a question. The folders tell which song it is of, and name the songs whose tabs say nothing:
 
 ```text
 Songs/
@@ -23,11 +23,18 @@ Songs/
   Old Riff.gp                         Song: Old Riff, without an artist
 ```
 
-- Title and artist come from the names of the folders, even when a file says something else about itself. Only a folder
-  that you sort as "One song" has its artist from its tabs.
-- The same artist and title is one song, in whichever of your libraries its files lie. Upper and lower case do not
-  matter. "The Placeholders" and "Placeholders" are two artists, though: see [Two songs that are
-  one](#two-songs-that-are-one).
+- **The tabs name their song**, if they say a title or an artist; only the format `.gp` can. A file
+  `The-Placeholders-Long-Road-Extract.gp` that says "Long Road" is the song "Long Road". Title and artist count each by
+  itself, and what the tabs do not say comes from the names of the folder or file. So it does when two tabs of one song
+  say different things. Tracks, videos and documents never name a song.
+- **Two folders stay two songs**, whatever their tabs say, as for two versions of a song. A name is shown only once:
+  when the tabs of two folders say the same one, each song has the title and artist of its folder. So has a song whose
+  tabs say what another folder is called, or what you called another song, also one that you deleted.
+- A folder that you sort as "One song" keeps its name as the title, and has only the artist from its tabs.
+- What you [correct](#put-songs-together) wins over both. No file or folder is renamed.
+- Folders of the same artist and title are one song, in whichever of your libraries they lie. Upper and lower case do
+  not matter. Titles are shown as the tab writes them, and "The Placeholders" and "Placeholders" are two artists:
+  correct a song that should be called otherwise, or see [Two songs that are one](#two-songs-that-are-one).
 - A folder with another name makes songs, too, once you [sort it](LIBRARY.md#a-folder-with-songs) as "Songs by artist" or
   as "One song". Nothing else becomes a song by itself, but you can [make it one](#put-songs-together).
 - A folder in one of these makes no song when you [sort it otherwise](LIBRARY.md#sort-and-correct), such as one that you
@@ -59,6 +66,7 @@ beside it. A video, a book and a course count as a lesson, and a link counts as 
 ### Add a song that has no files
 
 **New song** needs only a title. If you have a song with this title and artist already, the app leads you to that one.
+That is also so when its folder is called like this and only its tab says another name.
 
 ## Links
 
@@ -142,12 +150,15 @@ If you do not see **Add a file**, you have no folder for which it is allowed.
 .tonesmith-<id>.part                        for a moment, when adding is allowed, to try it
 ```
 
-- **The file goes to the folder of the song**, also when you corrected the title or artist, and also when that is a
+- **The file goes to the folder of the song**, also when its tab or you call the song otherwise, and also when that is a
   folder outside of `Songs` that is sorted as songs. If the song has several folders in the library, the first by name
   gets the file. A song without a folder gets one with its artist and title, inside the folder of the artist if there is
   one, and else in `Songs`. For a song that is a single file, such as `The Placeholders/Blue Door.gp`, the new folder
-  lies beside the file and is called like it. A file directly in `Songs`, such as `Old Riff.gp`, has no artist: once you
-  gave the song one, the new folder is `<artist>/<title>`.
+  lies beside the file and is called like it. A file directly in `Songs`, such as `Old Riff.gp`, has no artist in its
+  path: once its tab or you gave the song one, the new folder is `<artist>/<title>`. The song keeps this name from then
+  on, as if you had corrected it, as only the name leads from the one to the other.
+- **A tab that you add can name the song, too**, unless you corrected that. When it says another title than the tabs
+  that are there, the song shows the name of the folder. It stays the same song.
 - **A name that is taken gets a number**: beside `lead.gp` the new file becomes `lead (2).gp`.
 - **What a new name should not hold is replaced or left out**: a slash becomes a blank, dots and underscores at the
   beginning and dots at the end go, and a very long name is cut. The song keeps its own title and artist. A folder that
@@ -169,7 +180,8 @@ If a program keeps the folder the same on several computers or copies it elsewhe
 
 | What happens in the folder | What becomes of the song |
 |---|---|
-| You rename the folder of a song or an artist | The song follows with its links, notes and everything attached, and shows the new name, unless you made or corrected the song yourself. |
+| You rename the folder of a song or an artist | The song follows with its links, notes and everything attached, and shows the new name, unless its tabs name it, or you made or corrected the song yourself. |
+| A tab says another title or artist, or a new tab does | The song shows the new name and keeps all that it has. |
 | You move a file to the folder of another song | It goes to that song. One that you attached or added yourself is then in both. |
 | You delete a file | The song shows it as "Missing", as the Library does. |
 | A book that you attached is joined to [an equal one](LIBRARY.md#one-book-in-two-libraries) of another library | The song shows the book that has both now, with your note. When the join is taken back, it shows the one that you attached again. |
@@ -181,10 +193,11 @@ The app sees such changes at the next reading. If you add a file in the app afte
 before that reading, the file goes to a new folder of the old name, and the renamed one becomes a second song.
 
 When an administrator disconnects a library or changes who sees it, its files leave the songs, with your notes on them.
-Songs with links, and those that you made or corrected, stay. If you still see the library, the files in `Songs` come
-back to their songs by themselves, also those that you had detached; anything else you attach again. What was decided
-under To sort goes as well: once a folder is sorted as songs again, its files come back, too. A folder that is
-disconnected and connected again can also bring back songs that you had deleted.
+Songs with links, and those that you made or corrected, stay. One that you did not name shows the name of its folder
+again, not that of its tab. If you still see the library, the files in `Songs` come back to their songs by themselves,
+also those that you had detached; anything else you attach again. What was decided under To sort goes as well: once a
+folder is sorted as songs again, its files come back, too. A folder that is disconnected and connected again can also
+bring back songs that you had deleted.
 
 ## Limits
 

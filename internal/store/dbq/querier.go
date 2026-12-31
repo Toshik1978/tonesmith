@@ -113,7 +113,7 @@ type Querier interface {
 	CreateSongEntriesToFollow(ctx context.Context, arg CreateSongEntriesToFollowParams) error
 	// CreateSongLink adds a link to a song of the given user.
 	CreateSongLink(ctx context.Context, arg CreateSongLinkParams) error
-	// CreateSongsToFollow stores new songs of the given user that show the names of their places.
+	// CreateSongsToFollow stores new songs of the given user with their places: the first title for the first ID, and so on.
 	CreateSongsToFollow(ctx context.Context, arg CreateSongsToFollowParams) error
 	// CreateStartedSignIn stores a sign-in that passed the password and waits for a code.
 	CreateStartedSignIn(ctx context.Context, arg CreateStartedSignInParams) error
@@ -248,7 +248,9 @@ type Querier interface {
 	// theirs; no row for any other entry. Until the transaction ends nobody deletes the entry.
 	FindEntryForSong(ctx context.Context, arg FindEntryForSongParams) (bool, error)
 	// FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included,
-	// with the names of its place, which are empty without one.
+	// with the names of its place, which are empty without one. A song that the user did not name has two: the one that it
+	// shows and that of its place, which it shows again once its tabs say no other. So no other song may take that one, and
+	// Follow has no song show the place of another. by_place says that the name is that of the place.
 	FindSongByName(ctx context.Context, arg FindSongByNameParams) (FindSongByNameRow, error)
 	// FindSongs returns the songs of the given user, without deleted ones, by artist and title, those without an artist
 	// last. With beginnings, a tsquery, it returns those that match it, and first those that match whole, the same words
@@ -314,8 +316,9 @@ type Querier interface {
 	GetUserByEmail(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	// GivePlaceToSong gives a song of the given user that has no place the one where its first file was put, or that of a
-	// deleted song that made way for it, unless that is the place or the name of another song of theirs. The folder can be called otherwise than the song, as not every
-	// character can be in its name, and would make a song of its own then.
+	// deleted song that made way for it, unless that is the place of another song of theirs or the name that they gave to
+	// one: a name from a tab makes way for a place. The folder can be called otherwise than the song, as not every character
+	// can be in its name, and would make a song of its own then.
 	GivePlaceToSong(ctx context.Context, arg GivePlaceToSongParams) error
 	// HasCalibreLibraryAt tells whether the folder at a path is connected as a library of Calibre, for the administration.
 	HasCalibreLibraryAt(ctx context.Context, path string) (bool, error)
@@ -328,6 +331,9 @@ type Querier interface {
 	InsertSecurityEvent(ctx context.Context, arg InsertSecurityEventParams) error
 	// IsAuthenticatorConfirmed returns whether a user has a confirmed authenticator.
 	IsAuthenticatorConfirmed(ctx context.Context, userID uuid.UUID) (bool, error)
+	// KeepNameOfLooseSong makes the name that a song of the given user shows the one that they gave it, if its place has no
+	// artist. No folder for its files is that place, so they are found by the name alone.
+	KeepNameOfLooseSong(ctx context.Context, arg KeepNameOfLooseSongParams) error
 	// LeaveOutFiles marks files of a library that have no entry as left out by the user.
 	LeaveOutFiles(ctx context.Context, arg LeaveOutFilesParams) error
 	// LeaveSongEntriesToPlaces makes all attachments of a song of the given user such as their places brought, without notes.
@@ -644,7 +650,7 @@ type Querier interface {
 	NameEntriesForReading(ctx context.Context, arg NameEntriesForReadingParams) error
 	// NameSong makes a song of the given user one that they named. A deleted one comes back. Its place stays.
 	NameSong(ctx context.Context, arg NameSongParams) error
-	// NameSongToFollow stores the names that a song of the given user has from its place, and the place.
+	// NameSongToFollow stores the names that a song of the given user shows, and its place.
 	NameSongToFollow(ctx context.Context, arg NameSongToFollowParams) error
 	// NoteSongEntry stores the note of an entry of a song of the given user, for all attachments that are shown at it.
 	NoteSongEntry(ctx context.Context, arg NoteSongEntryParams) error

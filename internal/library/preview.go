@@ -52,11 +52,24 @@ func (p *Placements) PreviewSongs(
 
 	for i := range files {
 		if canBeOfSong(kindOfEntry(&files[i], path, before, after)) {
-			ofSongs = append(ofSongs, SongFile{Library: library, Path: files[i].Path, Person: files[i].Person})
+			ofSongs = append(ofSongs, SongFile{
+				Library: library, Path: files[i].Path, Title: files[i].Title, Person: files[i].Person,
+			})
 		}
 	}
 
-	return previewOf(PlacesOfSongs(ofSongs, map[uuid.UUID]map[string]layout.Choice{library: after})), nil
+	// A tab elsewhere can name a song that has files in this folder, too.
+	all, choices, err := FilesOfSongs(ctx, queries, user)
+	if err != nil {
+		return SongPreview{}, err
+	}
+
+	choices[library] = after
+	all = slices.DeleteFunc(all, func(file SongFile) bool {
+		return file.Library == library && strings.HasPrefix(file.Path, path+"/")
+	})
+
+	return previewOf(NamesOfSongs(append(ofSongs, all...), choices)[:len(ofSongs)]), nil
 }
 
 // filesToDecide returns the files below the folder path of a library, the missing ones included, with the library, if
@@ -117,20 +130,20 @@ func canBeOfSong(kind layout.Kind) bool {
 	return slices.Contains([]layout.Kind{layout.Tab, layout.Track, layout.Video, layout.Document}, kind)
 }
 
-// previewOf counts the songs at places, which are in the order of the paths of their files. A song is spelled as at its
-// first place. A place without a title is none.
-func previewOf(places []layout.SongPlace) SongPreview {
+// previewOf counts the songs of these names, one for each file in the order of the paths. A song is spelled as at its
+// first file. A name without a title is none.
+func previewOf(names []layout.SongPlace) SongPreview {
 	songs, artists := make(map[layout.SongPlace]layout.SongPlace), make(map[string]bool)
 
-	for _, place := range places {
-		key := layout.SongPlace{Artist: layout.NameKey(place.Artist), Title: layout.NameKey(place.Title)}
-		if _, known := songs[key]; known || place.Title == "" {
+	for _, name := range names {
+		key := keyOf(name)
+		if _, known := songs[key]; known || name.Title == "" {
 			continue
 		}
 
-		songs[key] = place
+		songs[key] = name
 
-		if place.Artist != "" {
+		if name.Artist != "" {
 			artists[key.Artist] = true
 		}
 	}

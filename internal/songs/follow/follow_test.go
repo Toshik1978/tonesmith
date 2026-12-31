@@ -90,6 +90,22 @@ func file(entry int, below string) follow.File {
 	return follow.File{Path: path, Entry: id(entry), Place: place}
 }
 
+// saying is a file of an entry whose tab says these names, below the folder Songs.
+func saying(entry int, below, name string) follow.File {
+	made := file(entry, below)
+	made.Said = named(name)
+
+	return made
+}
+
+// showing is a song that shows the name of its tab.
+func showing(song int, shown, place string, attachments ...follow.Attachment) follow.Song {
+	made := placed(song, place, attachments...)
+	made.Shown = named(shown)
+
+	return made
+}
+
 // apply stores changes as the database would, one by one, and fails where that would refuse one.
 func apply(t *testing.T, songs []follow.Song, changes follow.Changes) []follow.Song {
 	t.Helper()
@@ -637,6 +653,119 @@ func TestNamesAreComparedAsTheCallerSays(t *testing.T) {
 	}
 }
 
+// The tab says how a song is called, and its place which song it is (004/FR-002).
+func TestATabNamesASongAndDoesNotTellWhichItIs(t *testing.T) {
+	t.Parallel()
+
+	check(t, map[string]example{
+		"a new song": {
+			files: []follow.File{saying(1, "Band/LR/a.gp", "The Band/Long Road"), file(2, "Band/LR/b.mp3")},
+			want:  []string{"100 The Band/Long Road at [Band/LR]: 1 2"},
+		},
+		"a song that was there": {
+			files: []follow.File{saying(1, "Band/LR/a.gp", "The Band/Long Road")},
+			songs: []follow.Song{linked(placed(1, "Band/LR", noted(1, "solo")))},
+			want:  []string{"1 The Band/Long Road at [Band/LR]: 1(solo)"},
+		},
+		"a corrected song": {
+			files: []follow.File{saying(1, "Band/LR/a.gp", "The Band/Long Road")},
+			songs: []follow.Song{corrected(1, "Band/Mine", "Band/LR", auto(1))},
+			want:  []string{"1 Band/Mine at [Band/LR]: 1"},
+		},
+		"the tab says nothing any more": {
+			files: []follow.File{file(1, "Band/LR/a.gp")},
+			songs: []follow.Song{showing(1, "The Band/Long Road", "Band/LR", auto(1))},
+			want:  []string{"1 Band/LR: 1"},
+		},
+		"the files are gone": {
+			songs: []follow.Song{linked(showing(1, "The Band/Long Road", "Band/LR", auto(1)))},
+			want:  []string{"1 Band/LR:"},
+		},
+		"the folder is renamed": {
+			files: []follow.File{saying(1, "Band/New/a.gp", "The Band/Long Road")},
+			songs: []follow.Song{showing(1, "The Band/Long Road", "Band/LR", noted(1, "solo"))},
+			want:  []string{"1 The Band/Long Road at [Band/New]: 1(solo)"},
+		},
+		"a song made by hand has the name": {
+			files: []follow.File{saying(1, "Band/LR/a.gp", "Band/Long Road")},
+			songs: []follow.Song{placed(1, "Band/LR", noted(1, "solo")), corrected(2, "Band/Long Road", "")},
+			want:  []string{"1 Band/LR: 1(solo)", "2 Band/Long Road at []:"},
+		},
+		"a corrected song has the name": {
+			files: []follow.File{saying(1, "Band/LR/a.gp", "Band/Long Road"), file(2, "Band/Other/a.gp")},
+			songs: []follow.Song{placed(1, "Band/LR", auto(1)), corrected(2, "Band/Long Road", "Band/Other", auto(2))},
+			want:  []string{"1 Band/LR: 1", "2 Band/Long Road at [Band/Other]: 2"},
+		},
+		"a deleted song has the name": {
+			files: []follow.File{saying(1, "Band/LR/a.gp", "Band/Long Road"), file(2, "Band/Other/a.gp")},
+			songs: []follow.Song{
+				placed(1, "Band/LR", auto(1)), deleted(corrected(2, "Band/Long Road", "Band/Other", auto(2))),
+			},
+			want: []string{"1 Band/LR: 1", "2 Band/Long Road at [Band/Other] deleted: 2"},
+		},
+		"a deleted song that goes now had the name": {
+			files: []follow.File{saying(1, "Band/LR/a.gp", "Band/Long Road")},
+			songs: []follow.Song{
+				placed(1, "Band/LR", auto(1)), deleted(corrected(2, "Band/Long Road", "Band/Other", auto(2))),
+			},
+			want: []string{"1 Band/Long Road at [Band/LR]: 1"},
+		},
+		"a deleted song stays deleted under the new name of its tab": {
+			files: []follow.File{saying(1, "Band/LR/a.gp", "Band/New")},
+			songs: []follow.Song{deleted(showing(1, "Band/Long Road", "Band/LR", auto(1)))},
+			want:  []string{"1 Band/New at [Band/LR] deleted: 1"},
+		},
+		"a folder that is called so comes": {
+			files: []follow.File{saying(1, "Band/LR/a.gp", "Band/Long Road"), file(2, "Band/Long Road/a.gp")},
+			songs: []follow.Song{showing(1, "Band/Long Road", "Band/LR", noted(1, "solo"))},
+			want:  []string{"1 Band/LR: 1(solo)", "100 Band/Long Road: 2"},
+		},
+		"and it goes": {
+			files: []follow.File{saying(1, "Band/LR/a.gp", "Band/Long Road")},
+			songs: []follow.Song{placed(1, "Band/LR", noted(1, "solo")), placed(2, "Band/Long Road", auto(2))},
+			want:  []string{"1 Band/Long Road at [Band/LR]: 1(solo)"},
+		},
+		"it goes, and its song has a link": {
+			files: []follow.File{saying(1, "Band/LR/a.gp", "Band/Long Road")},
+			songs: []follow.Song{placed(1, "Band/LR", auto(1)), linked(placed(2, "Band/Long Road", auto(2)))},
+			want:  []string{"1 Band/LR: 1", "2 Band/Long Road:"},
+		},
+		"a song goes whose name a new one has": {
+			files: []follow.File{saying(1, "Band/LR/a.gp", "Band/Long Road")},
+			songs: []follow.Song{placed(1, "Band/Long Road", auto(2))},
+			want:  []string{"100 Band/Long Road at [Band/LR]: 1"},
+		},
+		"two tabs swap their names": {
+			files: []follow.File{saying(1, "Band/A/a.gp", "Band/Two"), saying(2, "Band/B/a.gp", "Band/One")},
+			songs: []follow.Song{
+				showing(1, "Band/One", "Band/A", auto(1)), showing(2, "Band/Two", "Band/B", auto(2)),
+			},
+			want: []string{"1 Band/Two at [Band/A]: 1", "2 Band/One at [Band/B]: 2"},
+		},
+		"three in a circle, and one that waits for them": {
+			files: []follow.File{
+				saying(1, "Band/A/a.gp", "Band/One"), saying(2, "Band/B/a.gp", "Band/Two"),
+				saying(3, "Band/C/a.gp", "Band/Three"), saying(4, "Band/D/a.gp", "Band/Four"),
+			},
+			songs: []follow.Song{
+				showing(1, "Band/Four", "Band/A", auto(1)), showing(2, "Band/Three", "Band/B", auto(2)),
+				showing(3, "Band/One", "Band/C", auto(3)), showing(4, "Band/Two", "Band/D", auto(4)),
+			},
+			want: []string{
+				"1 Band/One at [Band/A]: 1", "2 Band/Two at [Band/B]: 2", "3 Band/Three at [Band/C]: 3",
+				"4 Band/Four at [Band/D]: 4",
+			},
+		},
+		"a tab takes the name that another one gave up": {
+			files: []follow.File{saying(1, "Band/A/a.gp", "Band/Two"), saying(2, "Band/B/a.gp", "Band/Three")},
+			songs: []follow.Song{
+				showing(1, "Band/One", "Band/A", auto(1)), showing(2, "Band/Two", "Band/B", auto(2)),
+			},
+			want: []string{"1 Band/Two at [Band/A]: 1", "2 Band/Three at [Band/B]: 2"},
+		},
+	})
+}
+
 // player moves files and changes songs at random, as their user could.
 type player struct {
 	rand  *rand.Rand
@@ -650,6 +779,13 @@ func (p *player) place() string {
 	return from[p.rand.IntN(len(from))]
 }
 
+func moved(from follow.File, below string) follow.File {
+	made := file(number(from.Entry), below)
+	made.Said = from.Said
+
+	return made
+}
+
 func (p *player) moveFiles() {
 	switch p.rand.IntN(4) {
 	case 0: // a new file, sometimes one that is equal to another
@@ -658,13 +794,13 @@ func (p *player) moveFiles() {
 	case 1: // a file is moved
 		if len(p.files) > 0 {
 			i := p.rand.IntN(len(p.files))
-			p.files[i] = file(number(p.files[i].Entry), p.place()+fmt.Sprintf("/%d.gp", p.rand.IntN(1000)))
+			p.files[i] = moved(p.files[i], p.place()+fmt.Sprintf("/%d.gp", p.rand.IntN(1000)))
 		}
 	case 2: // a folder is renamed
 		from, to := "Songs/"+p.place()+"/", p.place()+"/"
 		for i := range p.files {
 			if below, isIn := strings.CutPrefix(p.files[i].Path, from); isIn {
-				p.files[i] = file(number(p.files[i].Entry), to+below)
+				p.files[i] = moved(p.files[i], to+below)
 			}
 		}
 	default:
@@ -673,6 +809,22 @@ func (p *player) moveFiles() {
 			p.files = slices.Delete(p.files, i, i+1)
 		}
 	}
+}
+
+// changeTab has a tab say other names, or none.
+func (p *player) changeTab() {
+	if len(p.files) > 0 {
+		said := []string{"Band/A", "Band/B", "Band/T", "/T", "Band/", "/"}
+		p.files[p.rand.IntN(len(p.files))].Said = named(said[p.rand.IntN(len(said))])
+	}
+}
+
+// canBeCalled tells whether the user can give a song this name: not when another one shows it or has it from its place.
+func (p *player) canBeCalled(song *follow.Song, name string) bool {
+	return !slices.ContainsFunc(p.songs, func(one follow.Song) bool {
+		return one.ID != song.ID && (strings.EqualFold(written(one.Shown), name) ||
+			!one.Corrected && strings.EqualFold(written(one.Place), name))
+	})
 }
 
 func (p *player) changeSong() {
@@ -684,11 +836,8 @@ func (p *player) changeSong() {
 
 	switch p.rand.IntN(5) {
 	case 0:
-		name := named(p.place())
-		if !slices.ContainsFunc(p.songs, func(one follow.Song) bool {
-			return strings.EqualFold(written(one.Shown), written(name))
-		}) {
-			song.Shown, song.Corrected = name, true
+		if name := []string{"Band/T", p.place()}[p.rand.IntN(2)]; p.canBeCalled(song, name) {
+			song.Shown, song.Corrected = named(name), true
 		}
 	case 1:
 		song.Deleted, song.HasLinks = song.Place.Title != "", false
@@ -722,6 +871,10 @@ func TestAnySequenceOfChanges(t *testing.T) {
 
 			if p.rand.IntN(2) == 0 {
 				p.changeSong()
+			}
+
+			if p.rand.IntN(2) == 0 {
+				p.changeTab()
 			}
 
 			p.songs = followed(t, p.files, p.songs)
@@ -768,7 +921,13 @@ func (p *player) checkFiles(t *testing.T) {
 		}
 
 		if !has(func(song follow.Song) layout.SongPlace { return song.Place }) &&
-			!has(func(song follow.Song) layout.SongPlace { return song.Shown }) {
+			!has(func(song follow.Song) layout.SongPlace {
+				if song.Corrected {
+					return song.Shown
+				}
+
+				return layout.SongPlace{}
+			}) {
 			t.Errorf("no song has %s, songs are %q", one.Path, tell(p.songs))
 		}
 	}

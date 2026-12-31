@@ -51,10 +51,10 @@ func NewSongs(db *store.DB, clk clock.Clock, additions *library.Additions) *Song
 }
 
 // Create returns the song of user with this title and artist, and whether it is new to them. Artist may be empty. When
-// a song of theirs has the name, that one is returned as it is. One that they deleted comes back with its files and the
-// name as it is given now. A name that a user gave is theirs, so no renamed folder changes it. It returns an
-// [InvalidError] for a title without 1 to 300 characters, an artist with more than 300 and a control character in
-// either.
+// a song of theirs has the name, that one is returned as it is, also when it lies in the folder of this name and shows
+// the name that its tab says. One that they deleted comes back with its files and the name as it is given now. A name
+// that a user gave is theirs, so no renamed folder changes it. It returns an [InvalidError] for a title without 1 to
+// 300 characters, an artist with more than 300 and a control character in either.
 func (s *Songs) Create(ctx context.Context, user uuid.UUID, title, artist string) (Details, bool, error) {
 	invalid := InvalidError{}
 	title = invalid.check(fieldTitle, title, 1, maxName)
@@ -247,29 +247,14 @@ func rename(ctx context.Context, queries *dbq.Queries, user uuid.UUID, song *dbq
 
 // makeWay takes the name from deleted, a song that user deleted, for song, which is to have it. A song without a place
 // gets that of the deleted one, with its files. One with a place keeps that, and only gets the files that the name
-// brings: when the place of the deleted one has another name, that one stays there as deleted, or its files would
-// make a new song.
+// brings: when the place of the deleted one has another name, that one stays there as deleted and shows it, or its
+// files would make a new song.
 func makeWay(
 	ctx context.Context, queries *dbq.Queries, user uuid.UUID, deleted *dbq.FindSongByNameRow, song *dbq.GetSongRow,
 ) error {
-	if song.PlaceTitle != "" {
-		_, err := queries.FindSongByName(ctx, dbq.FindSongByNameParams{
-			UserID: user, Title: deleted.PlaceTitle, Artist: deleted.PlaceArtist,
-		})
-		if errors.Is(err, sql.ErrNoRows) {
-			err = queries.NameSongToFollow(ctx, dbq.NameSongToFollowParams{
-				ID: deleted.ID, UserID: user, Title: deleted.PlaceTitle, Artist: deleted.PlaceArtist,
-				PlaceTitle: deleted.PlaceTitle, PlaceArtist: deleted.PlaceArtist,
-			})
-			if err != nil {
-				return fmt.Errorf("naming the deleted song: %w", err)
-			}
-
-			return nil
-		}
-
-		if err != nil {
-			return fmt.Errorf("looking for a song with the name of a place: %w", err)
+	if song.PlaceTitle != "" && !deleted.ByPlace {
+		if isNamed, err := nameByPlace(ctx, queries, user, deleted); err != nil || isNamed {
+			return err
 		}
 	}
 
@@ -291,6 +276,32 @@ func makeWay(
 	}
 
 	return nil
+}
+
+// nameByPlace has a song that user deleted show the name of its place, and reports whether no other song shows that.
+func nameByPlace(
+	ctx context.Context, queries *dbq.Queries, user uuid.UUID, deleted *dbq.FindSongByNameRow,
+) (bool, error) {
+	other, err := queries.FindSongByName(ctx, dbq.FindSongByNameParams{
+		UserID: user, Title: deleted.PlaceTitle, Artist: deleted.PlaceArtist,
+	})
+	if err == nil && other.ID != deleted.ID {
+		return false, nil
+	}
+
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("looking for a song with the name of a place: %w", err)
+	}
+
+	err = queries.NameSongToFollow(ctx, dbq.NameSongToFollowParams{
+		ID: deleted.ID, UserID: user, Title: deleted.PlaceTitle, Artist: deleted.PlaceArtist,
+		PlaceTitle: deleted.PlaceTitle, PlaceArtist: deleted.PlaceArtist,
+	})
+	if err != nil {
+		return false, fmt.Errorf("naming the deleted song: %w", err)
+	}
+
+	return true, nil
 }
 
 func deleteForGood(ctx context.Context, queries *dbq.Queries, user, id uuid.UUID) error {
@@ -370,37 +381,21 @@ func read(ctx context.Context, queries *dbq.Queries, user uuid.UUID) ([]follow.F
 	return files, songs, nil
 }
 
-// readFiles returns the files that user may see and that are of songs, each with its place.
+// readFiles returns the files that user may see and that are of songs, each with its place and what it says.
 func readFiles(ctx context.Context, queries *dbq.Queries, user uuid.UUID) ([]follow.File, error) {
-	rows, err := queries.ListFilesOfSongs(ctx, user)
+	placed, choices, err := library.FilesOfSongs(ctx, queries, user)
 	if err != nil {
-		return nil, fmt.Errorf("listing the files: %w", err)
-	}
-
-	placed := make([]library.SongFile, 0, len(rows))
-	entries := make([]uuid.UUID, 0, len(rows)) // of the files in placed
-	choices := map[uuid.UUID]map[string]layout.Choice{}
-
-	for _, row := range rows {
-		if row.Choice == "" {
-			placed = append(placed, library.SongFile{Library: row.LibraryID, Path: row.Path, Person: row.Person})
-			entries = append(entries, row.EntryID)
-
-			continue
-		}
-
-		if choices[row.LibraryID] == nil {
-			choices[row.LibraryID] = map[string]layout.Choice{}
-		}
-
-		choices[row.LibraryID][row.Path] = layout.Choice(row.Choice)
+		return nil, fmt.Errorf("looking up the files: %w", err)
 	}
 
 	files := make([]follow.File, 0, len(placed))
 
 	for i, place := range library.PlacesOfSongs(placed, choices) {
 		if place.Title != "" {
-			files = append(files, follow.File{Path: placed[i].Path, Entry: entries[i], Place: place})
+			files = append(files, follow.File{
+				Path: placed[i].Path, Entry: placed[i].Entry, Place: place,
+				Said: library.SaidOfSong(&placed[i], choices[placed[i].Library]),
+			})
 		}
 	}
 
@@ -416,6 +411,7 @@ func keysOfDatabase(
 
 	for _, file := range files {
 		add(file.Place)
+		add(file.Said)
 	}
 
 	for _, song := range songs {
@@ -494,8 +490,10 @@ func (s *Songs) create(
 	for _, song := range made {
 		id := uuid.NewV7()
 		params.Ids = append(params.Ids, id)
-		params.Titles = append(params.Titles, song.Place.Title)
-		params.Artists = append(params.Artists, song.Place.Artist)
+		params.Titles = append(params.Titles, song.Shown.Title)
+		params.Artists = append(params.Artists, song.Shown.Artist)
+		params.PlaceTitles = append(params.PlaceTitles, song.Place.Title)
+		params.PlaceArtists = append(params.PlaceArtists, song.Place.Artist)
 
 		for _, attached := range song.Attachments {
 			attachments = append(attachments, follow.SongEntry{Song: id, Attachment: attached})

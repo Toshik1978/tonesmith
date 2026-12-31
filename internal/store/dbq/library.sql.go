@@ -985,7 +985,7 @@ func (q *Queries) ListEntriesToName(ctx context.Context, ids []uuid.UUID) ([]Lis
 }
 
 const listFilesBelowFolder = `-- name: ListFilesBelowFolder :many
-SELECT files.path, files.person, (files.missing_since IS NOT NULL)::boolean AS missing,
+SELECT files.path, files.title, files.person, (files.missing_since IS NOT NULL)::boolean AS missing,
     coalesce(entries.own_kind, entries.kind, '')::text AS entry_kind, coalesce(entries.own_kind, '')::text AS own_kind,
     files.entry_id, coalesce(entries.kind, '')::text AS made_kind
 FROM files JOIN libraries ON libraries.id = files.library_id
@@ -1005,6 +1005,7 @@ type ListFilesBelowFolderParams struct {
 
 type ListFilesBelowFolderRow struct {
 	Path      string
+	Title     string
 	Person    string
 	Missing   bool
 	EntryKind string
@@ -1032,6 +1033,7 @@ func (q *Queries) ListFilesBelowFolder(ctx context.Context, arg ListFilesBelowFo
 		var i ListFilesBelowFolderRow
 		if err := rows.Scan(
 			&i.Path,
+			&i.Title,
 			&i.Person,
 			&i.Missing,
 			&i.EntryKind,

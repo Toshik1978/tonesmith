@@ -233,21 +233,24 @@ func (q *Queries) CreateSongLink(ctx context.Context, arg CreateSongLinkParams) 
 
 const createSongsToFollow = `-- name: CreateSongsToFollow :exec
 INSERT INTO songs (id, created_at, user_id, title, artist, place_title, place_artist)
-SELECT made.id, $1::timestamptz, $2::uuid, made.title, made.artist, made.title, made.artist
+SELECT made.id, $1::timestamptz, $2::uuid, made.title, made.artist, made.place_title, made.place_artist
 FROM (
-    SELECT unnest($3::uuid[]) AS id, unnest($4::text[]) AS title, unnest($5::text[]) AS artist
+    SELECT unnest($3::uuid[]) AS id, unnest($4::text[]) AS title, unnest($5::text[]) AS artist,
+        unnest($6::text[]) AS place_title, unnest($7::text[]) AS place_artist
 ) AS made
 `
 
 type CreateSongsToFollowParams struct {
-	CreatedAt time.Time
-	UserID    uuid.UUID
-	Ids       []uuid.UUID
-	Titles    []string
-	Artists   []string
+	CreatedAt    time.Time
+	UserID       uuid.UUID
+	Ids          []uuid.UUID
+	Titles       []string
+	Artists      []string
+	PlaceTitles  []string
+	PlaceArtists []string
 }
 
-// CreateSongsToFollow stores new songs of the given user that show the names of their places.
+// CreateSongsToFollow stores new songs of the given user with their places: the first title for the first ID, and so on.
 func (q *Queries) CreateSongsToFollow(ctx context.Context, arg CreateSongsToFollowParams) error {
 	_, err := q.db.Exec(ctx, createSongsToFollow,
 		arg.CreatedAt,
@@ -255,6 +258,8 @@ func (q *Queries) CreateSongsToFollow(ctx context.Context, arg CreateSongsToFoll
 		arg.Ids,
 		arg.Titles,
 		arg.Artists,
+		arg.PlaceTitles,
+		arg.PlaceArtists,
 	)
 	return err
 }
@@ -411,16 +416,19 @@ func (q *Queries) FindEntryForSong(ctx context.Context, arg FindEntryForSongPara
 }
 
 const findSongByName = `-- name: FindSongByName :one
-SELECT id, title, artist, place_title, place_artist, deleted
-FROM songs
-WHERE user_id = $1::uuid
-    AND name_key = ARRAY[lower(normalize($2::text, NFC)), lower(normalize($3::text, NFC))]
+SELECT id, title, artist, place_title, place_artist, deleted, (place_key = wanted)::boolean AS by_place
+FROM (
+    SELECT songs.id, songs.created_at, songs.user_id, songs.title, songs.artist, songs.place_title, songs.place_artist, songs.corrected, songs.opened_at, songs.deleted, songs.name_key, songs.search, ARRAY[lower(normalize(place_artist, NFC)), lower(normalize(place_title, NFC))] AS place_key,
+        ARRAY[lower(normalize($1::text, NFC)), lower(normalize($2::text, NFC))] AS wanted
+    FROM songs WHERE user_id = $3::uuid
+) AS named
+WHERE name_key = wanted OR place_key = wanted AND NOT corrected
 `
 
 type FindSongByNameParams struct {
-	UserID uuid.UUID
 	Artist string
 	Title  string
+	UserID uuid.UUID
 }
 
 type FindSongByNameRow struct {
@@ -430,12 +438,15 @@ type FindSongByNameRow struct {
 	PlaceTitle  string
 	PlaceArtist string
 	Deleted     bool
+	ByPlace     bool
 }
 
 // FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included,
-// with the names of its place, which are empty without one.
+// with the names of its place, which are empty without one. A song that the user did not name has two: the one that it
+// shows and that of its place, which it shows again once its tabs say no other. So no other song may take that one, and
+// Follow has no song show the place of another. by_place says that the name is that of the place.
 func (q *Queries) FindSongByName(ctx context.Context, arg FindSongByNameParams) (FindSongByNameRow, error) {
-	row := q.db.QueryRow(ctx, findSongByName, arg.UserID, arg.Artist, arg.Title)
+	row := q.db.QueryRow(ctx, findSongByName, arg.Artist, arg.Title, arg.UserID)
 	var i FindSongByNameRow
 	err := row.Scan(
 		&i.ID,
@@ -444,6 +455,7 @@ func (q *Queries) FindSongByName(ctx context.Context, arg FindSongByNameParams) 
 		&i.PlaceTitle,
 		&i.PlaceArtist,
 		&i.Deleted,
+		&i.ByPlace,
 	)
 	return i, err
 }
@@ -567,7 +579,7 @@ WHERE songs.id = $3 AND songs.user_id = $4::uuid AND songs.place_title = '' AND 
     SELECT 1 FROM songs AS others
     WHERE others.user_id = $4::uuid AND others.id <> songs.id
         AND ARRAY[lower(normalize($2::text, NFC)), lower(normalize($1::text, NFC))] IN (
-            others.name_key,
+            CASE WHEN others.corrected THEN others.name_key END,
             ARRAY[lower(normalize(others.place_artist, NFC)), lower(normalize(others.place_title, NFC))]
         )
 )
@@ -581,8 +593,9 @@ type GivePlaceToSongParams struct {
 }
 
 // GivePlaceToSong gives a song of the given user that has no place the one where its first file was put, or that of a
-// deleted song that made way for it, unless that is the place or the name of another song of theirs. The folder can be called otherwise than the song, as not every
-// character can be in its name, and would make a song of its own then.
+// deleted song that made way for it, unless that is the place of another song of theirs or the name that they gave to
+// one: a name from a tab makes way for a place. The folder can be called otherwise than the song, as not every character
+// can be in its name, and would make a song of its own then.
 func (q *Queries) GivePlaceToSong(ctx context.Context, arg GivePlaceToSongParams) error {
 	_, err := q.db.Exec(ctx, givePlaceToSong,
 		arg.PlaceTitle,
@@ -590,6 +603,23 @@ func (q *Queries) GivePlaceToSong(ctx context.Context, arg GivePlaceToSongParams
 		arg.ID,
 		arg.UserID,
 	)
+	return err
+}
+
+const keepNameOfLooseSong = `-- name: KeepNameOfLooseSong :exec
+UPDATE songs SET corrected = true
+WHERE id = $1 AND user_id = $2::uuid AND place_title <> '' AND place_artist = ''
+`
+
+type KeepNameOfLooseSongParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// KeepNameOfLooseSong makes the name that a song of the given user shows the one that they gave it, if its place has no
+// artist. No folder for its files is that place, so they are found by the name alone.
+func (q *Queries) KeepNameOfLooseSong(ctx context.Context, arg KeepNameOfLooseSongParams) error {
+	_, err := q.db.Exec(ctx, keepNameOfLooseSong, arg.ID, arg.UserID)
 	return err
 }
 
@@ -672,7 +702,7 @@ WITH decisions AS MATERIALIZED (
     SELECT decisions.library_id, decisions.path || '/' AS beginning
     FROM decisions WHERE decisions.choice IN ('songs', 'song')
 )
-SELECT entries.id AS entry_id, files.library_id, files.path, files.person, ''::text AS choice
+SELECT entries.id AS entry_id, files.library_id, files.path, files.title, files.person, ''::text AS choice
 FROM files JOIN libraries ON libraries.id = files.library_id
     JOIN entries ON entries.id = files.entry_id
 WHERE (libraries.owner_id = $1::uuid OR libraries.owner_id IS NULL)
@@ -682,7 +712,7 @@ WHERE (libraries.owner_id = $1::uuid OR libraries.owner_id IS NULL)
     ))
     AND coalesce(entries.own_kind, entries.kind) IN ('tab', 'track', 'video', 'document')
 UNION ALL
-SELECT '00000000-0000-0000-0000-000000000000'::uuid, decisions.library_id, decisions.path, '', decisions.choice
+SELECT '00000000-0000-0000-0000-000000000000'::uuid, decisions.library_id, decisions.path, '', '', decisions.choice
 FROM decisions
 `
 
@@ -690,6 +720,7 @@ type ListFilesOfSongsRow struct {
 	EntryID   uuid.UUID
 	LibraryID uuid.UUID
 	Path      string
+	Title     string
 	Person    string
 	Choice    string
 }
@@ -712,6 +743,7 @@ func (q *Queries) ListFilesOfSongs(ctx context.Context, userID uuid.UUID) ([]Lis
 			&i.EntryID,
 			&i.LibraryID,
 			&i.Path,
+			&i.Title,
 			&i.Person,
 			&i.Choice,
 		); err != nil {
@@ -1256,7 +1288,7 @@ type NameSongToFollowParams struct {
 	UserID      uuid.UUID
 }
 
-// NameSongToFollow stores the names that a song of the given user has from its place, and the place.
+// NameSongToFollow stores the names that a song of the given user shows, and its place.
 func (q *Queries) NameSongToFollow(ctx context.Context, arg NameSongToFollowParams) error {
 	_, err := q.db.Exec(ctx, nameSongToFollow,
 		arg.Title,

@@ -272,6 +272,7 @@ Your songs can lie in a folder with another name than `Songs`. Two choices make 
 moved:
 
 - **Songs by artist** takes the folders in it as artists. In each, a file, or a folder with all that is in it, is a song.
+  Its tabs name it, if they say a title or an artist; [Songs](SONGS.md#songs-that-come-by-themselves) has the rule.
 - **One song** is for a folder with everything for one song. The artist is the one that its tabs say, if one does; of
   several, the first by folder and name counts.
 

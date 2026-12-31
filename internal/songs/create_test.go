@@ -185,3 +185,76 @@ func TestANameThatCannotBeStoredIsRefusedByItsField(t *testing.T) {
 	f.requireStored(t, "after the refusals", f.user)
 	f.create(t, f.user, " "+long+" ", long)
 }
+
+// A song that shows the name of its tab is that of its folder, too: that name is its own as soon as the tab is silent.
+func TestASongHasTheNameOfItsTabAndThatOfItsFolder(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []struct {
+		artist, title string
+		want          []string // once another song is corrected to it; a deleted one is still there for its folder
+	}{
+		{"the placeholders", "LONG Road", []string{
+			"Placeholders|LR|" + leadOfTab, "the placeholders|LONG Road|" + oldTune,
+		}},
+		{"placeholders", "lr", []string{"placeholders|lr|" + oldTune + " " + leadOfTab}},
+	} {
+		t.Run(name.title, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.writeAs(t, "Ada/"+leadOfTab, "The Placeholders", "Long Road")
+			id := f.connect(t, "Ada", f.user, oldTune)
+
+			song, created := f.create(t, f.user, name.title, name.artist)
+			requireName(t, song, "Long Road", "The Placeholders")
+
+			if created {
+				t.Error("the song is new")
+			}
+
+			other := f.ids(t, f.user)["Old Tune"]
+			correction := songs.Correction{Title: &name.title, Artist: &name.artist}
+
+			_, err := f.songs.Correct(t.Context(), f.user, other, correction)
+			if exists, ok := errors.AsType[songs.SongExistsError](err); !ok || exists.ID != song.ID {
+				t.Errorf("Correct of another song = %v, want that the song exists", err)
+			}
+
+			// Once it is deleted, it makes way for the other one.
+			f.deleteSong(t, song.ID)
+			f.correct(t, other, &name.title, &name.artist)
+			f.requireSongs(t, "corrected to it", f.user, name.want...)
+			f.writeAs(t, "Ada/"+leadOfTab, "", "")
+			f.read(t, id)
+			f.requireSongs(t, "with a silent tab", f.user, name.want...)
+
+			var deleted int
+
+			requireNoError(t, "counting deleted songs", f.pool.QueryRow(t.Context(),
+				`SELECT count(*) FROM songs WHERE deleted`).Scan(&deleted))
+
+			if deleted != len(name.want)-1 {
+				t.Errorf("%d songs are deleted, want %d", deleted, len(name.want)-1)
+			}
+		})
+	}
+}
+
+func TestASongIsFoundAndCorrectedByTheNameOfItsTab(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.writeAs(t, "Ada/"+leadOfTab, "The Placeholders", "Long Road")
+	f.connect(t, "Ada", f.user)
+	f.requireFound(t, f.user, "long road", "The Placeholders|Long Road|tab")
+
+	song := f.ids(t, f.user)["Long Road"]
+	f.correct(t, song, new("long road"), nil)
+	f.requireSongs(t, "corrected", f.user, "The Placeholders|long road|"+leadOfTab)
+	f.deleteSong(t, song)
+
+	if back, created := f.create(t, f.user, "Long Road", "The Placeholders"); !created || back.ID != song {
+		t.Errorf("the deleted song came back = %v, created = %v, want both", back.ID == song, created)
+	}
+}

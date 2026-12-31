@@ -139,7 +139,7 @@ ORDER BY files.missing_since IS NOT NULL, files.path COLLATE "C";
 -- ListFilesBelowFolder returns the files below a folder of a library of the given user, or of a shared one for an
 -- administrator, by path, the missing ones included. Of the entry that a file has it tells the kind as it is shown and as
 -- it was made, empty without an entry, and the one that a user corrected it to, empty without that.
-SELECT files.path, files.person, (files.missing_since IS NOT NULL)::boolean AS missing,
+SELECT files.path, files.title, files.person, (files.missing_since IS NOT NULL)::boolean AS missing,
     coalesce(entries.own_kind, entries.kind, '')::text AS entry_kind, coalesce(entries.own_kind, '')::text AS own_kind,
     files.entry_id, coalesce(entries.kind, '')::text AS made_kind
 FROM files JOIN libraries ON libraries.id = files.library_id

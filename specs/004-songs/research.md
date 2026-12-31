@@ -17,11 +17,16 @@
 - **Decision**: the place gives artist and title: `Songs/<artist>/<title>`, a folder or a file without its ending. Names
   are compared without regard to upper and lower case and to how accents are encoded. In a folder that its user sorts as
   one song, the folder gives the title and its first tab the artist. A place belongs to the song that was made of it, or
-  else to the song that shows this name.
+  else to the song that the user gave this name. Elsewhere the tabs only name the song of their place: they say what it
+  shows, as long as no other song has that name.
 - **Rationale**: a tab, a track and a sheet of one song often say different titles in themselves; the names of the
-  folders are what the user gave on purpose, and are the same for all of them.
-- **Alternatives considered**: grouping by what the files say makes two songs of one folder. Comparing names loosely
-  ("The Placeholders", "Placeholders") joins songs that are different, without a question.
+  folders are what the user gave on purpose, and are the same for all of them. A tab mostly says title and artist better
+  than the name of a downloaded file does, and a wrong one spoils only a name that way: whatever tabs say, no file, note
+  or link goes to another song.
+- **Alternatives considered**: grouping by what the files say makes two songs of one folder, makes songs of exercises,
+  and loses tracks that say nothing. A place that is made of what its tabs say moves files between songs whenever a name
+  is also that of another song. Comparing names loosely ("The Placeholders", "Placeholders") joins songs that are
+  different, without a question.
 
 ## 3. Search
 
@@ -162,6 +167,8 @@ to warm up (after 5 for several at once, timed to the end of the last). The stat
 - Nearly all of the time of a request for songs is the comparison, which reads each file below `Songs`.
 - With folders that are sorted as songs, a library of 20,000 files with 200 decisions, 50 of them for one song each: the
   query took 125 ms and the whole comparison of its 12,600 files of songs 210 ms, on a development computer.
+- With 20,000 tabs below `Songs`, five for each of 4,000 songs and all with names, a comparison that finds nothing new
+  took about 250 ms on a busy development computer, against 200 ms when the folders alone gave the names.
 - **Found and corrected**: when some small additions had been followed over one connection, the database kept a plan
   made for a list of ten. After six times 40 files, all others at once took 9.5 s, and 0.7 s with fresh statistics.
   Now each list is planned for its length, and both take 0.24 s.

@@ -29,7 +29,7 @@ WITH decisions AS MATERIALIZED (
     SELECT decisions.library_id, decisions.path || '/' AS beginning
     FROM decisions WHERE decisions.choice IN ('songs', 'song')
 )
-SELECT entries.id AS entry_id, files.library_id, files.path, files.person, ''::text AS choice
+SELECT entries.id AS entry_id, files.library_id, files.path, files.title, files.person, ''::text AS choice
 FROM files JOIN libraries ON libraries.id = files.library_id
     JOIN entries ON entries.id = files.entry_id
 WHERE (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL)
@@ -39,7 +39,7 @@ WHERE (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL)
     ))
     AND coalesce(entries.own_kind, entries.kind) IN ('tab', 'track', 'video', 'document')
 UNION ALL
-SELECT '00000000-0000-0000-0000-000000000000'::uuid, decisions.library_id, decisions.path, '', decisions.choice
+SELECT '00000000-0000-0000-0000-000000000000'::uuid, decisions.library_id, decisions.path, '', '', decisions.choice
 FROM decisions;
 
 -- name: LockSongs :exec
@@ -63,17 +63,18 @@ SELECT set_config('plan_cache_mode', 'force_custom_plan', true);
 SELECT name::text AS name, lower(normalize(name, NFC))::text AS key FROM unnest(@names::text[]) AS name;
 
 -- name: NameSongToFollow :exec
--- NameSongToFollow stores the names that a song of the given user has from its place, and the place.
+-- NameSongToFollow stores the names that a song of the given user shows, and its place.
 UPDATE songs
 SET title = @title, artist = @artist, place_title = @place_title, place_artist = @place_artist
 WHERE id = @id AND user_id = @user_id::uuid;
 
 -- name: CreateSongsToFollow :exec
--- CreateSongsToFollow stores new songs of the given user that show the names of their places.
+-- CreateSongsToFollow stores new songs of the given user with their places: the first title for the first ID, and so on.
 INSERT INTO songs (id, created_at, user_id, title, artist, place_title, place_artist)
-SELECT made.id, @created_at::timestamptz, @user_id::uuid, made.title, made.artist, made.title, made.artist
+SELECT made.id, @created_at::timestamptz, @user_id::uuid, made.title, made.artist, made.place_title, made.place_artist
 FROM (
-    SELECT unnest(@ids::uuid[]) AS id, unnest(@titles::text[]) AS title, unnest(@artists::text[]) AS artist
+    SELECT unnest(@ids::uuid[]) AS id, unnest(@titles::text[]) AS title, unnest(@artists::text[]) AS artist,
+        unnest(@place_titles::text[]) AS place_title, unnest(@place_artists::text[]) AS place_artist
 ) AS made;
 
 -- name: DeleteSongEntriesToFollow :exec
@@ -139,11 +140,16 @@ SELECT id, title, artist, place_title, place_artist FROM songs WHERE id = @id AN
 
 -- name: FindSongByName :one
 -- FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included,
--- with the names of its place, which are empty without one.
-SELECT id, title, artist, place_title, place_artist, deleted
-FROM songs
-WHERE user_id = @user_id::uuid
-    AND name_key = ARRAY[lower(normalize(@artist::text, NFC)), lower(normalize(@title::text, NFC))];
+-- with the names of its place, which are empty without one. A song that the user did not name has two: the one that it
+-- shows and that of its place, which it shows again once its tabs say no other. So no other song may take that one, and
+-- Follow has no song show the place of another. by_place says that the name is that of the place.
+SELECT id, title, artist, place_title, place_artist, deleted, (place_key = wanted)::boolean AS by_place
+FROM (
+    SELECT songs.*, ARRAY[lower(normalize(place_artist, NFC)), lower(normalize(place_title, NFC))] AS place_key,
+        ARRAY[lower(normalize(@artist::text, NFC)), lower(normalize(@title::text, NFC))] AS wanted
+    FROM songs WHERE user_id = @user_id::uuid
+) AS named
+WHERE name_key = wanted OR place_key = wanted AND NOT corrected;
 
 -- name: CreateSong :exec
 -- CreateSong stores a song that the given user made and named, without a place.
@@ -337,17 +343,24 @@ ON CONFLICT (song_id, entry_id) DO UPDATE SET automatic = false, detached = fals
 
 -- name: GivePlaceToSong :exec
 -- GivePlaceToSong gives a song of the given user that has no place the one where its first file was put, or that of a
--- deleted song that made way for it, unless that is the place or the name of another song of theirs. The folder can be called otherwise than the song, as not every
--- character can be in its name, and would make a song of its own then.
+-- deleted song that made way for it, unless that is the place of another song of theirs or the name that they gave to
+-- one: a name from a tab makes way for a place. The folder can be called otherwise than the song, as not every character
+-- can be in its name, and would make a song of its own then.
 UPDATE songs SET place_title = @place_title::text, place_artist = @place_artist::text
 WHERE songs.id = @id AND songs.user_id = @user_id::uuid AND songs.place_title = '' AND NOT EXISTS (
     SELECT 1 FROM songs AS others
     WHERE others.user_id = @user_id::uuid AND others.id <> songs.id
         AND ARRAY[lower(normalize(@place_artist::text, NFC)), lower(normalize(@place_title::text, NFC))] IN (
-            others.name_key,
+            CASE WHEN others.corrected THEN others.name_key END,
             ARRAY[lower(normalize(others.place_artist, NFC)), lower(normalize(others.place_title, NFC))]
         )
 );
+
+-- name: KeepNameOfLooseSong :exec
+-- KeepNameOfLooseSong makes the name that a song of the given user shows the one that they gave it, if its place has no
+-- artist. No folder for its files is that place, so they are found by the name alone.
+UPDATE songs SET corrected = true
+WHERE id = @id AND user_id = @user_id::uuid AND place_title <> '' AND place_artist = '';
 
 -- name: ListSongsToExport :many
 -- ListSongsToExport returns the songs of the given user, deleted ones included, in the order in which they were made.
