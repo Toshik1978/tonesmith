@@ -146,8 +146,9 @@ WHERE former.former_entry_id IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = former.former_entry_id);
 
 -- What a user decided about a folder or a file: it is a new book or course, it is part of another entry, its files are
--- single entries, or it is left out. Whether a new one is a book or a course is the kind of its entry. A decision goes
--- with the entry that it names. The path has the form of the path of a file.
+-- single entries, its folders are the artists of songs, all of it is one song, or it is left out. Whether a new one
+-- is a book or a course is the kind of its entry. A decision goes with the entry that it names. The path has the form of
+-- the path of a file.
 --
 -- automatic says that no user decided: a reading joined the folder or file of a book to an equal one of another library.
 CREATE TABLE placements (
@@ -158,7 +159,7 @@ CREATE TABLE placements (
     automatic boolean NOT NULL DEFAULT false,
     PRIMARY KEY (library_id, path),
     CONSTRAINT placements_path_check CHECK (path !~ '(^|/)\.{0,2}(/|$)'),
-    CONSTRAINT placements_choice_check CHECK (choice IN ('new', 'entry', 'single', 'left_out')),
+    CONSTRAINT placements_choice_check CHECK (choice IN ('new', 'entry', 'single', 'songs', 'song', 'left_out')),
     CONSTRAINT placements_entry_id_check CHECK ((choice IN ('new', 'entry')) = (entry_id IS NOT NULL)),
     CONSTRAINT placements_automatic_check CHECK (NOT automatic OR choice = 'entry')
 );

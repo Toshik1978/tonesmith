@@ -306,6 +306,12 @@ func invalidFile(err error) string {
 	case errors.Is(err, library.ErrFileName):
 		return "Nothing is left of the name of the file, or of the title or the artist of the song, without the " +
 			"characters that cannot be in the name of a file or folder."
+	case errors.Is(err, library.ErrNoFolder):
+		return "The folder that the song would get in this library is sorted as something else. Change that on " +
+			"the page To sort, under What was decided, and add the file again."
+	case errors.Is(err, library.ErrNoFolderName):
+		return "This library has no folder for the song, and none can be made: no folder can be called like the " +
+			"artist that the tab of the song names."
 	case errors.Is(err, library.ErrFileEmpty):
 		return "The file is empty."
 	case errors.Is(err, songs.ErrUploadSize):

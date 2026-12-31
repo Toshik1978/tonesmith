@@ -7,7 +7,7 @@
   comparison is repeated under a lock for that user, and the difference is stored.
 - **Rationale**: the places change by a reading, a decision in To sort, a move, another audience, a disconnected library
   and a new account that sees a shared library. One comparison where songs are read covers all of them and cannot be
-  forgotten in one. It reads one short row for each file below `Songs`.
+  forgotten in one. It reads one short row for each file of a song, and one for each decision.
 - **Alternatives considered**: doing it in each of those places, for every user who sees the library, is more code in
   the most delicate part of the Library. A job leaves a time in which a file is there and its song is not. Deriving songs
   by a query without storing them gives no address to a song and no place for its links.
@@ -15,8 +15,9 @@
 ## 2. Which song a place belongs to
 
 - **Decision**: the place gives artist and title: `Songs/<artist>/<title>`, a folder or a file without its ending. Names
-  are compared without regard to upper and lower case and to how accents are encoded. A place belongs to the song that
-  was made of it, or else to the song that shows this name.
+  are compared without regard to upper and lower case and to how accents are encoded. In a folder that its user sorts as
+  one song, the folder gives the title and its first tab the artist. A place belongs to the song that was made of it, or
+  else to the song that shows this name.
 - **Rationale**: a tab, a track and a sheet of one song often say different titles in themselves; the names of the
   folders are what the user gave on purpose, and are the same for all of them.
 - **Alternatives considered**: grouping by what the files say makes two songs of one folder. Comparing names loosely
@@ -159,6 +160,8 @@ to warm up (after 5 for several at once, timed to the end of the last). The stat
 | The folder of an artist with 38 to 40 songs was renamed, the first request for songs, 6 times | 107 ms | 116 ms |
 
 - Nearly all of the time of a request for songs is the comparison, which reads each file below `Songs`.
+- With folders that are sorted as songs, a library of 20,000 files with 200 decisions, 50 of them for one song each: the
+  query took 125 ms and the whole comparison of its 12,600 files of songs 210 ms, on a development computer.
 - **Found and corrected**: when some small additions had been followed over one connection, the database kept a plan
   made for a list of ten. After six times 40 files, all others at once took 9.5 s, and 0.7 s with fresh statistics.
   Now each list is planned for its length, and both take 0.24 s.

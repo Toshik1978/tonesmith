@@ -61,9 +61,9 @@ for a song, link, entry, library or upload that is not there or belongs to someb
   it is `413`. What arrived of a part that breaks off or is too large is kept. The answer to the last part has the song.
   When that part broke off after its last byte, an empty one at the end of the file finishes it.
 - Refused at the start: `422` `invalid_file` when the kind is none of tab, track, video and document, the file is empty,
-  or no safe name is left; `413` above 500 MB; `409` `song_without_artist`, and `too_many` for a song to which the user
-  attached 200 entries, added files included, or for one more upload of a user who has 10 that are not finished; `404`
-  for a library that does not accept files, too.
+  no safe name is left, or the library can have no folder for the song; `413` above 500 MB; `409`
+  `song_without_artist`, and `too_many` for a song to which the user attached 200 entries, added files included, or for
+  one more upload of a user who has 10 that are not finished; `404` for a library that does not accept files, too.
 - `422` `invalid_file` with a part: more came than the size that was said. The upload has failed.
 - `409` `library_not_writable`, at the start or with a part: the library cannot be reached or written to, or the disk is
   full. Nothing was added.

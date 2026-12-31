@@ -156,6 +156,10 @@ function becameOf({ choice, entry }: Placement) {
   switch (choice) {
     case 'entry':
       return 'Belongs to:'
+    case 'songs':
+      return 'Songs by artist'
+    case 'song':
+      return 'One song'
     case 'single':
       return 'Kept as single entries'
     case 'left_out':

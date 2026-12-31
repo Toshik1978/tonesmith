@@ -1,6 +1,8 @@
 package store_test
 
 import (
+	"cmp"
+	"slices"
 	"testing"
 	"uuid"
 
@@ -74,8 +76,8 @@ func placedFile(t *testing.T, pool *pgxpool.Pool, library row, path string, entr
 	return entryID
 }
 
-// The files that give songs are those below Songs, in the libraries of the user and the shared ones, that stand for
-// themselves. They come in the order of their paths.
+// The files that give songs are those below Songs, or below a folder that is sorted so, in the libraries of the
+// user and the shared ones, that stand for themselves. The decisions about these libraries come with them.
 func TestFilesOfSongsAreListed(t *testing.T) {
 	t.Parallel()
 
@@ -89,25 +91,46 @@ func TestFilesOfSongsAreListed(t *testing.T) {
 
 	tab, book := row{"kind": "tab"}, row{"kind": "book"}
 
+	decision := func(library row, path, choice string) dbq.ListFilesOfSongsRow {
+		mustInsert(t, pool, "placements", row{"library_id": library["id"], "path": path, "choice": choice})
+
+		id, _ := library["id"].(uuid.UUID)
+
+		return dbq.ListFilesOfSongsRow{LibraryID: id, Path: path, Choice: choice}
+	}
+	file := func(library row, path string, entry row) dbq.ListFilesOfSongsRow {
+		id, _ := library["id"].(uuid.UUID)
+
+		return dbq.ListFilesOfSongsRow{EntryID: placedFile(t, pool, library, path, entry), LibraryID: id, Path: path}
+	}
+
 	want := []dbq.ListFilesOfSongsRow{
-		{EntryID: placedFile(t, pool, mine, "Songs/A/One.gp", tab), Path: "Songs/A/One.gp"},
-		{EntryID: placedFile(t, pool, shared, "Songs/B/Two/a.mp3", row{"kind": "track"}), Path: "Songs/B/Two/a.mp3"},
-		{EntryID: placedFile(t, pool, mine, "Songs/Three.mp4", row{"kind": "video"}), Path: "Songs/Three.mp4"},
-		{
-			EntryID: placedFile(t, pool, mine, "Songs/a/Four.pdf", row{"kind": "book", "own_kind": "document"}),
-			Path:    "Songs/a/Four.pdf",
-		},
-		{EntryID: placedFile(t, pool, mine, "songs/A/Five.gp", tab), Path: "songs/A/Five.gp"},
+		decision(mine, "Bands", "songs"), decision(mine, "Bands/Licks", "single"), decision(shared, "Pack", "song"),
+		file(mine, "Bands/A/One.gp", tab),
+		file(mine, "Bands/Licks/One.gp", tab),
+		file(shared, "Pack/One.gp", tab),
+		file(mine, "Songs/A/One.gp", tab),
+		file(shared, "Songs/B/Two/a.mp3", row{"kind": "track"}),
+		file(mine, "Songs/Three.mp4", row{"kind": "video"}),
+		file(mine, "Songs/a/Four.pdf", row{"kind": "book", "own_kind": "document"}),
+		file(mine, "songs/A/Five.gp", tab),
 	}
 
 	mustExec(t, pool, `UPDATE files SET missing_since = $1 WHERE path = 'Songs/A/One.gp'`, schemaNow())
+	mustExec(t, pool, `UPDATE files SET person = 'The Placeholders' WHERE path = 'Pack/One.gp'`)
 
+	want[5].Person = "The Placeholders"
+
+	decision(foreign, "Theirs", "song")
+	placedFile(t, pool, foreign, "Theirs/One.gp", tab)
 	placedFile(t, pool, foreign, "Songs/A/Foreign.gp", tab)
+	placedFile(t, pool, shared, "Bands/A/Not decided here.gp", tab)
 	placedFile(t, pool, mine, "Songs/A/Book.pdf", book)
 	placedFile(t, pool, mine, "Songs/A/Corrected.gp", row{"kind": "tab", "own_kind": "book"})
 	placedFile(t, pool, mine, "Songs/A/Course.mp4", row{"kind": "course"})
 	placedFile(t, pool, mine, "Tracks/Songs/One.gp", tab)
 	placedFile(t, pool, mine, "Songs too/A/One.gp", tab)
+	placedFile(t, pool, mine, "Bands too/A/One.gp", tab)
 	mustInsert(t, pool, "files", fileRow(uuid.UUID{}).with(row{"library_id": mine["id"], "path": "Songs/A/Waits.gp"}))
 	mustInsert(t, pool, "files", fileRow(uuid.UUID{}).with(row{
 		"library_id": mine["id"], "path": "Songs/A/Left out.gp", "left_out": true,
@@ -116,11 +139,11 @@ func TestFilesOfSongsAreListed(t *testing.T) {
 	got, err := dbq.New(pool).ListFilesOfSongs(t.Context(), userID)
 	requireNoError(t, "ListFilesOfSongs", err)
 
-	if len(got) != len(want) {
-		t.Fatalf("files = %+v, want %+v", got, want)
-	}
+	byPath := func(a, b dbq.ListFilesOfSongsRow) int { return cmp.Compare(a.Path, b.Path) }
+	slices.SortFunc(got, byPath)
+	slices.SortFunc(want, byPath)
 
-	for i := range want {
-		requireEqual(t, "file", got[i], want[i])
+	if !slices.Equal(got, want) {
+		t.Errorf("files = %+v, want %+v", got, want)
 	}
 }

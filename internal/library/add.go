@@ -1,14 +1,12 @@
 package library
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"slices"
-	"strings"
 	"time"
 	"uuid"
 
@@ -24,6 +22,12 @@ var (
 	ErrFileKind = errors.New("library: files of this kind are not added")
 	// ErrFileName is returned when nothing of the name of a new file, or of its song, can name a file or folder.
 	ErrFileName = errors.New("library: no safe name is left")
+	// ErrNoFolder is returned when the library has no folder for a song, and each that could be made is sorted as
+	// something else, so that the new file would not be of that song.
+	ErrNoFolder = errors.New("library: the folder for the song is sorted as something else")
+	// ErrNoFolderName is returned when the library has no folder for a song and none can have the name of its artist,
+	// which a tab says: a folder of another name would make a second song.
+	ErrNoFolderName = errors.New("library: no folder can be called like the artist of the song")
 	// ErrFileEmpty is returned for a new file without content.
 	ErrFileEmpty = errors.New("library: the new file is empty")
 	// ErrFileKept is returned when a new file is complete in the folder, but something failed after that, such as
@@ -88,14 +92,16 @@ func (a *Additions) Libraries(ctx context.Context, user uuid.UUID) ([]AcceptingL
 }
 
 // Add stores file in the folder of its song and files it as a reading does, and has attach attach it to the song. The
-// folder is that of the place of the song, as it is written on the disk. When the library has none, it is made with the
-// names of the place, also when the song shows others. Only for a song without a place, or with one that has no artist,
-// it is made from the names shown, in the folder of the artist if there is one.
+// folder is that of the place of the song, below Songs or wherever its user sorted it, as it is written on the disk.
+// When the library has none, it is made with the names of the place, also when the song shows others. Only for a song
+// without a place, or with one that has no artist, it is made from the names shown. It is made in the folder of the
+// artist if there is one, and else in Songs.
 //
 // Before it reads anything of the content it returns [ErrLibraryNotFound] unless the library is one of user that
-// accepts files, [ErrFileName], [ErrFileKind], or [ErrLibraryNotWritable] for a folder that cannot be reached. Later
-// it returns [ErrFileEmpty], the error of the content or of ctx, [ErrLibraryNotWritable] or [ErrNoHardLinks]. After
-// each of them the folder is as it was. Nothing is locked while the content comes in.
+// accepts files, [ErrFileName], [ErrFileKind], [ErrNoFolder], [ErrNoFolderName], or [ErrLibraryNotWritable] for a
+// folder that cannot be reached. Later it returns [ErrFileEmpty], the error of the content or of ctx,
+// [ErrLibraryNotWritable] or [ErrNoHardLinks]. After each of them the folder is as it was. Nothing is locked while the
+// content comes in.
 //
 // Once the file is in the folder, it stays. Then every failure is an [ErrFileKept], also when the library belongs to
 // somebody else by now. That it accepts files no more does not count then: a reading would store the file for the same
@@ -163,8 +169,8 @@ func (a *Additions) accepting(ctx context.Context, user, id uuid.UUID) (dbq.List
 	return rows[at], nil
 }
 
-// placeFor returns the folder for file, relative to that of its library, or [ErrFileKind] or [ErrFileName] when it
-// cannot be added.
+// placeFor returns the folder for file, relative to that of its library, or [ErrFileKind], [ErrFileName],
+// [ErrNoFolder] or [ErrNoFolderName] when it cannot be added.
 func (a *Additions) placeFor(ctx context.Context, user uuid.UUID, file NewFile) (string, error) {
 	name, err := layout.SafeFileName(file.Name, 1)
 	if err != nil {
@@ -175,70 +181,7 @@ func (a *Additions) placeFor(ctx context.Context, user uuid.UUID, file NewFile) 
 		return "", ErrFileKind
 	}
 
-	paths, err := dbq.New(a.readings.db).ListPathsInFoldersOfArtists(ctx, dbq.ListPathsInFoldersOfArtistsParams{
-		LibraryID: file.Library, UserID: user,
-	})
-	if err != nil {
-		return "", fmt.Errorf("looking for the folder of the song: %w", err)
-	}
-
-	for _, path := range paths {
-		parts := strings.Split(path, "/")
-		if at, ok := layout.PlaceOfSong(path); ok && len(parts) > 3 && isSamePlace(at, file.Place) {
-			return strings.Join(parts[:3], "/"), nil // Songs/<artist>/<title>
-		}
-	}
-
-	return newPlaceFor(file, paths)
-}
-
-// newPlaceFor returns the folder to make for file, or [ErrFileName]. The names of its place are those on a disk, so
-// they stay as they are; the names shown are made safe. paths are those of the files in the folders of artists.
-func newPlaceFor(file NewFile, paths []string) (string, error) {
-	names, nameOf := file.Place, layout.KnownFolderName
-
-	isShown := names.Title == "" || names.Artist == "" // A file directly in Songs has a place without an artist.
-	if isShown {
-		names, nameOf = file.Shown, layout.SafeFolderName
-	}
-
-	artist, artistErr := nameOf(names.Artist)
-	title, titleErr := nameOf(names.Title)
-
-	if artistErr != nil || titleErr != nil {
-		return "", ErrFileName
-	}
-
-	if isShown {
-		artist = folderOfArtist(names.Artist, artist, paths)
-	}
-
-	return "Songs/" + artist + "/" + title, nil
-}
-
-// folderOfArtist returns the name of the folder that the artist has by paths: the one with the name shown, else the
-// first whose name made safe is the same as safe, that of the artist, or safe when there is none.
-func folderOfArtist(shown, safe string, paths []string) string {
-	found := ""
-
-	for _, path := range paths {
-		folder := strings.Split(path, "/")[1] // Songs/<artist>/...
-		if layout.NameKey(folder) == layout.NameKey(shown) {
-			return folder
-		}
-
-		made, err := layout.SafeFolderName(folder)
-		if found == "" && err == nil && layout.NameKey(made) == layout.NameKey(safe) {
-			found = folder
-		}
-	}
-
-	return cmp.Or(found, safe)
-}
-
-// isSamePlace reports whether two places are one, by the rule that also finds a folder on the disk.
-func isSamePlace(a, b layout.SongPlace) bool {
-	return layout.NameKey(a.Artist) == layout.NameKey(b.Artist) && layout.NameKey(a.Title) == layout.NameKey(b.Title)
+	return folderFor(ctx, dbq.New(a.readings.db), user, file)
 }
 
 // store stores the new file at path in the folder of the library id, and returns its size. The errors do not name it.

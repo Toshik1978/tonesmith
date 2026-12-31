@@ -157,7 +157,10 @@ title, and read the folder again.
 - **FR-001**: A song MUST have a title and MAY have an artist. It belongs to one user and MUST NOT be visible to any
   other, administrators included.
 - **FR-002**: What lies in the place of the documented layout for songs MUST become a song of each user who may see it,
-  without an action. Artist and title come from the names of that place. Nothing else becomes a song by itself.
+  without an action. So MUST what is in a folder that its user sorts as songs by artist, which is read like that place,
+  or as one song, which is named after the folder and has the artist that its first tab says. Else artist and title come
+  from the names of the place. The nearest decision counts, also in the place for songs: what is sorted otherwise there
+  is no song. Nothing else becomes a song by itself.
 - **FR-003**: There MUST be one song for the same artist and title, regardless of upper and lower case, in all libraries
   of the user.
 - **FR-004**: A user MUST be able to add a song by its title, correct title and artist, and delete a song. Neither
@@ -208,8 +211,11 @@ title, and read the folder again.
 - **FR-028**: A user MUST be able to add one file from the start page, too. Title and artist are proposed from what the
   file says, else from its name; the user confirms or corrects them before anything is stored. The file goes to the song
   of that title and artist, which is created when there is none.
-- **FR-019**: An added file MUST be stored byte for byte in the place that the layout has for the song, under its own
-  name. When that name is taken, it gets another one.
+- **FR-019**: An added file MUST be stored byte for byte in the folder that the song has, below `Songs` or where a folder
+  is sorted as songs, and else in the place that the layout has for it, under its own name. When that name is taken, it
+  gets another one. It MUST NOT go where it would be of another song. One case is left: the place of a song can have no
+  artist, as that of a file directly in `Songs`. The folder is then made from the names that the song shows, and makes a
+  second song when it cannot be called exactly so, or when these names are corrected again.
 - **FR-020**: ToneSmith MUST NOT change, rename, replace or delete any file or folder in a connected folder, but for
   the unfinished files that it made itself and folders that it made for them and that are still empty. This holds
   against a program that writes to the folder at the same time, too.

@@ -282,6 +282,8 @@ type Querier interface {
 	// GetLibraryOfAnyOwner returns a library, whoever owns it: for the administration and the reading, never for the request
 	// of a user who is not an administrator.
 	GetLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) (Library, error)
+	// GetLibraryToDecide returns the library that LockLibraryToDecide does, without a lock.
+	GetLibraryToDecide(ctx context.Context, arg GetLibraryToDecideParams) (Library, error)
 	// GetOneTimeLinkByTokenHash returns the link whatever its state; the caller judges it against its clock.
 	GetOneTimeLinkByTokenHash(ctx context.Context, tokenHash []byte) (OneTimeLink, error)
 	// GetPasskeyByCredentialID returns the passkey that a device names, when it is one of the given user's.
@@ -363,6 +365,10 @@ type Querier interface {
 	// ListExternalIdentitiesForUser returns the identities of a user, with the slug and name of their provider, in the
 	// order they were linked.
 	ListExternalIdentitiesForUser(ctx context.Context, userID uuid.UUID) ([]ListExternalIdentitiesForUserRow, error)
+	// ListFilesBelowFolder returns the files below a folder of a library of the given user, or of a shared one for an
+	// administrator, by path, the missing ones included. Of the entry that a file has it tells the kind as it is shown, empty
+	// without an entry, and the one that a user corrected it to, empty without that.
+	ListFilesBelowFolder(ctx context.Context, arg ListFilesBelowFolderParams) ([]ListFilesBelowFolderRow, error)
 	// ListFilesForReading returns the files of a library, missing ones included, to compare them with the folder.
 	ListFilesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListFilesForReadingRow, error)
 	// ListFilesOfEntries returns the files of those of the given entries that are of the given user or shared, missing ones
@@ -371,10 +377,15 @@ type Querier interface {
 	// ListFilesOfEntry returns the files of an entry of the given user or of a shared one, missing ones included, with
 	// their libraries, in no order; no row for an entry of another user.
 	ListFilesOfEntry(ctx context.Context, arg ListFilesOfEntryParams) ([]ListFilesOfEntryRow, error)
-	// ListFilesOfSongs returns the files below the folder Songs, however that is written, of the libraries of the given user
-	// and the shared ones, whose entry is shown as a tab, track, video or document. Missing ones are included. They are in
-	// the order of the bytes of their paths, whatever the database sorts by.
+	// ListFilesOfSongs returns, in no order, the files below the folder Songs, however that is written, and below each folder
+	// that is sorted as songs or as one song, whose entry is shown as a tab, track, video or document. Missing ones are
+	// included. With them, as the rows that have a choice and no entry, come all decisions, as the nearest one can take a
+	// file out of the songs. Both are of the libraries of the given user and the shared ones, and of one moment: a reading
+	// moves decisions together with their files, and between the two a song would seem to have lost its files.
 	ListFilesOfSongs(ctx context.Context, userID uuid.UUID) ([]ListFilesOfSongsRow, error)
+	// ListFilesOfSongsInFolders returns the files below the given folders of a library of the given user that ListFilesOfSongs
+	// would take if songs are made of them, those that are there before the missing ones.
+	ListFilesOfSongsInFolders(ctx context.Context, arg ListFilesOfSongsInFoldersParams) ([]ListFilesOfSongsInFoldersRow, error)
 	// ListFilesToExport returns the files of the libraries of the given user, of no shared one, missing ones included, by
 	// library as ListLibrariesToExport has them and then by path, in the order of its bytes whatever the database sorts by.
 	ListFilesToExport(ctx context.Context, userID uuid.UUID) ([]ListFilesToExportRow, error)
@@ -385,6 +396,10 @@ type Querier interface {
 	// ListFilesToReadFacts returns the files of a library that are there and whose facts wait to be read or were read by a
 	// reader older than the given version.
 	ListFilesToReadFacts(ctx context.Context, arg ListFilesToReadFactsParams) ([]ListFilesToReadFactsRow, error)
+	// ListFoldersOfArtists returns the folders of artists in a library of the given user, by path: those directly in the
+	// folder Songs at the top, however that is written, or in one of the given folders, that hold a file. Those of which
+	// every file is missing come last.
+	ListFoldersOfArtists(ctx context.Context, arg ListFoldersOfArtistsParams) ([]string, error)
 	// ListIdentityProviders returns every provider, disabled ones included, oldest first.
 	ListIdentityProviders(ctx context.Context) ([]IdentityProvider, error)
 	// ListKeyChecks returns every stored key check, in key ID order.
@@ -419,9 +434,6 @@ type Querier interface {
 	ListOtherFilesBelow(ctx context.Context, arg ListOtherFilesBelowParams) ([]ListOtherFilesBelowRow, error)
 	// ListPasskeys returns the passkeys of a user, the first added first.
 	ListPasskeys(ctx context.Context, userID uuid.UUID) ([]Passkey, error)
-	// ListPathsInFoldersOfArtists returns the paths of the files of a library of the given user that lie in the folder of an
-	// artist, Songs/<artist>, or below it, those that are there before the missing ones.
-	ListPathsInFoldersOfArtists(ctx context.Context, arg ListPathsInFoldersOfArtistsParams) ([]string, error)
 	// ListPlacements returns the decisions about the libraries that the given user decides about, their own and for an
 	// administrator the shared ones, in no order, with the entry that a decision names as it is shown. made_kind is what a
 	// new one was made as.

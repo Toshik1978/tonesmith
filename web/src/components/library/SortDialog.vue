@@ -17,6 +17,7 @@ import { radioClass } from '../ui/field'
 import EntryPicker from './EntryPicker.vue'
 import LossDialog from './LossDialog.vue'
 import PathName from './PathName.vue'
+import SongPreview from './SongPreview.vue'
 import { choicesFor, nameOf, type Choice, type Place } from './sorting'
 
 // SortDialog is where a user says what a folder or a file is: one that waits to be sorted, or one of an entry that was
@@ -54,6 +55,11 @@ const name = computed(() => nameOf(place?.path ?? ''))
 const isFolder = computed(() => place?.file_kind === null)
 
 const labels = computed((): Record<Choice, { label: string; hint: string }> => ({
+  songs: {
+    label: 'Songs by artist',
+    hint: 'Its folders are artists, with their songs in them.',
+  },
+  song: { label: 'One song', hint: 'Everything in it is one song, named after the folder.' },
   book: {
     label: 'A new book',
     hint: isFolder.value ? 'With everything in it, and named after it.' : 'Named after the file.',
@@ -75,6 +81,10 @@ const offered = computed(() =>
         ...labels.value[one],
       }))
     : [],
+)
+
+const songChoice = computed(() =>
+  choice.value === 'songs' || choice.value === 'song' ? choice.value : null,
 )
 
 // Each opening of the dialog is a showing of its own. A refusal that arrives in a later one is not shown in it.
@@ -117,6 +127,8 @@ async function chooseAnother() {
 function tell(at: Place, placed: components['schemas']['LibraryPlacement']) {
   const what = nameOf(at.path)
   const said = {
+    songs: `${what} is sorted as songs by artist.`,
+    song: `${what} is one song.`,
     book: `${what} is a new book.`,
     course: `${what} is a new course.`,
     entry: `${what} now belongs to ${placed.entry?.title}.`,
@@ -221,58 +233,62 @@ async function save() {
       </div>
       <p v-if="place.shared">Everyone sees this change.</p>
 
-      <fieldset
-        ref="group"
-        class="flex w-full min-w-0 flex-col"
-        :aria-describedby="missing === 'choice' ? `${id}-missing` : undefined"
-      >
-        <legend class="pb-1 font-semibold">What is it?</legend>
-        <p v-if="missing === 'choice'" :id="`${id}-missing`" class="text-destructive">
-          Choose what it is.
-        </p>
-        <template v-for="one in offered" :key="one.choice">
-          <label class="flex min-h-11 cursor-pointer items-start gap-2 py-2">
-            <input
-              v-model="choice"
-              type="radio"
-              :name="`${id}-choice`"
-              :value="one.choice"
-              :class="[radioClass, 'mt-0.5']"
-              :aria-labelledby="`${id}-${one.choice}`"
-              :aria-describedby="`${id}-${one.choice}-hint`"
-            />
-            <span class="flex min-w-0 flex-col">
-              <span :id="`${id}-${one.choice}`">{{ one.label }}</span>
-              <span :id="`${id}-${one.choice}-hint`" class="text-sm text-muted-foreground">{{
-                one.hint
-              }}</span>
-            </span>
-          </label>
-          <div v-if="one.choice === 'entry' && choice === 'entry'" class="pb-2 sm:ps-7">
-            <div v-if="entry" data-chosen class="flex flex-col items-start gap-2">
-              <p :id="`${id}-entry`" class="font-semibold wrap-anywhere">{{ entry.title }}</p>
-              <button
-                ref="anotherButton"
-                v-unavailable="busy"
-                type="button"
-                :class="buttonVariants({ variant: 'outline' })"
-                :aria-describedby="`${id}-entry`"
-                @click="chooseAnother"
-              >
-                Choose another
-              </button>
+      <!-- One box, so that the preview takes no room while it is empty. -->
+      <div class="flex w-full min-w-0 flex-col">
+        <fieldset
+          ref="group"
+          class="flex w-full min-w-0 flex-col"
+          :aria-describedby="missing === 'choice' ? `${id}-missing` : undefined"
+        >
+          <legend class="pb-1 font-semibold">What is it?</legend>
+          <p v-if="missing === 'choice'" :id="`${id}-missing`" class="text-destructive">
+            Choose what it is.
+          </p>
+          <template v-for="one in offered" :key="one.choice">
+            <label class="flex min-h-11 cursor-pointer items-start gap-2 py-2">
+              <input
+                v-model="choice"
+                type="radio"
+                :name="`${id}-choice`"
+                :value="one.choice"
+                :class="[radioClass, 'mt-0.5']"
+                :aria-labelledby="`${id}-${one.choice}`"
+                :aria-describedby="`${id}-${one.choice}-hint`"
+              />
+              <span class="flex min-w-0 flex-col">
+                <span :id="`${id}-${one.choice}`">{{ one.label }}</span>
+                <span :id="`${id}-${one.choice}-hint`" class="text-sm text-muted-foreground">{{
+                  one.hint
+                }}</span>
+              </span>
+            </label>
+            <div v-if="one.choice === 'entry' && choice === 'entry'" class="pb-2 sm:ps-7">
+              <div v-if="entry" data-chosen class="flex flex-col items-start gap-2">
+                <p :id="`${id}-entry`" class="font-semibold wrap-anywhere">{{ entry.title }}</p>
+                <button
+                  ref="anotherButton"
+                  v-unavailable="busy"
+                  type="button"
+                  :class="buttonVariants({ variant: 'outline' })"
+                  :aria-describedby="`${id}-entry`"
+                  @click="chooseAnother"
+                >
+                  Choose another
+                </button>
+              </div>
+              <EntryPicker
+                v-else
+                ref="picker"
+                :shared="place.shared"
+                :except="place.entry?.id"
+                :error="missing === 'entry' ? 'Choose a book or a course.' : ''"
+                @choose="choose"
+              />
             </div>
-            <EntryPicker
-              v-else
-              ref="picker"
-              :shared="place.shared"
-              :except="place.entry?.id"
-              :error="missing === 'entry' ? 'Choose a book or a course.' : ''"
-              @choose="choose"
-            />
-          </div>
-        </template>
-      </fieldset>
+          </template>
+        </fieldset>
+        <SongPreview v-if="isFolder" :place="place" :choice="songChoice" />
+      </div>
 
       <div class="flex flex-wrap gap-2">
         <button ref="button" v-unavailable="busy" type="submit" :class="buttonVariants()">

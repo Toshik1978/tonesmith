@@ -271,6 +271,12 @@ func TestAUserIsToldWhyAFileWasNotAdded(t *testing.T) {
 	w.f.exec(t, `UPDATE libraries SET accepts_files = true WHERE id = $1`, away)
 
 	id, noArtist := newSong(t, w.admin, "Ann Example", "Old Tune"), newSong(t, w.admin, "", "Old Tune")
+	noFolder := newSong(t, w.admin, "Bob Sample", "Old Tune")
+	w.f.exec(t, `INSERT INTO placements (library_id, path, choice) VALUES ($1, 'Songs/Bob Sample', 'single')`, mine)
+
+	noName := newSong(t, w.admin, "Bob/Sample", "Long Road")
+	w.f.exec(t, `UPDATE songs SET place_artist = artist, place_title = title WHERE id = $1`, noName)
+
 	before := w.onDisk(t)
 
 	for what, tc := range map[string]struct {
@@ -284,6 +290,8 @@ func TestAUserIsToldWhyAFileWasNotAdded(t *testing.T) {
 		"empty":        {id, mine, "a.gp", 0, http.StatusUnprocessableEntity, "invalid_file"},
 		"another kind": {id, mine, "a.exe", 1, http.StatusUnprocessableEntity, "invalid_file"},
 		"no name":      {id, mine, "...gp", 1, http.StatusUnprocessableEntity, "invalid_file"},
+		"no folder":    {noFolder, mine, "a.gp", 1, http.StatusUnprocessableEntity, "invalid_file"},
+		"no such name": {noName, mine, "a.gp", 1, http.StatusUnprocessableEntity, "invalid_file"},
 		"no artist":    {noArtist, mine, "a.gp", 1, http.StatusConflict, "song_without_artist"},
 		"unreachable":  {id, away, "a.gp", 1, http.StatusConflict, "library_not_writable"},
 		"too large": {

@@ -1651,10 +1651,11 @@ paths:
         when it is left without files: a new book or course, and the entry of a file that had none before the choice
         single. If something was corrected on it or a paper copy noted, that is 409 corrections_lost and nothing
         changes, unless lose_corrections is true. A library or path that does not exist or belongs to another user, a
-        new book or course that would get no file, and an entry that is no book or course of the owner of the library
-        are 404 not_found alike. A shared library is 403 forbidden for a user who is no administrator. Nothing is
-        decided about a library of Calibre, whose books are sorted there: 409 calibre_library. An entry_id that
-        is missing for the choice entry, or comes with another one, is 400 invalid_request.
+        new book or course that would get no file, a file for songs or song, which are for folders only, and an entry
+        that is no book or course of the owner of the library are 404 not_found alike. A shared library is 403 forbidden
+        for a user who is no administrator. Nothing is decided about a library of Calibre, whose books are sorted there:
+        409 calibre_library. An entry_id that is missing for the choice entry, or comes with another one, is 400
+        invalid_request.
       parameters:
         - { $ref: "#/components/parameters/ExpectedUser" }
       requestBody:
@@ -1703,6 +1704,45 @@ paths:
         - { $ref: "#/components/parameters/ExpectedUser" }
       responses:
         "204": { description: Taken back }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/library/song-preview:
+    get:
+      tags: [library]
+      operationId: previewLibrarySongs
+      summary: Tell which songs a folder would make
+      description: >
+        What putLibraryPlacement would make of the folder with the choice songs or song, in place of a decision about it
+        that is there; nothing is stored. All songs that the files below the folder are of then count, also one that the
+        user has already, which these files would join. A nearer decision further down counts, and names are compared as
+        those of songs. The refusals are those of putLibraryPlacement, but for corrections_lost, which only that one
+        tells.
+      parameters:
+        - name: library_id
+          in: query
+          required: true
+          description: The library of the folder
+          schema: { type: string, format: uuid }
+        - name: path
+          in: query
+          required: true
+          description: Relative to the folder of the library
+          schema: { type: string, minLength: 1, maxLength: 4096 }
+        - name: choice
+          in: query
+          required: true
+          description: As in the body of putLibraryPlacement
+          schema: { $ref: "#/components/schemas/LibrarySongChoice" }
+      responses:
+        "200":
+          description: The songs that would come of it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibrarySongPreview" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -2036,13 +2076,14 @@ paths:
         in the folder that the song has in the library, and attached to the song. Nothing that is there is changed: when
         the name is taken, the file gets a number, as in "lead (2).gp". The name goes without what no file can be
         called, and its ending tells the kind. All that can be refused before the content is there is refused here. A
-        kind that is none of tab, track, video and document, a size of 0 and a name of which nothing is left are 422
-        invalid_file. More than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist.
-        One with the most entries that a user can attach (putSongEntry), of which an added file is one, is 409 too_many,
-        and so is one more upload of a user who has 10 that are not finished. A library that cannot be reached is 409
-        library_not_writable. A song of another user is 404 not_found, as one that was deleted or does not exist, and so
-        is a library that does not accept files of this user. An upload to which nothing is sent for 15 minutes ends,
-        and so does every one when the service stops; nothing of the file is left then.
+        kind that is none of tab, track, video and document, a size of 0, a name of which nothing is left and a library
+        that can have no folder for the song are 422 invalid_file. More than 500 MB are 413 request_too_large. A song
+        without an artist is 409 song_without_artist. One with the most entries that a user can attach (putSongEntry),
+        of which an added file is one, is 409 too_many, and so is one more upload of a user who has 10 that are not
+        finished. A library that cannot be reached is 409 library_not_writable. A song of another user is 404 not_found,
+        as one that was deleted or does not exist, and so is a library that does not accept files of this user. An
+        upload to which nothing is sent for 15 minutes ends, and so does every one when the service stops; nothing of
+        the file is left then.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }
@@ -3157,8 +3198,34 @@ components:
       type: string
       description: >
         A new book or course that is named after the folder or file; part of the entry that entry_id names; each file an
-        entry of its own; or left out of the library, where neither To sort nor the search shows it.
-      enum: [book, course, entry, single, left_out]
+        entry of its own; songs, a folder that is read as the folder Songs is, by artist and title; song, a folder that
+        is one song, named after it, by the artist that its first tab says; or left out of the library, where neither To
+        sort nor the search shows it. The files of songs are entries of their own, too.
+      enum: [book, course, entry, single, songs, song, left_out]
+    LibrarySongChoice:
+      type: string
+      description: The choices of LibraryPlacementChoice that make songs
+      enum: [songs, song]
+    LibrarySongPreview:
+      type: object
+      required: [songs, artists, without_artist, examples]
+      properties:
+        songs: { type: integer, description: How many songs the files of the folder are of }
+        artists: { type: integer, description: How many artists these songs have; one without an artist adds none }
+        without_artist: { type: integer, description: How many of the songs have no artist }
+        examples:
+          type: array
+          description: >
+            The first few of the songs, at most five, by artist and then title, those without an artist last. When there
+            is one without an artist, at least one of them is among these.
+          maxItems: 5
+          items: { $ref: "#/components/schemas/LibrarySongExample" }
+    LibrarySongExample:
+      type: object
+      required: [title, artist]
+      properties:
+        title: { type: string }
+        artist: { type: string, description: Empty when nothing tells it }
     LibraryPlacementWrite:
       type: object
       additionalProperties: false

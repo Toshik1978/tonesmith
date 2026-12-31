@@ -8,7 +8,8 @@ browser. The files stay where they are, in folders of the server. **ToneSmith ne
 one of your files.** It makes new ones only when you [add a file to a song](SONGS.md#add-a-file), in a folder for which
 an administrator [allowed it](#allow-adding-files). What you change in the app is kept in its database.
 
-What lies in the folder `Songs` also becomes a song with a page of its own: [Songs](SONGS.md) says how that works.
+What lies in the folder `Songs`, or in a folder that you [sort as songs](#a-folder-with-songs), also becomes a song with
+a page of its own: [Songs](SONGS.md) says how that works.
 
 The search looks in titles, persons, descriptions and names of files and folders, and the beginning of a word is enough.
 When no word begins with what you typed, it forgives a typing error in a whole word of a title, a person or the name of
@@ -108,7 +109,8 @@ out yourself.
 
 - **It waits under To sort.** This happens to any other folder at the top, as one item however much is in it, to a file
   at the top, and to a tab, track, video or document that lies directly in `Books` or `Courses`. A PDF directly in
-  `Books` is a book, as is an e-book; directly in `Courses` both wait.
+  `Books` is a book, as is an e-book; directly in `Courses` both wait. If such a folder holds songs, you need not rename
+  it: [say so](#a-folder-with-songs).
 - **It is found by its name only.** An e-book in `Songs`, `Tracks` or `Exercises`, and any other file in the five
   folders that is not part of a book or course, such as an archive, gets no entry and does not ask to be sorted.
 
@@ -231,6 +233,8 @@ offers what fits:
 
 | Choice | What happens |
 |---|---|
+| Songs by artist | For a folder that holds folders of artists: it is read as if it were called `Songs`. |
+| One song | For a folder: everything in it is one song, named after the folder. |
 | A new book, A new course | One entry, named after the folder or file, with everything in it. A single file can be a book when it is a document or an e-book, but not a course. |
 | Belongs to a book or course | It is added to an entry that is there already, such as the tracks of a book you have on paper. |
 | Keep the files as single entries | Each tab, track, video and document is found by itself. For a single file the choice says "Keep the file as a single entry". |
@@ -245,6 +249,23 @@ are read again, and the form still shows what the files say, with **Use this** t
 
 A book needs no file: **Add a paper book** in the Library adds one that stands on your shelf. For a book that you have
 as a file as well, tick **I own a paper copy** on its page.
+
+### A folder with songs
+
+Your songs can lie in a folder with another name than `Songs`. Two choices make [songs](SONGS.md) of it, and no file is
+moved:
+
+- **Songs by artist** takes the folders in it as artists. In each, a file, or a folder with all that is in it, is a song.
+- **One song** is for a folder with everything for one song. The artist is the one that its tabs say, if one does; of
+  several, the first by folder and name counts.
+
+Before you save, the app says how many songs by how many artists the files in the folder make, or how many of the songs
+have no artist, and names up to five. A song that you have already counts, too, as the files join it, and so does one
+that you deleted, which does not come back. Look at the names: when they are not songs and artists, or many songs have
+no artist, the folder is arranged in another way, and another choice fits better. E-books and other files, such as archives, make no song.
+
+What you decided about a folder or file further down stays, and counts there: a folder that you keep as single entries
+makes no songs. **Undo** takes away the songs that came of it, but one that you corrected or gave a link stays.
 
 ### One book in two libraries
 

@@ -217,6 +217,18 @@ func TestADecisionFollowsItsFolder(t *testing.T) {
 			[]string{book, "track||2||New/CD/2.mp3", "track||a||New/a.mp3", "track||late||New/late.mp3"},
 			[]string{"New: single"},
 		},
+		"songs by artist": {
+			[][2]string{{"Old", library.ChoiceSongs}},
+			[]string{"Old", "New"},
+			[]string{book, "track|CD|2||New/CD/2.mp3", "track||a||New/a.mp3", "track||late||New/late.mp3"},
+			[]string{"New: songs"},
+		},
+		"one song": {
+			[][2]string{{"Old", library.ChoiceSong}},
+			[]string{"Old", "New"},
+			[]string{book, "track||New||New/CD/2.mp3", "track||New||New/a.mp3", "track||New||New/late.mp3"},
+			[]string{"New: song"},
+		},
 		"left out": {
 			[][2]string{{"Old", library.ChoiceLeftOut}},
 			[]string{"Old", "Tracks/New"},
@@ -480,6 +492,7 @@ func TestAFileThatMovesIntoADecidedFolderAndOutAgain(t *testing.T) {
 		"joined":   {library.ChoiceEntry, []string{joined}, ""},
 		"new":      {library.ChoiceBook, []string{book, made}, ""},
 		"single":   {library.ChoiceSingle, []string{book, "track||a|My a|Old/a.mp3", "track||b||Old/b.mp3"}, "track||b||Tracks/b.mp3"},
+		"songs":    {library.ChoiceSongs, []string{book, "track||a|My a|Old/a.mp3", "track||b||Old/b.mp3"}, "track||b||Tracks/b.mp3"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

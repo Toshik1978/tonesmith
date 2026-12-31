@@ -342,9 +342,9 @@ func read(ctx context.Context, queries *dbq.Queries, user uuid.UUID) ([]follow.F
 		return nil, nil, fmt.Errorf("listing the attachments: %w", err)
 	}
 
-	fileRows, err := queries.ListFilesOfSongs(ctx, user)
+	files, err := readFiles(ctx, queries, user)
 	if err != nil {
-		return nil, nil, fmt.Errorf("listing the files: %w", err)
+		return nil, nil, err
 	}
 
 	attachments := map[uuid.UUID][]follow.Attachment{}
@@ -367,12 +367,44 @@ func read(ctx context.Context, queries *dbq.Queries, user uuid.UUID) ([]follow.F
 		}
 	}
 
-	files := make([]follow.File, len(fileRows))
-	for i, row := range fileRows {
-		files[i] = follow.File{Path: row.Path, Entry: row.EntryID}
+	return files, songs, nil
+}
+
+// readFiles returns the files that user may see and that are of songs, each with its place.
+func readFiles(ctx context.Context, queries *dbq.Queries, user uuid.UUID) ([]follow.File, error) {
+	rows, err := queries.ListFilesOfSongs(ctx, user)
+	if err != nil {
+		return nil, fmt.Errorf("listing the files: %w", err)
 	}
 
-	return files, songs, nil
+	placed := make([]library.SongFile, 0, len(rows))
+	entries := make([]uuid.UUID, 0, len(rows)) // of the files in placed
+	choices := map[uuid.UUID]map[string]layout.Choice{}
+
+	for _, row := range rows {
+		if row.Choice == "" {
+			placed = append(placed, library.SongFile{Library: row.LibraryID, Path: row.Path, Person: row.Person})
+			entries = append(entries, row.EntryID)
+
+			continue
+		}
+
+		if choices[row.LibraryID] == nil {
+			choices[row.LibraryID] = map[string]layout.Choice{}
+		}
+
+		choices[row.LibraryID][row.Path] = layout.Choice(row.Choice)
+	}
+
+	files := make([]follow.File, 0, len(placed))
+
+	for i, place := range library.PlacesOfSongs(placed, choices) {
+		if place.Title != "" {
+			files = append(files, follow.File{Path: placed[i].Path, Entry: entries[i], Place: place})
+		}
+	}
+
+	return files, nil
 }
 
 // keysOfDatabase asks the database for the keys of all names that a comparison of files and songs meets.
@@ -383,9 +415,7 @@ func keysOfDatabase(
 	add := func(name layout.SongPlace) { keys[name.Artist], keys[name.Title] = "", "" }
 
 	for _, file := range files {
-		if at, ok := layout.PlaceOfSong(file.Path); ok {
-			add(at)
-		}
+		add(file.Place)
 	}
 
 	for _, song := range songs {

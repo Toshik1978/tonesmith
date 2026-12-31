@@ -71,12 +71,14 @@ func (s *Songs) AddFile(ctx context.Context, user, id uuid.UUID, file NewFile) (
 		return Details{}, err
 	}
 
+	to := file.Library
+
 	err = s.additions.Add(ctx, user, library.NewFile{
 		Library: file.Library, Name: file.Name, Content: file.Content,
 		Place: layout.SongPlace{Artist: row.PlaceArtist, Title: row.PlaceTitle},
 		Shown: layout.SongPlace{Artist: row.Artist, Title: row.Title},
 	}, func(ctx context.Context, tx store.Tx, file uuid.UUID, path string) error {
-		return attachFile(ctx, dbq.New(tx), user, id, file, path)
+		return attachFile(ctx, dbq.New(tx), user, id, attached{library: to, file: file, path: path})
 	})
 	if err != nil {
 		return Details{}, fmt.Errorf("adding a file: %w", err)
@@ -90,26 +92,38 @@ func (s *Songs) AddFile(ctx context.Context, user, id uuid.UUID, file NewFile) (
 	return song, nil
 }
 
-// attachFile attaches the file at filePath to the song id of user. A song without a place follows the folder of the
-// file
-// from now on. The caller has locked the songs of user.
-func attachFile(ctx context.Context, queries *dbq.Queries, user, id, file uuid.UUID, filePath string) error {
-	attached, err := queries.AttachFileToSong(ctx, dbq.AttachFileToSongParams{SongID: id, UserID: user, FileID: file})
+// attached is a new file at path in library.
+type attached struct {
+	library, file uuid.UUID
+	path          string
+}
+
+// attachFile attaches the file one to the song id of user. A song without a place follows the folder of the file from
+// now on. The caller has locked the songs of user.
+func attachFile(ctx context.Context, queries *dbq.Queries, user, id uuid.UUID, one attached) error {
+	rows, err := queries.AttachFileToSong(ctx, dbq.AttachFileToSongParams{SongID: id, UserID: user, FileID: one.file})
 	if err != nil {
 		return fmt.Errorf("attaching the file: %w", err)
 	}
 
-	if attached == 0 {
+	if rows == 0 {
 		return ErrSongNotFound
 	}
 
-	if at, ok := layout.PlaceOfSong(filePath); ok {
-		err = queries.GivePlaceToSong(ctx, dbq.GivePlaceToSongParams{
-			ID: id, UserID: user, PlaceTitle: at.Title, PlaceArtist: at.Artist,
-		})
-		if err != nil {
-			return fmt.Errorf("storing the place of the song: %w", err)
-		}
+	at, err := library.PlaceOfFile(ctx, queries, one.library, one.path)
+	if err != nil {
+		return fmt.Errorf("looking up the song of the file: %w", err)
+	}
+
+	if at.Title == "" {
+		return nil
+	}
+
+	err = queries.GivePlaceToSong(ctx, dbq.GivePlaceToSongParams{
+		ID: id, UserID: user, PlaceTitle: at.Title, PlaceArtist: at.Artist,
+	})
+	if err != nil {
+		return fmt.Errorf("storing the place of the song: %w", err)
 	}
 
 	return nil

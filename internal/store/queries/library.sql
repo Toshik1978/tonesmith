@@ -20,6 +20,10 @@ SELECT * FROM libraries WHERE id = $1 FOR UPDATE;
 -- locks its row until the transaction ends; no row for one of another user.
 SELECT * FROM libraries WHERE id = @id AND (owner_id = @user_id::uuid OR owner_id IS NULL) FOR UPDATE;
 
+-- name: GetLibraryToDecide :one
+-- GetLibraryToDecide returns the library that LockLibraryToDecide does, without a lock.
+SELECT * FROM libraries WHERE id = @id AND (owner_id = @user_id::uuid OR owner_id IS NULL);
+
 -- name: LockLibrariesOfEntry :many
 -- LockLibrariesOfEntry returns the libraries that have files of an entry or decisions that name it, and locks their rows
 -- until the transaction ends, always in the same order. The entry is one of the given user, or a shared one for an
@@ -100,13 +104,49 @@ RETURNING *;
 -- ListLibrariesToAddTo returns the libraries of the given user that accept files, by name.
 SELECT id, name, path FROM libraries WHERE owner_id = @user_id::uuid AND accepts_files ORDER BY lower(name), id;
 
--- name: ListPathsInFoldersOfArtists :many
--- ListPathsInFoldersOfArtists returns the paths of the files of a library of the given user that lie in the folder of an
--- artist, Songs/<artist>, or below it, those that are there before the missing ones.
-SELECT files.path
+-- name: ListFoldersOfArtists :many
+-- ListFoldersOfArtists returns the folders of artists in a library of the given user, by path: those directly in the
+-- folder Songs at the top, however that is written, or in one of the given folders, that hold a file. Those of which
+-- every file is missing come last.
+SELECT found.folder::text AS folder
+FROM (
+    SELECT around.beginning || split_part(substr(files.path, length(around.beginning) + 1), '/', 1) AS folder,
+        bool_and(files.missing_since IS NOT NULL) AS missing
+    FROM files JOIN libraries ON libraries.id = files.library_id
+        CROSS JOIN LATERAL (
+            SELECT left(files.path, length('songs/')) AS beginning WHERE files.path ILIKE 'songs/%'
+            UNION
+            SELECT given || '/' FROM unnest(@folders::text[]) AS given WHERE starts_with(files.path, given || '/')
+        ) AS around
+    WHERE files.library_id = @library_id AND libraries.owner_id = @user_id::uuid
+        AND strpos(substr(files.path, length(around.beginning) + 1), '/') > 0
+    GROUP BY 1
+) AS found
+ORDER BY found.missing, found.folder COLLATE "C";
+
+-- name: ListFilesOfSongsInFolders :many
+-- ListFilesOfSongsInFolders returns the files below the given folders of a library of the given user that ListFilesOfSongs
+-- would take if songs are made of them, those that are there before the missing ones.
+SELECT files.path, files.person, (files.missing_since IS NOT NULL)::boolean AS missing
 FROM files JOIN libraries ON libraries.id = files.library_id
-WHERE files.library_id = @library_id AND libraries.owner_id = @user_id::uuid AND files.path ILIKE 'songs/%/%'
+    JOIN entries ON entries.id = files.entry_id
+WHERE files.library_id = @library_id AND libraries.owner_id = @user_id::uuid
+    AND coalesce(entries.own_kind, entries.kind) IN ('tab', 'track', 'video', 'document')
+    AND EXISTS (SELECT 1 FROM unnest(@folders::text[]) AS given WHERE starts_with(files.path, given || '/'))
 ORDER BY files.missing_since IS NOT NULL, files.path COLLATE "C";
+
+-- name: ListFilesBelowFolder :many
+-- ListFilesBelowFolder returns the files below a folder of a library of the given user, or of a shared one for an
+-- administrator, by path, the missing ones included. Of the entry that a file has it tells the kind as it is shown, empty
+-- without an entry, and the one that a user corrected it to, empty without that.
+SELECT files.path, files.person, (files.missing_since IS NOT NULL)::boolean AS missing,
+    coalesce(entries.own_kind, entries.kind, '')::text AS entry_kind, coalesce(entries.own_kind, '')::text AS own_kind
+FROM files JOIN libraries ON libraries.id = files.library_id
+    LEFT JOIN entries ON entries.id = files.entry_id
+WHERE files.library_id = @library_id
+    AND (libraries.owner_id = @user_id::uuid OR (libraries.owner_id IS NULL AND @is_admin::boolean))
+    AND starts_with(files.path, @folder::text || '/')
+ORDER BY files.path COLLATE "C";
 
 -- name: ResetLibraryOfAnyOwner :exec
 -- ResetLibraryOfAnyOwner puts a library of Calibre back to before its first reading, for the administration. The caller

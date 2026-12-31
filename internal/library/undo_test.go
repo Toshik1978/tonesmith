@@ -121,6 +121,14 @@ func TestTheFirstEntryComesBackAfterSeveralDecisions(t *testing.T) {
 			"Songs/Ada/Blues/take 1.gp", "Blues",
 			[]step{{"Songs", library.ChoiceLeftOut}, {"Songs", library.ChoiceSingle}},
 		},
+		"a song, then songs of another folder, then one song": {
+			"Songs/Ada/Blues/take 1.gp", "Blues",
+			[]step{{"Songs/Ada", library.ChoiceSongs}, {"Songs/Ada", library.ChoiceSong}},
+		},
+		"a book, then one song": {
+			"Books/Scales/Scales.pdf", "Scales",
+			[]step{{"Books/Scales", library.ChoiceLeftOut}, {"Books/Scales", library.ChoiceSong}},
+		},
 		"a song, single and then left out": {
 			"Songs/Ada/Blues/take 1.gp", "Blues",
 			[]step{{"Songs", library.ChoiceSingle}, {"Songs", library.ChoiceLeftOut}},

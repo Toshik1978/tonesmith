@@ -16,16 +16,31 @@ WHERE songs.user_id = @user_id::uuid
 ORDER BY song_entries.song_id, song_entries.entry_id;
 
 -- name: ListFilesOfSongs :many
--- ListFilesOfSongs returns the files below the folder Songs, however that is written, of the libraries of the given user
--- and the shared ones, whose entry is shown as a tab, track, video or document. Missing ones are included. They are in
--- the order of the bytes of their paths, whatever the database sorts by.
-SELECT entries.id AS entry_id, files.path
+-- ListFilesOfSongs returns, in no order, the files below the folder Songs, however that is written, and below each folder
+-- that is sorted as songs or as one song, whose entry is shown as a tab, track, video or document. Missing ones are
+-- included. With them, as the rows that have a choice and no entry, come all decisions, as the nearest one can take a
+-- file out of the songs. Both are of the libraries of the given user and the shared ones, and of one moment: a reading
+-- moves decisions together with their files, and between the two a song would seem to have lost its files.
+WITH decisions AS MATERIALIZED (
+    SELECT placements.library_id, placements.path, placements.choice
+    FROM placements JOIN libraries ON libraries.id = placements.library_id
+    WHERE libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL
+), folders AS MATERIALIZED (
+    SELECT decisions.library_id, decisions.path || '/' AS beginning
+    FROM decisions WHERE decisions.choice IN ('songs', 'song')
+)
+SELECT entries.id AS entry_id, files.library_id, files.path, files.person, ''::text AS choice
 FROM files JOIN libraries ON libraries.id = files.library_id
     JOIN entries ON entries.id = files.entry_id
 WHERE (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL)
-    AND files.path ILIKE 'songs/%'
+    AND (files.path ILIKE 'songs/%' OR EXISTS (
+        SELECT 1 FROM folders
+        WHERE folders.library_id = files.library_id AND starts_with(files.path, folders.beginning)
+    ))
     AND coalesce(entries.own_kind, entries.kind) IN ('tab', 'track', 'video', 'document')
-ORDER BY files.path COLLATE "C", files.library_id;
+UNION ALL
+SELECT '00000000-0000-0000-0000-000000000000'::uuid, decisions.library_id, decisions.path, '', decisions.choice
+FROM decisions;
 
 -- name: LockSongs :exec
 -- LockSongs is taken by each transaction that changes the songs of a user or what belongs to them, before it reads what

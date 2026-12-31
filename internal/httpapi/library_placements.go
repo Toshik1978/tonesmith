@@ -189,6 +189,49 @@ func (a *libraryAPI) DeleteLibraryPlacement(
 	return gen.DeleteLibraryPlacement204Response{}, nil
 }
 
+// PreviewLibrarySongs tells which songs a folder would make. The refusals are those of
+// [libraryAPI.PutLibraryPlacement].
+func (a *libraryAPI) PreviewLibrarySongs(
+	ctx context.Context,
+	request gen.PreviewLibrarySongsRequestObject,
+) (gen.PreviewLibrarySongsResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	preview, err := a.placements.PreviewSongs(
+		ctx, p.User.ID, p.IsAdmin, request.Params.LibraryId, request.Params.Path, string(request.Params.Choice),
+	)
+
+	switch {
+	case errors.Is(err, library.ErrPlaceNotFound):
+		return gen.PreviewLibrarySongs404ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: placeNotFound(ctx),
+		}, nil
+	case errors.Is(err, library.ErrLibraryShared):
+		return gen.PreviewLibrarySongs403ApplicationProblemPlusJSONResponse{
+			ForbiddenApplicationProblemPlusJSONResponse: libraryShared(ctx),
+		}, nil
+	case errors.Is(err, library.ErrLibraryOfCalibre):
+		return gen.PreviewLibrarySongs409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: libraryOfCalibre(ctx),
+		}, nil
+	case err != nil:
+		return nil, fmt.Errorf("previewing the songs of a folder: %w", err)
+	}
+
+	response := gen.PreviewLibrarySongs200JSONResponse{
+		Songs: preview.Songs, Artists: preview.Artists, WithoutArtist: preview.WithoutArtist,
+		Examples: make([]gen.LibrarySongExample, len(preview.Examples)),
+	}
+	for i, song := range preview.Examples {
+		response.Examples[i] = gen.LibrarySongExample{Title: song.Title, Artist: song.Artist}
+	}
+
+	return response, nil
+}
+
 // placeNotFound is the problem for a decision that names something that is not there or that the user may not reach. It
 // does not tell what.
 func placeNotFound(ctx context.Context) gen.ProblemApplicationProblemPlusJSONResponse {

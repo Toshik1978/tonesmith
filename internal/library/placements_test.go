@@ -11,7 +11,10 @@ import (
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/library"
+	"github.com/Toshik1978/tonesmith/internal/library/layout"
+	"github.com/Toshik1978/tonesmith/internal/songs"
 	"github.com/Toshik1978/tonesmith/internal/store"
+	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
 // The tests in this file prove what waits to be sorted (003/FR-015), that a user decides what a folder or a file is,
@@ -189,10 +192,16 @@ func TestAFolderBecomesWhatItsUserSays(t *testing.T) {
 		entries  []string
 		decision string
 	}{
-		library.ChoiceBook:    {[]string{"book|Ann Example|Old|" + held, book}, " Old"},
-		library.ChoiceCourse:  {[]string{"course|Ann Example|Old|" + held, book}, " Old"},
-		library.ChoiceEntry:   {[]string{"book|Grace Example|Chords|" + track + ", " + pdf + ", " + bookFile}, " Chords"},
-		library.ChoiceSingle:  {[]string{"document||Old|" + pdf, "track||1|" + track, book}, ""},
+		library.ChoiceBook:   {[]string{"book|Ann Example|Old|" + held, book}, " Old"},
+		library.ChoiceCourse: {[]string{"course|Ann Example|Old|" + held, book}, " Old"},
+		library.ChoiceEntry:  {[]string{"book|Grace Example|Chords|" + track + ", " + pdf + ", " + bookFile}, " Chords"},
+		library.ChoiceSingle: {[]string{"document||Old|" + pdf, "track||1|" + track, book}, ""},
+		library.ChoiceSongs: {
+			[]string{"document||Old|" + pdf, "track|CD|1|" + track, book}, "",
+		},
+		library.ChoiceSong: {
+			[]string{"document||" + folder + "|" + pdf, "track||" + folder + "|" + track, book}, "",
+		},
 		library.ChoiceLeftOut: {[]string{book}, ""},
 	} {
 		t.Run(choice, func(t *testing.T) {
@@ -458,6 +467,9 @@ func TestADecisionNeedsAPathAndAnEntryThatAreThere(t *testing.T) {
 		{Library: id, Path: "Old\x00", Choice: library.ChoiceSingle},
 		{Library: uuid.NewV7(), Path: "Old", Choice: library.ChoiceSingle},
 		{Library: id, Path: "Old", Choice: library.ChoiceBook}, // Its only file has a nearer decision.
+		{Library: id, Path: "Tracks/2.mp3", Choice: library.ChoiceSongs},
+		{Library: id, Path: "Tracks/2.mp3", Choice: library.ChoiceSong},
+		{Library: id, Path: "Older", Choice: library.ChoiceSongs},
 		{Library: id, Path: "Old", Choice: library.ChoiceEntry, Entry: uuid.NewV7()},
 		{Library: id, Path: "Old", Choice: library.ChoiceEntry, Entry: f.entryID(t, "2")}, // A track.
 	} {
@@ -741,4 +753,305 @@ func TestADecisionThatLosesNothingIsNotRefused(t *testing.T) {
 	f.undo(t, id, "New")
 
 	requireNames(t, "entries", f.entries(t), "book||Old|Disc/2.mp3")
+}
+
+// Whether files are single entries, songs by artist or one song, each is the same entry: only what its place says of it
+// changes, 003/FR-016.
+func TestAFileOfASongKeepsItsEntryAndCorrections(t *testing.T) {
+	t.Parallel()
+
+	const file, sheet = "Tabs/Bands/Ann Example/Blues/take 1.gp", "Tabs/Bands/Ann Example/Blues/sheet.pdf"
+
+	f := newFixture(t, "Ada")
+	f.write(t, file, "says nothing")
+	f.write(t, sheet, testutil.PDF(said("Said")))
+
+	id := f.connect(t, f.path("Ada")).ID
+	f.read(t, id, "ready")
+	f.decide(t, id, "Tabs", library.ChoiceSingle)
+
+	tab, document := f.entryID(t, "take 1").String(), f.entryID(t, "Said").String()
+	f.exec(t, `UPDATE entries SET own_title = 'Mine'`)
+
+	require := func(when, tabNames, sheetNames string) {
+		t.Helper()
+		requireNames(
+			t,
+			when,
+			f.rows(t, `SELECT concat_ws('|', entries.id, entries.person, entries.title, own_title)
+			FROM files JOIN entries ON entries.id = entry_id ORDER BY path DESC`),
+			slices.Sorted(
+				slices.Values([]string{tab + "|" + tabNames + "|Mine", document + "|" + sheetNames + "|Mine"}),
+			)...,
+		)
+	}
+
+	require("single", "|take 1", "Said Author|Said")
+	f.decide(t, id, "Tabs/Bands", library.ChoiceSongs)
+	require("songs by artist", "Ann Example|Blues", "Ann Example|Blues")
+	f.decide(t, id, "Tabs/Bands", library.ChoiceSong)
+	require("one song", "|Bands", "|Bands")
+	f.decide(t, id, "Tabs/Bands", library.ChoiceSingle)
+	require("single again", "|take 1", "Said Author|Said")
+	f.decide(t, id, "Tabs/Bands", library.ChoiceSongs)
+	f.undo(t, id, "Tabs/Bands")
+	require("undone", "|take 1", "Said Author|Said")
+}
+
+func TestLaterFilesOfASongAreFiledAlike(t *testing.T) {
+	t.Parallel()
+
+	f, id := sorted(t, "Tabs/Ann Example/Blues.gp", "Packs/Long Road/lead.gp")
+	f.decide(t, id, "Tabs", library.ChoiceSongs)
+	f.decide(t, id, "Packs/Long Road", library.ChoiceSong)
+	f.write(t, "Tabs/Bob Sample/Slow/a.gp", "new")
+	f.write(t, "Packs/Long Road/CD/drums.mp3", "new too")
+	f.write(t, "Packs/Long Road/book.epub", "found by its name")
+	f.read(t, id, "ready")
+
+	requireNames(t, "entries", f.entries(t),
+		"tab|Ann Example|Blues|Tabs/Ann Example/Blues.gp", "tab|Bob Sample|Slow|Tabs/Bob Sample/Slow/a.gp",
+		"tab||Long Road|Packs/Long Road/lead.gp", "track||Long Road|Packs/Long Road/CD/drums.mp3")
+	requireNames(t, "waiting", f.waiting(t))
+}
+
+// songsNow returns the songs that the user has now, in the order of the start page.
+func (f *fixture) songsNow(t *testing.T) []layout.SongPlace {
+	t.Helper()
+
+	if err := songs.NewSongs(store.NewDB(f.pool), f.clock, nil).Follow(t.Context(), f.owner); err != nil {
+		t.Fatalf("Follow: %v", err)
+	}
+
+	names := f.rows(t, `SELECT concat_ws('|', artist = '', name_key[1], name_key[2], artist, title) FROM songs`)
+	made := make([]layout.SongPlace, 0, len(names))
+
+	for _, name := range names {
+		parts := strings.Split(name, "|")
+		made = append(made, layout.SongPlace{Artist: parts[3], Title: parts[4]})
+	}
+
+	return made
+}
+
+// bands returns a fixture whose library has the folder "Bands" with songs and more. Three decisions are made about what
+// is below it, and one of its files went missing before it had an entry.
+func bands(t *testing.T) (*fixture, uuid.UUID) {
+	t.Helper()
+
+	const pack = "Bands/Packs/Slow Tune"
+
+	f := newFixture(t, "Ada")
+	for file, artist := range map[string]string{
+		"Bands/The Placeholders/Blue Door.gp":        "Said Later",
+		"Bands/the placeholders/blue door/sheet.pdf": "",
+		"Bands/Ann Example/Chart.pdf":                "",
+		"Bands/Ann Example/Etude/CD/1.mp3":           "",
+		"Bands/Cy Placeholder/Waltz.gp":              "The Examples",
+		"Bands/Gone Before/Jig.gp":                   "Nobody",
+		"Bands/Later Gone/Reel.gp":                   "Nobody",
+		"Bands/Old Riff.gp":                          "",
+		"Bands/Only Books/Scales.epub":               "",
+		"Bands/Only Books/sounds.zip":                "",
+		"Bands/A Licks/Lick/1.gp":                    "Nearer",
+		"Bands/A Rest/Rest/1.gp":                     "Nearer",
+		pack + "/lead.gp":                            "Bob Sample",
+		"Bands of others/Else/Else.gp":               "Nobody",
+	} {
+		content := file
+		if artist != "" {
+			content = gp(t, "Said by "+file, artist)
+		}
+
+		f.write(t, file, content)
+	}
+
+	id := f.connect(t, f.path("Ada")).ID
+	f.read(t, id, "ready")
+	f.decide(t, id, "Bands/A Licks", library.ChoiceSingle)
+	f.decide(t, id, "Bands/A Rest", library.ChoiceLeftOut)
+	f.decide(t, id, pack, library.ChoiceSong)
+	f.move(t, "Bands/Gone Before", "_gone")
+	f.read(t, id, "ready")
+
+	return f, id
+}
+
+// The numbers and the names are those of the songs that come of the decision, 004/FR-002, 004/FR-003: with nearer
+// decisions, two spellings of one name, files that are missing or never of a song, and a corrected kind.
+func TestThePreviewIsWhatADecisionMakes(t *testing.T) {
+	t.Parallel()
+
+	place := func(artist, title string) layout.SongPlace { return layout.SongPlace{Artist: artist, Title: title} }
+
+	for _, tc := range []struct {
+		name string
+		// before is decided about the folder before; empty while it waits.
+		before, choice string
+		artists        int
+		want           []layout.SongPlace
+	}{
+		{"waiting, songs by artist", "", library.ChoiceSongs, 4, []layout.SongPlace{
+			place("Ann Example", "Chart"), place("Ann Example", "Etude"), place("Bob Sample", "Slow Tune"),
+			place("Cy Placeholder", "Waltz"), place("The Placeholders", "Blue Door"), place("", "Old Riff"),
+		}},
+		{"waiting, one song", "", library.ChoiceSong, 2, []layout.SongPlace{
+			place("Bob Sample", "Slow Tune"), place("The Examples", "Bands"),
+		}},
+		// The document that was corrected to a book is of no song. The tab that went missing later had an entry.
+		{"single entries, songs by artist", library.ChoiceSingle, library.ChoiceSongs, 5, []layout.SongPlace{
+			place("Ann Example", "Etude"), place("Bob Sample", "Slow Tune"), place("Cy Placeholder", "Waltz"),
+			place("Later Gone", "Reel"), place("The Placeholders", "Blue Door"), place("", "Old Riff"),
+		}},
+		{"a book, songs by artist", library.ChoiceBook, library.ChoiceSongs, 5, []layout.SongPlace{
+			place("Ann Example", "Chart"), place("Ann Example", "Etude"), place("Bob Sample", "Slow Tune"),
+			place("Cy Placeholder", "Waltz"), place("Later Gone", "Reel"), place("The Placeholders", "Blue Door"),
+			place("", "Old Riff"),
+		}},
+		{"left out, one song", library.ChoiceLeftOut, library.ChoiceSong, 2, []layout.SongPlace{
+			place("Bob Sample", "Slow Tune"), place("The Examples", "Bands"),
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			f, id := bands(t)
+			if tc.before != "" {
+				f.decide(t, id, "Bands", tc.before)
+			}
+
+			if tc.before == library.ChoiceSingle {
+				f.exec(t, `UPDATE entries SET own_kind = 'book' WHERE title = 'Chart'`)
+			}
+
+			f.move(t, "Bands/Later Gone", "_later")
+			f.read(t, id, "ready")
+
+			decisions := f.decisions(t)
+
+			preview, err := f.placements().PreviewSongs(t.Context(), f.owner, false, id, "Bands", tc.choice)
+			if err != nil {
+				t.Fatalf("PreviewSongs: %v", err)
+			}
+
+			requireNames(t, "decisions after the preview", f.decisions(t), decisions...)
+			f.decide(t, id, "Bands", tc.choice)
+
+			if made := f.songsNow(t); !slices.Equal(made, tc.want) {
+				t.Errorf("the decision makes %q, want %q", made, tc.want)
+			}
+
+			requirePreview(t, preview, tc.want, tc.artists)
+		})
+	}
+}
+
+// requirePreview requires the numbers of these songs, which are in the order of the start page. Of more than five,
+// whose
+// last one has no artist, the examples are the first four and the first without an artist.
+func requirePreview(t *testing.T, got library.SongPreview, want []layout.SongPlace, artists int) {
+	t.Helper()
+
+	loose := slices.IndexFunc(want, func(song layout.SongPlace) bool { return song.Artist == "" })
+	without, examples := 0, want[:min(5, len(want))]
+
+	if loose >= 0 {
+		without = len(want) - loose
+	}
+
+	if loose >= 5 {
+		examples = append(slices.Clone(want[:4]), want[loose])
+	}
+
+	if got.Songs != len(want) || got.Artists != artists || got.WithoutArtist != without {
+		t.Errorf("the preview has %d songs by %d artists, %d without one, want %d by %d, %d without one",
+			got.Songs, got.Artists, got.WithoutArtist, len(want), artists, without)
+	}
+
+	if !slices.Equal(got.Examples, examples) {
+		t.Errorf("the examples are %q, want %q", got.Examples, examples)
+	}
+}
+
+// A song without an artist is a sign that the folder is arranged in another way, so one is named when there is one.
+func TestAPreviewNamesASongWithoutAnArtist(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ byArtist, loose int }{{7, 0}, {5, 0}, {5, 1}, {6, 3}, {4, 3}, {2, 1}, {0, 7}} {
+		t.Run(fmt.Sprintf("%d by an artist, %d without", tc.byArtist, tc.loose), func(t *testing.T) {
+			t.Parallel()
+
+			s, want := newShelf(t), make([]layout.SongPlace, 0, tc.byArtist+tc.loose)
+
+			for i := range tc.byArtist {
+				song := layout.SongPlace{Artist: "Ann Example", Title: fmt.Sprintf("Etude %d", i)}
+				s.loose(t, s.mine, "tab", "Bands/"+song.Artist+"/"+song.Title+".gp")
+				want = append(want, song)
+			}
+
+			for i := range tc.loose {
+				song := layout.SongPlace{Title: fmt.Sprintf("Riff %d", i)}
+				s.loose(t, s.mine, "tab", "Bands/"+song.Title+".gp")
+				want = append(want, song)
+			}
+
+			preview, err := s.placements().PreviewSongs(
+				t.Context(), s.owner, false, s.mine, "Bands", library.ChoiceSongs,
+			)
+			if err != nil {
+				t.Fatalf("PreviewSongs: %v", err)
+			}
+
+			requirePreview(t, preview, want, min(tc.byArtist, 1))
+		})
+	}
+}
+
+// 003/FR-025: whoever may not decide about a folder does not learn what is in it either.
+func TestAPreviewIsRefusedAsADecisionIs(t *testing.T) {
+	t.Parallel()
+
+	s, _, _ := sortedShelf(t)
+	calibre := s.library(t, &s.owner)
+	s.loose(t, calibre, "track", "Old/1.mp3")
+	s.exec(t, `UPDATE libraries SET kind = 'calibre' WHERE id = $1`, calibre)
+
+	for _, tc := range []struct {
+		name    string
+		isAdmin bool
+		library uuid.UUID
+		path    string
+		want    error
+	}{
+		{"their own", false, s.mine, "Old mine", nil},
+		{"another user's", false, s.theirs, "Old theirs", library.ErrPlaceNotFound},
+		{"another user's, as an administrator", true, s.theirs, "Old theirs", library.ErrPlaceNotFound},
+		{"a shared one", false, s.shared, "Old shared", library.ErrLibraryShared},
+		{"a shared one, as an administrator", true, s.shared, "Old shared", nil},
+		{"one of Calibre", false, calibre, "Old", library.ErrLibraryOfCalibre},
+		{"no library", false, uuid.NewV7(), "Old mine", library.ErrPlaceNotFound},
+		{"an unknown path", false, s.mine, "Old", library.ErrPlaceNotFound},
+		{"no path", false, s.mine, "", library.ErrPlaceNotFound},
+		{"a path with a slash at its end", false, s.mine, "Old mine/", library.ErrPlaceNotFound},
+		{"a path that nothing can have", false, s.mine, "Old\x00", library.ErrPlaceNotFound},
+		{"a file", false, s.mine, "Old mine/1.mp3", library.ErrPlaceNotFound},
+	} {
+		for _, choice := range []string{library.ChoiceSongs, library.ChoiceSong} {
+			_, err := s.placements().PreviewSongs(t.Context(), s.owner, tc.isAdmin, tc.library, tc.path, choice)
+			_, decideErr := s.placements().Decide(t.Context(), s.owner, tc.isAdmin, library.Decision{
+				Library: tc.library, Path: tc.path, Choice: choice,
+			})
+
+			if !errors.Is(err, tc.want) || !errors.Is(decideErr, tc.want) {
+				t.Errorf(
+					"%s, %s: the preview says %v and the decision %v, want %v",
+					tc.name,
+					choice,
+					err,
+					decideErr,
+					tc.want,
+				)
+			}
+		}
+	}
 }

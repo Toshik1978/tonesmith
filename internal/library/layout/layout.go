@@ -39,6 +39,10 @@ const (
 	Joined Choice = "entry"
 	// Single lets each file stand for itself.
 	Single Choice = "single"
+	// Songs makes the folders in a folder artists, as those of the folder songs at the top.
+	Songs Choice = "songs"
+	// Song makes all that is below a folder one song, which is named after the folder.
+	Song Choice = "song"
 	// LeftOut keeps files out of the library.
 	LeftOut Choice = "left_out"
 )
@@ -56,8 +60,8 @@ type Entry struct {
 	Files  []string // paths, in the order they were given
 }
 
-// SongPlace is the artist and title that the place of a file below songs gives, spelled as the names there are. A file
-// directly in songs gives no artist.
+// SongPlace is the artist and title that the place of a file of a song gives, spelled as the names there are. A file
+// directly in songs gives no artist, and a folder that is one song none either.
 type SongPlace struct {
 	Artist string
 	Title  string
@@ -112,6 +116,8 @@ func File(paths []string, choices map[string]Choice) Filing {
 			filing.LeftOut = append(filing.LeftOut, file)
 		case Single:
 			filing.hold(single(file), file, at)
+		case Songs, Song:
+			filing.hold(song(file, choices), file, at)
 		default:
 			entry, waits := place(file)
 			filing.hold(entry, file, at)
@@ -153,11 +159,14 @@ func DecidedBy(file string, choices map[string]Choice) string {
 	return ""
 }
 
-// IsOfSong reports whether the layout has file as one of a song, so that its place names the song and the artist.
-func IsOfSong(file string, choices map[string]Choice) bool {
-	top, _, isIn := strings.Cut(file, "/")
+// StandsAlone reports whether each file that the choice is about is an entry of its own, however it is named.
+func (c Choice) StandsAlone() bool { return c == Single || c == Songs || c == Song }
 
-	return isIn && strings.EqualFold(top, songs) && DecidedBy(file, choices) == ""
+// IsOfSong reports whether file is one of a song by its place, as [PlaceOfSong] does.
+func IsOfSong(file string, choices map[string]Choice) bool {
+	_, isOf := PlaceOfSong(file, choices)
+
+	return isOf
 }
 
 // Named returns the new book or course that the folder or file at name becomes, still without its files.
@@ -182,7 +191,7 @@ func place(file string) (entry Entry, waits string) {
 
 	switch strings.ToLower(parts[0]) {
 	case songs:
-		return song(file), ""
+		return song(file, nil), ""
 	case "tracks", "exercises":
 		return single(file), ""
 	case "books":
@@ -204,35 +213,90 @@ func single(file string) Entry {
 	return Entry{Key: file, Kind: kind, Title: withoutEnding(path.Base(file))}
 }
 
-// song is a single file below songs, named by its place.
-func song(file string) Entry {
+// song is a single file of a song, named by its place.
+func song(file string, choices map[string]Choice) Entry {
 	entry := single(file)
 	if entry.Key == "" {
 		return entry
 	}
 
-	if at, ok := PlaceOfSong(file); ok {
+	if at, ok := PlaceOfSong(file, choices); ok {
 		entry.Title, entry.Person = at.Title, at.Artist
 	}
 
 	return entry
 }
 
-// PlaceOfSong tells which song a path names, if it lies below songs: songs/<artist>/<title>, where the title is a
-// folder with all below it or a file without its ending. It knows nothing of kinds or decisions.
-func PlaceOfSong(file string) (SongPlace, bool) {
-	parts := strings.Split(file, "/")
-	if len(parts) < 2 || !strings.EqualFold(parts[0], songs) {
+// PlaceOfSong tells which song the place of a file names, by the nearest decision and else by the layout.
+// Below songs, and below a folder that is [Songs], that is <artist>/<title>, where the title is a folder with all below
+// it or a file without its ending. For a folder that is a [Song] it is the name of that folder, without an artist: who
+// has the files takes the one that their first tab says. It knows nothing of kinds.
+func PlaceOfSong(file string, choices map[string]Choice) (SongPlace, bool) {
+	folder, below, choice := songsAround(file, choices)
+
+	if choice == Song {
+		return SongPlace{Title: path.Base(folder)}, true
+	}
+
+	if choice != Songs {
 		return SongPlace{}, false
 	}
 
+	return placeByArtist(below), true
+}
+
+// FolderOfSong returns the folder that the song of a file has, where [PlaceOfSong] tells one, and true. For a file that
+// is a song by itself it returns the folder that it lies in, which is that of the artist if there is one, and false.
+func FolderOfSong(file string, choices map[string]Choice) (folder string, isOwn bool) {
+	around, below, choice := songsAround(file, choices)
+
+	if choice == Song {
+		return around, true
+	}
+
+	if choice != Songs {
+		return "", false
+	}
+
+	if parts := strings.Split(below, "/"); len(parts) > 2 { // <artist>/<title>/<anything>
+		return path.Join(around, parts[0], parts[1]), true
+	}
+
+	return path.Dir(file), false
+}
+
+// songsAround returns the folder that makes a file one of a song, the path of the file below it, and whether that is a
+// folder of [Songs], as that at the top is, or one [Song]. The choice is another one, or none, for any other file.
+func songsAround(file string, choices map[string]Choice) (folder, below string, choice Choice) {
+	folder = DecidedBy(file, choices)
+	if folder == "" {
+		top, rest, isIn := strings.Cut(file, "/")
+		if !isIn || !strings.EqualFold(top, songs) {
+			return "", "", ""
+		}
+
+		return top, rest, Songs
+	}
+
+	below, isIn := strings.CutPrefix(file, folder+"/")
+	if !isIn {
+		return "", "", ""
+	}
+
+	return folder, below, choices[folder]
+}
+
+// placeByArtist is the place of a file whose path is below a folder with songs by artist.
+func placeByArtist(below string) SongPlace {
+	parts := strings.Split(below, "/")
+
 	switch len(parts) {
-	case 2: // songs/<title>.gp
-		return SongPlace{Title: withoutEnding(parts[1])}, true
-	case 3: // songs/<artist>/<title>.gp
-		return SongPlace{Artist: parts[1], Title: withoutEnding(parts[2])}, true
-	default: // songs/<artist>/<title>/<anything>
-		return SongPlace{Artist: parts[1], Title: parts[2]}, true
+	case 1: // <title>.gp
+		return SongPlace{Title: withoutEnding(parts[0])}
+	case 2: // <artist>/<title>.gp
+		return SongPlace{Artist: parts[0], Title: withoutEnding(parts[1])}
+	default: // <artist>/<title>/<anything>
+		return SongPlace{Artist: parts[0], Title: parts[1]}
 	}
 }
 

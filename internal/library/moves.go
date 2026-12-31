@@ -367,8 +367,9 @@ func (m *moves) settle(ctx context.Context, before decisions) error {
 }
 
 // placeSingles gives the entries that are one file that moved its new place, when that still stands for itself. It
-// returns the files that came to a decision that lets each stand for itself, and whether they have to leave their
-// entries for that. What other decisions make of a file can be told at any time, but these name no entry.
+// returns the files that came to a decision that lets each stand for itself, also as one of a song, and whether they
+// have to leave their entries for that. What other decisions make of a file can be told at any time, but these name no
+// entry.
 func (m *moves) placeSingles(ctx context.Context) (map[uuid.UUID]bool, error) {
 	entering := make(map[uuid.UUID]bool)
 
@@ -379,7 +380,7 @@ func (m *moves) placeSingles(ctx context.Context) (map[uuid.UUID]bool, error) {
 		}
 
 		old, now := layout.DecidedBy(file.from, m.before), layout.DecidedBy(file.Path, m.after)
-		if m.after[now] == layout.Single && now != cmp.Or(m.placed[old], old) {
+		if m.after[now].StandsAlone() && now != cmp.Or(m.placed[old], old) {
 			entering[file.ID] = !stays
 		}
 	}

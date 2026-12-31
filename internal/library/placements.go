@@ -17,8 +17,8 @@ import (
 
 var (
 	// ErrPlaceNotFound is returned for a decision about a library or a path that is not there or belongs to another
-	// user, for one that names an entry that cannot be joined, and for a new book or course that would get no file.
-	// Which of them it is, is not told.
+	// user, for one that names an entry that cannot be joined, for a new book or course that would get no file, and for
+	// a file that is to be a folder of songs. Which of them it is, is not told.
 	ErrPlaceNotFound = errors.New("library: no such folder, file or entry to decide about")
 	// ErrCorrectionsLost is returned for a decision that would delete an entry on which the user corrected something or
 	// noted a paper copy, unless they want that.
@@ -38,6 +38,10 @@ const (
 	ChoiceEntry = "entry"
 	// ChoiceSingle makes each of its files an entry of its own.
 	ChoiceSingle = "single"
+	// ChoiceSongs reads a folder as if it were the folder Songs, by artist and title. ChoiceSong makes all that is in a
+	// folder one song, named after it. Neither is for a file.
+	ChoiceSongs = "songs"
+	ChoiceSong  = "song"
 	// ChoiceLeftOut keeps it out of the library, the list of what waits and the search.
 	ChoiceLeftOut = "left_out"
 )
@@ -224,18 +228,26 @@ func lockToDecide(
 ) (dbq.Library, error) {
 	library, err := queries.LockLibraryToDecide(ctx, dbq.LockLibraryToDecideParams{ID: id, UserID: user})
 
+	err = whyNotToDecide(&library, err, isAdmin)
+
+	return library, err
+}
+
+// whyNotToDecide returns why nothing can be decided about a library, or nil. err is that of the query for it, which
+// finds none of another user.
+func whyNotToDecide(library *dbq.Library, err error, isAdmin bool) error {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return dbq.Library{}, ErrPlaceNotFound
+		return ErrPlaceNotFound
 	case err != nil:
-		return dbq.Library{}, fmt.Errorf("locking the library: %w", err)
+		return fmt.Errorf("looking for the library: %w", err)
 	case library.OwnerID == nil && !isAdmin:
-		return dbq.Library{}, ErrLibraryShared
+		return ErrLibraryShared
 	case library.Kind == KindCalibre:
-		return dbq.Library{}, ErrLibraryOfCalibre
+		return ErrLibraryOfCalibre
 	}
 
-	return library, nil
+	return nil
 }
 
 func filesAndDecisions(
@@ -287,7 +299,8 @@ func decideWithin(
 
 // decide stores the decision and files by it.
 func (d *deciding) decide(ctx context.Context, decision Decision) error {
-	if !isKnown(d.rows, decision.Path) {
+	isOfSongs := decision.Choice == ChoiceSongs || decision.Choice == ChoiceSong
+	if !isKnown(d.rows, decision.Path) || isOfSongs && !isFolder(d.rows, decision.Path) {
 		return ErrPlaceNotFound
 	}
 
@@ -384,8 +397,13 @@ func requireFiles(ctx context.Context, queries *dbq.Queries, id uuid.UUID) error
 // isKnown reports whether one of the files of a library is at path or below it. The path comes from the user: it is
 // compared with what is stored and leads to nothing on the disk.
 func isKnown(files []dbq.ListFilesForReadingRow, path string) bool {
+	return byPath(files)[path] != nil || isFolder(files, path)
+}
+
+// isFolder reports whether one of the files of a library is below path.
+func isFolder(files []dbq.ListFilesForReadingRow, path string) bool {
 	return slices.ContainsFunc(files, func(file dbq.ListFilesForReadingRow) bool {
-		return file.Path == path || strings.HasPrefix(file.Path, path+"/")
+		return strings.HasPrefix(file.Path, path+"/")
 	})
 }
 

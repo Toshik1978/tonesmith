@@ -84,7 +84,10 @@ func deleted(song follow.Song) follow.Song {
 
 // file is a file of an entry, below the folder Songs.
 func file(entry int, below string) follow.File {
-	return follow.File{Path: "Songs/" + below, Entry: id(entry)}
+	path := "Songs/" + below
+	place, _ := layout.PlaceOfSong(path, nil)
+
+	return follow.File{Path: path, Entry: id(entry), Place: place}
 }
 
 // apply stores changes as the database would, one by one, and fails where that would refuse one.
@@ -273,10 +276,6 @@ func TestEachPlaceHasASong(t *testing.T) {
 				file(3, "Band/Long Road.gp"), file(4, "Riff.gp"),
 			},
 			want: []string{"100 Band/Blue Door: 1 2", "101 Band/Long Road: 3", "102 Riff: 4"},
-		},
-		"a file outside of the folder": {
-			files: []follow.File{{Path: "Tracks/One.mp3", Entry: id(1)}},
-			want:  []string{},
 		},
 		"all as it should be": {
 			files: []follow.File{file(1, "Band/Blue Door/lead.gp")},
@@ -585,8 +584,31 @@ func TestNothingEmptyIsLeft(t *testing.T) {
 				deleted(corrected(8, "Band/Wrong", "Band/H")),
 			},
 			want: []string{
-				"2 Band/B:", "3 Band/Right at [Band/C]:", "4 Band/D: +4", "5 Band/E: -5", "6 Band/F at []:",
+				"2 Band/B:", "3 Band/Right at [Band/C]:", "4 Band/D: +4", "6 Band/F at []:",
 			},
+		},
+		"only detached entries, which are elsewhere": {
+			files: []follow.File{file(1, "Band/B/a.gp"), file(9, "Band/B/b.gp")},
+			songs: []follow.Song{
+				placed(1, "Band/A", detached(1)),
+				placed(2, "Band/B", auto(9)),
+				linked(placed(3, "Band/C", detached(1))),
+				corrected(4, "Band/Right", "Band/D", detached(1)),
+				deleted(placed(5, "Band/E", detached(1))),
+			},
+			want: []string{
+				"2 Band/B: 1 9", "3 Band/C: -1", "4 Band/Right at [Band/D]: -1", "5 Band/E deleted: -1",
+			},
+		},
+		"only detached entries, one of them in the folder": {
+			files: []follow.File{file(1, "Band/A/a.gp")},
+			songs: []follow.Song{placed(1, "Band/A", detached(1), detached(2))},
+			want:  []string{"1 Band/A: -1 -2"},
+		},
+		"only detached entries, and the folder was renamed": {
+			files: []follow.File{file(1, "Band/New/a.gp")},
+			songs: []follow.Song{placed(1, "Band/Old", detached(1), detached(2))},
+			want:  []string{"1 Band/New: -1 -2"},
 		},
 		// A missing file keeps its last place, so it is in the input like any other.
 		"a missing file": {
@@ -636,12 +658,14 @@ func (p *player) moveFiles() {
 	case 1: // a file is moved
 		if len(p.files) > 0 {
 			i := p.rand.IntN(len(p.files))
-			p.files[i].Path = file(0, p.place()+fmt.Sprintf("/%d.gp", p.rand.IntN(1000))).Path
+			p.files[i] = file(number(p.files[i].Entry), p.place()+fmt.Sprintf("/%d.gp", p.rand.IntN(1000)))
 		}
 	case 2: // a folder is renamed
-		from, to := "Songs/"+p.place()+"/", "Songs/"+p.place()+"/"
+		from, to := "Songs/"+p.place()+"/", p.place()+"/"
 		for i := range p.files {
-			p.files[i].Path = strings.Replace(p.files[i].Path, from, to, 1)
+			if below, isIn := strings.CutPrefix(p.files[i].Path, from); isIn {
+				p.files[i] = file(number(p.files[i].Entry), to+below)
+			}
 		}
 	default:
 		if len(p.files) > 0 {
@@ -734,12 +758,11 @@ func (p *player) checkFiles(t *testing.T) {
 	t.Helper()
 
 	for _, one := range p.files {
-		place, _ := layout.PlaceOfSong(one.Path)
 		has := func(name func(follow.Song) layout.SongPlace) bool {
 			return slices.ContainsFunc(p.songs, func(song follow.Song) bool {
 				holds := func(attached follow.Attachment) bool { return attached.Entry == one.Entry }
 
-				return strings.EqualFold(written(name(song)), written(place)) &&
+				return strings.EqualFold(written(name(song)), written(one.Place)) &&
 					slices.ContainsFunc(song.Attachments, holds)
 			})
 		}
@@ -769,4 +792,31 @@ func TestWhatPlacesBringToASong(t *testing.T) {
 			t.Errorf("places bring %v to song %d, want %v", got, song, want)
 		}
 	}
+}
+
+// The place is what the caller says, whatever the path is: that of a folder that is one song changes with what its tab
+// says, 004/FR-002.
+func TestTheCallerSaysThePlace(t *testing.T) {
+	t.Parallel()
+
+	in := func(entry int, path, place string) follow.File {
+		return follow.File{Path: path, Entry: id(entry), Place: named(place)}
+	}
+
+	check(t, map[string]example{
+		"the tab says an artist now": {
+			files: []follow.File{in(1, "Pack/a.gp", "Band/Pack"), in(2, "Pack/b.mp3", "Band/Pack")},
+			songs: []follow.Song{placed(1, "Pack", auto(1), noted(2, "slow"))},
+			want:  []string{"1 Band/Pack: 1 2(slow)"},
+		},
+		"it says one whose song is there": {
+			files: []follow.File{in(1, "Pack/a.gp", "Band/Pack"), file(2, "Band/Pack/b.gp")},
+			songs: []follow.Song{placed(1, "Pack", auto(1)), placed(2, "Band/Pack", auto(2))},
+			want:  []string{"2 Band/Pack: 1 2"},
+		},
+		"equal files in two libraries": {
+			files: []follow.File{in(1, "Songs/Pack/a.gp", "Pack/a"), in(1, "Songs/Pack/a.gp", "Pack")},
+			want:  []string{"100 Pack: 1", "101 Pack/a: 1"},
+		},
+	})
 }

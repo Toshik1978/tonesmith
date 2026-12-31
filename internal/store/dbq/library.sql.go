@@ -636,6 +636,38 @@ func (q *Queries) GetLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) (Libra
 	return i, err
 }
 
+const getLibraryToDecide = `-- name: GetLibraryToDecide :one
+SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at, accepts_files FROM libraries WHERE id = $1 AND (owner_id = $2::uuid OR owner_id IS NULL)
+`
+
+type GetLibraryToDecideParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// GetLibraryToDecide returns the library that LockLibraryToDecide does, without a lock.
+func (q *Queries) GetLibraryToDecide(ctx context.Context, arg GetLibraryToDecideParams) (Library, error) {
+	row := q.db.QueryRow(ctx, getLibraryToDecide, arg.ID, arg.UserID)
+	var i Library
+	err := row.Scan(
+		&i.ID,
+		&i.CreatedAt,
+		&i.OwnerID,
+		&i.Name,
+		&i.Kind,
+		&i.Path,
+		&i.Tag,
+		&i.State,
+		&i.LastReadAt,
+		&i.Fingerprint,
+		&i.SkippedFiles,
+		&i.SharedBy,
+		&i.SharedAt,
+		&i.AcceptsFiles,
+	)
+	return i, err
+}
+
 const hasCalibreLibraryAt = `-- name: HasCalibreLibraryAt :one
 SELECT EXISTS (SELECT 1 FROM libraries WHERE path = $1 AND kind = 'calibre')
 `
@@ -952,6 +984,66 @@ func (q *Queries) ListEntriesToName(ctx context.Context, ids []uuid.UUID) ([]Lis
 	return items, nil
 }
 
+const listFilesBelowFolder = `-- name: ListFilesBelowFolder :many
+SELECT files.path, files.person, (files.missing_since IS NOT NULL)::boolean AS missing,
+    coalesce(entries.own_kind, entries.kind, '')::text AS entry_kind, coalesce(entries.own_kind, '')::text AS own_kind
+FROM files JOIN libraries ON libraries.id = files.library_id
+    LEFT JOIN entries ON entries.id = files.entry_id
+WHERE files.library_id = $1
+    AND (libraries.owner_id = $2::uuid OR (libraries.owner_id IS NULL AND $3::boolean))
+    AND starts_with(files.path, $4::text || '/')
+ORDER BY files.path COLLATE "C"
+`
+
+type ListFilesBelowFolderParams struct {
+	LibraryID uuid.UUID
+	UserID    uuid.UUID
+	IsAdmin   bool
+	Folder    string
+}
+
+type ListFilesBelowFolderRow struct {
+	Path      string
+	Person    string
+	Missing   bool
+	EntryKind string
+	OwnKind   string
+}
+
+// ListFilesBelowFolder returns the files below a folder of a library of the given user, or of a shared one for an
+// administrator, by path, the missing ones included. Of the entry that a file has it tells the kind as it is shown, empty
+// without an entry, and the one that a user corrected it to, empty without that.
+func (q *Queries) ListFilesBelowFolder(ctx context.Context, arg ListFilesBelowFolderParams) ([]ListFilesBelowFolderRow, error) {
+	rows, err := q.db.Query(ctx, listFilesBelowFolder,
+		arg.LibraryID,
+		arg.UserID,
+		arg.IsAdmin,
+		arg.Folder,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilesBelowFolderRow{}
+	for rows.Next() {
+		var i ListFilesBelowFolderRow
+		if err := rows.Scan(
+			&i.Path,
+			&i.Person,
+			&i.Missing,
+			&i.EntryKind,
+			&i.OwnKind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilesForReading = `-- name: ListFilesForReading :many
 SELECT id, path, size, modified_at, identity, kind, facts_state, facts_version, missing_since, entry_id,
     left_out, former_entry_id
@@ -1117,6 +1209,50 @@ func (q *Queries) ListFilesOfEntry(ctx context.Context, arg ListFilesOfEntryPara
 	return items, nil
 }
 
+const listFilesOfSongsInFolders = `-- name: ListFilesOfSongsInFolders :many
+SELECT files.path, files.person, (files.missing_since IS NOT NULL)::boolean AS missing
+FROM files JOIN libraries ON libraries.id = files.library_id
+    JOIN entries ON entries.id = files.entry_id
+WHERE files.library_id = $1 AND libraries.owner_id = $2::uuid
+    AND coalesce(entries.own_kind, entries.kind) IN ('tab', 'track', 'video', 'document')
+    AND EXISTS (SELECT 1 FROM unnest($3::text[]) AS given WHERE starts_with(files.path, given || '/'))
+ORDER BY files.missing_since IS NOT NULL, files.path COLLATE "C"
+`
+
+type ListFilesOfSongsInFoldersParams struct {
+	LibraryID uuid.UUID
+	UserID    uuid.UUID
+	Folders   []string
+}
+
+type ListFilesOfSongsInFoldersRow struct {
+	Path    string
+	Person  string
+	Missing bool
+}
+
+// ListFilesOfSongsInFolders returns the files below the given folders of a library of the given user that ListFilesOfSongs
+// would take if songs are made of them, those that are there before the missing ones.
+func (q *Queries) ListFilesOfSongsInFolders(ctx context.Context, arg ListFilesOfSongsInFoldersParams) ([]ListFilesOfSongsInFoldersRow, error) {
+	rows, err := q.db.Query(ctx, listFilesOfSongsInFolders, arg.LibraryID, arg.UserID, arg.Folders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilesOfSongsInFoldersRow{}
+	for rows.Next() {
+		var i ListFilesOfSongsInFoldersRow
+		if err := rows.Scan(&i.Path, &i.Person, &i.Missing); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilesToExport = `-- name: ListFilesToExport :many
 SELECT files.library_id, files.path, files.size, files.missing_since, files.entry_id, files.former_entry_id,
     files.left_out
@@ -1259,6 +1395,53 @@ func (q *Queries) ListFilesToReadFacts(ctx context.Context, arg ListFilesToReadF
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFoldersOfArtists = `-- name: ListFoldersOfArtists :many
+SELECT found.folder::text AS folder
+FROM (
+    SELECT around.beginning || split_part(substr(files.path, length(around.beginning) + 1), '/', 1) AS folder,
+        bool_and(files.missing_since IS NOT NULL) AS missing
+    FROM files JOIN libraries ON libraries.id = files.library_id
+        CROSS JOIN LATERAL (
+            SELECT left(files.path, length('songs/')) AS beginning WHERE files.path ILIKE 'songs/%'
+            UNION
+            SELECT given || '/' FROM unnest($1::text[]) AS given WHERE starts_with(files.path, given || '/')
+        ) AS around
+    WHERE files.library_id = $2 AND libraries.owner_id = $3::uuid
+        AND strpos(substr(files.path, length(around.beginning) + 1), '/') > 0
+    GROUP BY 1
+) AS found
+ORDER BY found.missing, found.folder COLLATE "C"
+`
+
+type ListFoldersOfArtistsParams struct {
+	Folders   []string
+	LibraryID uuid.UUID
+	UserID    uuid.UUID
+}
+
+// ListFoldersOfArtists returns the folders of artists in a library of the given user, by path: those directly in the
+// folder Songs at the top, however that is written, or in one of the given folders, that hold a file. Those of which
+// every file is missing come last.
+func (q *Queries) ListFoldersOfArtists(ctx context.Context, arg ListFoldersOfArtistsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listFoldersOfArtists, arg.Folders, arg.LibraryID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var folder string
+		if err := rows.Scan(&folder); err != nil {
+			return nil, err
+		}
+		items = append(items, folder)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1523,40 +1706,6 @@ func (q *Queries) ListOtherFilesBelow(ctx context.Context, arg ListOtherFilesBel
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPathsInFoldersOfArtists = `-- name: ListPathsInFoldersOfArtists :many
-SELECT files.path
-FROM files JOIN libraries ON libraries.id = files.library_id
-WHERE files.library_id = $1 AND libraries.owner_id = $2::uuid AND files.path ILIKE 'songs/%/%'
-ORDER BY files.missing_since IS NOT NULL, files.path COLLATE "C"
-`
-
-type ListPathsInFoldersOfArtistsParams struct {
-	LibraryID uuid.UUID
-	UserID    uuid.UUID
-}
-
-// ListPathsInFoldersOfArtists returns the paths of the files of a library of the given user that lie in the folder of an
-// artist, Songs/<artist>, or below it, those that are there before the missing ones.
-func (q *Queries) ListPathsInFoldersOfArtists(ctx context.Context, arg ListPathsInFoldersOfArtistsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listPathsInFoldersOfArtists, arg.LibraryID, arg.UserID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var path string
-		if err := rows.Scan(&path); err != nil {
-			return nil, err
-		}
-		items = append(items, path)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

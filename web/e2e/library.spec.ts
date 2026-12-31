@@ -986,6 +986,66 @@ test('decisions stay when the folder is read again, and can be undone', async ({
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeFocused()
 })
 
+// 004/FR-002: what the preview says is what the start page has afterwards.
+test('sorts a folder as songs, which are on the start page', async ({ page }) => {
+  const bands = [
+    'Chime Bands/Ann Example/Slow Chime.gp',
+    'Chime Bands/Ann Example/Fast Chime/lead.gp',
+    'Chime Bands/Ann Example/Fast Chime/drums.mp3',
+    'Chime Bands/Bob Sample/Slow Chime.gp',
+  ]
+  onDisk(() => {
+    for (const file of bands) {
+      mkdirSync(dirname(join(folder, file)), { recursive: true })
+      writeFileSync(join(folder, file), `made up for ${file}`)
+    }
+  })
+  await readAgain(page)
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/library/to-sort')
+  await itemOf(page, 'Chime Bands').getByRole('button', { name: 'Sort' }).press('Enter')
+  const dialog = sortDialog(page, 'Chime Bands')
+  const byArtist = dialog.getByRole('radio', { name: 'Songs by artist' })
+  await expect(byArtist).toBeFocused()
+  await byArtist.press('Space')
+
+  const preview = dialog.getByRole('status')
+  await expect(preview).toContainText('This makes 3 songs by 2 artists.')
+  await expect(preview.getByRole('listitem')).toHaveText([
+    'Fast Chime (Ann Example)',
+    'Slow Chime (Ann Example)',
+    'Slow Chime (Bob Sample)',
+  ])
+  await expect(byArtist).toBeFocused()
+  const lastChoice = (await dialog.locator('label').last().boundingBox())!
+  expect((await preview.boundingBox())!.y).toBeGreaterThanOrEqual(lastChoice.y + lastChoice.height)
+  await expectToFit(page, 320, dialog.locator('button:visible, label:visible'))
+  await expectNoViolations(page, { within: 'dialog[open]' })
+  await byArtist.press('ArrowDown')
+  await expect(preview).toContainText('This makes 1 song without an artist.')
+  await dialog.getByRole('radio', { name: 'One song' }).press('ArrowUp')
+  await expect(preview).toContainText('This makes 3 songs by 2 artists.')
+  await save(page, 'Chime Bands', 'Chime Bands is sorted as songs by artist.')
+  await expect(decisions(page).filter({ hasText: 'Chime Bands' })).toContainText('Songs by artist')
+
+  const found = page.getByRole('list', { name: 'Matching songs' }).locator('[data-title]')
+  await page.goto('/?q=chime')
+  await expect(found).toHaveText(['Fast Chime', 'Slow Chime', 'Slow Chime'])
+
+  // Undone, nothing of it is left for the tests that follow.
+  await page.goto('/library/to-sort')
+  await decisions(page).filter({ hasText: 'Chime Bands' }).getByRole('button').press('Enter')
+  await expect(itemOf(page, 'Chime Bands')).toHaveCount(1)
+  onDisk(() => rmSync(join(folder, 'Chime Bands'), { recursive: true }))
+  await readAgain(page)
+  await page.goto('/library/to-sort')
+  await expect(items(page).first()).toBeVisible()
+  await expect(itemOf(page, 'Chime Bands')).toHaveCount(0)
+  await page.goto('/?q=chime')
+  await expect(status(page)).not.toBeEmpty()
+  await expect(found).toHaveCount(0)
+})
+
 test('corrects a title, which stays, and goes back to what the files say', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await openBook(page, 'Guitar Care at Home')

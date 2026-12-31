@@ -101,19 +101,23 @@ back. No state keeps the next reading from running.
 
 ## placements
 
-What was decided about a folder or a file: `library_id`, `path` (both the key), `choice` (`new`, `entry`, `single` or
-`left_out`), `entry_id` (for `new` and `entry`), and `automatic` for an `entry` that a [reading decided](#equal-books) and
-no user. It is stronger than the layout. Undoing deletes it, but an automatic one that counts for a file becomes `new`.
+What was decided about a folder or a file: `library_id`, `path` (both the key), `choice` (`new`, `entry`, `single`,
+`songs`, `song` or `left_out`), `entry_id` (for `new` and `entry`), and `automatic` for an `entry` that a [reading
+decided](#equal-books) and no user. It is stronger than the layout. Undoing deletes it, but an automatic one that counts
+for a file becomes `new`.
 
 | `choice` | Effect on the files that it counts for |
 |---|---|
 | `new` | they are a new book or course; which of the two is the `kind` of its entry. It is named after the folder or file like one in the layout, and `guessed` |
 | `entry` | they are joined to a book or course, as it is shown, of the same owner |
 | `single` | each stands for itself and is named by what it says itself, or else by its own name, not by its folder. E-books and files of kind `other` get no entry and are found by name |
+| `songs` | as `single`, but named like files below `Songs`: the decided folder counts as if it were that one. [Songs](../004-songs/data-model.md#following-the-files) come of it |
+| `song` | as `single`, but the name of the decided folder is the title of the place of each, without a person. All of it is one song |
 | `left_out` | they have no entry, do not wait and are not found; their rows stay |
 
 - For a file the decision about itself or about the nearest folder above it counts, and without one the layout. Any folder
-  or file with known files can be decided about.
+  or file with known files can be decided about, but `songs` and `song` are for folders only. Between `single` and these
+  two a file keeps its entry, with its corrections; only the names of its place change.
 - A decision, and undoing it, files the files that it is or was about anew, in one transaction with the row of the library
   locked and without the disk. Those that a nearer decision is about stay as they are. Missing files go along when they had
   an entry; others stay without one.
@@ -167,9 +171,9 @@ entry came to be makes no difference. Corrections stay on top.
   description is that of the file, or empty. `guessed` is false only when the file says all that is shown: the title, and
   the person if there is one.
 - A tab, track, video or document is named by the file that it was made of: the first one of the library of its place
-  that is there without a decision to join it, whatever was joined to it. A document that the layout has in `Songs`
-  takes only the description from it. Without that file the place names the entry, so that no title of a gone file
-  stays.
+  that is there without a decision to join it, whatever was joined to it. A document of a song, by the
+  layout or a decision, takes only the description from it. Without that file the place names the entry, so that no
+  title of a gone file stays.
 - A book that is one file, directly in `Books` or by a decision about it, is named by that file.
 - Any other book is named by the first e-book that it is read with and that says a title, in the order epub, azw3, fb2,
   mobi, and then by path. Without one it is its PDF, if it is read with exactly one; else the place names it. Missing files

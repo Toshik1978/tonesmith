@@ -305,7 +305,7 @@ func isRefusal(err error) bool {
 	return slices.ContainsFunc([]error{
 		ErrSongNotFound, ErrSongWithoutArtist, ErrTooManyEntries, store.ErrUserGone, library.ErrLibraryNotFound,
 		library.ErrFileKind, library.ErrFileName, library.ErrFileEmpty, library.ErrLibraryNotWritable,
-		library.ErrNoHardLinks,
+		library.ErrNoHardLinks, library.ErrNoFolder, library.ErrNoFolderName,
 	}, func(refusal error) bool { return errors.Is(err, refusal) })
 }
 

@@ -1420,10 +1420,18 @@ describe('sorting the folders of an entry', () => {
     const page = await opened(answerWith(joined))
 
     await press(page, 0, 'Sort differently')
-    expect(choices(page)).toEqual(['course', 'entry', 'single', 'left_out'])
+    expect(choices(page)).toEqual(['songs', 'song', 'course', 'entry', 'single', 'left_out'])
     await page.wrapper.get('dialog[open] button[aria-label="Close"]').trigger('click')
     await press(page, 1, 'Sort differently')
-    expect(choices(page)).toEqual(['book', 'course', 'entry', 'single', 'left_out'])
+    expect(choices(page)).toEqual([
+      'songs',
+      'song',
+      'book',
+      'course',
+      'entry',
+      'single',
+      'left_out',
+    ])
   })
 
   it('sorts a folder differently and stays while the entry is there', async () => {

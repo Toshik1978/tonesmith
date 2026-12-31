@@ -69,10 +69,23 @@ An empty list is a list: the user wants no sites.
 
 ## Following the files
 
-Input, for one user: each file that they may see, that is below `Songs` and whose entry is a tab, track, video or
-document, with its entry and [its place](./research.md#2-which-song-a-place-belongs-to); a file directly in `Songs` has a
-place without an artist. And their songs with all attachments. Files that wait, are left out or are part of a book or
-course have no place here. A missing file keeps its last place.
+Input, for one user: each file that they may see, that is of a song and whose entry is a tab, track, video or
+document, with its entry and [its place](./research.md#2-which-song-a-place-belongs-to). The nearest decision about the
+file (`placements` of the [Library](../003-library/data-model.md#placements)) tells the place, and only without one the
+layout:
+
+| Nearest decision | Place |
+|---|---|
+| none, below `Songs` | artist and title by the folders; a file directly in `Songs` has no artist |
+| `songs` | the same, with the decided folder in place of `Songs` |
+| `song` | the title is the name of the decided folder. The artist, for all of its files, is that of the first tab by path that says one, missing tabs included; without such a tab there is none |
+| any other | none, also below `Songs` |
+
+So the place of a folder that is one song changes when its tab is read and says an artist, or another one. The song then
+follows as it follows a renamed folder. Which decisions there are is read in one statement with the files.
+
+And their songs with all attachments. Files that wait, are left out or are part of a book or course have no place here. A
+missing file keeps its last place.
 
 What must hold afterwards, in this order:
 
@@ -85,11 +98,15 @@ What must hold afterwards, in this order:
    because its place has the name that the song shows counts last, when no other does, so that a corrected song keeps its
    own folder.
 2. **An entry is where its place is.** An automatic attachment whose place belongs to another song moves there. One that a
-   user made, or detached, stays as it is.
+   user made, or detached, stays as it is. That an entry is detached is not carried over to another song: when a folder
+   that is one song becomes the place of a song that is there, as its tab says the artist later, the entry is attached
+   there.
 3. **Each place has a song.** Of several spellings of one place, the first by path is shown. An entry without an
    attachment to the song of its place gets an automatic one. A deleted song gets it, too, and stays deleted.
-4. **Nothing empty is left.** An untouched song with a place and without an attachment is deleted for good, a deleted song
-   likewise. A note goes with its attachment, so one on an automatic attachment does not keep a song whose file left.
+4. **Nothing empty is left.** A song with a place, which the user neither corrected nor gave a link, is deleted for good
+   when it has no attachment, or only detached ones of which none is in its place any more, as after a decision is
+   undone. A deleted song goes only without any attachment, detached ones included. A note goes with its attachment, so
+   one on an automatic attachment does not keep a song whose file left.
 
 An entry with files in several places, as equal files are one entry, belongs to the song of each of them; an automatic
 attachment stays while one of these places belongs to its song, and goes when none does. A song without a place that shows
@@ -121,20 +138,33 @@ Applied to its own result, the function changes nothing.
 
 ## Adding a file
 
-The library belongs to the user, accepts files and is reachable; the song has an artist. The folder is that of the song's
-place, also when the song shows other names, or `Songs/<artist>/<title>` of the names shown for a song without a place, or
-with one that has no artist. When the library has no folder of the place, it is made from the names of the place. These
-were read from a disk and are used as they are, also when they end in a dot, as in `Songs/The Examples Jr./`: another
-name would be another place, and so a second song. Only a name that no folder can have, or that a reading ignores, is
-made safe.
+The library belongs to the user, accepts files and is reachable; the song has an artist. The folder is the first of
+these:
+
+1. The folder that the place of the song has in this library, also when the song shows other names: the decided folder for
+   the decision `song`, else `<artist>/<title>` below `Songs` or below a folder that is decided as `songs`.
+2. `<title>` in a folder of the artist, below `Songs` or a folder that is decided as `songs`: first in the one where the
+   song is a single file.
+3. `Songs/<artist>/<title>`.
+
+Of several, one with files that are there comes before one with only missing files, then the first by path. The folder of
+a song that only missing files tell of also comes after a single file of the song that is there. A folder is made only
+where, by the nearest decision, the file is of a song with that artist and title; a folder of the artist where it is not
+is passed over. Decisions count here in any spelling, upper and lower case and Unicode form aside, as the disk is
+searched so. If none is left, the file is refused.
+
+A folder is made from the names of the place, and from those shown for a song without a place, or with one that has no
+artist. The names of a place are used as they are, also when they end in a dot, as in `Songs/The Examples Jr./`: another
+name would be another place, and so a second song. An artist that a tab says can be no name of a folder, as one with a
+`/`. In the folder of that song this does not matter; in a library without it the file is refused.
 
 A name that is shown is always made safe: `/`, `\`, control characters and bytes that are not UTF-8 become a blank, dots,
 underscores and blanks at the beginning and dots and blanks at the end are dropped, and it is cut to 200 bytes at a
-character. An empty result is refused. If the library has a folder of the artist, which is called as shown or whose name
-made safe is the same, that one is taken. A name of a file is treated alike and keeps its ending, which decides the kind:
-tab, track, video or document. The 200 bytes count the whole name, with the ending and the number that a taken name gets.
+character. An empty result is refused. A folder of the artist is one that is called as shown, or else one whose name made
+safe is the same. A name of a file is treated alike and keeps its ending, which decides the kind: tab, track, video or
+document. The 200 bytes count the whole name, with the ending and the number that a taken name gets.
 
 Steps are in [research](./research.md#4-writing-a-file) and [there](./research.md#5-an-added-file-in-the-database). The
 entry of the file is attached as by the user, so that it stays with this song whatever its place says. A song without a
-place gets that of its first added file, unless another song has it or shows its name: the folder can be called otherwise
-than the song, and would make a second song then.
+place gets that of its first added file, by the decisions of that moment, unless another song has it or shows its name:
+the folder can be called otherwise than the song, and would make a second song then.

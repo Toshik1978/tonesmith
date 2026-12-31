@@ -1,5 +1,6 @@
-// Package follow tells what has to change in the songs of a user so that they follow the files in the folder Songs. It
-// reads and stores nothing.
+// Package follow tells what has to change in the songs of a user so that they follow the files that are of songs.
+// Whoever reads the files says their places, as decisions and what a tab says count for these, too. The package reads
+// and stores nothing.
 package follow
 
 import (
@@ -13,6 +14,8 @@ import (
 type File struct {
 	Path  string
 	Entry uuid.UUID
+	// Place names the song that the file is of. It has a title.
+	Place layout.SongPlace
 }
 
 // Song is a song of the user as it is stored, a deleted one included.
@@ -56,8 +59,8 @@ func (c Changes) Empty() bool {
 	return len(c.Changed)+len(c.Made)+len(c.Removed)+len(c.Added)+len(c.Gone) == 0
 }
 
-// Follow compares the songs of a user with the places of the files that they may see, below the folder Songs, and tells
-// what has to change. The order of files and songs does not matter. Once the changes are stored, it finds nothing more.
+// Follow compares the songs of a user with the places of the files of songs that they may see, and tells what
+// has to change. The order of files and songs does not matter. Once the changes are stored, it finds nothing more.
 //
 // The key of a name is that of the function key: [layout.NameKey], or what the database makes of the name. With the
 // latter the changes never give two songs a name that the database takes for one, whatever it knows of rare letters.

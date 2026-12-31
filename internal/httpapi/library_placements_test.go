@@ -19,6 +19,7 @@ import (
 const (
 	unsortedPath   = "/api/v1/library/unsorted"
 	placementsPath = "/api/v1/library/placements"
+	previewPath    = "/api/v1/library/song-preview"
 )
 
 func decide(c *testutil.Contract, library uuid.UUID, path, choice string, entry *uuid.UUID) *http.Response {
@@ -34,6 +35,12 @@ func undo(c *testutil.Contract, library uuid.UUID, path string) *http.Response {
 	query := url.Values{"library_id": {library.String()}, "path": {path}}
 
 	return c.JSON(http.MethodDelete, placementsPath+"?"+query.Encode(), nil)
+}
+
+func previewSongs(c *testutil.Contract, library uuid.UUID, path, choice string) *http.Response {
+	query := url.Values{"library_id": {library.String()}, "path": {path}, "choice": {choice}}
+
+	return c.Get(previewPath + "?" + query.Encode())
 }
 
 func listed(t *testing.T, c *testutil.Contract, path string) map[string]any {
@@ -149,6 +156,49 @@ func TestAUserSortsWhatWaits(t *testing.T) {
 	}
 }
 
+// 004/FR-002: a folder becomes songs, and the user sees before which ones.
+func TestAUserSeesWhichSongsAFolderMakes(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	mine := w.storedLibrary(t, &w.adminID)
+	w.storedFile(t, mine, nil, "tab", "Bands/The Placeholders/Blue Door.gp")
+	w.storedFile(t, mine, nil, "tab", "Bands/Old Riff.gp")
+	w.storedFile(t, mine, nil, "other", "Packs/sounds.zip")
+
+	song := func(title, artist string) any { return map[string]any{"title": title, "artist": artist} }
+
+	for _, tc := range []struct {
+		path, choice string
+		want         map[string]any
+	}{
+		{"Bands", "songs", map[string]any{
+			"songs": 2.0, "artists": 1.0, "without_artist": 1.0,
+			"examples": []any{song("Blue Door", "The Placeholders"), song("Old Riff", "")},
+		}},
+		{"Bands", "song", map[string]any{
+			"songs": 1.0, "artists": 0.0, "without_artist": 1.0, "examples": []any{song("Bands", "")},
+		}},
+		{"Packs", "songs", map[string]any{"songs": 0.0, "artists": 0.0, "without_artist": 0.0, "examples": []any{}}},
+	} {
+		got := wantEntry(t, previewSongs(w.admin, mine, tc.path, tc.choice), http.StatusOK)
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s as %s makes %v, want %v", tc.path, tc.choice, got, tc.want)
+		}
+	}
+
+	wantListed(t, w.admin, placementsPath, map[string]any{"placements": []any{}, "next_cursor": nil})
+
+	for _, choice := range []string{"songs", "song"} {
+		made := wantEntry(t, decide(w.admin, mine, "Bands", choice, nil), http.StatusOK)
+		if made["choice"] != choice || made["entry"] != nil {
+			t.Errorf("decided %v, want %s without an entry", made, choice)
+		}
+
+		wantProblem(t, decide(w.admin, mine, "Bands/Old Riff.gp", choice, nil), http.StatusNotFound, "not_found")
+	}
+}
+
 func TestAUserIsToldWhatIsWrongWithADecision(t *testing.T) {
 	t.Parallel()
 
@@ -216,6 +266,7 @@ func TestNobodySortsTheBooksOfCalibre(t *testing.T) {
 
 	for _, resp := range []*http.Response{
 		decide(w.admin, mine, "Chords", "left_out", nil), undo(w.admin, mine, "Chords"),
+		previewSongs(w.admin, mine, "Chords", "songs"),
 	} {
 		wantProblem(t, resp, http.StatusConflict, "calibre_library")
 	}
@@ -242,12 +293,13 @@ func TestNobodySortsWhatIsNotTheirs(t *testing.T) {
 	adminsBook := w.storedEntry(t, theirs, "book", "", "Scales", "")
 	unknown := uuid.NewV7()
 
-	details := make([]string, 0, 7)
+	details := make([]string, 0, 9)
 
 	for _, resp := range []*http.Response{
 		decide(member, theirs, "Old", "single", nil), decide(member, unknown, "Old", "single", nil),
 		decide(member, mine, "Older", "single", nil), decide(member, mine, "Old", "entry", &adminsBook),
 		decide(member, mine, "Old", "entry", &unknown), undo(member, theirs, "Left"), undo(member, mine, "Left"),
+		previewSongs(member, theirs, "Old", "songs"), previewSongs(member, mine, "Older", "songs"),
 	} {
 		details = append(details, wantProblem(t, resp, http.StatusNotFound, "not_found").Detail)
 	}
@@ -262,6 +314,7 @@ func TestNobodySortsWhatIsNotTheirs(t *testing.T) {
 
 	wantProblem(t, decide(member, shared, "Old", "single", nil), http.StatusForbidden, "forbidden")
 	wantProblem(t, undo(member, shared, "Left"), http.StatusForbidden, "forbidden")
+	wantProblem(t, previewSongs(member, shared, "Old", "songs"), http.StatusForbidden, "forbidden")
 	wantProblem(t, decide(w.admin, mine, "Old", "single", nil), http.StatusNotFound, "not_found")
 
 	for name, tc := range map[string]struct {
@@ -278,7 +331,7 @@ func TestNobodySortsWhatIsNotTheirs(t *testing.T) {
 	stranger := browser(t, w.h)
 	for _, resp := range []*http.Response{
 		stranger.Get(unsortedPath), stranger.Get(placementsPath), decide(stranger, mine, "Old", "single", nil),
-		undo(stranger, theirs, "Left"),
+		undo(stranger, theirs, "Left"), previewSongs(stranger, mine, "Old", "songs"),
 	} {
 		wantProblem(t, resp, http.StatusUnauthorized, "unauthenticated")
 	}
@@ -310,13 +363,14 @@ func TestTheNamesOfWhatIsSortedAreNotRecorded(t *testing.T) {
 	w.storedFile(t, mine, nil, "tab", "Quizzaciously/quizzaciously.gp")
 	wantStatus(t, decide(w.admin, mine, "Quizzaciously", "book", nil), http.StatusOK)
 	wantStatus(t, undo(w.admin, mine, "Quizzaciously"), http.StatusNoContent)
+	wantStatus(t, previewSongs(w.admin, mine, "Quizzaciously", "song"), http.StatusOK)
 
 	// Failures of the database, which are logged.
 	w.f.exec(t, "ALTER TABLE placements RENAME TO gone")
 
 	for _, resp := range []*http.Response{
 		w.admin.Get(unsortedPath), decide(w.admin, mine, "Quizzaciously", "book", nil),
-		undo(w.admin, mine, "Quizzaciously"),
+		undo(w.admin, mine, "Quizzaciously"), previewSongs(w.admin, mine, "Quizzaciously", "songs"),
 	} {
 		wantStatus(t, resp, http.StatusInternalServerError)
 	}

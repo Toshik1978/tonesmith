@@ -16,7 +16,8 @@ cursor, but for those of administrators, which are short and come whole.
 | `GET /api/v1/library/files/{id}/content` | User | the [file](#files), also one without an entry, with ranges; `download=true` always as an attachment |
 | `GET /api/v1/library/unsorted` | User | what [waits in To sort](#sorting), with the total; pages by `cursor` and `limit` |
 | `GET /api/v1/library/placements` | User | the decisions, each with library, whether that is shared, path, choice, entry and whether it is `automatic`, to take them back; pages alike |
-| `PUT /api/v1/library/placements` | User | [decides](#sorting) about a folder or file by `library_id`, `path` and `choice`: `book`, `course`, `entry` with `entry_id`, `single` or `left_out`; answers the decision |
+| `PUT /api/v1/library/placements` | User | [decides](#sorting) about a folder or file by `library_id`, `path` and `choice`: `book`, `course`, `entry` with `entry_id`, `single`, `songs`, `song` or `left_out`; answers the decision |
+| `GET /api/v1/library/song-preview` | User | the [songs](#sorting) that `PUT placements` would make of a folder (`library_id`, `path`) with `choice` `songs` or `song`: how many, by how many artists, how many without one, and at most five of them |
 | `DELETE /api/v1/library/placements` | User | takes the decision about `library_id` and `path`, both in the query, back |
 | `GET /api/v1/admin/library-folders` | Administrator | the folders that can be connected, one level at a time |
 | `GET /api/v1/admin/library-tags` | Administrator | the tags of the Calibre library in a folder (`path`), each with the number of its books |
@@ -66,8 +67,11 @@ cursor, but for those of administrators, which are short and come whole.
 
 - A user decides about their own libraries, and an administrator about the shared ones as well. Both lists have only
   these. For a shared library any other user gets `403`. A library, path or entry that is not there or belongs to another
-  user is `404`, in the same words. So are an entry that is no book or course of the owner of the library, and a new book
-  or course that would get no file.
+  user is `404`, in the same words. So are an entry that is no book or course of the owner of the library, a new book
+  or course that would get no file, and a file for `songs` or `song`.
+- `song-preview` puts the choice in the place of the decision about the folder, with all others as they are, and stores
+  nothing. Its numbers are those of the songs that the files below the folder are of after such a decision, also of songs
+  that the user has already. It is refused as the decision is, but does not tell of `corrections_lost`.
 - An item that waits has its library, path, whether it is a folder, the number of its files by kind and the names of the
   first three; only the files that wait count. Items and decisions are ordered by library, in the order of connecting, then
   by path.

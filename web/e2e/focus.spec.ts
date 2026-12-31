@@ -842,7 +842,7 @@ test('a folder that is sorted leaves the focus on the heading, as its item goes'
     },
   })
   await named('Sort')(page).press('Enter')
-  await expect(page.getByRole('radio', { name: 'A new book' })).toBeFocused()
+  await expect(page.getByRole('radio', { name: 'Songs by artist' })).toBeFocused()
   await page.getByRole('radio', { name: 'Leave it out' }).check()
 
   await named('Save')(page).press('Enter')

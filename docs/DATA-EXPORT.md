@@ -77,7 +77,8 @@ A signed-in user downloads the archive of their own data in the web app, under *
       others is not shown in the app; it is kept with its corrections until they return.
   - `placements`: what was decided about folders and files, by library and path. Each has `library_id`, `path` and
     `choice`: `book` or `course` (it is a new one), `entry` (it is part of another entry), `single` (each file is an
-    entry of its own) or `left_out`. `entry_id` is the entry that was made or joined, `null` for the last two.
+    entry of its own), `songs` (a folder with songs by artist), `song` (a folder that is one song) or `left_out`.
+    `entry_id` is the entry that was made or joined, `null` for the last four.
     `automatic` is `true` for a book that ToneSmith joined to an equal one by itself.
 - `songs.json`: an object with `songs` and `search_sites`.
   - `songs`: the user's songs, the first made first, those that they deleted included. Each has:

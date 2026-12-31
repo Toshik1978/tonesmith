@@ -19,6 +19,7 @@ import { expectNewLook } from '../testing/newLook'
 type Item = components['schemas']['LibraryUnsortedItem']
 type Placement = components['schemas']['LibraryPlacement']
 type Result = components['schemas']['LibraryResult']
+type Preview = components['schemas']['LibrarySongPreview']
 
 const library = '00000000-0000-4000-8000-00000000000a'
 const bookId = '00000000-0000-4000-8000-000000000001'
@@ -93,6 +94,9 @@ async function opened({
     // held keeps back the answers about what waits, as they were when they were asked for.
     held: null as Promise<void> | null,
     results: [] as Result[],
+    preview: (() => Response.json({ songs: 0, artists: 0, without_artist: 0, examples: [] })) as (
+      query: Record<string, string>,
+    ) => Response | Promise<Response>,
     put: ({ path, choice }: Record<string, string>): Response | Promise<Response> => {
       server.items = server.items.filter((item) => item.path !== path)
       const made = placed(path!, {
@@ -115,6 +119,7 @@ async function opened({
   }
   const sent: Record<string, string>[] = []
   const searched: Record<string, string>[] = []
+  const previewed: Record<string, string>[] = []
   const queryOf = (request: Request) => Object.fromEntries(new URL(request.url).searchParams)
   const pageOf = (all: unknown[], request: Request) => {
     const from = Number(queryOf(request).cursor ?? 0)
@@ -165,6 +170,11 @@ async function opened({
       sent.push(queryOf(request))
 
       return server.undo(queryOf(request))
+    },
+    'GET /api/v1/library/song-preview': (request) => {
+      previewed.push(queryOf(request))
+
+      return server.preview(queryOf(request))
     },
     'GET /api/v1/library/entries': (request) => {
       const query = queryOf(request)
@@ -218,6 +228,7 @@ async function opened({
     server,
     sent,
     searched,
+    previewed,
     unsorted,
     toasts: () => toasts.items.value,
     messages: () => toasts.items.value.map(({ kind, message }) => `${kind}: ${message}`),
@@ -415,7 +426,15 @@ describe('sorting', () => {
     await press(page, 'Sort')
 
     expect(page.dialog().get('h2').text()).toBe('Sort Discs of 2009')
-    expect(choices(page)).toEqual(['book', 'course', 'entry', 'single', 'left_out'])
+    expect(choices(page)).toEqual([
+      'songs',
+      'song',
+      'book',
+      'course',
+      'entry',
+      'single',
+      'left_out',
+    ])
     const names = page.dialog().findAll('input[type="radio"]')
     expect(new Set(names.map((radio) => radio.attributes('name'))).size).toBe(1)
     expect(page.dialog().text()).toContain('Nothing is moved, renamed or changed on the server')
@@ -434,6 +453,8 @@ describe('sorting', () => {
   it.each([
     ['book', 'Discs of 2009 is a new book.', true],
     ['course', 'Discs of 2009 is a new course.', true],
+    ['songs', 'Discs of 2009 is sorted as songs by artist.', false],
+    ['song', 'Discs of 2009 is one song.', false],
     ['single', 'Discs of 2009 is kept as single entries.', false],
     ['left_out', 'Discs of 2009 is left out.', false],
   ])('makes a folder "%s", says so and lists the decision', async (choice, said, hasLink) => {
@@ -511,6 +532,148 @@ describe('sorting', () => {
     expect(page.messages()).toEqual([
       'error: Sorting Discs of 2009 failed. Something went wrong on the server. Try again.',
     ])
+  })
+})
+
+describe('sorting as songs', () => {
+  const some: Preview = {
+    songs: 81,
+    artists: 47,
+    without_artist: 2,
+    examples: [
+      { title: 'Blue Door', artist: 'The Placeholders' },
+      { title: 'Old Riff', artist: '' },
+    ],
+  }
+  const asked = async (preview?: Page['server']['preview']) => {
+    const page = await opened({ items: [discs, riff] })
+    if (preview) {
+      page.server.preview = preview
+    }
+    await press(page, 'Sort')
+
+    return page
+  }
+  const region = (page: Page) => page.dialog().get('[data-preview]')
+  const said = (page: Page) => region(page).text().replace(/\s+/g, ' ')
+
+  it('is offered with words for each', async () => {
+    const page = await asked()
+    const labels = page.dialog().findAll('label').slice(0, 2)
+
+    expect(labels.map((label) => label.findAll('span span').map((one) => one.text()))).toEqual([
+      ['Songs by artist', 'Its folders are artists, with their songs in them.'],
+      ['One song', 'Everything in it is one song, named after the folder.'],
+    ])
+  })
+
+  it('says what comes of it, for a screen reader too, and leaves the focus', async () => {
+    const page = await asked(() => Response.json(some))
+    // It is in the page before it has words, or they are not read out.
+    expect(region(page).attributes('role')).toBe('status')
+    expect(said(page)).toBe('')
+    const radio = page.dialog().get('input[value="songs"]').element as HTMLElement
+    radio.focus()
+    await choose(page, 'songs')
+
+    expect(page.previewed).toEqual([
+      { library_id: library, path: 'Discs of 2009', choice: 'songs' },
+    ])
+    expect(region(page).get('p').text()).toBe('This makes 81 songs, 2 of them without an artist.')
+    expect(said(page)).toContain('Such as')
+    expect(
+      region(page)
+        .findAll('li')
+        .map((one) => one.text()),
+    ).toEqual(['Blue Door (The Placeholders)', 'Old Riff'])
+    expect(document.activeElement).toBe(radio)
+    expectNewLook(page.wrapper)
+  })
+
+  it('says it between the choices and the buttons, as it belongs to none of the choices', async () => {
+    const page = await asked()
+    const [group, buttons] = [page.dialog().get('fieldset'), page.dialog().get('[type="submit"]')]
+    const follows = (first: Element, second: Element) =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+    expect(group.find('[data-preview]').exists()).toBe(false)
+    expect(follows(group.element, region(page).element)).toBe(true)
+    expect(follows(region(page).element, buttons.element)).toBe(true)
+  })
+
+  it('says when nothing in it can be a song', async () => {
+    const page = await asked()
+    await choose(page, 'song')
+
+    expect(said(page)).toBe('Nothing in it can be a song.')
+  })
+
+  it('says it anew for another choice, and nothing for one without songs', async () => {
+    const page = await asked(({ choice }) =>
+      Response.json(
+        choice === 'songs' ? some : { songs: 1, artists: 0, without_artist: 1, examples: [] },
+      ),
+    )
+    await choose(page, 'songs')
+    await choose(page, 'song')
+    expect(said(page)).toBe('This makes 1 song without an artist.')
+
+    await choose(page, 'book')
+    expect(said(page)).toBe('')
+    expect(page.previewed.map(({ choice }) => choice)).toEqual(['songs', 'song'])
+  })
+
+  it.each([
+    ['song', 'This makes 1 song by 1 artist.'],
+    ['book', ''],
+  ])('does not show a late answer when "%s" is chosen by then', async (choice, shown) => {
+    let late: (response: Response) => void = () => {}
+    const page = await asked((query) =>
+      query.choice === 'songs'
+        ? new Promise((resolve) => (late = resolve))
+        : Response.json({ songs: 1, artists: 1, without_artist: 0, examples: [] }),
+    )
+    await choose(page, 'songs')
+    expect(said(page)).toBe('Counting the songs…')
+    await choose(page, choice)
+    late(Response.json(some))
+    await flushPromises()
+
+    expect(said(page)).toBe(shown)
+  })
+
+  it('does not show what it said when the dialog is opened again', async () => {
+    const page = await asked(() => Response.json(some))
+    await choose(page, 'songs')
+    await press(page, 'Cancel')
+    await press(page, 'Sort')
+
+    expect(said(page)).toBe('')
+  })
+
+  it.each([
+    ['on its way', () => new Promise<Response>(() => {}), 'Counting the songs…'],
+    [
+      'refused',
+      () => problem(500, 'internal_error'),
+      'The songs could not be counted. You can still save.',
+    ],
+  ])('is saved while the preview is %s', async (_, preview, shown) => {
+    const page = await asked(preview)
+    await choose(page, 'songs')
+    expect(said(page)).toBe(shown)
+    await save(page)
+
+    expect(page.sent).toEqual([{ library_id: library, path: 'Discs of 2009', choice: 'songs' }])
+    expect(page.dialog().exists()).toBe(false)
+  })
+
+  it('leads to the sign-in page when the session has ended', async () => {
+    const page = await asked(() => problem(401, 'unauthenticated'))
+    page.server.signedIn = false
+    await choose(page, 'songs')
+
+    expect(page.router.currentRoute.value.name).toBe('sign-in')
   })
 })
 
@@ -662,19 +825,19 @@ describe('joining to a book or course', () => {
   it('says when nothing is shared yet, whatever the user has', async () => {
     const page = await pickedFrom({ ...discs, shared: true }, [found('Mine')])
 
-    expect(page.dialog().get('[role="status"]').text()).toBe(
+    expect(page.dialog().get('[role="status"]:not([data-preview])').text()).toBe(
       'There is no shared book or course yet to join it to.',
     )
   })
 
   it('says when there is none', async () => {
     const page = await pickedFrom(discs, [])
-    expect(page.dialog().get('[role="status"]').text()).toBe(
+    expect(page.dialog().get('[role="status"]:not([data-preview])').text()).toBe(
       'You have no book or course yet to join it to.',
     )
 
     await type(page, 'zither')
-    expect(page.dialog().get('[role="status"]').text()).toBe(
+    expect(page.dialog().get('[role="status"]:not([data-preview])').text()).toBe(
       'No book or course found for “zither”.',
     )
   })
@@ -686,10 +849,13 @@ describe('what was decided', () => {
     joined,
     placed('Takes', { choice: 'single' }),
     placed('Backup'),
+    placed('Bands', { choice: 'songs' }),
+    placed('Long Road', { choice: 'song' }),
   ]
 
   it('says what each became, with a link to the entry', async () => {
     const page = await opened({ decisions })
+    await press(page, 'Show more')
     await press(page, 'Show more')
 
     expect(page.decided()).toEqual([
@@ -697,6 +863,8 @@ describe('what was decided', () => {
       'Old/Disc | Belongs to: Kitchen Table Chords | Undo',
       'Takes | Kept as single entries | Undo',
       'Backup | Left out | Undo',
+      'Bands | Songs by artist | Undo',
+      'Long Road | One song | Undo',
     ])
     expect(page.wrapper.get('[data-decisions] a').attributes('href')).toBe(
       `/library/entries/${bookId}`,

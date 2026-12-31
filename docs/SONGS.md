@@ -27,7 +27,10 @@ Songs/
 - The same artist and title is one song, in whichever of your libraries its files lie. Upper and lower case do not
   matter. "The Placeholders" and "Placeholders" are two artists, though: see [Two songs that are
   one](#two-songs-that-are-one).
-- Nothing outside of `Songs` becomes a song by itself. You can [make it one](#put-songs-together).
+- A folder with another name makes songs, too, once you [sort it](LIBRARY.md#a-folder-with-songs) as "Songs by artist" or
+  as "One song". Nothing else becomes a song by itself, but you can [make it one](#put-songs-together).
+- A folder in one of these makes no song when you [sort it otherwise](LIBRARY.md#sort-and-correct), such as one that you
+  keep as single entries.
 - New files count after the next [reading](LIBRARY.md#when-it-is-read) of the library.
 - Everybody who sees a shared library gets songs of their own from it.
 
@@ -132,20 +135,25 @@ If you do not see **Add a file**, you have no folder for which it is allowed.
 ### What ToneSmith writes
 
 ```text
-Songs/<artist>/<title>/                          the folders, when they are not there
+Songs/<artist>/<title>/                          the folder of the song, made when there is none
 Songs/<artist>/<title>/.tonesmith-<id>.part      while the file comes in, then gone
 Songs/<artist>/<title>/lead.gp                   the file, byte for byte
 .tonesmith-<id>.part                             for a moment, when adding is allowed, to try it
 ```
 
-- **The file goes to the folder of the song**, also when you corrected the title or artist. A song without a folder gets
-  one with its artist and title, inside the folder of the artist if there is one. For a song that is a single file, such
-  as `The Placeholders/Blue Door.gp`, the new folder lies beside the file and is called like it. A file directly in
-  `Songs`, such as `Old Riff.gp`, has no artist: once you gave the song one, the new folder is `<artist>/<title>`.
+- **The file goes to the folder of the song**, also when you corrected the title or artist, and also when that is a
+  folder outside of `Songs` that is sorted as songs. If the song has several folders in the library, the first by name
+  gets the file. A song without a folder gets one with its artist and title, inside the folder of the artist if there is
+  one, and else in `Songs`. For a song that is a single file, such as `The Placeholders/Blue Door.gp`, the new folder
+  lies beside the file and is called like it. A file directly in `Songs`, such as `Old Riff.gp`, has no artist: once you
+  gave the song one, the new folder is `<artist>/<title>`.
 - **A name that is taken gets a number**: beside `lead.gp` the new file becomes `lead (2).gp`.
 - **What a new name should not hold is replaced or left out**: a slash becomes a blank, dots and underscores at the
   beginning and dots at the end go, and a very long name is cut. The song keeps its own title and artist. A folder that
   is there already, such as `The Examples Jr.`, keeps its name and is used.
+- **A folder that you sorted as something else is not used**, such as one that you keep as single entries. When a library
+  can have no folder for the song, the app says so and adds nothing. That is also so for a song that is a folder of
+  another library, when its tab names an artist with a slash: a folder of another name would make a second song.
 - **A file has its name only when it is complete.** When you choose **Stop sending** or close the
   dialog, when nothing came for 15 minutes, and when the service is stopped, the part is deleted. If the service crashed
   meanwhile, a later reading deletes the part once it is a day old, while adding is allowed.

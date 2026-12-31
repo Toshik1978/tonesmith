@@ -664,23 +664,41 @@ func (q *Queries) ListEntriesOfSongs(ctx context.Context, arg ListEntriesOfSongs
 }
 
 const listFilesOfSongs = `-- name: ListFilesOfSongs :many
-SELECT entries.id AS entry_id, files.path
+WITH decisions AS MATERIALIZED (
+    SELECT placements.library_id, placements.path, placements.choice
+    FROM placements JOIN libraries ON libraries.id = placements.library_id
+    WHERE libraries.owner_id = $1::uuid OR libraries.owner_id IS NULL
+), folders AS MATERIALIZED (
+    SELECT decisions.library_id, decisions.path || '/' AS beginning
+    FROM decisions WHERE decisions.choice IN ('songs', 'song')
+)
+SELECT entries.id AS entry_id, files.library_id, files.path, files.person, ''::text AS choice
 FROM files JOIN libraries ON libraries.id = files.library_id
     JOIN entries ON entries.id = files.entry_id
 WHERE (libraries.owner_id = $1::uuid OR libraries.owner_id IS NULL)
-    AND files.path ILIKE 'songs/%'
+    AND (files.path ILIKE 'songs/%' OR EXISTS (
+        SELECT 1 FROM folders
+        WHERE folders.library_id = files.library_id AND starts_with(files.path, folders.beginning)
+    ))
     AND coalesce(entries.own_kind, entries.kind) IN ('tab', 'track', 'video', 'document')
-ORDER BY files.path COLLATE "C", files.library_id
+UNION ALL
+SELECT '00000000-0000-0000-0000-000000000000'::uuid, decisions.library_id, decisions.path, '', decisions.choice
+FROM decisions
 `
 
 type ListFilesOfSongsRow struct {
-	EntryID uuid.UUID
-	Path    string
+	EntryID   uuid.UUID
+	LibraryID uuid.UUID
+	Path      string
+	Person    string
+	Choice    string
 }
 
-// ListFilesOfSongs returns the files below the folder Songs, however that is written, of the libraries of the given user
-// and the shared ones, whose entry is shown as a tab, track, video or document. Missing ones are included. They are in
-// the order of the bytes of their paths, whatever the database sorts by.
+// ListFilesOfSongs returns, in no order, the files below the folder Songs, however that is written, and below each folder
+// that is sorted as songs or as one song, whose entry is shown as a tab, track, video or document. Missing ones are
+// included. With them, as the rows that have a choice and no entry, come all decisions, as the nearest one can take a
+// file out of the songs. Both are of the libraries of the given user and the shared ones, and of one moment: a reading
+// moves decisions together with their files, and between the two a song would seem to have lost its files.
 func (q *Queries) ListFilesOfSongs(ctx context.Context, userID uuid.UUID) ([]ListFilesOfSongsRow, error) {
 	rows, err := q.db.Query(ctx, listFilesOfSongs, userID)
 	if err != nil {
@@ -690,7 +708,13 @@ func (q *Queries) ListFilesOfSongs(ctx context.Context, userID uuid.UUID) ([]Lis
 	items := []ListFilesOfSongsRow{}
 	for rows.Next() {
 		var i ListFilesOfSongsRow
-		if err := rows.Scan(&i.EntryID, &i.Path); err != nil {
+		if err := rows.Scan(
+			&i.EntryID,
+			&i.LibraryID,
+			&i.Path,
+			&i.Person,
+			&i.Choice,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

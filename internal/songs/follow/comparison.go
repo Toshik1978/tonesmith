@@ -69,18 +69,16 @@ func (c *comparison) readFiles(files []File) {
 	byKey := map[nameKey]*place{}
 
 	for _, file := range slices.SortedFunc(slices.Values(files), func(a, b File) int {
-		return cmp.Or(cmp.Compare(a.Path, b.Path), a.Entry.Compare(b.Entry))
+		return cmp.Or(
+			cmp.Compare(a.Path, b.Path), a.Entry.Compare(b.Entry),
+			cmp.Compare(a.Place.Artist, b.Place.Artist), cmp.Compare(a.Place.Title, b.Place.Title),
+		)
 	}) {
-		spelled, ok := layout.PlaceOfSong(file.Path)
-		if !ok {
-			continue
-		}
-
-		key := c.keyOf(spelled)
+		key := c.keyOf(file.Place)
 
 		at := byKey[key]
 		if at == nil {
-			at = &place{key: key, spelled: spelled}
+			at = &place{key: key, spelled: file.Place}
 			byKey[key] = at
 			c.places = append(c.places, at)
 		}
@@ -309,7 +307,7 @@ func (c *comparison) changes() Changes {
 		switch {
 		case one.before == nil:
 			result.Made = append(result.Made, one.Song)
-		case one.isEmpty():
+		case c.isEmpty(one):
 			result.Gone = append(result.Gone, one.ID)
 		default:
 			one.compareAttachments(&result)
@@ -319,17 +317,24 @@ func (c *comparison) changes() Changes {
 	return result
 }
 
+// isEmpty tells that nothing is left of a song that came by itself, or that is deleted. What the user detached keeps
+// the first only while it is in the place of the song, where it would be attached again, but keeps a deleted song
+// always.
+func (c *comparison) isEmpty(one *song) bool {
+	if one.Deleted {
+		return len(one.Attachments) == 0
+	}
+
+	return one.hasPlace() && !one.Corrected && !one.HasLinks &&
+		!slices.ContainsFunc(one.Attachments, func(attached Attachment) bool {
+			return !attached.Detached || c.brings(one, attached.Entry)
+		})
+}
+
 func (s *song) hasPlace() bool { return s.Place.Title != "" }
 
 func (s *song) has(entry uuid.UUID) bool {
 	return slices.ContainsFunc(s.Attachments, func(attached Attachment) bool { return attached.Entry == entry })
-}
-
-// isEmpty tells that nothing is left of a song that came by itself, or that is deleted.
-func (s *song) isEmpty() bool {
-	untouched := s.hasPlace() && !s.Corrected && !s.HasLinks
-
-	return len(s.Attachments) == 0 && (s.Deleted || untouched)
 }
 
 func (s *song) compareAttachments(result *Changes) {

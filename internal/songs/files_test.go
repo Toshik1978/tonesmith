@@ -292,6 +292,305 @@ func TestAnAddedFileGoesToThePlaceOfACorrectedSong(t *testing.T) {
 	}
 }
 
+// A song can have its folder below one that was sorted, too. The file is of the same song after the next reading, and
+// makes no other one.
+func TestAnAddedFileGoesToTheFolderThatTheSongHas(t *testing.T) {
+	t.Parallel()
+
+	const (
+		bands, band      = "Tabs/Bands", "Tabs/Bands/The Placeholders"
+		inSongs, inBands = "Songs/The Placeholders/Long Road/lead.gp", bandLead
+	)
+
+	for what, tc := range map[string]struct {
+		files   []string
+		tabs    map[string]string // which say these artists
+		choices map[string]string
+		gone    string // what is not there any more
+		// The song, which is made when there is none.
+		artist, title, want string
+	}{
+		"a song that is one file": {
+			files: []string{bandDoor, "Songs/The Placeholders/Other.gp"}, choices: map[string]string{bands: "songs"},
+			artist: "The Placeholders", title: "Blue Door", want: band + "/Blue Door",
+		},
+		"a folder by artist": {
+			files: []string{bandDrums}, choices: map[string]string{bands: "songs"},
+			artist: "The Placeholders", title: "Long Road", want: band + "/Long Road",
+		},
+		"a folder that is one song": {
+			files: []string{packDrums}, tabs: map[string]string{packFirst: "The Placeholders"},
+			choices: map[string]string{pack: "song"},
+			artist:  "The Placeholders", title: "Long Road", want: pack,
+		},
+		"one song, whose artist is no name of a folder": {
+			tabs: map[string]string{packFirst: "The/Placeholders"}, choices: map[string]string{pack: "song"},
+			artist: "The/Placeholders", title: "Long Road", want: pack,
+		},
+		"another song in a folder that is one": {
+			files: []string{packDrums}, choices: map[string]string{pack: "song", pack + "/Live": "song"},
+			tabs:   map[string]string{packFirst: "The Placeholders", pack + "/Live/a.gp": "The Examples"},
+			artist: "The Examples", title: "Live", want: pack + "/Live",
+		},
+		"folders in both, the first by path": {
+			files: []string{inBands, inSongs}, choices: map[string]string{bands: "songs"},
+			artist: "The Placeholders", title: "Long Road", want: "Songs/The Placeholders/Long Road",
+		},
+		"folders in both, the one that is there": {
+			files: []string{inBands, inSongs}, choices: map[string]string{bands: "songs"}, gone: "Songs",
+			artist: "The Placeholders", title: "Long Road", want: band + "/Long Road",
+		},
+		"a folder before a single file": {
+			files:   []string{"Songs/The Placeholders/Long Road.gp", inBands},
+			choices: map[string]string{bands: "songs"},
+			artist:  "The Placeholders", title: "Long Road", want: band + "/Long Road",
+		},
+		"a file that is there before a folder that is gone": {
+			files:   []string{inSongs, band + "/Long Road.gp"},
+			choices: map[string]string{bands: "songs"}, gone: "Songs",
+			artist: "The Placeholders", title: "Long Road", want: band + "/Long Road",
+		},
+		"only a folder that is gone": {
+			files: []string{bandDrums}, choices: map[string]string{bands: "songs"}, gone: "Tabs",
+			artist: "The Placeholders", title: "Long Road", want: band + "/Long Road",
+		},
+		"a new song of an artist with a folder": {
+			files: []string{bandDoor}, choices: map[string]string{bands: "songs"},
+			artist: "the placeholders", title: "New Tune", want: band + "/New Tune",
+		},
+		"a new song of another artist": {
+			files: []string{bandDoor}, choices: map[string]string{bands: "songs"},
+			artist: "The Examples", title: "New Tune", want: "Songs/The Examples/New Tune",
+		},
+		"an artist whose folder is sorted as single entries": {
+			files: []string{bandDoor}, choices: map[string]string{bands: "songs", band: "single"},
+			artist: "The Placeholders", title: "New Tune", want: "Songs/The Placeholders/New Tune",
+		},
+		"a folder beside the file that is sorted as single entries": {
+			files:   []string{bandDoor, band + "/Blue Door/a.gp"},
+			choices: map[string]string{bands: "songs", band + "/Blue Door": "single"},
+			artist:  "The Placeholders", title: "Blue Door", want: "Songs/The Placeholders/Blue Door",
+		},
+		"a folder that was not sorted": {
+			files:  []string{bandLead},
+			artist: "The Placeholders", title: "Long Road", want: "Songs/The Placeholders/Long Road",
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			for file, artist := range tc.tabs {
+				f.writeTab(t, file, artist)
+			}
+
+			id := f.accepting(t, tc.files...)
+			for path, choice := range tc.choices {
+				f.decide(t, id, path, choice)
+			}
+
+			if tc.gone != "" {
+				// A name that no reading looks into.
+				f.move(t, tc.gone, "."+tc.gone)
+				f.read(t, id)
+			}
+
+			f.follow(t, f.user)
+			song := f.song(t, tc.artist, tc.title)
+			f.requireAddedTo(t, id, song, tc.want)
+		})
+	}
+}
+
+// requireAddedTo adds a file to the song and requires it in this folder, with the song also after a reading, and no
+// other songs than before.
+func (f *fixture) requireAddedTo(t *testing.T, id, song uuid.UUID, folder string) {
+	t.Helper()
+
+	before := f.countSongs(t)
+	f.add(t, song, id, "new.mp3")
+
+	if got := f.disk(t); got["Ada/"+folder+"/new.mp3"] != content {
+		t.Errorf("the disk has %q, want the file in %s", slices.Sorted(maps.Keys(got)), folder)
+	}
+
+	f.read(t, id)
+	f.follow(t, f.user)
+
+	var with []uuid.UUID
+
+	requireNoError(t, "looking for the song of the file", f.pool.QueryRow(t.Context(),
+		`SELECT coalesce(array_agg(song_id), '{}') FROM song_entries JOIN files USING (entry_id)
+		WHERE path = $1 AND NOT detached`, folder+"/new.mp3").Scan(&with))
+
+	if !slices.Equal(with, []uuid.UUID{song}) {
+		t.Errorf("the file is with the songs %v, want only %s", with, song)
+	}
+
+	if after := f.countSongs(t); after != before {
+		t.Errorf("%d songs, want %d as before", after, before)
+	}
+}
+
+func (f *fixture) countSongs(t *testing.T) int {
+	t.Helper()
+
+	rows, err := dbq.New(f.pool).ListSongsToFollow(t.Context(), f.user)
+	requireNoError(t, "ListSongsToFollow", err)
+
+	return len(rows)
+}
+
+// The folder has another name than the song shows, and no artist while no tab says one.
+func TestAnAddedFileGoesToTheSortedFolderOfACorrectedSong(t *testing.T) {
+	t.Parallel()
+
+	for what, tc := range map[string]struct{ said, folder, choice, title, want string }{
+		"one song without an artist": {"", pack, "song", "Long Road", pack},
+		"one song":                   {"The Examples", pack, "song", "Long Road", pack},
+		"songs by artist":            {"", "Packs", "songs", "a", "Packs/Long Road/a"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.writeTab(t, packFirst, tc.said)
+			id := f.accepting(t)
+			f.decide(t, id, tc.folder, tc.choice)
+			f.follow(t, f.user)
+
+			song := f.ids(t, f.user)[tc.title]
+			f.correct(t, song, new("New Name"), new("Ann/Example"))
+			f.requireAddedTo(t, id, song, tc.want)
+
+			f.correct(t, song, new("Newer Name"), nil)
+			f.read(t, id)
+			f.follow(t, f.user)
+
+			if got := f.ids(t, f.user); len(got) != 1 || got["Newer Name"] != song {
+				t.Errorf("songs = %v, want only the corrected one", got)
+			}
+		})
+	}
+}
+
+// The name in the folder is that of the song from now on, also when it is in a sorted folder.
+func TestASongTakesThePlaceOfItsFirstFileInASortedFolder(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	id := f.accepting(t, bandDoor)
+	f.decide(t, id, "Tabs/Bands", library.ChoiceSongs)
+	f.follow(t, f.user)
+
+	song := f.song(t, "The Placeholders", "What?/..")
+	f.requireAddedTo(t, id, song, "Tabs/Bands/The Placeholders/What?")
+	f.requireAddedTo(t, id, f.song(t, "Ann/Example", "One"), "Songs/Ann Example/One")
+}
+
+// The new tab is the first of the folder now, so its artist is that of the song.
+func TestAnAddedTabCanSayAnotherArtistForItsFolder(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.writeTab(t, packFirst, "The Placeholders")
+	f.writeTab(t, "Other/0.gp", "The Examples")
+	id := f.accepting(t)
+	f.decide(t, id, pack, library.ChoiceSong)
+	f.follow(t, f.user)
+
+	song := f.ids(t, f.user)["Long Road"]
+	_, err := f.songs.AddFile(t.Context(), f.user, song,
+		newFile(id, "0.gp", strings.NewReader(f.disk(t)["Ada/Other/0.gp"]+" ")))
+	requireNoError(t, "AddFile", err)
+	f.read(t, id)
+	f.requireSongs(t, "after a reading", f.user, "The Examples|Long Road|"+pack+"/0.gp "+packFirst)
+
+	if f.ids(t, f.user)["Long Road"] != song {
+		t.Error("the song is another one")
+	}
+}
+
+// Nowhere in the library would the file be of this song.
+func TestAFileWithoutAFolderForItsSongIsRefused(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.writeTab(t, packFirst, "The/Placeholders")
+	shared := f.connect(t, "Ada", uuid.Nil())
+	_, err := f.placements.Decide(t.Context(), f.admin, true,
+		library.Decision{Library: shared, Path: pack, Choice: library.ChoiceSong})
+	requireNoError(t, "Decide", err)
+
+	id := f.connect(t, "Bea", f.user, longRoad, oldTune)
+	f.accept(t, id, true)
+	f.follow(t, f.user)
+
+	song := f.ids(t, f.user)["Old Tune"]
+	f.correct(t, song, new("My Tune"), nil)
+	f.decide(t, id, "Songs/Ann Example/Old Tune", library.ChoiceSingle)
+
+	before := f.disk(t)
+
+	for want, song := range map[error]uuid.UUID{
+		library.ErrNoFolderName: f.song(t, "The/Placeholders", "Long Road"),
+		library.ErrNoFolder:     song,
+	} {
+		_, err = f.songs.AddFile(t.Context(), f.user, song, newFile(id, "new.gp", strings.NewReader(content)))
+		if !errors.Is(err, want) {
+			t.Errorf("AddFile = %v, want %v", err, want)
+		}
+	}
+
+	if got := f.disk(t); !maps.Equal(got, before) {
+		t.Errorf("the disk has %q, want %q", got, before)
+	}
+}
+
+// The disk is searched without regard to upper and lower case and to how an accent is written, so a decision about the
+// folder that would be found counts in any spelling.
+func TestAFolderThatIsSortedIsNotUsedInAnotherSpelling(t *testing.T) {
+	t.Parallel()
+
+	for what, tc := range map[string]struct{ there, sorted, choice, artist string }{
+		"the artist below songs in lower case": {
+			"songs/The Placeholders/Other.gp", "songs/The Placeholders", "single", "The Placeholders",
+		},
+		"songs in lower case": {"songs/The Placeholders/Other.gp", "songs", "single", "The Placeholders"},
+		"the artist": {
+			"Songs/the placeholders/Other.gp", "Songs/the placeholders", "single", "The Placeholders",
+		},
+		"the title": {
+			"Songs/The Placeholders/new/a.gp", "Songs/The Placeholders/new", "single", "The Placeholders",
+		},
+		"the artist as one song": {
+			"songs/The Placeholders/Other.gp", "songs/The Placeholders", "song", "The Placeholders",
+		},
+		"an accent of its own": {
+			"Songs/Rene\u0301 Example/Other.gp", "Songs/Rene\u0301 Example", "single", "Ren\u00e9 Example",
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			id := f.accepting(t, tc.there)
+			f.decide(t, id, tc.sorted, tc.choice)
+
+			song, before := f.song(t, tc.artist, "New"), f.disk(t)
+
+			_, err := f.songs.AddFile(t.Context(), f.user, song, newFile(id, "new.gp", strings.NewReader(content)))
+			if !errors.Is(err, library.ErrNoFolder) {
+				t.Errorf("AddFile = %v, want ErrNoFolder", err)
+			}
+
+			if got := f.disk(t); !maps.Equal(got, before) {
+				t.Errorf("the disk has %q, want %q", got, before)
+			}
+		})
+	}
+}
+
 // Nobody who is refused has sent the file in vain, and nothing is made.
 func TestWhatIsRefusedBeforeTheContentIsRead(t *testing.T) {
 	t.Parallel()

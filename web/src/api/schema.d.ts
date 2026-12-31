@@ -1089,7 +1089,7 @@ export interface paths {
         get: operations["listLibraryPlacements"];
         /**
          * Decide what a folder or file is
-         * @description Any folder or file with known files, also one that the layout has a place for. The decision replaces an earlier one about the same path and counts for everything below it, also for files that come later, but where a folder or file further down has a decision of its own. The files are filed anew at once; nothing in the folder on the server changes. An entry that so loses its files comes back with its corrections when the decisions about them are taken back; until then no answer has it. Only an entry that a decision made is deleted with its corrections when it is left without files: a new book or course, and the entry of a file that had none before the choice single. If something was corrected on it or a paper copy noted, that is 409 corrections_lost and nothing changes, unless lose_corrections is true. A library or path that does not exist or belongs to another user, a new book or course that would get no file, and an entry that is no book or course of the owner of the library are 404 not_found alike. A shared library is 403 forbidden for a user who is no administrator. Nothing is decided about a library of Calibre, whose books are sorted there: 409 calibre_library. An entry_id that is missing for the choice entry, or comes with another one, is 400 invalid_request.
+         * @description Any folder or file with known files, also one that the layout has a place for. The decision replaces an earlier one about the same path and counts for everything below it, also for files that come later, but where a folder or file further down has a decision of its own. The files are filed anew at once; nothing in the folder on the server changes. An entry that so loses its files comes back with its corrections when the decisions about them are taken back; until then no answer has it. Only an entry that a decision made is deleted with its corrections when it is left without files: a new book or course, and the entry of a file that had none before the choice single. If something was corrected on it or a paper copy noted, that is 409 corrections_lost and nothing changes, unless lose_corrections is true. A library or path that does not exist or belongs to another user, a new book or course that would get no file, a file for songs or song, which are for folders only, and an entry that is no book or course of the owner of the library are 404 not_found alike. A shared library is 403 forbidden for a user who is no administrator. Nothing is decided about a library of Calibre, whose books are sorted there: 409 calibre_library. An entry_id that is missing for the choice entry, or comes with another one, is 400 invalid_request.
          */
         put: operations["putLibraryPlacement"];
         post?: never;
@@ -1098,6 +1098,26 @@ export interface paths {
          * @description Its files are filed anew by the decision about a folder further up. Without one they go back to the entry that they had before the first decision about them, with its corrections, or else are filed by the layout. An entry that the decision made is deleted with its corrections when it is left without files: a new book or course, and the entry of a file that had none before the choice single. The refusals are those of putLibraryPlacement; a path without a decision is 404 not_found.
          */
         delete: operations["deleteLibraryPlacement"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/song-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tell which songs a folder would make
+         * @description What putLibraryPlacement would make of the folder with the choice songs or song, in place of a decision about it that is there; nothing is stored. All songs that the files below the folder are of then count, also one that the user has already, which these files would join. A nearer decision further down counts, and names are compared as those of songs. The refusals are those of putLibraryPlacement, but for corrections_lost, which only that one tells.
+         */
+        get: operations["previewLibrarySongs"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1270,7 +1290,7 @@ export interface paths {
         put?: never;
         /**
          * Start adding a file to a song
-         * @description Begins an upload, whose content follows with sendSongUploadPart. The file is stored, byte for byte, as a new one in the folder that the song has in the library, and attached to the song. Nothing that is there is changed: when the name is taken, the file gets a number, as in "lead (2).gp". The name goes without what no file can be called, and its ending tells the kind. All that can be refused before the content is there is refused here. A kind that is none of tab, track, video and document, a size of 0 and a name of which nothing is left are 422 invalid_file. More than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist. One with the most entries that a user can attach (putSongEntry), of which an added file is one, is 409 too_many, and so is one more upload of a user who has 10 that are not finished. A library that cannot be reached is 409 library_not_writable. A song of another user is 404 not_found, as one that was deleted or does not exist, and so is a library that does not accept files of this user. An upload to which nothing is sent for 15 minutes ends, and so does every one when the service stops; nothing of the file is left then.
+         * @description Begins an upload, whose content follows with sendSongUploadPart. The file is stored, byte for byte, as a new one in the folder that the song has in the library, and attached to the song. Nothing that is there is changed: when the name is taken, the file gets a number, as in "lead (2).gp". The name goes without what no file can be called, and its ending tells the kind. All that can be refused before the content is there is refused here. A kind that is none of tab, track, video and document, a size of 0, a name of which nothing is left and a library that can have no folder for the song are 422 invalid_file. More than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist. One with the most entries that a user can attach (putSongEntry), of which an added file is one, is 409 too_many, and so is one more upload of a user who has 10 that are not finished. A library that cannot be reached is 409 library_not_writable. A song of another user is 404 not_found, as one that was deleted or does not exist, and so is a library that does not accept files of this user. An upload to which nothing is sent for 15 minutes ends, and so does every one when the service stops; nothing of the file is left then.
          */
         post: operations["startSongUpload"];
         delete?: never;
@@ -1979,10 +1999,30 @@ export interface components {
             other: number;
         };
         /**
-         * @description A new book or course that is named after the folder or file; part of the entry that entry_id names; each file an entry of its own; or left out of the library, where neither To sort nor the search shows it.
+         * @description A new book or course that is named after the folder or file; part of the entry that entry_id names; each file an entry of its own; songs, a folder that is read as the folder Songs is, by artist and title; song, a folder that is one song, named after it, by the artist that its first tab says; or left out of the library, where neither To sort nor the search shows it. The files of songs are entries of their own, too.
          * @enum {string}
          */
-        LibraryPlacementChoice: "book" | "course" | "entry" | "single" | "left_out";
+        LibraryPlacementChoice: "book" | "course" | "entry" | "single" | "songs" | "song" | "left_out";
+        /**
+         * @description The choices of LibraryPlacementChoice that make songs
+         * @enum {string}
+         */
+        LibrarySongChoice: "songs" | "song";
+        LibrarySongPreview: {
+            /** @description How many songs the files of the folder are of */
+            songs: number;
+            /** @description How many artists these songs have; one without an artist adds none */
+            artists: number;
+            /** @description How many of the songs have no artist */
+            without_artist: number;
+            /** @description The first few of the songs, at most five, by artist and then title, those without an artist last. When there is one without an artist, at least one of them is among these. */
+            examples: components["schemas"]["LibrarySongExample"][];
+        };
+        LibrarySongExample: {
+            title: string;
+            /** @description Empty when nothing tells it */
+            artist: string;
+        };
         LibraryPlacementWrite: {
             /** Format: uuid */
             library_id: string;
@@ -4453,6 +4493,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewLibrarySongs: {
+        parameters: {
+            query: {
+                /** @description The library of the folder */
+                library_id: string;
+                /** @description Relative to the folder of the library */
+                path: string;
+                /** @description As in the body of putLibraryPlacement */
+                choice: components["schemas"]["LibrarySongChoice"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The songs that would come of it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySongPreview"];
+                };
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];

@@ -231,6 +231,8 @@ func TestPlacementsAcceptAndRefuse(t *testing.T) {
 		"joined itself":    {"choice": "entry", "entry_id": entryID, "automatic": true},
 		"a new book":       {"choice": "new", "entry_id": entryID},
 		"left out":         {"choice": "left_out"},
+		"songs by artist":  {"choice": "songs"},
+		"one song":         {"choice": "song"},
 	})
 	requireRefused(t, pool, "placements", placement, map[string]violation{
 		"an unknown choice":       check("placements_choice_check", row{"choice": "later"}),

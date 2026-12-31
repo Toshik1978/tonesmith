@@ -343,7 +343,7 @@ func TestPlaceOfSong(t *testing.T) {
 		"Songs/The Placeholders/.gp":                              of("The Placeholders", ".gp"),
 		"Songs/The Placeholders/Long Road/session.of another.xyz": of("The Placeholders", "Long Road"),
 	} {
-		if got, ok := layout.PlaceOfSong(file); !ok || got != want {
+		if got, ok := layout.PlaceOfSong(file, nil); !ok || got != want {
 			t.Errorf("PlaceOfSong(%q) = %+v, %t, want %+v", file, got, ok, want)
 		}
 	}
@@ -351,8 +351,112 @@ func TestPlaceOfSong(t *testing.T) {
 	for _, file := range []string{
 		"", "Songs", "Riff.gp", "Tracks/One.mp3", "Books/Songs/a.gp", "Songs of mine/c.gp", "Old/Songs/A/b.gp",
 	} {
-		if got, ok := layout.PlaceOfSong(file); ok {
+		if got, ok := layout.PlaceOfSong(file, nil); ok {
 			t.Errorf("PlaceOfSong(%q) = %+v, want none", file, got)
 		}
+	}
+}
+
+// sortedAsSongs are decisions that make songs, and nearer ones that take files out of them.
+func sortedAsSongs() map[string]layout.Choice {
+	return map[string]layout.Choice{
+		"Tabs/Bands":                             layout.Songs,
+		"Tabs/Bands/The Placeholders/Licks":      layout.Single,
+		"Tabs/Bands/The Placeholders/Pack":       layout.Song,
+		"Tabs/Bands/The Placeholders/Method":     layout.New,
+		"Tabs/Bands/The Placeholders/Method/CD":  layout.Joined,
+		"Tabs/Bands/The Placeholders/Unfinished": layout.LeftOut,
+		"Tabs/Packs/Long Road":                   layout.Song,
+		"Songs/The Placeholders/Licks":           layout.Single,
+		"Songs/More":                             layout.Songs,
+	}
+}
+
+// The nearest decision tells which song a file is of, and only without one the layout, 004/FR-002.
+func TestPlaceOfSongByDecisions(t *testing.T) {
+	t.Parallel()
+
+	of := func(artist, title string) layout.SongPlace { return layout.SongPlace{Artist: artist, Title: title} }
+
+	for file, want := range map[string]layout.SongPlace{
+		"Tabs/Bands/The Placeholders/Blue Door.gp":          of("The Placeholders", "Blue Door"),
+		"Tabs/Bands/The Placeholders/Long Road/lead.gp":     of("The Placeholders", "Long Road"),
+		"Tabs/Bands/The Placeholders/Long Road/CD/lead.mp3": of("The Placeholders", "Long Road"),
+		"Tabs/Bands/Old Riff.gp":                            of("", "Old Riff"),
+		"Tabs/Bands/The Placeholders/Pack/lead.gp":          of("", "Pack"),
+		"Tabs/Packs/Long Road/lead.gp":                      of("", "Long Road"),
+		"Tabs/Packs/Long Road/Live/1999/drums.mp3":          of("", "Long Road"),
+		"Songs/The Placeholders/Blue Door.gp":               of("The Placeholders", "Blue Door"),
+		"Songs/More/The Examples/Blue Door.gp":              of("The Examples", "Blue Door"),
+	} {
+		if got, ok := layout.PlaceOfSong(file, sortedAsSongs()); !ok || got != want {
+			t.Errorf("PlaceOfSong(%q) = %+v, %t, want %+v", file, got, ok, want)
+		}
+
+		if !layout.IsOfSong(file, sortedAsSongs()) {
+			t.Errorf("%q is of no song", file)
+		}
+	}
+
+	for _, file := range []string{
+		"Songs/The Placeholders/Licks/a.gp", "Tabs/Bands/The Placeholders/Licks/a.gp", "Tabs/Loose.gp",
+		"Tabs/Bands too/The Placeholders/a.gp", "Tabs/Bands/The Placeholders/Method/a.gp",
+		"Tabs/Bands/The Placeholders/Method/CD/a.mp3", "Tabs/Bands/The Placeholders/Unfinished/a.gp", "Tabs/Bands",
+	} {
+		if got, ok := layout.PlaceOfSong(file, sortedAsSongs()); ok || layout.IsOfSong(file, sortedAsSongs()) {
+			t.Errorf("PlaceOfSong(%q) = %+v, want none", file, got)
+		}
+	}
+}
+
+func TestFolderOfSong(t *testing.T) {
+	t.Parallel()
+
+	type folder struct {
+		path  string
+		isOwn bool
+	}
+
+	for file, want := range map[string]folder{
+		"Songs/The Placeholders/Blue Door/CD/lead.mp3":  {"Songs/The Placeholders/Blue Door", true},
+		"songs/The Placeholders/Blue Door.gp":           {"songs/The Placeholders", false},
+		"Songs/Old Riff.gp":                             {"Songs", false},
+		"Tabs/Bands/The Placeholders/Long Road/lead.gp": {"Tabs/Bands/The Placeholders/Long Road", true},
+		"Tabs/Bands/The Placeholders/Blue Door.gp":      {"Tabs/Bands/The Placeholders", false},
+		"Tabs/Bands/The Placeholders/Pack/CD/lead.gp":   {"Tabs/Bands/The Placeholders/Pack", true},
+		"Tabs/Packs/Long Road/lead.gp":                  {"Tabs/Packs/Long Road", true},
+		"Tabs/Bands/The Placeholders/Licks/a.gp":        {},
+		"Tabs/Loose.gp":                                 {},
+	} {
+		if path, isOwn := layout.FolderOfSong(file, sortedAsSongs()); path != want.path || isOwn != want.isOwn {
+			t.Errorf("FolderOfSong(%q) = %q, %t, want %+v", file, path, isOwn, want)
+		}
+	}
+}
+
+func TestFilesOfSongsStandForThemselves(t *testing.T) {
+	t.Parallel()
+
+	got := layout.File([]string{
+		"Tabs/Bands/The Placeholders/Long Road/lead.gp",
+		"Tabs/Bands/The Placeholders/Long Road/book.epub",
+		"Tabs/Bands/Old Riff.gp",
+		"Tabs/Packs/Long Road/lead.gp",
+		"Tabs/Packs/Long Road/CD/drums.mp3",
+		"Tabs/Packs/Long Road/book.epub",
+		"Tabs/Packs/Long Road/pack.zip",
+	}, sortedAsSongs())
+
+	want := layout.Filing{
+		Entries: []layout.Entry{
+			single(layout.Tab, "Tabs/Bands/The Placeholders/Long Road/lead.gp", "Long Road", "The Placeholders"),
+			single(layout.Tab, "Tabs/Bands/Old Riff.gp", "Old Riff", ""),
+			single(layout.Tab, "Tabs/Packs/Long Road/lead.gp", "Long Road", ""),
+			single(layout.Track, "Tabs/Packs/Long Road/CD/drums.mp3", "Long Road", ""),
+		},
+		Placed: map[string][]string{},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("filing = %+v\nwant %+v", got, want)
 	}
 }
