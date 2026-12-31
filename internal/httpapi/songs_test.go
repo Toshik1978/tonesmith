@@ -2,10 +2,13 @@ package httpapi_test
 
 import (
 	"fmt"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"uuid"
 
@@ -13,7 +16,8 @@ import (
 )
 
 // The tests in this file prove what the API tells a user of their songs, and that it tells nobody else and no log:
-// 004/FR-001, 004/FR-008, 004/FR-009, 004/FR-010, 004/FR-011, 004/FR-012, 004/FR-013, 004/FR-026.
+// 004/FR-001, 004/FR-008, 004/FR-009, 004/FR-010, 004/FR-011, 004/FR-012, 004/FR-013, 004/FR-026. And that
+// they make songs and keep links, and nobody else does: 004/FR-004, 004/FR-014, 004/FR-016, 004/SC-007.
 
 const (
 	songsPath       = "/api/v1/songs"
@@ -204,8 +208,19 @@ func TestTheNamesOfSongsAreNotRecorded(t *testing.T) {
 		VALUES ($1, $2, $3, 'https://example.com/flibbertigibbet', 'tab', 'Flibbertigibbet')`, uuid.NewV7(), id, readAt())
 	decodedSongs(t, w.admin.Get(songPath))
 
+	secret := map[string]any{"url": "https://example.com/flibbertigibbet", "kind": "tab", "name": "Flibbertigibbet"}
+	refused := map[string]any{"url": "ftp://example.com/flibbertigibbet", "kind": "tab", "name": "Flibbertigibbet"}
+	name := map[string]any{"title": "Zyzzyva new", "artist": "Quizzaciously"}
+
+	songAnswered(t, makeSong(w.admin, name), http.StatusCreated)
+	songAnswered(t, addLink(w.admin, id, secret), http.StatusCreated)
+	wantStatus(t, addLink(w.admin, id, refused), http.StatusUnprocessableEntity)
+
 	// A failure of the database, which is logged.
+	w.f.exec(t, "ALTER TABLE song_links RENAME COLUMN url TO gone")
+	wantStatus(t, addLink(w.admin, id, secret), http.StatusInternalServerError)
 	w.f.exec(t, "ALTER TABLE songs RENAME TO gone")
+	wantStatus(t, makeSong(w.admin, name), http.StatusInternalServerError)
 	wantStatus(t, w.admin.Get(songsPath+"?"+query.Encode()), http.StatusInternalServerError)
 	wantStatus(t, w.admin.Get(recentSongsPath), http.StatusInternalServerError)
 	wantStatus(t, w.admin.Get(songPath), http.StatusInternalServerError)
@@ -299,4 +314,262 @@ func TestNobodyOpensTheSongOfAnotherUser(t *testing.T) {
 
 	w.f.exec(t, `UPDATE songs SET deleted = true`)
 	wantProblem(t, member.Get(path), http.StatusNotFound, "not_found")
+}
+
+func makeSong(c *testutil.Contract, song map[string]any) *http.Response {
+	return c.JSON(http.MethodPost, songsPath, song)
+}
+
+func linksPath(song string) string { return songsPath + "/" + song + "/links" }
+
+func addLink(c *testutil.Contract, song string, link map[string]any) *http.Response {
+	return c.JSON(http.MethodPost, linksPath(song), link)
+}
+
+func songAnswered(t *testing.T, resp *http.Response, status int) map[string]any {
+	t.Helper()
+	wantStatus(t, resp, status)
+
+	var song map[string]any
+	decodeBody(t, resp, &song)
+
+	return song
+}
+
+func TestAUserMakesASong(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, _ := w.join(t, memberEmail)
+
+	made := songAnswered(t, makeSong(member, map[string]any{"title": " Old Tune ", "artist": "Ann Example"}),
+		http.StatusCreated)
+	want := map[string]any{
+		"id": w.songID(t, "Old Tune"), "title": "Old Tune", "artist": "Ann Example", "entries": []any{},
+		"links": []any{}, "missing": []any{"tab", "track", "lesson"}, "unreachable_libraries": []any{},
+	}
+
+	if !reflect.DeepEqual(made, want) {
+		t.Errorf("new song = %v, want %v", made, want)
+	}
+
+	again := songAnswered(t, makeSong(member, map[string]any{"title": "old tune", "artist": "ANN example"}),
+		http.StatusOK)
+	if !reflect.DeepEqual(again, want) {
+		t.Errorf("the same name again = %v, want %v", again, want)
+	}
+
+	// The title is enough. The same name is another song for another user.
+	noArtist := songAnswered(t, makeSong(member, map[string]any{"title": "Old Tune"}), http.StatusCreated)
+	if noArtist["artist"] != "" || noArtist["id"] == want["id"] {
+		t.Errorf("song without an artist = %v", noArtist)
+	}
+
+	theirs := songAnswered(t, makeSong(w.admin, map[string]any{"title": "Old Tune", "artist": "Ann Example"}),
+		http.StatusCreated)
+	if theirs["id"] == want["id"] {
+		t.Error("two users have one song")
+	}
+}
+
+// Each operation on a link answers with the song, so that the page needs no other request.
+func TestAUserKeepsLinksWithASong(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, _ := w.join(t, memberEmail)
+	song := songAnswered(t, makeSong(member, map[string]any{"title": "Old Tune"}), http.StatusCreated)
+	id := fmt.Sprint(song["id"])
+
+	answered := songAnswered(t, addLink(member, id, map[string]any{"url": " https://example.com/a ", "kind": "tab"}),
+		http.StatusCreated)
+
+	links, ok := answered["links"].([]any)
+	if !ok || len(links) != 1 {
+		t.Fatalf("links = %v, want one", answered["links"])
+	}
+
+	link, ok := links[0].(map[string]any)
+	if !ok {
+		t.Fatalf("link = %v", links[0])
+	}
+
+	path := linksPath(id) + "/" + fmt.Sprint(link["id"])
+	requireSong := func(what string, got map[string]any, links, missing []any) {
+		t.Helper()
+
+		song["links"], song["missing"] = links, missing
+		if !reflect.DeepEqual(got, song) {
+			t.Errorf("%s: song = %v, want %v", what, got, song)
+		}
+	}
+	want := map[string]any{"id": link["id"], "url": "https://example.com/a", "kind": "tab", "name": ""}
+	requireSong("added", answered, []any{want}, []any{"track", "lesson"})
+
+	want["kind"], want["name"] = "lesson", "Slow"
+	requireSong("changed", songAnswered(t,
+		member.JSON(http.MethodPatch, path, map[string]any{"kind": "lesson", "name": " Slow "}), http.StatusOK),
+		[]any{want}, []any{"tab", "track"})
+	requireSong("deleted", songAnswered(t, member.JSON(http.MethodDelete, path, nil), http.StatusOK),
+		[]any{}, []any{"tab", "track", "lesson"})
+	wantProblem(t, member.JSON(http.MethodDelete, path, nil), http.StatusNotFound, "not_found")
+
+	w.f.exec(t, `INSERT INTO song_links (id, song_id, created_at, url, kind)
+		SELECT gen_random_uuid(), $1, now(), 'https://example.com', 'tab' FROM generate_series(1, 100)`, id)
+	wantProblem(t, addLink(member, id, map[string]any{"url": "https://example.com", "kind": "tab"}),
+		http.StatusConflict, "too_many")
+}
+
+// ToneSmith asks neither a search site nor the site of a link anything (004/FR-016): a server here that both name, and
+// that would answer, is never connected to.
+func TestNoSiteIsContacted(t *testing.T) {
+	t.Parallel()
+
+	var connections atomic.Int32
+
+	site := httptest.NewUnstartedServer(http.NotFoundHandler())
+	site.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	site.Start()
+	t.Cleanup(site.Close)
+
+	w := newAdministration(t)
+	id := fmt.Sprint(songAnswered(t, makeSong(w.admin, map[string]any{"title": "Old Tune"}), http.StatusCreated)["id"])
+	link := map[string]any{"url": site.URL + "/tab", "kind": "tab"}
+
+	links, ok := songAnswered(t, addLink(w.admin, id, link), http.StatusCreated)["links"].([]any)
+	if !ok || len(links) != 1 {
+		t.Fatalf("links = %v, want one", links)
+	}
+
+	added, ok := links[0].(map[string]any)
+	if !ok {
+		t.Fatalf("link = %v", links[0])
+	}
+
+	link["url"] = site.URL + "/lesson"
+	songAnswered(t, w.admin.JSON(http.MethodPatch, linksPath(id)+"/"+fmt.Sprint(added["id"]), link), http.StatusOK)
+	songAnswered(t, w.admin.Get(songsPath+"/"+id), http.StatusOK)
+	sites := []any{map[string]any{"name": "Tab Shelf", "url": site.URL + "/?q={query}"}}
+	wantStatus(t, putSites(w.admin, sites), http.StatusOK)
+	wantStatus(t, w.admin.Get(searchSitesPath), http.StatusOK)
+
+	if count := connections.Load(); count != 0 {
+		t.Errorf("%d connections to the site, want none", count)
+	}
+}
+
+func TestAUserIsToldWhatIsWrongWithASongOrALink(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	id := fmt.Sprint(songAnswered(t, makeSong(w.admin, map[string]any{"title": "Old Tune"}), http.StatusCreated)["id"])
+	songAnswered(t, addLink(w.admin, id, map[string]any{"url": "https://example.com", "kind": "tab"}),
+		http.StatusCreated)
+
+	var link uuid.UUID
+	if err := w.f.pool.QueryRow(t.Context(), `SELECT id FROM song_links`).Scan(&link); err != nil {
+		t.Fatalf("looking up a link: %v", err)
+	}
+
+	linkPath := linksPath(id) + "/" + link.String()
+
+	for _, tc := range []struct {
+		method, path, code, field string
+		body                      map[string]any
+	}{
+		{http.MethodPost, songsPath, "invalid_song", "title", map[string]any{"title": "  "}},
+		{http.MethodPost, songsPath, "invalid_song", "artist", map[string]any{"title": "Tune", "artist": "a\x00b"}},
+		{http.MethodPost, linksPath(id), "invalid_link", "url", map[string]any{"url": "javascript:a", "kind": "tab"}},
+		{http.MethodPatch, linkPath, "invalid_link", "url", map[string]any{"url": "https://ann@example.com"}},
+		{http.MethodPatch, linkPath, "invalid_link", "name", map[string]any{"name": "a\x1bb"}},
+	} {
+		p := wantProblem(t, w.admin.JSON(tc.method, tc.path, tc.body), http.StatusUnprocessableEntity, tc.code)
+		wantFields(t, p, tc.field)
+	}
+
+	long := strings.Repeat("\u00e9", 1981) // with the beginning of the address 2001 characters
+
+	for _, tc := range []struct{ method, path, field, body string }{
+		{http.MethodPost, songsPath, "title", `{"title": "` + long[:602] + `"}`},
+		{http.MethodPost, songsPath, "artist", `{"title": "Tune", "artist": "` + long[:602] + `"}`},
+		{http.MethodPost, linksPath(id), "url", `{"kind": "tab", "url": "https://example.com/` + long + `"}`},
+		{http.MethodPatch, linkPath, "url", `{"url": "https://example.com/` + long + `"}`},
+		{http.MethodPatch, linkPath, "name", `{"name": "` + long[:402] + `"}`},
+		{http.MethodPatch, linkPath, "kind", `{"kind": "video"}`},
+	} {
+		req := w.admin.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		wantFields(t, wantProblem(t, w.admin.DoInvalid(req), http.StatusBadRequest, "invalid_request"), tc.field)
+	}
+}
+
+// Another user, an administrator like any other, gets the answer for a song that does not exist, word for word.
+func TestNobodyChangesTheLinksOfAnotherUser(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, _ := w.join(t, memberEmail)
+	id := fmt.Sprint(songAnswered(t, makeSong(member, map[string]any{"title": "Old Tune"}), http.StatusCreated)["id"])
+	link := map[string]any{"url": "https://example.com/a", "kind": "tab"}
+	songAnswered(t, addLink(member, id, link), http.StatusCreated)
+
+	var linkID uuid.UUID
+	if err := w.f.pool.QueryRow(t.Context(), `SELECT id FROM song_links`).Scan(&linkID); err != nil {
+		t.Fatalf("looking up a link: %v", err)
+	}
+
+	own := fmt.Sprint(songAnswered(t, makeSong(w.admin, map[string]any{"title": "Mine"}), http.StatusCreated)["id"])
+	before := decodedSongs(t, member.Get(songsPath+"/"+id))
+	details := func(client *testutil.Contract, status int, code, song string, linkID uuid.UUID) []string {
+		path := linksPath(song) + "/" + linkID.String()
+
+		var said []string
+
+		for _, resp := range []*http.Response{
+			client.JSON(http.MethodPatch, path, map[string]any{"name": "Mine"}),
+			client.JSON(http.MethodDelete, path, nil),
+			addLink(client, song, link),
+		} {
+			if song == own && resp.StatusCode == http.StatusCreated {
+				continue
+			}
+
+			p := wantProblem(t, resp, status, code)
+			said = append(said, p.Title+p.Detail)
+		}
+
+		return said
+	}
+
+	for _, tc := range []struct {
+		what         string
+		theirs, none []string
+	}{
+		{
+			"a song",
+			details(w.admin, http.StatusNotFound, "not_found", id, linkID),
+			details(w.admin, http.StatusNotFound, "not_found", uuid.NewV7().String(), linkID),
+		},
+		{
+			"a link",
+			details(w.admin, http.StatusNotFound, "not_found", own, linkID),
+			details(w.admin, http.StatusNotFound, "not_found", own, uuid.NewV7()),
+		},
+	} {
+		if !reflect.DeepEqual(tc.theirs, tc.none) {
+			t.Errorf("of %s of another user they are told %q, and of none %q", tc.what, tc.theirs, tc.none)
+		}
+	}
+
+	stranger := browser(t, w.h)
+	details(stranger, http.StatusUnauthorized, "unauthenticated", id, linkID)
+	wantProblem(t, makeSong(stranger, map[string]any{"title": "Tune"}), http.StatusUnauthorized, "unauthenticated")
+
+	if after := decodedSongs(t, member.Get(songsPath+"/"+id)); !reflect.DeepEqual(after, before) {
+		t.Errorf("the song is %v, want it as before: %v", after, before)
+	}
 }

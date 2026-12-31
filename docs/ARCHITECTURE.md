@@ -152,13 +152,15 @@ page was loaded for. When the server answers that another one is signed in by th
 When it answers that the session has ended, the page says so and leads to the sign-in page. With Cloudflare Access as
 the login there is no sign-in page: a notice above the page says that the access ended, and the page stays. The menu in
 the top bar shows whose account is signed in and signs out. It leads to the settings, where everybody has the pages of
-their account; the pages of administration the app opens to administrators only.
+their account and their list of search sites; the pages of administration the app opens to administrators only.
 
 The pages are in `web/src/pages`, and `web/src/router.ts` lists their routes. `/` is the page of the songs. Its search
 asks for songs and for entries of the Library side by side (`GET /api/v1/songs`, `GET /api/v1/library/entries`), and the
 page leaves out the entries that belong to a song that it shows, as the server names the songs of each entry.
-`/songs/:id` is the page of one song, with everything that the server lists for it; a link of the user becomes a link of
-the page only when its address is one of the web. `/library` is the Library; the words of both searches are in the
+`/songs/:id` is the page of one song, with everything that the server lists for it. Both offer the search sites of the
+user as links: the page puts the words into their addresses (`components/songs/addresses.ts`), and nothing but the press
+of the user leads to a site. A link of the user and a search site become links of the page only when their address is one
+of the web. `/library` is the Library; the words of both searches are in the
 address of the page. `/library/entries/:id` is the page of one entry, which the results link to. The start page, the
 page of a song, the Library and the page of an entry play audio and video in one player (`composables/useFilePlayer.ts`)
 with the controls of the browser, which asks the server for the parts of a file that it needs; the server says of each
@@ -220,14 +222,14 @@ may use another name for an icon or a script.
 | `internal/jobs` | The runner of background jobs, on the River queue in PostgreSQL, its jobs and its metrics. |
 | `internal/keyset` | The cursors of the lists that are read page by page. |
 | `internal/library` | The libraries: the folders of the server that administrators connect, the reading that files what is in them, the search over what a user may see, an entry with its files, the opening of a file for those who may see it, the cover of a book, which is read from its file each time, the paper books that users add by hand, their corrections of entries, and what waits to be sorted with their decisions about folders and files. A decision, and a change of who sees a library, file the known files anew by the same rules as a reading, without the disk. Below it, `scan` walks a folder, identifies its files and recognises renamed ones, `layout` tells from their paths and the decisions what they belong to, and `facts` reads what a file says about itself, e-books and PDFs one at a time in the process, with the module `ebook`. The database of a Calibre library is asked in `calibre.go` alone, with a package of the same module, and `shelving.go` makes the entries agree with it. What names an entry is decided in one place, `naming.go`, after every change of its files; a book of Calibre has the names that Calibre gives it. `join.go` joins equal books of two libraries by decisions like those of a user. |
-| `internal/names` | The rule for a name that a person types, such as a display name or the name of a passkey. |
+| `internal/names` | The rules for a name that a person types, such as a display name or the name of a passkey, and for any other text, such as the title of a book or a song. |
 | `internal/observability` | Logs, correlation IDs and metrics. |
 | `internal/oidc` | Sign-in through an OpenID Connect provider: discovery, the authorization URL, the exchange of a code and the check of the ID token. Also the providers that administrators manage, with their client secrets, and what keeps a provider that somebody needs to sign in from being disabled or deleted. Also the flows that sign a person in through a provider, link an identity to their account or let an invitee join, and the unlinking of identities. |
 | `internal/passkey` | The passkeys of the users: adding, listing, renaming and removing them, and signing in with one. |
 | `internal/secrets` | Encryption of secret values with the configured keys, and the check of the keys at start. |
 | `internal/securitylog` | Records the security events, in the transaction of the change they describe, and lists them page by page for administrators. |
 | `internal/settings` | Declares the settings of the instance and of users, checks their values, and stores them. |
-| `internal/songs` | The songs of the users: what each has for a song, in one place. Before songs are read, `Follow` makes them those of the files below the folder Songs that the user may see: it compares without a lock and writes only a difference, under a lock for that user. The search takes words as the Library does, whose known words include those of the own songs, and the Library describes the entries of a song by their IDs. Below it, `follow` is that comparison, which reads and stores nothing. |
+| `internal/songs` | The songs of the users: what each has for a song, in one place, and the sites where each searches. Before songs are read, `Follow` makes them those of the files below the folder Songs that the user may see: it compares without a lock and writes only a difference, under a lock for that user, which what the user changes takes, too. The search takes words as the Library does, whose known words include those of the own songs, and the Library describes the entries of a song by their IDs. Below it, `follow` is that comparison, which reads and stores nothing. |
 | `internal/store` | Migrations, queries and transactions: the only place with SQL. |
 | `internal/testutil` | Helpers of the tests: databases, made-up e-books and Calibre libraries, the contract check, captured logs, an OpenID provider, a team of Cloudflare Access. |
 | `web` | The web app, and the Go file that embeds its build. |

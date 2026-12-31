@@ -1,5 +1,5 @@
-// Package names holds the rule for a name that a person types for themselves or for something of theirs. It imports
-// nothing of the service, so that every package with such a name can use it.
+// Package names holds the rules for a name, and for any other text, that a person types for themselves or for something
+// of theirs. It imports nothing of the service, so that every package with such a text can use it.
 package names
 
 import (
@@ -34,4 +34,15 @@ func Normalize(name string) (string, error) {
 	}
 
 	return trimmed, nil
+}
+
+// Text returns text without leading and trailing white space and with \n for each \r\n, and whether it can be stored
+// like that: it has least to most characters of valid UTF-8, and no control characters but those in allowed.
+func Text(text string, least, most int, allowed string) (string, bool) {
+	trimmed := strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	length := utf8.RuneCountInString(trimmed)
+	forbidden := func(r rune) bool { return unicode.IsControl(r) && !strings.ContainsRune(allowed, r) }
+
+	return trimmed, length >= least && length <= most && utf8.ValidString(trimmed) &&
+		!strings.ContainsFunc(trimmed, forbidden)
 }

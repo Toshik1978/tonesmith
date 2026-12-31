@@ -3,19 +3,27 @@ import { ExternalLink } from '@lucide/vue'
 import { computed } from 'vue'
 
 import type { components } from '../../api/schema'
+import { vUnavailable } from '../../directives/unavailable'
+import { alertVariants } from '../ui/alert'
+import { buttonVariants } from '../ui/button'
 import { blockLinkClass } from '../ui/link'
+import { webAddress } from './addresses'
 import SongBlock from './SongBlock.vue'
 
 // SongLink is a link that the user keeps with a song. It opens in a new tab, and the other site does not learn from
 // where. The host stands with the name, as the name can say anything. An address that is not one of the web is only text,
-// whatever the server let through, as a script in it would run here.
-const { link } = defineProps<{ link: components['schemas']['SongLink'] }>()
+// whatever the server let through. The page changes or deletes the link when its buttons ask for it.
+const { link } = defineProps<{
+  link: components['schemas']['SongLink']
+  // busy says that a link is being deleted, and failure why this one was not.
+  busy: boolean
+  failure: string
+}>()
 
-const address = computed(() => {
-  const url = URL.canParse(link.url) ? new URL(link.url) : null
+const emit = defineEmits<{ change: []; remove: [button: HTMLElement] }>()
 
-  return url && ['http:', 'https:'].includes(url.protocol) ? url : null
-})
+const address = computed(() => webAddress(link.url))
+const title = computed(() => link.name || address.value?.host || link.url)
 </script>
 
 <template>
@@ -30,10 +38,35 @@ const address = computed(() => {
         :class="[blockLinkClass, 'gap-2']"
       >
         <ExternalLink class="size-4 shrink-0" />
-        <span class="min-w-0 wrap-anywhere">{{ link.name || address.host }}</span>
+        <span class="min-w-0 wrap-anywhere">{{ title }}</span>
       </a>
-      <p v-else>{{ link.name || link.url }}</p>
+      <p v-else>{{ title }}</p>
     </div>
     <p v-if="address && link.name" class="text-sm wrap-anywhere">{{ address.host }}</p>
+    <template #status>
+      <p v-if="failure" role="alert" :class="alertVariants({ variant: 'destructive' })">
+        {{ failure }}
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <button
+          v-unavailable="busy"
+          type="button"
+          :class="buttonVariants({ variant: 'outline' })"
+          :aria-label="`Change ${title}`"
+          @click="emit('change')"
+        >
+          Change
+        </button>
+        <button
+          v-unavailable="busy"
+          type="button"
+          :class="buttonVariants({ variant: 'outline' })"
+          :aria-label="`Delete ${title}`"
+          @click="emit('remove', $event.currentTarget as HTMLElement)"
+        >
+          Delete
+        </button>
+      </div>
+    </template>
   </SongBlock>
 </template>

@@ -87,7 +87,9 @@ Applied to its own result, the function changes nothing.
 ## Changes by the user
 
 - **New song**: title and artist, trimmed. If a song of the user shows this name, that one is the answer; a deleted one
-  comes back, with its files and without links.
+  comes back, with its files and without links, and with the name as it is typed now. A new song and one that comes back
+  are `corrected`, as title and artist are the user's: neither goes when its files go, nor gets the name of a renamed
+  folder.
 - **Correcting** sets `corrected`. A name that another song has is refused with that song, a deleted one makes way: its
   place goes to the corrected song.
 - **Attaching** sets `automatic` and `detached` to false. A song has at most 200 entries that a user attached.

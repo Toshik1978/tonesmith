@@ -4,6 +4,8 @@ package songs
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"uuid"
 
@@ -28,6 +30,46 @@ func NewSongs(db *store.DB, clk clock.Clock) *Songs {
 	return &Songs{db: db, clock: clk, library: library.NewSearch(db)}
 }
 
+// Create returns the song of user with this title and artist, and whether it is new to them. Artist may be empty. When
+// a song of theirs has the name, that one is returned as it is. One that they deleted comes back with its files and the
+// name as it is given now. A name that a user gave is theirs, so no renamed folder changes it. It returns an
+// [InvalidError] for a title without 1 to 300 characters, an artist with more than 300 and a control character in
+// either.
+func (s *Songs) Create(ctx context.Context, user uuid.UUID, title, artist string) (Details, bool, error) {
+	invalid := InvalidError{}
+	title = invalid.check(fieldTitle, title, 1, maxName)
+	artist = invalid.check(fieldArtist, artist, 0, maxName)
+
+	if len(invalid) > 0 {
+		return Details{}, false, invalid
+	}
+
+	// A file that is there already can have brought the song.
+	if err := s.Follow(ctx, user); err != nil {
+		return Details{}, false, err
+	}
+
+	var (
+		song    Details
+		created bool
+	)
+
+	err := s.db.InTx(ctx, func(tx store.Tx) error {
+		var txErr error
+
+		song, created, txErr = s.createLocked(ctx, dbq.New(tx), user, title, artist)
+
+		return txErr
+	})
+	if err != nil {
+		return Details{}, false, fmt.Errorf("making a song: %w", err)
+	}
+
+	song, err = s.details(ctx, user, song)
+
+	return song, created, err
+}
+
 // Follow makes the songs of user those of the files that they may see now. Whoever reads songs calls it before.
 //
 // Nearly always nothing is different; then nothing is locked or written. It may be called at the same time as anything
@@ -50,6 +92,39 @@ func (s *Songs) Follow(ctx context.Context, user uuid.UUID) error {
 	}
 
 	return nil
+}
+
+// createLocked finds, brings back or stores the song of [Songs.Create], of which it returns ID and names.
+func (s *Songs) createLocked(
+	ctx context.Context, queries *dbq.Queries, user uuid.UUID, title, artist string,
+) (Details, bool, error) {
+	if err := queries.LockSongs(ctx, user); err != nil {
+		return Details{}, false, fmt.Errorf("locking the songs: %w", err)
+	}
+
+	row, err := queries.FindSongByName(ctx, dbq.FindSongByNameParams{UserID: user, Title: title, Artist: artist})
+
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		row.ID = uuid.NewV7()
+		err = queries.CreateSong(ctx, dbq.CreateSongParams{
+			ID: row.ID, CreatedAt: s.clock.Now(), UserID: user, Title: title, Artist: artist,
+		})
+	case err != nil:
+		return Details{}, false, fmt.Errorf("looking for a song of this name: %w", err)
+	case !row.Deleted:
+		return Details{ID: row.ID, Title: row.Title, Artist: row.Artist}, false, nil
+	default:
+		err = queries.BringSongBack(ctx, dbq.BringSongBackParams{
+			ID: row.ID, UserID: user, Title: title, Artist: artist,
+		})
+	}
+
+	if err != nil {
+		return Details{}, false, fmt.Errorf("storing the song: %w", err)
+	}
+
+	return Details{ID: row.ID, Title: title, Artist: artist}, true, nil
 }
 
 // followLocked compares once more, when no other call can change the songs of user, and stores the difference. Names

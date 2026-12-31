@@ -9,14 +9,14 @@ for a song, link, entry or library that is not there or belongs to somebody else
 |---|---|
 | `GET /api/v1/songs` | the songs by artist, then title, those without an artist last; with `q` those that match, best first; pages by `cursor` and `limit`. Each has id, title, artist and `has`: the kinds of its entries, less those that are missing, and of its links, each once: `tab`, `track`, `video`, `document`, `book`, `course`, `lesson`, `link`. A link counts as its kind, one of the kind `page` is `link` |
 | `GET /api/v1/songs/recent` | the at most five that were opened last, in the same form |
-| `POST /api/v1/songs` | `title` and `artist`; `201` with the new song, or `200` with the one that has this name |
+| `POST /api/v1/songs` | `title` and, if known, `artist`; `201` with the new [song](#a-song), also for one that was deleted and comes back, or `200` with the one that has this name |
 | `GET /api/v1/songs/{id}` | the [song](#a-song); notes that it was opened |
 | `PATCH /api/v1/songs/{id}` | corrects `title` and `artist`; `409` `song_exists` with the ID of the other song in `song_id` |
 | `DELETE /api/v1/songs/{id}` | deletes it; no file changes |
 | `PUT /api/v1/songs/{id}/entries/{entry_id}` | attaches an entry, with a `note`, or changes the note |
 | `DELETE /api/v1/songs/{id}/entries/{entry_id}` | detaches it |
-| `POST /api/v1/songs/{id}/links` | adds `url`, `kind` and `name` |
-| `PATCH`, `DELETE /api/v1/songs/{id}/links/{link_id}` | changes or deletes it |
+| `POST /api/v1/songs/{id}/links` | adds `url`, `kind` and, if given, `name`; `201` with the song |
+| `PATCH`, `DELETE /api/v1/songs/{id}/links/{link_id}` | changes what is given of it, or deletes it; `200` with the song |
 | `POST /api/v1/songs/{id}/files` | [adds a file](#adding-a-file) |
 | `POST /api/v1/songs/file-facts` | what a [file says](#what-a-file-says) of its title and artist; keeps nothing |
 | `GET`, `PUT /api/v1/me/search-sites` | the list, whole and in its order; `PUT` with `null` for `sites` goes back to that of the start |
@@ -24,6 +24,11 @@ for a song, link, entry or library that is not there or belongs to somebody else
 
 - Texts are trimmed and checked as those of the Library: `422` `invalid_song`, `invalid_link` or `invalid_search_site`,
   by field. A limit of [the number of things](../data-model.md) is `409` `too_many`.
+- `{ "sites": [{ "name": …, "url": … }] }` is what `GET` and `PUT` of the search sites take and answer. `url` has
+  `{query}` after the host, and no brace in the host or port. The field of an error names the site by its place in the
+  list, counted from 0: `sites.0.name`, `sites.0.url`. A list that is that of the start is not marked as such.
+- The operations on links answer with the whole [song](#a-song), as a link changes what is missing, too: the page needs no
+  other request. They do not note that the song was opened.
 - `GET /api/v1/songs` also has `add_to`: ID and name of each library to which the user may add files.
 - An entry in `GET /api/v1/library/entries`, and in `GET /api/v1/library/entries/{id}`, has `songs`: ID, title and artist
   of each song of the user that has it.

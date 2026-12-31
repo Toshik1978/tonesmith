@@ -273,15 +273,19 @@ rather than writing the markup again.
 | `DetailDialog` | The large dialog for one thing and what can be done to it. | `title`; `v-model:open`; default slot: the content. |
 | `library/ResultRow` | One [result](#a-search-and-its-results) of the Library, an `<li>`. | `result`; default slot: what else a page says of it. |
 | `songs/SongRow` | One song in a [list of songs](#the-start-page), an `<li>`. | `song`. |
-| `songs/SongBlock` | The frame of one thing on [the page of a song](#the-page-of-a-song), an `<li>`: the [filled block](#kinds-of-material) of its kind. In the two below. | `kind`; default slot: its title and facts; slot `status`: the box below the block. |
-| `songs/SongEntry`, `songs/SongLink` | An entry of the Library, or a link, that a song has. `SongEntry` only on a page that calls `provideFilePlayer`. | `entry`; `link`. |
+| `songs/SongBlock` | The frame of one thing on [the page of a song](#the-page-of-a-song), an `<li>`: the [filled block](#kinds-of-material) of its kind. In the two below. | `kind`; default slot: its title and facts; slot `status`: what stands below the block. |
+| `songs/SongEntry` | An entry of the Library that a song has. Only on a page that calls `provideFilePlayer`. | `entry`. |
+| `songs/SongLink` | A link that a song has, with "Change" and "Delete". | `link`, `busy`, `failure`; events `change`, `remove(button)`. |
+| `songs/LinkForm` | The dialog that adds a link to a song or changes one. | `song` (its ID), `link` (none: adds one), `kind` (what a new one starts with); `v-model:open`; events `saved(song)`, `gone`. |
+| `songs/NewSong` | The dialog that adds a song and leads to its page, or to that of the song that has this name already. | `words` (what the title starts with); `v-model:open`. |
+| `songs/SiteLinks` | The search sites of the user with the words filled in ([The start page](#the-start-page)). The page loads them with `composables/useSearchSites.ts`. | `sites`, `words`, `missing` (the kind that is looked for). |
 | `library/KindLabel` | The name of a kind in its colour, of a result, an [entry](#the-page-of-an-entry) or what a song has. Both are in `library/kinds.ts`. | `kind`. |
 | `library/BookCover` | The cover of a book on the page of its [entry](#the-page-of-an-entry), in room that it has from the start. | `id`. |
 | `library/SharedBadge` | "Shared", in a neutral badge: every user sees this result, entry, folder or decision. | None. |
 | `library/EntryFiles` | The files of an [entry](#the-page-of-an-entry) by folder, one folder open at a time. | `folders`, `libraries` (whether to name them), `labelledby`. |
 | `library/FileRow` | One file of an entry, an `<li>`: its name as its control, its title where the name does not have it, its tuning and its size, whether it is in the player, and of a missing one since when and its last place. | `file`, `folder` (in its library), `place`. |
 | `library/MissingFiles` | The warning at the top of an [entry](#the-page-of-an-entry) whose files are all missing. | `folders`, `libraries` (whether to name them); default slot: what can be done. |
-| `library/UnreachableLibrary` | The line that says that a library cannot be reached, with the time of its last good reading, on the Library page and that of an entry. | `library`. |
+| `library/UnreachableLibrary` | The line that says that a library cannot be reached, with the time of its last good reading, on the Library page and those of an entry and a song. | `library`. |
 | `library/FileControls` | What can be done with a [file](#files-and-the-player): Play, Open or Download. Only on a page that calls `provideFilePlayer` (`composables/useFilePlayer.ts`). | `file`, `verb` (shows "Play" in place of the name), `on-block` (on a [filled block](#kinds-of-material)). |
 | `library/MediaPlayer` | The [player](#files-and-the-player). One on a page, shown while `provideFilePlayer` has a file in it. | `file`, `next`; events `play(file)`, `close`. |
 | `library/EntryForm` | The dialog with the form that adds a paper book, changes one that was added by hand, or [corrects](#the-page-of-an-entry) any other entry. The focus starts on the first field. | `entry` (none: adds a book), `reload`; `v-model:open`; event `gone` (the entry is no more, and with it what opened the dialog). |
@@ -516,6 +520,10 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
 - **A list to choose from**, such as the folders in `admin/FolderPicker.vue`, is a `<ul>` of rows
   (`flex flex-wrap items-center gap-2 border-b border-border py-2`): the name (`font-semibold wrap-anywhere`), and
   beside it, or below where both do not fit, its `outline` buttons.
+- **A list that the user orders**, the search sites of `settings/SearchSites.vue`, is an `<ol role="list">` of cards in one
+  column at every width. Each has the buttons "Move up" and "Move down", named `Move up: ${name}`; nothing is dragged.
+  At either end of the list the one that leads no further is `v-unavailable`, so that it keeps the focus. A move is stored
+  at once, the focus stays on the button of the thing that moved, and a `role="status"` says its new place.
 - **Tables** only for data in columns. The table is inside a `<section>` with `aria-label="… table"`, `tabindex="0"`,
   `overflow-x-auto` and the focus ring classes: the only kind of box that may scroll sideways at 360 px, and one the
   keyboard can reach and scroll. Headers are `<th scope="col">`. The table is `w-full text-left text-sm`, its cells
@@ -584,9 +592,18 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
 - **A song** is a row of a bordered list, as a result is: its title (`font-semibold`), the link to its page, and below
   it the artist, or "No artist" in `muted-foreground`. Below them, or from `sm` in a column of their own, stand the kinds of
   what it has, as the labels of the Library.
+- **"Not what you want?"** stands below the results of a search, also when there are none. It offers the search sites with
+  what stands in the field filled in, also before the search for it has started, and below them "New song".
+- **A search site** (`songs/SiteLinks`) is a link that looks like an `outline` button, with the sign `ExternalLink` and
+  the name of the site. It opens a new tab with `rel="noopener noreferrer"`, and its `aria-label` says what is looked for:
+  "Search Google for a backing track in a new tab". Without sites there is nothing in their place; when they cannot be
+  loaded, a `LoadFailure` stands there, and the rest of the page works.
+- **"New song"** (`outline`) stands above the lists while there are no words, and below the search sites with words, which
+  the title in its dialog (`songs/NewSong`) then starts with. The page of the song follows, and a toast says whether it is
+  new or was there already.
 - **Each list has a "Show more" of its own** that names it: "Show more songs", "Show more from the Library".
 - **A user without any song** reads in an `EmptyState` "No songs yet" which place of a folder makes one, and is led to
-  the Library.
+  the Library. "New song" stands above it.
 
 ### Kinds of material
 
@@ -604,7 +621,7 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
   (`text-sm font-semibold`), a sentence that says what is missing and, where the app can help, what to do about it, as
   `outline` buttons.
 - **A status of a thing** is the pale box of an alert below its block (`flex min-w-0 flex-col gap-2` around both), never
-  a fill of the block.
+  a fill of the block. What can be done with the thing stands there, too, as `outline` buttons.
 
 ### The page of a song
 
@@ -616,6 +633,9 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
 - **"What you have"** has a [block](#kinds-of-material) for each thing, in
   `grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3`, in the order of the server: first what is from the
   Library, then the links. Without any, the part is left out.
+- **"Add a link"** (`outline`) stands below the artist, always, and in each outline of what is missing, there named "Add
+  a link to a track". Both open `songs/LinkForm`, whose kind starts with what is missing there, else with the tab. The
+  page shows the song that the server answers with.
 - **A tab, track, video or document** (`songs/SongEntry`) has the name of its file as its title, which downloads, plays
   or opens it as [everywhere](#files-and-the-player), and below it `text-sm` the tuning, where it is known, and the note
   of the user ("Note: …"). The one in the player says "In the player" and keeps its colour. The player has no "Next"
@@ -625,10 +645,13 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
   that is there more than once, with an `info` box that says so.
 - **A link** (`songs/SongLink`) has its name as the title, after the sign `ExternalLink`, and the host of its address
   below it; without a name the host is the title. It opens a new tab with `rel="noopener noreferrer"`, and its
-  `aria-label` says the name, the host and the new tab. Its kind is that which the user gave it, and Link for a page. An
-  address that is neither `http` nor `https` is shown as text, never as a link.
+  `aria-label` says the name, the host and the new tab. Its kind is that which the user gave it, and Link for a page.
+  Below its block stand "Change", which opens the same dialog, and "Delete", which asks first; a refusal to delete is an
+  alert above them. An address that is neither `http` nor `https` is shown as text, never as a link.
 - **"What is missing"** has a dashed outline for the tab, the track and the lesson that the song lacks, in the same grid.
-  A thing whose file is missing stands in both parts. When nothing is missing, the part is left out.
+  Each offers the search sites, as [the start page](#the-start-page) does, with artist and title and with what is missing
+  filled in, and below them "Add a link". A thing whose file is missing stands in both parts. When nothing is missing,
+  the part is left out.
 - **No song at the address**, or one of another user: an `EmptyState` "Song not found" in place of the page, with a link
   to the songs.
 
@@ -779,7 +802,7 @@ Buttons have words, not icons. The product icon `/icon.svg` has `alt=""` because
 | The answer to a form comes after the user left the page, or closed its dialog | A refusal is a toast that says what did not work, then why (`composables/useGoneRefusal.ts`); a success is a toast already. |
 | A field is refused on a page with more than one form | The focus goes to the field only from that form or when it is lost (`focusRefused`); a user who moved on is left there. |
 | The server refuses | The `detail` of the problem (`application/problem+json`) is shown as it is for a 4xx answer; the messages of `errors[]` go to their fields. A 5xx answer says "Something went wrong on the server. Try again.", no answer "The server did not answer. Try again." (`composables/pageRequest.ts`). |
-| After an action, whatever the answer | `focusAfterAction(() => button, () => heading)`: the focus stays on the control that started it, or goes to the heading of its section when that control is gone or disabled, unless the user moved it meanwhile. |
+| After an action, whatever the answer | `focusAfterAction(() => button, () => heading)`: the focus stays on the control that started it, or goes to the heading of its section when that control is gone or disabled, unless the user moved it meanwhile. An action that ends on the page of a song goes there with `composables/openSong.ts`, which gives the focus to the title once the song is loaded. |
 | Unavailable controls | `v-unavailable` (`directives/unavailable.ts`) in place of `:disabled`: `aria-disabled="true"`, looks disabled (the button recipe), keeps the focus, ignores presses and Enter. Native `disabled` only for a control that stays unavailable for a reason the page explains. |
 | Something changes that the user did not do | It is announced: a `role="status"` that is always in the page, so that new text is read. A `role="alert"` holds only the message, never its buttons. |
 

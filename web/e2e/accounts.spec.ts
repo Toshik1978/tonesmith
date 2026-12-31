@@ -427,6 +427,43 @@ test.describe('a user and their own account', () => {
     await expect(heading(secondPage, 'Sessions')).toBeVisible()
   })
 
+  test('the user keeps their own list of search sites', async () => {
+    await section(firstPage, 'search-sites')
+    const listed = firstPage.getByRole('list', { name: 'Search sites' }).getByRole('heading')
+    const press = (name: string) => firstPage.getByRole('button', { name, exact: true }).click()
+    const original = ['Ultimate Guitar', 'Songsterr', 'Google']
+    await expect(listed).toHaveText(original)
+
+    // An address that would run a script is refused at its field, and what was typed stays.
+    await press('Add a site')
+    await firstPage.getByLabel('Name').fill('Tab Shelf')
+    const address = firstPage.getByLabel('Address')
+    await address.fill('javascript:alert(1)')
+    await press('Add site')
+    await expect(address).toHaveAttribute('aria-invalid', 'true')
+    await expect(address).toBeFocused()
+    await address.fill('https://tabs.example.com/find?q={query}')
+    await press('Add site')
+    await expect(toast(firstPage, 'Tab Shelf is added.')).toBeVisible()
+
+    await press('Move up: Tab Shelf')
+    await expect(listed).toHaveText(['Ultimate Guitar', 'Songsterr', 'Tab Shelf', 'Google'])
+    await press('Remove Songsterr')
+    await press('Remove site')
+    await expect(listed).toHaveText(['Ultimate Guitar', 'Tab Shelf', 'Google'])
+    await press('Change Tab Shelf')
+    await firstPage.getByLabel('Name').fill('Tab Loft')
+    await press('Save site')
+    await expect(listed).toHaveText(['Ultimate Guitar', 'Tab Loft', 'Google'])
+
+    await firstPage.reload()
+    await expect(listed).toHaveText(['Ultimate Guitar', 'Tab Loft', 'Google'])
+
+    await press('Restore the original list')
+    await press('Restore list')
+    await expect(listed).toHaveText(original)
+  })
+
   test('both sessions are listed, the current one marked', async () => {
     await section(firstPage, 'sessions')
     await expect(sessions(firstPage)).toHaveCount(2)

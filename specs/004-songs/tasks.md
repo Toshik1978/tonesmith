@@ -83,13 +83,13 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: Type a title that nobody has, open a site, create the song, add a link and open it.
 
-- [ ] T010 [US2] New songs and links in `internal/songs/songs.go`, `internal/songs/links.go`, `api/openapi.yaml` and `internal/httpapi/songs.go`
+- [x] T010 [US2] New songs and links in `internal/songs/songs.go`, `internal/songs/links.go`, `api/openapi.yaml` and `internal/httpapi/songs.go`
   - `POST /api/v1/songs` with data-model.md `songs.title` and `songs.artist` and its "New song"; the operations of links with `song_links.url`, `song_links.kind` and `song_links.name` of data-model.md and their number (FR-004, FR-013, FR-014).
-- [ ] T011 [P] [US2] Search sites in `internal/songs/sites.go`, `api/openapi.yaml` and `internal/httpapi/search_sites.go`
+- [x] T011 [P] [US2] Search sites in `internal/songs/sites.go`, `api/openapi.yaml` and `internal/httpapi/search_sites.go`
   - The list of the start (research.md, section 8) and `search_site_lists.sites` of data-model.md (FR-015).
-- [ ] T012 [US2] The settings page in `web/src/pages/settings/SearchSites.vue`
+- [x] T012 [US2] The settings page in `web/src/pages/settings/SearchSites.vue`
   - Adding, changing, ordering by buttons, removing, and back to the start.
-- [ ] T013 [US2] Links and sites on the pages in `web/src/pages/Songs.vue`, `web/src/pages/Song.vue` and `web/src/components/songs/`
+- [x] T013 [US2] Links and sites on the pages in `web/src/pages/Songs.vue`, `web/src/pages/Song.vue` and `web/src/components/songs/`
   - The buttons of the sites with `{query}` and `{kind}` filled in, below the results and at what is missing; "New song"; "Add a link", changing and deleting it. They open as contracts/README.md "Pages" says (FR-014, FR-016). A test that no request of the service or the page goes to a site.
 
 **Checkpoint**: SC-002 holds.

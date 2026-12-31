@@ -275,9 +275,7 @@ test('leads from the start page to the tab and the track of a song', async ({ pa
     .getByRole('link', { name: 'Careful Road' })
     .click()
   await expect(page.getByRole('heading', { name: 'Careful Road', level: 2 })).toBeVisible()
-  await expect(
-    page.getByRole('list', { name: 'What is missing' }).getByRole('listitem'),
-  ).toHaveText([/^Track/, /^Lesson/])
+  await expect(page.locator('[data-missing]')).toHaveText([/^Track/, /^Lesson/])
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: 'Download Careful Road.gp' }).click()
   const saved = await download
@@ -294,11 +292,88 @@ test('leads from the start page to the tab and the track of a song', async ({ pa
   await track.press('Enter')
   await expect.poll(() => isPlaying(page)).toBe(true)
   await expect(track).toBeFocused()
-  await expect(
-    page.getByRole('list', { name: 'What is missing' }).getByRole('listitem'),
-  ).toHaveText([/^Tab/])
+  await expect(page.locator('[data-missing]')).toHaveText([/^Tab/])
   await player(page).getByRole('button', { name: 'Close the player' }).press('Enter')
   await expect(track).toBeFocused()
+})
+
+// 004/US2 as a whole: a title that nobody has, a site to look for it, the new song and a link to it. The test answers in
+// place of the sites, and ToneSmith asks them nothing (004/FR-016).
+test('leads from a title that is not there to a site, a new song and its link', async ({
+  page,
+  context,
+}) => {
+  const own = new URL(environment('TONESMITH_PUBLIC_URL')).origin
+  const strays: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).origin !== own) {
+      strays.push(request.url())
+    }
+  })
+  await context.route(
+    (url) => url.origin !== own,
+    (route) => route.fulfill({ contentType: 'text/html', body: '<title>A made-up site</title>' }),
+  )
+  // opens presses the link, and says where it leads. The site learns nothing of the page.
+  const opens = async (link: Locator) => {
+    const opened = context.waitForEvent('page')
+    await link.click()
+    const site = await opened
+    await expect(site).toHaveTitle('A made-up site')
+    expect(await site.evaluate(() => [document.referrer, window.opener])).toEqual(['', null])
+    const address = site.url()
+    await site.close()
+
+    return address
+  }
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  const missing = page.locator('[data-missing]')
+  const have = page.getByRole('list', { name: 'What you have' })
+
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/')
+  await field(page).fill('Paper Lanterns')
+  await expect(page.getByRole('heading', { name: 'Nothing found for' })).toBeVisible()
+  expect(await opens(page.getByRole('link', { name: 'Search Ultimate Guitar for' }))).toBe(
+    'https://www.ultimate-guitar.com/search.php?search_type=title&value=Paper%20Lanterns',
+  )
+
+  await press('New song')
+  await expect(page.getByLabel('Title')).toHaveValue('Paper Lanterns')
+  await page.getByLabel('Artist').fill('The Placeholders')
+  await press('Add song')
+  await expect(page.getByRole('heading', { name: 'Paper Lanterns', level: 2 })).toBeFocused()
+  await expect(missing).toHaveText([/^Tab/, /^Track/, /^Lesson/])
+  expect(
+    await opens(page.getByRole('link', { name: 'Search Google for a backing track in a new tab' })),
+  ).toBe('https://www.google.com/search?q=The%20Placeholders%20Paper%20Lanterns+backing%20track')
+
+  // An address that would run a script is refused at its field.
+  await press('Add a link to a tab')
+  await page.getByLabel('Address').fill('javascript:alert(1)')
+  await press('Add link')
+  await expect(page.getByLabel('Address')).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByLabel('Address')).toBeFocused()
+  await page.getByLabel('Address').fill('https://tabs.example.com/paper-lanterns')
+  await press('Add link')
+  await expect(have.locator('[data-thing]')).toHaveText([/^Tab\s*tabs\.example\.com/])
+  await expect(missing).toHaveText([/^Track/, /^Lesson/])
+  await expect(page.getByRole('heading', { name: 'Paper Lanterns', level: 2 })).toBeFocused()
+  expect(await opens(page.getByRole('link', { name: 'Open tabs.example.com in a new tab' }))).toBe(
+    'https://tabs.example.com/paper-lanterns',
+  )
+
+  await press('Change tabs.example.com')
+  await page.getByLabel('Kind').selectOption('Lesson')
+  await page.getByLabel('Name').fill('Slowly')
+  await press('Save link')
+  await expect(have.locator('[data-thing]')).toHaveText([/^Lesson\s*Slowly/])
+  await press('Delete Slowly')
+  await press('Delete link')
+  await expect(have).toHaveCount(0)
+  await expect(missing).toHaveCount(3)
+
+  expect(strays, 'requests of the page to another site').toEqual([])
 })
 
 test('narrows to one kind, and goes back', async ({ page }) => {

@@ -717,6 +717,52 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/me/search-sites:
+    get:
+      tags: [me]
+      operationId: getMySearchSites
+      summary: Get the search sites of the user
+      description: >
+        The sites on which the user looks for a song, in their order: three of the start until the user stores a list.
+        The service never contacts them.
+      responses:
+        "200":
+          description: The list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchSites" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [me]
+      operationId: putMySearchSites
+      summary: Set the search sites of the user
+      description: >
+        Stores the whole list in its order; it may be empty. With null for sites the list is that of the start again.
+        A text that cannot be stored is 422 invalid_search_site naming the field by the place of the site in the list,
+        counted from 0, such as sites.0.url: an address that is not http or https, has no host, has a user name or has
+        no {query} after the host, or has a brace in the host or the port. A list has at most 20 sites: more are 409
+        too_many. Nothing is stored then.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SearchSitesWrite" }
+      responses:
+        "200":
+          description: The list as it is now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchSites" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/me/settings:
     get:
       tags: [me]
@@ -1768,6 +1814,39 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [songs]
+      operationId: createSong
+      summary: Make a song
+      description: >
+        A song of the signed-in user, of which nobody else learns. Upper and lower case do not count in its name: when
+        the user has a song with this title and artist, that one is the answer, unchanged. One that the user deleted
+        comes back with its files, without links and with the name as it is given now. White space around the texts is
+        dropped. A text that cannot be stored is 422 invalid_song naming the field.
+      parameters:
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SongWrite" }
+      responses:
+        "200":
+          description: The song that has this name already
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Song" }
+        "201":
+          description: "The song, which is new or was deleted before"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Song" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/songs/recent:
     get:
       tags: [songs]
@@ -1803,6 +1882,88 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/songs/{id}/links:
+    post:
+      tags: [songs]
+      operationId: createSongLink
+      summary: Add a link to a song
+      description: >
+        Only keeps the address; the service never contacts it. A text that cannot be stored is 422 invalid_link naming
+        the field, such as an address that is not http or https, has no host or has a user name. A song has at most 100
+        links: one more is 409 too_many. A song of another user is 404 not_found, as one that was deleted or does not
+        exist.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SongLinkWrite" }
+      responses:
+        "201":
+          description: The song with the link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Song" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/songs/{id}/links/{link_id}:
+    patch:
+      tags: [songs]
+      operationId: updateSongLink
+      summary: Change a link of a song
+      description: >
+        Only the given fields change, by the rules of createSongLink. A link that the song does not have, whoever has
+        it, is 404 not_found, as is a song of another user, or one that was deleted or does not exist.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/LinkId" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SongLinkUpdate" }
+      responses:
+        "200":
+          description: The song after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Song" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [songs]
+      operationId: deleteSongLink
+      summary: Delete a link of a song
+      description: What is not found is as in updateSongLink.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/LinkId" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "200":
+          description: The song without the link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Song" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
 
 components:
   securitySchemes:
@@ -1816,6 +1977,12 @@ components:
       in: path
       required: true
       description: The id of the user, invite, identity, provider, library, entry, file or song that the path names.
+      schema: { type: string, format: uuid }
+    LinkId:
+      name: link_id
+      in: path
+      required: true
+      description: The id of the link, as its SongLink.id.
       schema: { type: string, format: uuid }
     ProviderSlug:
       name: provider
@@ -1934,9 +2101,12 @@ components:
             - invalid_display_name
             - invalid_entry
             - invalid_library
+            - invalid_link
             - invalid_provider
             - invalid_request
+            - invalid_search_site
             - invalid_setting
+            - invalid_song
             - last_admin
             - last_sign_in_method
             - limit_reached
@@ -1963,6 +2133,7 @@ components:
             - signed_in
             - slug_taken
             - throttled
+            - too_many
             - unauthenticated
             - unsupported_media_type
             - weak_password
@@ -2893,8 +3064,66 @@ components:
       properties:
         id: { type: string, format: uuid }
         url: { type: string }
-        kind: { type: string, enum: [tab, track, lesson, page] }
+        kind: { $ref: "#/components/schemas/SongLinkKind" }
         name: { type: string, description: Empty when the user gave none; then the host of the address is shown }
+    SongLinkKind:
+      type: string
+      enum: [tab, track, lesson, page]
+    SearchSite:
+      type: object
+      additionalProperties: false
+      required: [name, url]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 40 }
+        url:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: >
+            An http or https address with a host and without a user name. {query} stands after the host, where artist
+            and title are searched; {kind} may stand there too, for what is missing. The web app fills both in.
+    SearchSites:
+      type: object
+      required: [sites]
+      properties:
+        sites: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/SearchSite" } }
+    SearchSitesWrite:
+      type: object
+      additionalProperties: false
+      required: [sites]
+      properties:
+        sites:
+          type: array
+          nullable: true
+          description: At most 20 sites; null for the list of the start
+          items: { $ref: "#/components/schemas/SearchSite" }
+    SongLinkWrite:
+      type: object
+      additionalProperties: false
+      required: [url, kind]
+      properties:
+        url:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: An http or https address with a host and without a user name
+        kind: { $ref: "#/components/schemas/SongLinkKind" }
+        name: { type: string, maxLength: 200 }
+    SongLinkUpdate:
+      type: object
+      additionalProperties: false
+      description: A field that is left out stays as it is. An empty name takes it away.
+      properties:
+        url: { type: string, minLength: 1, maxLength: 2000, description: As in SongLinkWrite }
+        kind: { $ref: "#/components/schemas/SongLinkKind" }
+        name: { type: string, maxLength: 200 }
+    SongWrite:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 300 }
+        artist: { type: string, maxLength: 300, description: Empty or left out when unknown }
     SongHas:
       type: string
       enum: [tab, track, video, document, book, course, lesson, link]

@@ -12,6 +12,8 @@ import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
 import SearchField from '../components/SearchField.vue'
 import ShowMore from '../components/ShowMore.vue'
+import NewSong from '../components/songs/NewSong.vue'
+import SiteLinks from '../components/songs/SiteLinks.vue'
 import SongRow from '../components/songs/SongRow.vue'
 import { buttonVariants } from '../components/ui/button'
 import { linkClass } from '../components/ui/link'
@@ -19,6 +21,7 @@ import { latestLoad } from '../composables/latestLoad'
 import { ask, type PageAnswer } from '../composables/pageRequest'
 import { provideFilePlayer } from '../composables/useFilePlayer'
 import { useRetryLoad } from '../composables/useRetryLoad'
+import { useSearchSites } from '../composables/useSearchSites'
 import { useSearchWords } from '../composables/useSearchWords'
 import { useSessionEnded } from '../composables/useSessionEnded'
 import { useShowMore } from '../composables/useShowMore'
@@ -26,7 +29,8 @@ import { useShowMore } from '../composables/useShowMore'
 defineOptions({ name: 'SongsPage' })
 
 // The start page: the songs of the user, before a search those that they opened last and all of them. A search, whose
-// words q are in the address (router.ts), finds songs and below them what else the Library has.
+// words q are in the address (router.ts), finds songs and below them what else the Library has. Below these stand the
+// sites to look further, and "New song".
 const props = defineProps<{ q: string }>()
 
 type Song = components['schemas']['SongSummary']
@@ -153,6 +157,17 @@ const { words, take, typed, submit } = useSearchWords(() => props.q, {
 
 watch(() => props.q, load)
 
+const {
+  data: sites,
+  loadError: sitesError,
+  retrying: retryingSites,
+  retry: retrySites,
+} = useSearchSites(() => heading.value)
+
+// What is looked for elsewhere is what stands in the field, also while the search for it has not started.
+const typedWords = computed(() => words.value.trim())
+const adding = ref(false)
+
 const songsMore = useShowMore({
   async next() {
     const { data } = await fetchSongs(found.value!.q, songs.value.cursor)
@@ -263,6 +278,15 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
     </p>
 
     <template v-if="found">
+      <div v-if="!found.q">
+        <button
+          type="button"
+          :class="buttonVariants({ variant: 'outline' })"
+          @click="adding = true"
+        >
+          New song
+        </button>
+      </div>
       <EmptyState
         v-if="nothingFound"
         :level="3"
@@ -273,7 +297,7 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
         v-else-if="!found.q && !songs.items.length"
         :level="3"
         title="No songs yet"
-        description="A tab, track, video or sheet in the folder Songs/artist/title of a library becomes a song by itself, and so does a file such as Songs/The Placeholders/Long Road.gp. What else you have is in the Library."
+        description="A tab, track, video or sheet in the folder Songs/artist/title of a library becomes a song by itself, and so does a file such as Songs/The Placeholders/Long Road.gp. You can also add one yourself with New song. What else you have is in the Library."
       >
         <template #action>
           <RouterLink :to="{ name: 'library' }" :class="buttonVariants()"
@@ -373,6 +397,30 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
         "
       />
     </section>
+
+    <section
+      v-if="found?.q && typedWords"
+      :aria-labelledby="`${id}-elsewhere`"
+      class="flex flex-col items-start gap-3"
+    >
+      <h3 :id="`${id}-elsewhere`" class="title-section">Not what you want?</h3>
+      <p class="wrap-anywhere">
+        {{ sites?.length ? 'Look for it on a site, or make' : 'Make' }} a new song and keep with it
+        what you find.
+      </p>
+      <LoadFailure
+        v-if="sitesError"
+        :message="sitesError"
+        :busy="retryingSites"
+        @retry="retrySites"
+      />
+      <SiteLinks v-if="sites" :sites="sites" :words="typedWords" />
+      <button type="button" :class="buttonVariants({ variant: 'outline' })" @click="adding = true">
+        New song
+      </button>
+    </section>
+
+    <NewSong v-model:open="adding" :words="typedWords" />
 
     <MediaPlayer v-if="playing" :file="playing" @play="play" @close="close" />
   </section>

@@ -122,7 +122,14 @@ var operationAccess = map[string]access{
 	// The songs of the signed-in user, which nobody else sees, administrators included.
 	"ListSongs":       accessUser,
 	"ListRecentSongs": accessUser,
+	"CreateSong":      accessUser,
 	"GetSong":         accessUser,
+	"CreateSongLink":  accessUser,
+	"UpdateSongLink":  accessUser,
+	"DeleteSongLink":  accessUser,
+	// Where the signed-in user searches, a list of their own.
+	"GetMySearchSites": accessUser,
+	"PutMySearchSites": accessUser,
 
 	// The libraries of all users, and the folders that can become one.
 	"AdminListLibraryFolders": accessAdmin,

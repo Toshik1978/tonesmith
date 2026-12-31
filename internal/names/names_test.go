@@ -43,3 +43,26 @@ func TestNormalizeSaysWhatIsWrongWithAName(t *testing.T) {
 		}
 	}
 }
+
+func TestTextIsTrimmedAndChecked(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		text    string
+		allowed string
+		want    string
+		ok      bool
+	}{
+		{" \u00e9e\u00e9\u00a0", "", "\u00e9e\u00e9", true},
+		{" \t", "", "", false},
+		{"abcd", "", "abcd", false},
+		{"a\r\nb", "\n", "a\nb", true},
+		{"a\nb", "", "a\nb", false},
+		{"a\tb", "\n", "a\tb", false},
+		{"a\xff", "", "a\xff", false},
+	} {
+		if got, ok := names.Text(tc.text, 1, 3, tc.allowed); got != tc.want || ok != tc.ok {
+			t.Errorf("Text(%q) = %q, %v, want %q, %v", tc.text, got, ok, tc.want, tc.ok)
+		}
+	}
+}

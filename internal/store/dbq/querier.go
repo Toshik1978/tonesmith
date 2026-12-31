@@ -15,6 +15,8 @@ type Querier interface {
 	// AdvanceUserLastSignIn records a sign-in of an active user like SetUserLastSignIn, unless one of the same time or later
 	// is recorded: every request of a sign-in outside the service names its time, and only the first of them is news.
 	AdvanceUserLastSignIn(ctx context.Context, arg AdvanceUserLastSignInParams) (int64, error)
+	// BringSongBack makes a deleted song of the given user one that they named. Its place stays.
+	BringSongBack(ctx context.Context, arg BringSongBackParams) error
 	// BrowseEntries returns the entries that the given user may see, by title, after a position in that order; an empty
 	// title and a zero ID are before the first. With only_ids it returns those of these entries.
 	BrowseEntries(ctx context.Context, arg BrowseEntriesParams) ([]BrowseEntriesRow, error)
@@ -26,6 +28,8 @@ type Querier interface {
 	// given user, or a shared one for an administrator, and returns how many rows changed. The caller judges what may be
 	// changed: what was read from files is corrected with SetEntryCorrections instead.
 	ChangeEntry(ctx context.Context, arg ChangeEntryParams) (int64, error)
+	// ChangeSongLink changes what is given of a link of a song of the given user; what is null stays.
+	ChangeSongLink(ctx context.Context, arg ChangeSongLinkParams) (int64, error)
 	// CompleteLibraryReading records a complete reading, after which the library is ready, and returns how many rows
 	// changed: 0 when the library was disconnected meanwhile.
 	CompleteLibraryReading(ctx context.Context, arg CompleteLibraryReadingParams) (int64, error)
@@ -51,6 +55,8 @@ type Querier interface {
 	// CountLibrariesToSort counts the folders that the given user decides about: their own, and for an administrator the
 	// shared ones. Nobody sorts a library of Calibre.
 	CountLibrariesToSort(ctx context.Context, arg CountLibrariesToSortParams) (int64, error)
+	// CountLinksOfSong returns how many links a song of the given user has.
+	CountLinksOfSong(ctx context.Context, arg CountLinksOfSongParams) (int64, error)
 	// CountRecoveryCodesLeft returns how many recovery codes of a user are not used.
 	CountRecoveryCodesLeft(ctx context.Context, userID uuid.UUID) (int64, error)
 	// CountSettingsToReencrypt returns how many stored secrets are encrypted under a key other than @primary_key_id:
@@ -91,10 +97,14 @@ type Querier interface {
 	// CreateRecoveryCodes stores the hashes of new recovery codes of a user.
 	CreateRecoveryCodes(ctx context.Context, arg CreateRecoveryCodesParams) error
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
+	// CreateSong stores a song that the given user made and named, without a place.
+	CreateSong(ctx context.Context, arg CreateSongParams) error
 	// CreateSongEntriesToFollow attaches entries to songs of the given user, as brought by the places of their files: the
 	// first entry to the first song, and so on. It waits for others that are deleting one of the entries, as a reading may,
 	// and leaves out those that are gone then.
 	CreateSongEntriesToFollow(ctx context.Context, arg CreateSongEntriesToFollowParams) error
+	// CreateSongLink adds a link to a song of the given user.
+	CreateSongLink(ctx context.Context, arg CreateSongLinkParams) error
 	// CreateSongsToFollow stores new songs of the given user that show the names of their places.
 	CreateSongsToFollow(ctx context.Context, arg CreateSongsToFollowParams) error
 	// CreateStartedSignIn stores a sign-in that passed the password and waits for a code.
@@ -186,6 +196,8 @@ type Querier interface {
 	DeleteRecordedRefusal(ctx context.Context, subject string) error
 	// DeleteRecoveryCodes removes all recovery codes of a user, used or not.
 	DeleteRecoveryCodes(ctx context.Context, userID uuid.UUID) error
+	// DeleteSearchSites makes the list of search sites of the given user that of the start again.
+	DeleteSearchSites(ctx context.Context, userID uuid.UUID) error
 	// DeleteSecurityEventsBefore removes the events that occurred before the cutoff (now minus the retention), which the
 	// occurred_at index serves. An event exactly at the cutoff stays.
 	DeleteSecurityEventsBefore(ctx context.Context, cutoff time.Time) (int64, error)
@@ -201,6 +213,8 @@ type Querier interface {
 	DeleteSetting(ctx context.Context, arg DeleteSettingParams) (int64, error)
 	// DeleteSongEntriesToFollow takes entries off songs of the given user: the first entry off the first song, and so on.
 	DeleteSongEntriesToFollow(ctx context.Context, arg DeleteSongEntriesToFollowParams) error
+	// DeleteSongLink deletes a link of a song of the given user.
+	DeleteSongLink(ctx context.Context, arg DeleteSongLinkParams) (int64, error)
 	// DeleteSongsToFollow deletes songs of the given user for good, with what is attached to them.
 	DeleteSongsToFollow(ctx context.Context, arg DeleteSongsToFollowParams) error
 	// DeleteStartedSignIn ends a sign-in in progress that is not past its expiry at the given time and returns how many
@@ -214,6 +228,8 @@ type Querier interface {
 	// EndOidcSignIn removes the sign-in in progress that a callback's state names, whichever provider it is at. It touches
 	// no flow that links an identity or completes an invite, and no expired one.
 	EndOidcSignIn(ctx context.Context, arg EndOidcSignInParams) (int64, error)
+	// FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included.
+	FindSongByName(ctx context.Context, arg FindSongByNameParams) (FindSongByNameRow, error)
 	// FindSongs returns the songs of the given user, without deleted ones, by artist and title, those without an artist
 	// last. With beginnings, a tsquery, it returns those that match it, and first those that match whole, the same words
 	// as a whole; the others are partial. The songs begin after a position in that order; one with an empty list as the name
@@ -257,12 +273,16 @@ type Querier interface {
 	// the status and the password hash, NULL when the user has no password. It is one round trip whether or not the
 	// user has a password, so the time it takes reveals no more than the lookup itself.
 	GetPasswordSignInByEmail(ctx context.Context, lower string) (GetPasswordSignInByEmailRow, error)
+	// GetSearchSites returns the list of search sites of the given user. There is no row while theirs is that of the start.
+	GetSearchSites(ctx context.Context, userID uuid.UUID) ([]byte, error)
 	// GetSessionAndUserStatusByTokenHash returns the session with its user's status, which validating a session needs
 	// on every request, in one round trip. It returns expired sessions too: the caller judges both expiry times against
 	// its clock.
 	GetSessionAndUserStatusByTokenHash(ctx context.Context, tokenHash []byte) (GetSessionAndUserStatusByTokenHashRow, error)
 	// GetSetting returns the stored setting of a scope, owner and key.
 	GetSetting(ctx context.Context, arg GetSettingParams) (Setting, error)
+	// GetSong returns the names of a song of the given user; no row for one of another user or a deleted one.
+	GetSong(ctx context.Context, arg GetSongParams) (GetSongRow, error)
 	// GetStartedSignIn returns the sign-in in progress with the given token, with the email of its user, whose sign-in
 	// throttle a wrong code counts against. It returns no row for one that has expired at the given time or whose user is
 	// not active.
@@ -570,6 +590,8 @@ type Querier interface {
 	// stored: 0 unless the library is the given user's, or shared and the user an administrator, and the entry, if there is
 	// one, has the same owner as the library.
 	PutPlacement(ctx context.Context, arg PutPlacementParams) (int64, error)
+	// PutSearchSites stores the whole list of search sites of the given user.
+	PutSearchSites(ctx context.Context, arg PutSearchSitesParams) error
 	// RecordAuthFailures counts one failed sign-in against each of the given buckets in a single statement and returns
 	// each bucket's new row, which says what an attempt has to undo should it turn out to be no failure. The buckets
 	// must be distinct (a statement may not update a row twice) and should be sorted, so concurrent calls lock the rows

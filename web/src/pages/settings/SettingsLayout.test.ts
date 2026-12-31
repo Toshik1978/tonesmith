@@ -65,6 +65,7 @@ describe('settings layout', () => {
       'Security -> /settings/security',
       'Linked identities -> /settings/identities',
       'Sessions -> /settings/sessions',
+      'Search sites -> /settings/search-sites',
       'Users -> /settings/admin/users',
       'Identity providers -> /settings/admin/providers',
       'Instance settings -> /settings/admin/instance',
@@ -82,6 +83,7 @@ describe('settings layout', () => {
       'Security -> /settings/security',
       'Linked identities -> /settings/identities',
       'Sessions -> /settings/sessions',
+      'Search sites -> /settings/search-sites',
     ])
   })
 
@@ -101,7 +103,7 @@ describe('settings layout behind a login in front of the service', () => {
     const { wrapper } = await settingsAt('/settings', true, true)
 
     const labels = wrapper.findAll('nav[aria-label="Settings sections"] a').map((a) => a.text())
-    expect(labels).toEqual(['Account', 'Users', 'Libraries', 'Security events'])
+    expect(labels).toEqual(['Account', 'Search sites', 'Users', 'Libraries', 'Security events'])
   })
 })
 

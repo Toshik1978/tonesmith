@@ -436,6 +436,19 @@ func (f *fixture) lockSongs(t *testing.T, user uuid.UUID) (letGo func()) {
 	return func() { requireNoError(t, "Commit", tx.Commit(t.Context())) }
 }
 
+// awaitWaiting returns when this many calls wait for a lock.
+func (f *fixture) awaitWaiting(t *testing.T, calls int) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	for waiting := 0; waiting < calls; time.Sleep(2 * time.Millisecond) {
+		requireNoError(t, "counting who waits", f.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting))
+	}
+}
+
 func TestNothingIsLockedOrWrittenWithoutADifference(t *testing.T) {
 	t.Parallel()
 
@@ -464,15 +477,8 @@ func TestCallsAtOnceMakeNoSongTwice(t *testing.T) {
 		go func() { results <- f.songs.Follow(t.Context(), f.user) }()
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-
 	// All of them have seen the difference then.
-	for waiting := 0; waiting < calls; time.Sleep(2 * time.Millisecond) {
-		requireNoError(t, "counting who waits", f.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting))
-	}
-
+	f.awaitWaiting(t, calls)
 	letGo()
 
 	for range calls {

@@ -1,5 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, RouterView } from 'vue-router'
 
@@ -9,11 +9,12 @@ import { createSession, sessionKey } from '../composables/useSession'
 import { createToasts, toastsKey } from '../composables/useToasts'
 import { createAppRouter } from '../router'
 import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiStub'
+import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { installMediaStub } from '../testing/mediaStub'
 import { expectNewLook } from '../testing/newLook'
 
-// The start page (004/FR-007): the songs before a search (004/FR-008), what a search shows (004/FR-009) and what each
-// song has (004/FR-010).
+// The start page (004/FR-007): the songs before a search (004/FR-008), what a search shows, with the search sites and
+// "New song" below it (004/FR-009), and what each song has (004/FR-010).
 
 type Song = components['schemas']['SongSummary']
 type Result = components['schemas']['LibrarySearchResult']
@@ -53,18 +54,55 @@ const resultsAre =
   () =>
     Response.json({ results, next_cursor, has_libraries: true, unreachable_libraries: [] })
 
+const sitesAre =
+  (...sites: components['schemas']['SearchSite'][]): Answer =>
+  () =>
+    Response.json({ sites })
+
 const fails = () => problem(500, 'internal_error')
 
 const longRoad = song('Long Road', { has: ['tab', 'track'] })
 const blueDoor = song('Blue Door')
+const tabShelf = { name: 'Tab Shelf', url: 'https://tabs.example.com/find?q={query}' }
+const wideWeb = { name: 'Wide Web', url: 'https://web.example.com/?q={query}+{kind}' }
+
+// The part below the results of each search.
+const elsewhere = 'Not what you want?'
+
+const paperLanterns: components['schemas']['Song'] = {
+  id: 'new',
+  title: 'Paper Lanterns',
+  artist: 'The Placeholders',
+  entries: [],
+  links: [],
+  missing: [],
+  unreachable_libraries: [],
+}
 
 async function opened({
   path = '/',
   songs = songsAre([blueDoor, longRoad]),
   recent = songsAre([]),
   library = resultsAre([]),
-}: { path?: string; songs?: Answer; recent?: Answer; library?: Answer } = {}) {
-  const server = { songs, recent, library, signedIn: true }
+  sites = sitesAre(tabShelf, wideWeb),
+}: {
+  path?: string
+  songs?: Answer
+  recent?: Answer
+  library?: Answer
+  sites?: Answer
+} = {}) {
+  const toasts = createToasts()
+  const server = {
+    songs,
+    recent,
+    library,
+    sites,
+    signedIn: true,
+    // What the server answers to a new song, and what it was sent.
+    created: fails as Answer,
+    sent: [] as unknown[],
+  }
   const asked = { songs: [] as Asked[], recent: 0, library: [] as Asked[] }
   const queryOf = (request: Request) => Object.fromEntries(new URL(request.url).searchParams)
   const { client } = stubApi({
@@ -86,6 +124,13 @@ async function opened({
 
       return server.library(queryOf(request))
     },
+    'GET /api/v1/me/search-sites': () => server.sites({}),
+    'POST /api/v1/songs': async (request) => {
+      server.sent.push(await request.json())
+
+      return server.created({})
+    },
+    'GET /api/v1/songs/new': () => Response.json(paperLanterns),
   })
   const session = createSession(client)
   const router = createAppRouter(createMemoryHistory(), session)
@@ -97,7 +142,7 @@ async function opened({
       provide: {
         [sessionKey as symbol]: session,
         [apiKey as symbol]: client,
-        [toastsKey as symbol]: createToasts(),
+        [toastsKey as symbol]: toasts,
       },
     },
   })
@@ -119,6 +164,16 @@ async function opened({
     titles,
     status: () => wrapper.get('[data-found]').text(),
     headings: () => wrapper.findAll('h3').map((heading) => heading.text()),
+    // sites are the buttons of the search sites, as name and address.
+    sites: () =>
+      wrapper.findAll('a[target="_blank"]').map((one) => [one.text(), one.attributes('href')]),
+    messages: () => toasts.items.value.map(({ kind, message }) => `${kind}: ${message}`),
+    field: (name: string) => wrapper.get<HTMLInputElement>(`dialog [name="${name}"]`),
+    async submit() {
+      wrapper.get<HTMLElement>('dialog [type="submit"]').element.focus()
+      await wrapper.get('dialog form').trigger('submit')
+      await flushPromises()
+    },
     alerts: () => wrapper.findAll('[role="alert"]').map((alert) => alert.text()),
     async search(words: string) {
       await wrapper.get('input[type="search"]').setValue(words)
@@ -134,6 +189,12 @@ async function opened({
   }
 }
 
+let removePolyfill: () => void
+beforeAll(() => {
+  removePolyfill = installDialogPolyfill()
+})
+afterAll(() => removePolyfill())
+
 let media: ReturnType<typeof installMediaStub>
 beforeEach(() => {
   media = installMediaStub()
@@ -146,6 +207,8 @@ afterEach(() => {
   media.restore()
   vi.useRealTimers()
   document.body.innerHTML = ''
+  // The address that a sign-in returns to.
+  sessionStorage.clear()
 })
 
 describe('Songs before a search', () => {
@@ -250,7 +313,7 @@ describe('Songs in a search', () => {
 
     expect(page.router.currentRoute.value.fullPath).toBe('/?q=road')
     expect(page.asked).toEqual({ songs: [{}, { q: 'road' }], recent: 1, library: [{ q: 'road' }] })
-    expect(page.headings()).toEqual(['Matching songs', 'In the Library'])
+    expect(page.headings()).toEqual(['Matching songs', 'In the Library', elsewhere])
     expect(page.titles('Matching songs')).toEqual(['Long Road'])
     // What belongs to a song that is shown is not shown again.
     expect(page.titles('In the Library')).toEqual(['Roads for Guitar', 'Road drill'])
@@ -279,18 +342,18 @@ describe('Songs in a search', () => {
 
   it('says what it found where only one of the two has something, or none', async () => {
     const page = await opened({ path: '/?q=road' })
-    expect(page.headings()).toEqual(['Matching songs'])
+    expect(page.headings()).toEqual(['Matching songs', elsewhere])
     expect(page.status()).toBe('2 songs for “road”')
 
     page.server.songs = songsAre([])
     page.server.library = resultsAre([result('Road drill')])
     await page.search('drill')
-    expect(page.headings()).toEqual(['In the Library'])
+    expect(page.headings()).toEqual(['In the Library', elsewhere])
     expect(page.status()).toBe('No songs, but 1 result in the Library for “drill”')
 
     page.server.library = resultsAre([])
     await page.search('xylophone')
-    expect(page.headings()).toEqual(['Nothing found for “xylophone”'])
+    expect(page.headings()).toEqual(['Nothing found for “xylophone”', elsewhere])
     expect(page.status()).toBe('Nothing found for “xylophone”')
   })
 
@@ -348,7 +411,7 @@ describe('Songs in a search', () => {
   it('does not say that nothing was found when the Library fails', async () => {
     const page = await opened({ path: '/?q=road', songs: songsAre([]), library: fails })
 
-    expect(page.headings()).toEqual([])
+    expect(page.headings()).toEqual([elsewhere])
     expect(page.status()).toBe('No songs for “road”')
     expect(page.alerts()).toEqual(['The Library could not be searched.'])
   })
@@ -389,5 +452,137 @@ describe('Songs in a search', () => {
 
     expect(page.router.currentRoute.value.name).toBe('sign-in')
     expect(page.router.currentRoute.value.query).toEqual({ redirect: '/?q=road' })
+  })
+})
+
+describe('what is not there', () => {
+  it('is one press away at the search sites, with the words filled in', async () => {
+    const page = await opened({ songs: songsAre([]) })
+    expect(page.sites()).toEqual([])
+
+    await page.search('Paper & Lanterns')
+
+    expect(page.headings()).toEqual(['Nothing found for “Paper & Lanterns”', elsewhere])
+    expect(page.sites()).toEqual([
+      ['Tab Shelf', 'https://tabs.example.com/find?q=Paper%20%26%20Lanterns'],
+      ['Wide Web', 'https://web.example.com/?q=Paper%20%26%20Lanterns+guitar%20tab'],
+    ])
+    expect(page.wrapper.get('a[target="_blank"]').attributes()).toMatchObject({
+      rel: 'noopener noreferrer',
+      'aria-label': 'Search Tab Shelf for “Paper & Lanterns” in a new tab',
+    })
+    expectNewLook(page.wrapper)
+  })
+
+  it('is searched there also below what was found, by the words in the field', async () => {
+    const page = await opened({ path: '/?q=road' })
+    expect(page.sites()[0]).toEqual(['Tab Shelf', 'https://tabs.example.com/find?q=road'])
+
+    // Before the search has started.
+    await page.wrapper.get('input[type="search"]').setValue('road trip ')
+    expect(page.sites()[0]).toEqual(['Tab Shelf', 'https://tabs.example.com/find?q=road%20trip'])
+  })
+
+  it('can still be a new song without sites', async () => {
+    const page = await opened({ path: '/?q=road', sites: sitesAre() })
+
+    expect(page.sites()).toEqual([])
+    expect(page.alerts()).toEqual([])
+    expect(page.wrapper.text()).toContain('New song')
+  })
+
+  it('can still be a new song when the sites cannot be loaded, with another try', async () => {
+    const page = await opened({ path: '/?q=road', sites: fails })
+    expect(page.titles('Matching songs')).toHaveLength(2)
+    expect(page.alerts()).toEqual(['Your search sites could not be loaded.'])
+    expect(page.wrapper.text()).toContain('New song')
+
+    page.server.sites = sitesAre(tabShelf)
+    await page.press('Try again')
+    expect(page.alerts()).toEqual([])
+    expect(page.sites()).toHaveLength(1)
+  })
+})
+
+describe('a new song', () => {
+  it('has the words that were typed as its title, and is opened', async () => {
+    const page = await opened({ path: '/?q=Paper Lanterns', songs: songsAre([]) })
+    await page.press('New song')
+    expect(page.field('title').element.value).toBe('Paper Lanterns')
+    expect(document.activeElement).toBe(page.field('title').element)
+    expectNewLook(page.wrapper)
+
+    page.server.created = () => Response.json(paperLanterns, { status: 201 })
+    await page.field('artist').setValue('The Placeholders')
+    await page.submit()
+
+    expect(page.server.sent).toEqual([{ title: 'Paper Lanterns', artist: 'The Placeholders' }])
+    expect(page.router.currentRoute.value.fullPath).toBe('/songs/new')
+    expect(page.wrapper.get('h2').text()).toBe('Paper Lanterns')
+    expect(page.messages()).toEqual(['success: The song is added.'])
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+
+    // Coming back to it later is no action that lost the focus.
+    await page.router.push('/')
+    await flushPromises()
+    await page.router.push('/songs/new')
+    await flushPromises()
+    expect(page.wrapper.get('h2').text()).toBe('Paper Lanterns')
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('leads to the song that has this name already', async () => {
+    const page = await opened()
+    await page.press('New song')
+    expect(page.field('title').element.value).toBe('')
+
+    page.server.created = () => Response.json(paperLanterns)
+    await page.field('title').setValue('paper lanterns')
+    await page.submit()
+
+    expect(page.router.currentRoute.value.fullPath).toBe('/songs/new')
+    expect(page.messages()).toEqual(['info: You already have this song.'])
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+  })
+
+  it('is offered to a user without any song', async () => {
+    const page = await opened({ songs: songsAre([]) })
+    await page.press('New song')
+
+    expect(page.wrapper.find('dialog[open]').exists()).toBe(true)
+  })
+
+  it('is refused at the field, or above the form', async () => {
+    const page = await opened()
+    await page.press('New song')
+    page.server.created = () =>
+      problemWithFields([{ field: 'title', message: 'Enter a title.' }], 422, 'invalid_song')
+    await page.submit()
+    expect(page.field('title').attributes('aria-invalid')).toBe('true')
+    expect(page.wrapper.get('dialog').text()).toContain('Enter a title.')
+    expect(document.activeElement).toBe(page.field('title').element)
+
+    page.server.created = fails
+    await page.submit()
+    expect(page.field('title').attributes('aria-invalid')).toBeUndefined()
+    expect(page.alerts()).toEqual(['Something went wrong on the server. Try again.'])
+    expect(page.router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  it('does not take the user away who closed the dialog, but leads there', async () => {
+    const page = await opened()
+    await page.press('New song')
+    let release = () => {}
+    page.server.created = () =>
+      new Promise(
+        (resolve) => (release = () => resolve(Response.json(paperLanterns, { status: 201 }))),
+      )
+    await page.submit()
+    await page.press('Cancel')
+    release()
+    await flushPromises()
+
+    expect(page.router.currentRoute.value.fullPath).toBe('/')
+    expect(page.messages()).toEqual(['success: The song is added.'])
   })
 })

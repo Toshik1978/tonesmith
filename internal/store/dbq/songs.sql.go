@@ -12,6 +12,107 @@ import (
 	"uuid"
 )
 
+const bringSongBack = `-- name: BringSongBack :exec
+UPDATE songs SET deleted = false, corrected = true, title = $1, artist = $2
+WHERE id = $3 AND user_id = $4::uuid
+`
+
+type BringSongBackParams struct {
+	Title  string
+	Artist string
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// BringSongBack makes a deleted song of the given user one that they named. Its place stays.
+func (q *Queries) BringSongBack(ctx context.Context, arg BringSongBackParams) error {
+	_, err := q.db.Exec(ctx, bringSongBack,
+		arg.Title,
+		arg.Artist,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
+}
+
+const changeSongLink = `-- name: ChangeSongLink :execrows
+UPDATE song_links
+SET url = coalesce($1, song_links.url), kind = coalesce($2, song_links.kind),
+    name = coalesce($3, song_links.name)
+FROM songs
+WHERE song_links.id = $4 AND song_links.song_id = $5
+    AND songs.id = song_links.song_id AND songs.user_id = $6::uuid
+`
+
+type ChangeSongLinkParams struct {
+	Url    *string
+	Kind   *string
+	Name   *string
+	ID     uuid.UUID
+	SongID uuid.UUID
+	UserID uuid.UUID
+}
+
+// ChangeSongLink changes what is given of a link of a song of the given user; what is null stays.
+func (q *Queries) ChangeSongLink(ctx context.Context, arg ChangeSongLinkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, changeSongLink,
+		arg.Url,
+		arg.Kind,
+		arg.Name,
+		arg.ID,
+		arg.SongID,
+		arg.UserID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const countLinksOfSong = `-- name: CountLinksOfSong :one
+SELECT count(*)
+FROM song_links JOIN songs ON songs.id = song_links.song_id
+WHERE song_links.song_id = $1 AND songs.user_id = $2::uuid
+`
+
+type CountLinksOfSongParams struct {
+	SongID uuid.UUID
+	UserID uuid.UUID
+}
+
+// CountLinksOfSong returns how many links a song of the given user has.
+func (q *Queries) CountLinksOfSong(ctx context.Context, arg CountLinksOfSongParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countLinksOfSong, arg.SongID, arg.UserID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createSong = `-- name: CreateSong :exec
+INSERT INTO songs (id, created_at, user_id, title, artist, corrected)
+VALUES ($1, $2::timestamptz, $3::uuid, $4, $5, true)
+`
+
+type CreateSongParams struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+	UserID    uuid.UUID
+	Title     string
+	Artist    string
+}
+
+// CreateSong stores a song that the given user made and named, without a place.
+func (q *Queries) CreateSong(ctx context.Context, arg CreateSongParams) error {
+	_, err := q.db.Exec(ctx, createSong,
+		arg.ID,
+		arg.CreatedAt,
+		arg.UserID,
+		arg.Title,
+		arg.Artist,
+	)
+	return err
+}
+
 const createSongEntriesToFollow = `-- name: CreateSongEntriesToFollow :exec
 INSERT INTO song_entries (song_id, entry_id, automatic, note)
 SELECT added.song_id, added.entry_id, true, added.note
@@ -39,6 +140,37 @@ func (q *Queries) CreateSongEntriesToFollow(ctx context.Context, arg CreateSongE
 		arg.SongIds,
 		arg.EntryIds,
 		arg.Notes,
+		arg.UserID,
+	)
+	return err
+}
+
+const createSongLink = `-- name: CreateSongLink :exec
+INSERT INTO song_links (id, song_id, created_at, url, kind, name)
+SELECT $1::uuid, songs.id, $2::timestamptz, $3::text, $4::text, $5::text
+FROM songs
+WHERE songs.id = $6 AND songs.user_id = $7::uuid
+`
+
+type CreateSongLinkParams struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+	Url       string
+	Kind      string
+	Name      string
+	SongID    uuid.UUID
+	UserID    uuid.UUID
+}
+
+// CreateSongLink adds a link to a song of the given user.
+func (q *Queries) CreateSongLink(ctx context.Context, arg CreateSongLinkParams) error {
+	_, err := q.db.Exec(ctx, createSongLink,
+		arg.ID,
+		arg.CreatedAt,
+		arg.Url,
+		arg.Kind,
+		arg.Name,
+		arg.SongID,
 		arg.UserID,
 	)
 	return err
@@ -72,6 +204,16 @@ func (q *Queries) CreateSongsToFollow(ctx context.Context, arg CreateSongsToFoll
 	return err
 }
 
+const deleteSearchSites = `-- name: DeleteSearchSites :exec
+DELETE FROM search_site_lists WHERE user_id = $1::uuid
+`
+
+// DeleteSearchSites makes the list of search sites of the given user that of the start again.
+func (q *Queries) DeleteSearchSites(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteSearchSites, userID)
+	return err
+}
+
 const deleteSongEntriesToFollow = `-- name: DeleteSongEntriesToFollow :exec
 DELETE FROM song_entries
 USING songs, (SELECT unnest($1::uuid[]) AS song_id, unnest($2::uuid[]) AS entry_id) AS removed
@@ -91,6 +233,28 @@ func (q *Queries) DeleteSongEntriesToFollow(ctx context.Context, arg DeleteSongE
 	return err
 }
 
+const deleteSongLink = `-- name: DeleteSongLink :execrows
+DELETE FROM song_links
+USING songs
+WHERE song_links.id = $1 AND song_links.song_id = $2
+    AND songs.id = song_links.song_id AND songs.user_id = $3::uuid
+`
+
+type DeleteSongLinkParams struct {
+	ID     uuid.UUID
+	SongID uuid.UUID
+	UserID uuid.UUID
+}
+
+// DeleteSongLink deletes a link of a song of the given user.
+func (q *Queries) DeleteSongLink(ctx context.Context, arg DeleteSongLinkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSongLink, arg.ID, arg.SongID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteSongsToFollow = `-- name: DeleteSongsToFollow :exec
 DELETE FROM songs WHERE user_id = $1::uuid AND id = ANY($2::uuid[])
 `
@@ -104,6 +268,39 @@ type DeleteSongsToFollowParams struct {
 func (q *Queries) DeleteSongsToFollow(ctx context.Context, arg DeleteSongsToFollowParams) error {
 	_, err := q.db.Exec(ctx, deleteSongsToFollow, arg.UserID, arg.Ids)
 	return err
+}
+
+const findSongByName = `-- name: FindSongByName :one
+SELECT id, title, artist, deleted
+FROM songs
+WHERE user_id = $1::uuid
+    AND name_key = ARRAY[lower(normalize($2::text, NFC)), lower(normalize($3::text, NFC))]
+`
+
+type FindSongByNameParams struct {
+	UserID uuid.UUID
+	Artist string
+	Title  string
+}
+
+type FindSongByNameRow struct {
+	ID      uuid.UUID
+	Title   string
+	Artist  string
+	Deleted bool
+}
+
+// FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included.
+func (q *Queries) FindSongByName(ctx context.Context, arg FindSongByNameParams) (FindSongByNameRow, error) {
+	row := q.db.QueryRow(ctx, findSongByName, arg.UserID, arg.Artist, arg.Title)
+	var i FindSongByNameRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Artist,
+		&i.Deleted,
+	)
+	return i, err
 }
 
 const findSongs = `-- name: FindSongs :many
@@ -173,6 +370,41 @@ func (q *Queries) FindSongs(ctx context.Context, arg FindSongsParams) ([]FindSon
 		return nil, err
 	}
 	return items, nil
+}
+
+const getSearchSites = `-- name: GetSearchSites :one
+SELECT sites FROM search_site_lists WHERE user_id = $1::uuid
+`
+
+// GetSearchSites returns the list of search sites of the given user. There is no row while theirs is that of the start.
+func (q *Queries) GetSearchSites(ctx context.Context, userID uuid.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getSearchSites, userID)
+	var sites []byte
+	err := row.Scan(&sites)
+	return sites, err
+}
+
+const getSong = `-- name: GetSong :one
+SELECT id, title, artist FROM songs WHERE id = $1 AND user_id = $2::uuid AND NOT deleted
+`
+
+type GetSongParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+type GetSongRow struct {
+	ID     uuid.UUID
+	Title  string
+	Artist string
+}
+
+// GetSong returns the names of a song of the given user; no row for one of another user or a deleted one.
+func (q *Queries) GetSong(ctx context.Context, arg GetSongParams) (GetSongRow, error) {
+	row := q.db.QueryRow(ctx, getSong, arg.ID, arg.UserID)
+	var i GetSongRow
+	err := row.Scan(&i.ID, &i.Title, &i.Artist)
+	return i, err
 }
 
 const listEntriesOfSongs = `-- name: ListEntriesOfSongs :many
@@ -616,4 +848,21 @@ func (q *Queries) OpenSong(ctx context.Context, arg OpenSongParams) (OpenSongRow
 	var i OpenSongRow
 	err := row.Scan(&i.ID, &i.Title, &i.Artist)
 	return i, err
+}
+
+const putSearchSites = `-- name: PutSearchSites :exec
+INSERT INTO search_site_lists (user_id, sites)
+VALUES ($1::uuid, $2)
+ON CONFLICT (user_id) DO UPDATE SET sites = excluded.sites
+`
+
+type PutSearchSitesParams struct {
+	UserID uuid.UUID
+	Sites  []byte
+}
+
+// PutSearchSites stores the whole list of search sites of the given user.
+func (q *Queries) PutSearchSites(ctx context.Context, arg PutSearchSitesParams) error {
+	_, err := q.db.Exec(ctx, putSearchSites, arg.UserID, arg.Sites)
+	return err
 }

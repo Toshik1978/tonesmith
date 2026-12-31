@@ -511,6 +511,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/search-sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the search sites of the user
+         * @description The sites on which the user looks for a song, in their order: three of the start until the user stores a list. The service never contacts them.
+         */
+        get: operations["getMySearchSites"];
+        /**
+         * Set the search sites of the user
+         * @description Stores the whole list in its order; it may be empty. With null for sites the list is that of the start again. A text that cannot be stored is 422 invalid_search_site naming the field by the place of the site in the list, counted from 0, such as sites.0.url: an address that is not http or https, has no host, has a user name or has no {query} after the host, or has a brace in the host or the port. A list has at most 20 sites: more are 409 too_many. Nothing is stored then.
+         */
+        put: operations["putMySearchSites"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/settings": {
         parameters: {
             query?: never;
@@ -1132,7 +1156,11 @@ export interface paths {
          */
         get: operations["listSongs"];
         put?: never;
-        post?: never;
+        /**
+         * Make a song
+         * @description A song of the signed-in user, of which nobody else learns. Upper and lower case do not count in its name: when the user has a song with this title and artist, that one is the answer, unchanged. One that the user deleted comes back with its files, without links and with the name as it is given now. White space around the texts is dropped. A text that cannot be stored is 422 invalid_song naming the field.
+         */
+        post: operations["createSong"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1179,6 +1207,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/songs/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a link to a song
+         * @description Only keeps the address; the service never contacts it. A text that cannot be stored is 422 invalid_link naming the field, such as an address that is not http or https, has no host or has a user name. A song has at most 100 links: one more is 409 too_many. A song of another user is 404 not_found, as one that was deleted or does not exist.
+         */
+        post: operations["createSongLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/songs/{id}/links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a link of a song
+         * @description What is not found is as in updateSongLink.
+         */
+        delete: operations["deleteSongLink"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a link of a song
+         * @description Only the given fields change, by the rules of createSongLink. A link that the song does not have, whoever has it, is 404 not_found, as is a song of another user, or one that was deleted or does not exist.
+         */
+        patch: operations["updateSongLink"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1192,7 +1264,7 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "admin_identity_required" | "authenticator_exists" | "busy" | "calibre_library" | "calibre_unreadable" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_library" | "invalid_provider" | "invalid_request" | "invalid_setting" | "last_admin" | "last_sign_in_method" | "limit_reached" | "library_of_other_user" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sharing_unconfirmed" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "admin_identity_required" | "authenticator_exists" | "busy" | "calibre_library" | "calibre_unreadable" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_library" | "invalid_link" | "invalid_provider" | "invalid_request" | "invalid_search_site" | "invalid_setting" | "invalid_song" | "last_admin" | "last_sign_in_method" | "limit_reached" | "library_of_other_user" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sharing_unconfirmed" | "sign_in_expired" | "signed_in" | "slug_taken" | "throttled" | "too_many" | "unauthenticated" | "unsupported_media_type" | "weak_password";
             correlation_id: string;
             errors?: {
                 field: string;
@@ -1940,10 +2012,41 @@ export interface components {
             /** Format: uuid */
             id: string;
             url: string;
-            /** @enum {string} */
-            kind: "tab" | "track" | "lesson" | "page";
+            kind: components["schemas"]["SongLinkKind"];
             /** @description Empty when the user gave none; then the host of the address is shown */
             name: string;
+        };
+        /** @enum {string} */
+        SongLinkKind: "tab" | "track" | "lesson" | "page";
+        SearchSite: {
+            name: string;
+            /** @description An http or https address with a host and without a user name. {query} stands after the host, where artist and title are searched; {kind} may stand there too, for what is missing. The web app fills both in. */
+            url: string;
+        };
+        SearchSites: {
+            sites: components["schemas"]["SearchSite"][];
+        };
+        SearchSitesWrite: {
+            /** @description At most 20 sites; null for the list of the start */
+            sites: components["schemas"]["SearchSite"][] | null;
+        };
+        SongLinkWrite: {
+            /** @description An http or https address with a host and without a user name */
+            url: string;
+            kind: components["schemas"]["SongLinkKind"];
+            name?: string;
+        };
+        /** @description A field that is left out stays as it is. An empty name takes it away. */
+        SongLinkUpdate: {
+            /** @description As in SongLinkWrite */
+            url?: string;
+            kind?: components["schemas"]["SongLinkKind"];
+            name?: string;
+        };
+        SongWrite: {
+            title: string;
+            /** @description Empty or left out when unknown */
+            artist?: string;
         };
         /** @enum {string} */
         SongHas: "tab" | "track" | "video" | "document" | "book" | "course" | "lesson" | "link";
@@ -2007,6 +2110,8 @@ export interface components {
     parameters: {
         /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
         Id: string;
+        /** @description The id of the link, as its SongLink.id. */
+        LinkId: string;
         /** @description The slug of the identity provider, as its Provider.slug. */
         ProviderSlug: string;
         /** @description The key of a declared setting. */
@@ -2903,6 +3008,62 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Conflict"];
             421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMySearchSites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchSites"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    putMySearchSites: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchSitesWrite"];
+            };
+        };
+        responses: {
+            /** @description The list as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchSites"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -4244,6 +4405,48 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    createSong: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SongWrite"];
+            };
+        };
+        responses: {
+            /** @description The song that has this name already */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Song"];
+                };
+            };
+            /** @description The song, which is new or was deleted before */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Song"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listRecentSongs: {
         parameters: {
             query?: never;
@@ -4291,6 +4494,116 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["Problem"];
             421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createSongLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SongLinkWrite"];
+            };
+        };
+        responses: {
+            /** @description The song with the link */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Song"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteSongLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
+                id: components["parameters"]["Id"];
+                /** @description The id of the link, as its SongLink.id. */
+                link_id: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The song without the link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Song"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateSongLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
+                id: components["parameters"]["Id"];
+                /** @description The id of the link, as its SongLink.id. */
+                link_id: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SongLinkUpdate"];
+            };
+        };
+        responses: {
+            /** @description The song after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Song"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

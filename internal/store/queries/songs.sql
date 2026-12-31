@@ -107,6 +107,27 @@ UPDATE songs SET opened_at = @opened_at::timestamptz
 WHERE id = @id AND user_id = @user_id::uuid AND NOT deleted
 RETURNING id, title, artist;
 
+-- name: GetSong :one
+-- GetSong returns the names of a song of the given user; no row for one of another user or a deleted one.
+SELECT id, title, artist FROM songs WHERE id = @id AND user_id = @user_id::uuid AND NOT deleted;
+
+-- name: FindSongByName :one
+-- FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included.
+SELECT id, title, artist, deleted
+FROM songs
+WHERE user_id = @user_id::uuid
+    AND name_key = ARRAY[lower(normalize(@artist::text, NFC)), lower(normalize(@title::text, NFC))];
+
+-- name: CreateSong :exec
+-- CreateSong stores a song that the given user made and named, without a place.
+INSERT INTO songs (id, created_at, user_id, title, artist, corrected)
+VALUES (@id, @created_at::timestamptz, @user_id::uuid, @title, @artist, true);
+
+-- name: BringSongBack :exec
+-- BringSongBack makes a deleted song of the given user one that they named. Its place stays.
+UPDATE songs SET deleted = false, corrected = true, title = @title, artist = @artist
+WHERE id = @id AND user_id = @user_id::uuid;
+
 -- name: ListEntriesOfSongs :many
 -- ListEntriesOfSongs returns the entries that those of the given songs have that belong to the given user, with their
 -- kinds and how they were attached: without what was detached, and only what the user may see now, as in GetEntry. Those
@@ -142,3 +163,46 @@ SELECT song_links.id, song_links.url, song_links.kind, song_links.name
 FROM song_links JOIN songs ON songs.id = song_links.song_id
 WHERE song_links.song_id = @song_id AND songs.user_id = @user_id::uuid
 ORDER BY array_position(ARRAY['tab', 'track', 'lesson', 'page'], song_links.kind), song_links.created_at, song_links.id;
+
+-- name: CountLinksOfSong :one
+-- CountLinksOfSong returns how many links a song of the given user has.
+SELECT count(*)
+FROM song_links JOIN songs ON songs.id = song_links.song_id
+WHERE song_links.song_id = @song_id AND songs.user_id = @user_id::uuid;
+
+-- name: CreateSongLink :exec
+-- CreateSongLink adds a link to a song of the given user.
+INSERT INTO song_links (id, song_id, created_at, url, kind, name)
+SELECT @id::uuid, songs.id, @created_at::timestamptz, @url::text, @kind::text, @name::text
+FROM songs
+WHERE songs.id = @song_id AND songs.user_id = @user_id::uuid;
+
+-- name: ChangeSongLink :execrows
+-- ChangeSongLink changes what is given of a link of a song of the given user; what is null stays.
+UPDATE song_links
+SET url = coalesce(sqlc.narg(url), song_links.url), kind = coalesce(sqlc.narg(kind), song_links.kind),
+    name = coalesce(sqlc.narg(name), song_links.name)
+FROM songs
+WHERE song_links.id = @id AND song_links.song_id = @song_id
+    AND songs.id = song_links.song_id AND songs.user_id = @user_id::uuid;
+
+-- name: DeleteSongLink :execrows
+-- DeleteSongLink deletes a link of a song of the given user.
+DELETE FROM song_links
+USING songs
+WHERE song_links.id = @id AND song_links.song_id = @song_id
+    AND songs.id = song_links.song_id AND songs.user_id = @user_id::uuid;
+
+-- name: GetSearchSites :one
+-- GetSearchSites returns the list of search sites of the given user. There is no row while theirs is that of the start.
+SELECT sites FROM search_site_lists WHERE user_id = @user_id::uuid;
+
+-- name: PutSearchSites :exec
+-- PutSearchSites stores the whole list of search sites of the given user.
+INSERT INTO search_site_lists (user_id, sites)
+VALUES (@user_id::uuid, @sites)
+ON CONFLICT (user_id) DO UPDATE SET sites = excluded.sites;
+
+-- name: DeleteSearchSites :exec
+-- DeleteSearchSites makes the list of search sites of the given user that of the start again.
+DELETE FROM search_site_lists WHERE user_id = @user_id::uuid;

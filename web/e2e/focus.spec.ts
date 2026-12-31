@@ -110,6 +110,24 @@ const entry = {
     },
   ],
 }
+const searchSites = '/api/v1/me/search-sites'
+const saveSites = `PUT ${searchSites}`
+const sites = ['Tab Shelf', 'Riff Barn', 'Wide Web'].map((name) => ({
+  name,
+  url: 'https://example.com/search?q={query}',
+}))
+const song = {
+  id: '6f2b1c3d-7a41-4d0e-8c55-1b9e0d3f4a66',
+  title: 'Long Road',
+  artist: 'The Placeholders',
+  entries: [],
+  links: [],
+  missing: [],
+  unreachable_libraries: [],
+}
+const songPage = `/songs/${song.id}`
+const addSong = 'POST /api/v1/songs'
+const addLink = `POST /api/v1/songs/${song.id}/links`
 const entryPage = `/library/entries/${entry.id}`
 const placements = '/api/v1/library/placements'
 const decide = `PUT ${placements}`
@@ -148,6 +166,10 @@ async function open(page: Page, path: string, routes: Record<string, Responder> 
       },
     }),
     [`GET /api/v1/library/entries/${entry.id}`]: () => ({ json: entry }),
+    [`GET ${searchSites}`]: () => ({ json: { sites } }),
+    'GET /api/v1/songs': () => ({ json: { songs: [], next_cursor: null } }),
+    'GET /api/v1/songs/recent': () => ({ json: { songs: [] } }),
+    [`GET /api/v1/songs/${song.id}`]: () => ({ json: song }),
     ...routes,
   }
   const received: string[] = []
@@ -203,6 +225,9 @@ const startChange = async (page: Page) => {
   await named('Change')(page).click()
   await page.getByRole('textbox', { name: 'Title' }).fill('Guitar Care at Home')
 }
+const startSite = (page: Page) => named('Add a site')(page).click()
+const startSong = (page: Page) => named('New song')(page).click()
+const startLink = (page: Page) => named('Add a link')(page).click()
 const startRename = (page: Page) => named('Rename')(page).click()
 
 interface Action {
@@ -302,6 +327,27 @@ const actions: Action[] = [
     prepare: startChange,
     button: 'Save',
     request: change,
+  },
+  {
+    name: 'adding a search site',
+    path: '/settings/search-sites',
+    prepare: startSite,
+    button: 'Add site',
+    request: saveSites,
+  },
+  {
+    name: 'adding a song',
+    path: '/',
+    prepare: startSong,
+    button: 'Add song',
+    request: addSong,
+  },
+  {
+    name: 'adding a link to a song',
+    path: songPage,
+    prepare: startLink,
+    button: 'Add link',
+    request: addLink,
   },
   {
     name: 'completing an invite link',
@@ -410,6 +456,32 @@ const refusedFields: RefusedField[] = [
     field: 'Title',
   },
   {
+    name: 'a refused address of a search site',
+    path: '/settings/search-sites',
+    routes: {
+      [saveSites]: () => problem(422, 'invalid_search_site', ['sites.3.url', 'Enter an address.']),
+    },
+    prepare: startSite,
+    button: 'Add site',
+    field: 'Address',
+  },
+  {
+    name: 'a refused title of a new song',
+    path: '/',
+    routes: { [addSong]: () => problem(422, 'invalid_song', ['title', 'Enter a title.']) },
+    prepare: startSong,
+    button: 'Add song',
+    field: 'Title',
+  },
+  {
+    name: 'a refused address of a link',
+    path: songPage,
+    routes: { [addLink]: () => problem(422, 'invalid_link', ['url', 'Enter an address.']) },
+    prepare: startLink,
+    button: 'Add link',
+    field: 'Address',
+  },
+  {
     name: 'a weak password on a link',
     path: '/link#made-up',
     routes: {
@@ -453,6 +525,26 @@ test('a saved identity provider gives the focus back to what opened its dialog',
 
   await expect(page.getByRole('dialog')).toBeHidden()
   await expect(named('Edit')(page)).toBeFocused()
+})
+
+// A browser takes the focus from a button that is moved in the page, so both directions are tried, to the end.
+test('a search site that is moved keeps the focus on its button', async ({ page }) => {
+  let order = sites
+  await open(page, '/settings/search-sites', { [saveSites]: () => ({ json: { sites: order } }) })
+  const listed = page.getByRole('list', { name: 'Search sites' }).getByRole('heading')
+
+  for (const [name, next] of [
+    ['Move up: Wide Web', [0, 2, 1]],
+    ['Move up: Wide Web', [2, 0, 1]],
+    ['Move down: Wide Web', [0, 2, 1]],
+    ['Move down: Wide Web', [0, 1, 2]],
+  ] as const) {
+    order = next.map((index) => sites[index]!)
+    await named(name)(page).press('Enter')
+
+    await expect(listed).toHaveText(order.map((site) => site.name))
+    await expect(named(name)(page)).toBeFocused()
+  }
 })
 
 test('a folder that is sorted leaves the focus on the heading, as its item goes', async ({

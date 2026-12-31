@@ -86,6 +86,7 @@ const pages = [
   { path: '/settings/security', heading: 'Security', controls: fieldsAndButtons },
   { path: '/settings/identities', heading: 'Linked identities', controls: fieldsAndButtons },
   { path: '/settings/sessions', heading: 'Sessions', controls: fieldsAndButtons },
+  { path: '/settings/search-sites', heading: 'Search sites', controls: fieldsAndButtons },
   { path: '/settings/admin/users', heading: 'Users', controls: fieldsAndButtons },
   { path: '/settings/admin/providers', heading: 'Identity providers', controls: fieldsAndButtons },
   { path: '/settings/admin/instance', heading: 'Instance settings', controls: fieldsAndButtons },
@@ -127,6 +128,18 @@ for (const { path, heading, controls = controlsOf, current = '' } of pages) {
   }
 }
 
+// longSites answers with search sites whose names take the most room.
+const longSites = (page: Page) =>
+  page.route('**/api/v1/me/search-sites', (route) =>
+    route.fulfill({
+      json: {
+        sites: ['Extraordinarilylongnamedplaceholdersites', 'Tab Shelf', 'Wide Web'].map(
+          (name) => ({ name, url: 'https://example.com/?q={query}+{kind}' }),
+        ),
+      },
+    }),
+  )
+
 // The start page with what takes the most room. The answers are made up, so that nothing is left in the database.
 for (const width of [360, 1280]) {
   test(`the songs and what a search finds fit ${width} px and are accessible in both themes`, async ({
@@ -164,6 +177,7 @@ for (const width of [360, 1280]) {
       route.fulfill({ json: { songs, next_cursor: 'more' } }),
     )
     await page.route('**/api/v1/songs/recent', (route) => route.fulfill({ json: { songs } }))
+    await longSites(page)
     await page.route('**/api/v1/library/entries*', (route) =>
       route.fulfill({
         json: {
@@ -185,8 +199,14 @@ for (const width of [360, 1280]) {
     await expect(page.getByRole('list', { name: 'In the Library' })).toContainText(
       `Song: ${long.title}`,
     )
+    await expect(page.getByRole('link', { name: /^Search .* for “morning”/ })).toHaveCount(3)
     await expectToFit(page, width, fieldsAndButtons(page))
     await expectNoViolations(page)
+
+    await page.getByRole('button', { name: 'New song' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New song' })
+    await expectToFit(page, width, dialog.locator('button, input'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
   })
 }
 
@@ -240,6 +260,7 @@ async function openSong(page: Page, more: object = {}) {
       },
     }),
   )
+  await longSites(page)
   await page.goto('/songs/5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa')
   await expect(page.getByRole('heading', { name: 'What is missing' })).toBeVisible()
 }
@@ -253,7 +274,19 @@ for (const width of [360, 1280]) {
       .locator('main [data-thing]')
       .evaluateAll((all) => all.map((one) => one.getBoundingClientRect().left))
     expect(new Set(lefts).size).toBe(width === 360 ? 1 : 3)
+    // A long name breaks inside its block.
+    const wider = await page
+      .locator('[data-kind]:has([data-name])')
+      .evaluateAll((all) => all.map((one) => one.scrollWidth - one.clientWidth))
+    expect(wider).toEqual(Array(10).fill(0))
+    await expect(page.getByRole('link', { name: /^Search .* for a / })).toHaveCount(9)
     await expectNoViolations(page)
+
+    await page.getByRole('button', { name: 'Add a link to a tab' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add a link' })
+    await expectToFit(page, width, dialog.locator('button, input, select'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+    await page.keyboard.press('Escape')
 
     // The file is not there: the player says so, over a page that still fits.
     await page.getByRole('button', { name: /^Play copper/ }).click()
@@ -308,6 +341,37 @@ test('a song has a block in the colour of each kind, and a dashed outline for wh
     }
   }
 })
+
+// The search sites with what takes the most room, and without any. The answers are made up, so that nothing is left in the
+// database.
+for (const width of [360, 1280]) {
+  test(`the search sites fit ${width} px and are accessible in both themes`, async ({ page }) => {
+    let sites = Array.from({ length: 20 }, (_, index) => ({
+      name: `Extraordinarilylongnamedplaceholdersit${String(index).padStart(2, '0')}`,
+      url: `https://${'long-road.'.repeat(6)}example.com/${'find/'.repeat(12)}?q={query}+{kind}`,
+    }))
+    await page.route('**/api/v1/me/search-sites', (route) => route.fulfill({ json: { sites } }))
+    await page.setViewportSize({ width, height: 800 })
+
+    await page.goto('/settings/search-sites')
+    await expect(
+      page.getByRole('list', { name: 'Search sites' }).getByRole('listitem'),
+    ).toHaveCount(20)
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+
+    await page.getByRole('button', { name: 'Add a site' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add a search site' })
+    await expectToFit(page, width, dialog.locator('button, input'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+
+    sites = []
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'No search site' })).toBeVisible()
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+  })
+}
 
 for (const width of [360, 1280]) {
   test(`the menu fits ${width} px with a long name and a failed sign-out, in both themes`, async ({

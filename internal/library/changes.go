@@ -8,11 +8,10 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/library/layout"
+	"github.com/Toshik1978/tonesmith/internal/names"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 )
@@ -330,12 +329,8 @@ func normalized(change EntryChange) (EntryChange, error) {
 			continue
 		}
 
-		text := strings.TrimSpace(strings.ReplaceAll(**rule.text, "\r\n", "\n"))
-		length := utf8.RuneCountInString(text)
-		forbidden := func(r rune) bool { return unicode.IsControl(r) && !strings.ContainsRune(rule.allowed, r) }
-
-		if length < rule.least || length > rule.most || !utf8.ValidString(text) ||
-			strings.ContainsFunc(text, forbidden) {
+		text, ok := names.Text(**rule.text, rule.least, rule.most, rule.allowed)
+		if !ok {
 			invalid[rule.field] = rule.message
 		}
 

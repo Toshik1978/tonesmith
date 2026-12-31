@@ -66,9 +66,7 @@ func (s *Songs) Open(ctx context.Context, user, id uuid.UUID) (Details, error) {
 		return Details{}, err
 	}
 
-	queries := dbq.New(s.db)
-
-	row, err := queries.OpenSong(ctx, dbq.OpenSongParams{OpenedAt: s.clock.Now(), ID: id, UserID: user})
+	row, err := dbq.New(s.db).OpenSong(ctx, dbq.OpenSongParams{OpenedAt: s.clock.Now(), ID: id, UserID: user})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Details{}, ErrSongNotFound
 	}
@@ -77,14 +75,18 @@ func (s *Songs) Open(ctx context.Context, user, id uuid.UUID) (Details, error) {
 		return Details{}, fmt.Errorf("opening the song: %w", err)
 	}
 
-	song := Details{ID: row.ID, Title: row.Title, Artist: row.Artist}
+	return s.details(ctx, user, Details{ID: row.ID, Title: row.Title, Artist: row.Artist})
+}
 
-	err = s.addEntries(ctx, queries, user, &song)
-	if err != nil {
+// details returns song, of which ID and names are known, with everything that user has for it.
+func (s *Songs) details(ctx context.Context, user uuid.UUID, song Details) (Details, error) {
+	queries := dbq.New(s.db)
+
+	if err := s.addEntries(ctx, queries, user, &song); err != nil {
 		return Details{}, err
 	}
 
-	links, err := queries.ListLinksOfSong(ctx, dbq.ListLinksOfSongParams{SongID: id, UserID: user})
+	links, err := queries.ListLinksOfSong(ctx, dbq.ListLinksOfSongParams{SongID: song.ID, UserID: user})
 	if err != nil {
 		return Details{}, fmt.Errorf("listing the links of the song: %w", err)
 	}

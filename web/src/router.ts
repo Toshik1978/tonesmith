@@ -23,6 +23,7 @@ import LinkComplete from './pages/LinkComplete.vue'
 import NotFound from './pages/NotFound.vue'
 import Account from './pages/settings/Account.vue'
 import Identities from './pages/settings/Identities.vue'
+import SearchSites from './pages/settings/SearchSites.vue'
 import Security from './pages/settings/Security.vue'
 import Sessions from './pages/settings/Sessions.vue'
 import SettingsLayout from './pages/settings/SettingsLayout.vue'
@@ -160,6 +161,12 @@ export function createAppRouter(
             name: 'sessions',
             component: Sessions,
             meta: { builtInLogin: true, settingsSection: 'Sessions' },
+          },
+          {
+            path: 'search-sites',
+            name: 'search-sites',
+            component: SearchSites,
+            meta: { settingsSection: 'Search sites' },
           },
           { path: 'admin', redirect: { name: 'admin-users' } },
           {

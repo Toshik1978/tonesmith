@@ -25,7 +25,7 @@ the tab, where is the lesson, and how do I set my rig for it?"**
 - **The song is the centre.** Tabs, lessons, rig settings, tracks, book pages and notes attach to a song.
 - **A song needs no files.** It can be only a title. Somebody who reads tabs on a site they subscribe to can still ask
   for rig settings and keep the links.
-- **What is missing is shown.** A song without a lesson says so, and offers the one action that fills the gap.
+- **What is missing is shown.** A song without a lesson says so, and offers there what can fill the gap.
 - **Nothing about gear or sites is hardcoded.** Rigs, their devices and the sites to search are the user's
   configuration.
 - **A book is a centre too.** Much of what a player owns belongs to a book or a course, not to a song: a paper book has

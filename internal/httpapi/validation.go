@@ -49,6 +49,17 @@ func fieldProblem(ctx context.Context, status int, code, detail string, errs []f
 	return problem
 }
 
+// invalidTexts returns the 422 problem with the given code for invalid, which has what is wrong with each field at
+// fault.
+func invalidTexts(ctx context.Context, code string, invalid map[string]string) gen.Problem {
+	errs := make([]fieldError, 0, len(invalid))
+	for _, field := range slices.Sorted(maps.Keys(invalid)) {
+		errs = append(errs, fieldError{Field: field, Message: invalid[field]})
+	}
+
+	return fieldProblem(ctx, http.StatusUnprocessableEntity, code, "Some fields are not valid.", errs)
+}
+
 // requestValidator holds every request to an operation to api/openapi.yaml before the generated server binds it:
 // path and query parameters and the JSON body, with their required fields, types, formats and lengths. The
 // generated binding checks types and some formats but not required fields or lengths, so without it a body such as

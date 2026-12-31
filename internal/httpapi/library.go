@@ -222,12 +222,7 @@ func entryShared(ctx context.Context) gen.ForbiddenApplicationProblemPlusJSONRes
 
 // invalidEntry is the problem for texts of an entry that cannot be stored.
 func invalidEntry(ctx context.Context, invalid library.InvalidEntryError) gen.Problem {
-	errs := make([]fieldError, 0, len(invalid))
-	for _, field := range invalid.Fields() {
-		errs = append(errs, fieldError{Field: field, Message: invalid[field]})
-	}
-
-	return fieldProblem(ctx, http.StatusUnprocessableEntity, codeInvalidEntry, "Some fields are not valid.", errs)
+	return invalidTexts(ctx, codeInvalidEntry, invalid)
 }
 
 // entryChangeOf is what the body of a request changes: null takes a correction back.
