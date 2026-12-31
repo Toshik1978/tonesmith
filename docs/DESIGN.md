@@ -298,7 +298,7 @@ rather than writing the markup again.
 | `library/WhatFilesSay` | Below a corrected field of that form: what the files say, with "Use this". | `said`, `busy`; event `use`. |
 | `library/SortDialog` | The dialog that asks what a folder or a file is ([The list to sort](#the-list-to-sort)). | `place`, `reload`; `v-model:open`. |
 | `library/FolderStanding` | What a folder or file counts as, on [the page of a folder](#the-page-of-a-folder), as the text of a paragraph. | `item`. |
-| `library/SongPreview` | In that dialog, between the choices and the buttons: how many songs come of the folder, and a few of them. | `place`, `choice` (none: it is empty). |
+| `library/SongPreview` | In that dialog, between the choices and the buttons: how many songs come of the folder, and a few of them, and the question whether the artists are one folder further down. | `place`, `choice` (none: it is empty); event `leave` (the user follows the link to the page of the folder). |
 | `library/LossDialog` | The question before a decision about a folder or file loses [corrections](#the-list-to-sort), with `useLossQuestion`. | `v-model:open`; event `confirm`. |
 | `library/EntryPicker` | The search for an entry: in that dialog for the book or course to join to, in `songs/AddFromLibrary` for anything. | `shared` (none: entries of every kind, own and shared), `except`, `has` (marked as in the song), `error`, `busy`; slots `fields` (below the search), `refusal` (below a result, with its `entry`); event `choose(entry)`; exposes `focus()`. |
 | `library/EntryPlaces` | The folders of an [entry](#the-page-of-an-entry), with "Separate" and "Sort differently". | `entry`, `libraries` (whether to name them), `reload(id)`. |
@@ -802,6 +802,10 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
   place for both, as below one choice it would read as the result of that one. It is a `role="status"` that is always
   there for a folder, so it is read out and the focus stays. Another choice asks anew, and a late answer for an earlier
   one is dropped. Save never waits for it, also when it fails.
+- **One level too high.** When the server names an artist that would be a song, the same `role="status"` ends with "The
+  tabs say that The Placeholders is an artist, not a song. Are the artists one folder further down?" and a link "Open
+  Tabs" to [the page of the folder](#the-page-of-a-folder) that is being sorted, where the folders in it are. It closes
+  the dialog, and on that very page it does only that. It is a question and no warning: Save works as before.
 - **Corrections are not lost unasked.** When the server says that a decision, or taking one back, would delete an entry
   on which something was corrected, a `ConfirmDialog` over the page or the dialog asks "Lose corrections?"
   (`library/LossDialog` with `composables/useLossQuestion.ts`). It does not say whose they are, as in a shared library

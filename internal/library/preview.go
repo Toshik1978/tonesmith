@@ -22,6 +22,9 @@ type SongPreview struct {
 	// Examples are the first few of the songs, by artist and then title, those without an artist last. When there is
 	// one without an artist, at least one of them is among these.
 	Examples []layout.SongPlace
+	// ArtistAsTitle is the first by path of the folders that would be songs and that their tabs name as their artist:
+	// a sign that the artists are one folder further down. It is empty for fewer than two such songs.
+	ArtistAsTitle string
 }
 
 // previewExamples is how many songs a preview names.
@@ -69,7 +72,48 @@ func (p *Placements) PreviewSongs(
 		return file.Library == library && strings.HasPrefix(file.Path, path+"/")
 	})
 
-	return previewOf(NamesOfSongs(append(ofSongs, all...), choices)[:len(ofSongs)]), nil
+	preview := previewOf(NamesOfSongs(append(ofSongs, all...), choices)[:len(ofSongs)])
+	if choice == ChoiceSongs {
+		preview.ArtistAsTitle = artistAsTitle(ofSongs, path, after)
+	}
+
+	return preview, nil
+}
+
+// artistAsTitle returns [SongPreview.ArtistAsTitle] for files, which are in the order of their paths, once choices has
+// folder as songs by artist. Files that a nearer decision is about do not count. The titles are those of the paths, as
+// a tab can name its song rightly in the wrong place.
+func artistAsTitle(files []SongFile, folder string, choices map[string]layout.Choice) string {
+	first, songs := "", make(map[layout.SongPlace]bool)
+
+	for i := range files {
+		file := &files[i]
+		if layout.KindOf(file.Path) != layout.Tab || layout.DecidedBy(file.Path, choices) != folder {
+			continue
+		}
+
+		// A song that is a file has no folder further down.
+		if _, isOwn := layout.FolderOfSong(file.Path, choices); !isOwn {
+			continue
+		}
+
+		place, _ := layout.PlaceOfSong(file.Path, choices)
+		if !isSameName(place.Title, file.Person) || isSameName(place.Title, place.Artist) {
+			continue
+		}
+
+		if first == "" {
+			first = place.Title
+		}
+
+		songs[keyOf(place)] = true
+	}
+
+	if len(songs) < 2 {
+		return ""
+	}
+
+	return first
 }
 
 // filesToDecide returns the files below the folder path of a library, the missing ones included, with the library, if

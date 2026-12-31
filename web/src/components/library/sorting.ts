@@ -129,7 +129,9 @@ export function standingOf(item: Standing) {
 
 // songsMade says how many songs come of a folder. Songs without an artist beside others are a sign that the folder is
 // arranged in another way, so they are said in place of the artists.
-export function songsMade(made: Omit<components['schemas']['LibrarySongPreview'], 'examples'>) {
+export function songsMade(
+  made: Pick<components['schemas']['LibrarySongPreview'], 'songs' | 'artists' | 'without_artist'>,
+) {
   const { songs, artists, without_artist: without } = made
   if (songs === 0) {
     return 'Nothing in it can be a song.'

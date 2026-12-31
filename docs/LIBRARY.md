@@ -282,6 +282,11 @@ that you deleted, which does not come back. Look at the names: when they are not
 no artist, the folder is arranged in another way, and another choice fits better. E-books and other files, such as
 archives, make no song.
 
+When the tabs of at least two songs name as their artist what would be the title, the folder is probably one level too
+high: with `Tabs/Bands/The Placeholders/Blue Door.gp`, that is `Tabs` in place of `Bands`. The app then asks whether the
+artists are one folder further down. **Open** in that question leads to what is in the folder, where you sort the right
+one. You can still save.
+
 What you decided about a folder or file further down stays, and counts there: a folder that you keep as single entries
 makes no songs. **Undo** takes away the songs that came of it, but not one that you corrected, or that
 has a link or something that you attached or added.

@@ -73,6 +73,14 @@ const found = (title: string, more: Partial<Result> = {}): Result => ({
   ...more,
 })
 
+const noSongs: Preview = {
+  songs: 0,
+  artists: 0,
+  without_artist: 0,
+  examples: [],
+  artist_as_title: '',
+}
+
 // unlessWanted is the answer of a server on which a decision would delete an entry with corrections: a refusal, unless
 // the request says that this is wanted.
 const lost = 'It would be deleted with what was corrected in it.'
@@ -96,7 +104,7 @@ async function opened({
     // held keeps back the answers about what waits, as they were when they were asked for.
     held: null as Promise<void> | null,
     results: [] as Result[],
-    preview: (() => Response.json({ songs: 0, artists: 0, without_artist: 0, examples: [] })) as (
+    preview: (() => Response.json(noSongs)) as (
       query: Record<string, string>,
     ) => Response | Promise<Response>,
     put: ({ path, choice }: Record<string, string>): Response | Promise<Response> => {
@@ -580,6 +588,7 @@ describe('sorting as songs', () => {
       { title: 'Blue Door', artist: 'The Placeholders' },
       { title: 'Old Riff', artist: '' },
     ],
+    artist_as_title: '',
   }
   const asked = async (preview?: Page['server']['preview']) => {
     const page = await opened({ items: [discs, riff] })
@@ -646,9 +655,7 @@ describe('sorting as songs', () => {
 
   it('says it anew for another choice, and nothing for one without songs', async () => {
     const page = await asked(({ choice }) =>
-      Response.json(
-        choice === 'songs' ? some : { songs: 1, artists: 0, without_artist: 1, examples: [] },
-      ),
+      Response.json(choice === 'songs' ? some : { ...noSongs, songs: 1, without_artist: 1 }),
     )
     await choose(page, 'songs')
     await choose(page, 'song')
@@ -667,7 +674,7 @@ describe('sorting as songs', () => {
     const page = await asked((query) =>
       query.choice === 'songs'
         ? new Promise((resolve) => (late = resolve))
-        : Response.json({ songs: 1, artists: 1, without_artist: 0, examples: [] }),
+        : Response.json({ ...noSongs, songs: 1, artists: 1 }),
     )
     await choose(page, 'songs')
     expect(said(page)).toBe('Counting the songs…')
@@ -702,6 +709,57 @@ describe('sorting as songs', () => {
 
     expect(page.sent).toEqual([{ library_id: library, path: 'Discs of 2009', choice: 'songs' }])
     expect(page.dialog().exists()).toBe(false)
+  })
+
+  const question =
+    'The tabs say that The Placeholders is an artist, not a song. Are the artists one folder further down?'
+  const tooHigh = ({ choice }: Record<string, string>) =>
+    Response.json(choice === 'songs' ? { ...some, artist_as_title: 'The Placeholders' } : some)
+
+  it('asks whether the artists are one folder further down, and is saved all the same', async () => {
+    const page = await asked(tooHigh)
+    await choose(page, 'songs')
+
+    expect(said(page)).toContain(question)
+    expect(region(page).get('a').text()).toBe('Open Discs of 2009')
+    expectNewLook(page.wrapper)
+    await save(page)
+    expect(page.sent).toEqual([{ library_id: library, path: 'Discs of 2009', choice: 'songs' }])
+    expect(page.dialog().exists()).toBe(false)
+  })
+
+  it('leads to the page of the folder, and closes', async () => {
+    const page = await asked(tooHigh)
+    await choose(page, 'songs')
+    const link = region(page).get('a')
+    expect(link.attributes('href')).toBe(`/library/folder?library=${library}&path=Discs+of+2009`)
+    await link.trigger('click')
+    await flushPromises()
+
+    expect(page.dialog().exists()).toBe(false)
+    expect(page.router.currentRoute.value).toMatchObject({
+      name: 'library-folder',
+      query: { library, path: 'Discs of 2009' },
+    })
+    expect(page.sent).toEqual([])
+  })
+
+  it('asks nothing when the server names no artist, for one song, and while it counts', async () => {
+    const page = await asked(() => Response.json(some))
+    await choose(page, 'songs')
+    expect(said(page)).not.toContain('further down')
+    expect(region(page).find('a').exists()).toBe(false)
+
+    page.server.preview = tooHigh
+    await choose(page, 'song')
+    expect(said(page)).not.toContain('further down')
+    await choose(page, 'songs')
+    expect(said(page)).toContain(question)
+
+    page.server.preview = () => new Promise(() => {})
+    await choose(page, 'song')
+    expect(said(page)).toBe('Counting the songs…')
+    expect(region(page).find('a').exists()).toBe(false)
   })
 
   it('leads to the sign-in page when the session has ended', async () => {

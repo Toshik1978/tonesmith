@@ -973,6 +973,81 @@ func TestThePreviewKnowsTheTabsElsewhere(t *testing.T) {
 	}
 }
 
+// 004/FR-002: a folder that is sorted one level too high makes songs that are called like the artists in their tabs.
+func TestThePreviewSeesThatTheArtistsAreFurtherDown(t *testing.T) {
+	t.Parallel()
+
+	ann, bob := gp(t, "Slow Tune", "Ann Example"), gp(t, "Waltz", "Bob Sample")
+	annToo := gp(t, "Fast Tune", "Ann Example")
+
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		// nearer is a folder further down that is sorted as songs by artist already; empty for none.
+		nearer, path, choice, want string
+	}{
+		{"one level too high", map[string]string{
+			"Tabs/Bands/Bob Sample/Waltz.gp":      bob,
+			"Tabs/Bands/ann example/Slow Tune.gp": ann, "Tabs/Bands/ann example/Fast Tune.gp": annToo,
+		}, "", "Tabs", library.ChoiceSongs, "Bob Sample"},
+		{"spelled in another way", map[string]string{
+			"Tabs/Bands/ann example/Slow Tune.gp": ann, "Tabs/Bands/bob sample/Waltz.gp": bob,
+		}, "", "Tabs", library.ChoiceSongs, "ann example"},
+		{"the right level", map[string]string{
+			"Tabs/Bands/Ann Example/Slow Tune.gp": ann, "Tabs/Bands/Bob Sample/Waltz.gp": bob,
+		}, "", "Tabs/Bands", library.ChoiceSongs, ""},
+		{"one song", map[string]string{
+			"Tabs/Bands/Ann Example/Slow Tune.gp": ann, "Tabs/Bands/Bob Sample/Waltz.gp": bob,
+		}, "", "Tabs", library.ChoiceSong, ""},
+		{"several tabs of a single artist", map[string]string{
+			"Tabs/Bands/Ann Example/Slow Tune.gp": ann, "Tabs/Bands/Ann Example/Fast Tune.gp": annToo,
+			"Tabs/Bands/Bob Sample/Waltz.gp": gp(t, "Waltz", "Cy Placeholder"),
+		}, "", "Tabs", library.ChoiceSongs, ""},
+		{"songs that are called like their artists", map[string]string{
+			"Bands/Ann Example/Ann Example/lead.gp": ann, "Bands/Bob Sample/Bob Sample/lead.gp": bob,
+		}, "", "Bands", library.ChoiceSongs, ""},
+		{"files that are called like artists, where no folder is further down", map[string]string{
+			"Tabs/Bands/Ann Example.gp": ann, "Tabs/Bands/Bob Sample.gp": bob,
+		}, "", "Tabs", library.ChoiceSongs, ""},
+		{"tabs without an artist, and a track", map[string]string{
+			"Tabs/Bands/Ann Example/Slow Tune.gp": gp(t, "Slow Tune", ""),
+			"Tabs/Bands/Bob Sample/Waltz.gp":      gp(t, "Waltz", ""),
+			"Tabs/Bands/Bob Sample/Waltz.mp3":     mp3("Waltz", "Bob Sample"),
+			"Tabs/Bands/Cy Placeholder/Reel.gp":   gp(t, "Reel", "Cy Placeholder"),
+		}, "", "Tabs", library.ChoiceSongs, ""},
+		{"files that the decision is not about", map[string]string{
+			"Tabs/Bands/Ann Example/Slow Tune.gp":     ann,
+			"Tabs/Old/Bands/Bob Sample/Waltz.gp":      bob,
+			"Songs/Bands/Cy Placeholder/Fast Tune.gp": gp(t, "Fast Tune", "Cy Placeholder"),
+		}, "Tabs/Old", "Tabs", library.ChoiceSongs, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, "Ada")
+			for name, content := range tc.files {
+				f.write(t, name, content)
+			}
+
+			id := f.connect(t, f.path("Ada")).ID
+			f.read(t, id, "ready")
+
+			if tc.nearer != "" {
+				f.decide(t, id, tc.nearer, library.ChoiceSongs)
+			}
+
+			preview, err := f.placements().PreviewSongs(t.Context(), f.owner, false, id, tc.path, tc.choice)
+			if err != nil {
+				t.Fatalf("PreviewSongs: %v", err)
+			}
+
+			if preview.ArtistAsTitle != tc.want {
+				t.Errorf("the preview says that %q is an artist, want %q", preview.ArtistAsTitle, tc.want)
+			}
+		})
+	}
+}
+
 // requirePreview requires the numbers of these songs, which are in the order of the start page. Of more than five,
 // whose last one has no artist, the examples are the first four and the first without an artist.
 func requirePreview(t *testing.T, got library.SongPreview, want []layout.SongPlace, artists int) {

@@ -287,7 +287,7 @@ async function save() {
             </div>
           </template>
         </fieldset>
-        <SongPreview v-if="isFolder" :place="place" :choice="songChoice" />
+        <SongPreview v-if="isFolder" :place="place" :choice="songChoice" @leave="open = false" />
       </div>
 
       <div class="flex flex-wrap gap-2">

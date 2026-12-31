@@ -2073,6 +2073,8 @@ export interface components {
             without_artist: number;
             /** @description The first few of the songs, at most five, by artist and then title, those without an artist last. When there is one without an artist, at least one of them is among these. */
             examples: components["schemas"]["LibrarySongExample"][];
+            /** @description The name of a folder that would be a song though its tabs name it as their artist, the first by path; a sign that the artists are one folder further down. Only for the choice songs, and only when at least two songs are so; empty otherwise. */
+            artist_as_title: string;
         };
         LibrarySongExample: {
             title: string;

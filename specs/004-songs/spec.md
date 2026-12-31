@@ -163,8 +163,10 @@ title, and read the folder again.
   or as one song, which is named after the folder and has the artist that its first tab says. The place alone tells
   which song a file is of. The tabs of a place only name its song, unless it is one song or the user named it: title and
   artist are those that they say, each by itself. What no tab says, or two say differently, comes from the names of the
-  place, and so do both when another song has the name that the tabs say. The nearest decision counts, also in the place
-  for songs: what is sorted otherwise there is no song. Nothing else becomes a song by itself.
+  place, and so do both when another song has the name that the tabs say. Before a folder is sorted, the app MUST ask
+  whether the artists are one folder further down when the tabs of at least two songs name as their artist what would be
+  the title. The nearest decision counts, also in the place for songs: what is sorted otherwise there is no song.
+  Nothing else becomes a song by itself.
 - **FR-003**: There MUST be one song for the same artist and title, regardless of upper and lower case, in all libraries
   of the user.
 - **FR-004**: A user MUST be able to add a song by its title, correct title and artist, and delete a song. Neither

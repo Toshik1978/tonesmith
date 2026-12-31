@@ -81,7 +81,13 @@ async function opened(
       Response.json({ items: [], next_cursor: null, total: 7, libraries: 1 }),
     'GET /api/v1/library/placements': () => Response.json({ placements: [], next_cursor: null }),
     'GET /api/v1/library/song-preview': () =>
-      Response.json({ songs: 0, artists: 0, without_artist: 0, examples: [] }),
+      Response.json({
+        songs: 2,
+        artists: 1,
+        without_artist: 0,
+        examples: [],
+        artist_as_title: 'Ann Example',
+      }),
     'PUT /api/v1/library/placements': async (request) => {
       const body = (await request.clone().json()) as Record<string, string>
       sent.push(body)
@@ -460,6 +466,19 @@ describe('sorting what is in a folder', () => {
       'single',
       'left_out',
     ])
+  })
+
+  it('only closes the dialog when its question leads to the page that is open', async () => {
+    const page = await opened({ Tabs: [bands] })
+    await page.press('Sort')
+    await page.dialog().get('input[value="songs"]').setValue()
+    await flushPromises()
+    await page.press('Open Tabs')
+
+    expect(page.dialog().exists()).toBe(false)
+    expect(page.router.currentRoute.value.fullPath).toBe(addressOf('Tabs'))
+    expect(page.asked).toHaveLength(1)
+    expect(document.activeElement).toBe(page.control('Sort').element)
   })
 
   it('closes the dialog when the user goes to another folder', async () => {

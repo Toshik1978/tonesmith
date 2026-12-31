@@ -3291,7 +3291,7 @@ components:
       enum: [songs, song]
     LibrarySongPreview:
       type: object
-      required: [songs, artists, without_artist, examples]
+      required: [songs, artists, without_artist, examples, artist_as_title]
       properties:
         songs: { type: integer, description: How many songs the files of the folder are of }
         artists: { type: integer, description: How many artists these songs have; one without an artist adds none }
@@ -3303,6 +3303,12 @@ components:
             is one without an artist, at least one of them is among these.
           maxItems: 5
           items: { $ref: "#/components/schemas/LibrarySongExample" }
+        artist_as_title:
+          type: string
+          description: >
+            The name of a folder that would be a song though its tabs name it as their artist, the first by path; a sign
+            that the artists are one folder further down. Only for the choice songs, and only when at least two songs
+            are so; empty otherwise.
     LibrarySongExample:
       type: object
       required: [title, artist]

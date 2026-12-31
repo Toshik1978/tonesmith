@@ -18,7 +18,7 @@ cursor, but for those of administrators, which are short and come whole.
 | `GET /api/v1/library/placements` | User | the decisions, each with library, whether that is shared, path, whether it is a folder, choice, entry and whether it is `automatic`, to take them back; pages alike |
 | `PUT /api/v1/library/placements` | User | [decides](#sorting) about a folder or file by `library_id`, `path` and `choice`: `book`, `course`, `entry` with `entry_id`, `single`, `songs`, `song` or `left_out`; answers the decision |
 | `GET /api/v1/library/folder` | User | what is directly in a [folder](#sorting) (`library_id`, `path`), each with the number of its files by kind, and of these and the folder itself what it counts as and by which decision; pages by `cursor` and `limit` |
-| `GET /api/v1/library/song-preview` | User | the [songs](#sorting) that `PUT placements` would make of a folder (`library_id`, `path`) with `choice` `songs` or `song`: how many, by how many artists, how many without one, and at most five of them |
+| `GET /api/v1/library/song-preview` | User | the [songs](#sorting) that `PUT placements` would make of a folder (`library_id`, `path`) with `choice` `songs` or `song`: how many, by how many artists, how many without one, at most five of them, and `artist_as_title` |
 | `DELETE /api/v1/library/placements` | User | takes the decision about `library_id` and `path`, both in the query, back |
 | `GET /api/v1/admin/library-folders` | Administrator | the folders that can be connected, one level at a time |
 | `GET /api/v1/admin/library-tags` | Administrator | the tags of the Calibre library in a folder (`path`), each with the number of its books |
@@ -73,6 +73,10 @@ cursor, but for those of administrators, which are short and come whole.
 - `song-preview` puts the choice in the place of the decision about the folder, with all others as they are, and stores
   nothing. Its numbers are those of the songs that the files below the folder are of after such a decision, also of songs
   that the user has already. It is refused as the decision is, but does not tell of `corrections_lost`.
+  `artist_as_title` is a hint that the artists are one folder further down: the first by path of the folders that would
+  be songs and that a tab in them names as its artist, compared as names of songs are. It is empty for `song`, for fewer
+  than two such songs, and for a folder that is called like the one above it. Files that a nearer decision is about do
+  not count.
 - `folder` lists folders first, then files, by name, numbers counted as numbers, without missing files. The folder
   itself has `counts_as`, `in_parts`, `decided` and `made` as each item has, the same on every page. It is refused as a
   decision about a folder is.

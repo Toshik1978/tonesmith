@@ -174,6 +174,9 @@ func TestAUserSeesWhichSongsAFolderMakes(t *testing.T) {
 	w.storedFile(t, mine, nil, "tab", "Bands/The Placeholders/Blue Door.gp")
 	w.storedFile(t, mine, nil, "tab", "Bands/Old Riff.gp")
 	w.storedFile(t, mine, nil, "other", "Packs/sounds.zip")
+	w.storedFile(t, mine, nil, "tab", "Tabs/Bands/Ann Example/Etude.gp")
+	w.storedFile(t, mine, nil, "tab", "Tabs/Bands/Bob Sample/Waltz.gp")
+	w.f.exec(t, `UPDATE files SET person = split_part(path, '/', 3) WHERE path LIKE 'Tabs/%'`)
 
 	song := func(title, artist string) any { return map[string]any{"title": title, "artist": artist} }
 
@@ -183,12 +186,20 @@ func TestAUserSeesWhichSongsAFolderMakes(t *testing.T) {
 	}{
 		{"Bands", "songs", map[string]any{
 			"songs": 2.0, "artists": 1.0, "without_artist": 1.0,
-			"examples": []any{song("Blue Door", "The Placeholders"), song("Old Riff", "")},
+			"examples": []any{song("Blue Door", "The Placeholders"), song("Old Riff", "")}, "artist_as_title": "",
 		}},
 		{"Bands", "song", map[string]any{
 			"songs": 1.0, "artists": 0.0, "without_artist": 1.0, "examples": []any{song("Bands", "")},
+			"artist_as_title": "",
 		}},
-		{"Packs", "songs", map[string]any{"songs": 0.0, "artists": 0.0, "without_artist": 0.0, "examples": []any{}}},
+		{"Packs", "songs", map[string]any{
+			"songs": 0.0, "artists": 0.0, "without_artist": 0.0, "examples": []any{}, "artist_as_title": "",
+		}},
+		{"Tabs", "songs", map[string]any{
+			"songs": 2.0, "artists": 2.0, "without_artist": 0.0,
+			"examples":        []any{song("Ann Example", "Ann Example"), song("Bob Sample", "Bob Sample")},
+			"artist_as_title": "Ann Example",
+		}},
 	} {
 		got := wantEntry(t, previewSongs(w.admin, mine, tc.path, tc.choice), http.StatusOK)
 		if !reflect.DeepEqual(got, tc.want) {

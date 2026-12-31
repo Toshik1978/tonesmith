@@ -220,7 +220,7 @@ func (a *libraryAPI) PreviewLibrarySongs(
 
 	response := gen.PreviewLibrarySongs200JSONResponse{
 		Songs: preview.Songs, Artists: preview.Artists, WithoutArtist: preview.WithoutArtist,
-		Examples: make([]gen.LibrarySongExample, len(preview.Examples)),
+		Examples: make([]gen.LibrarySongExample, len(preview.Examples)), ArtistAsTitle: preview.ArtistAsTitle,
 	}
 	for i, song := range preview.Examples {
 		response.Examples[i] = gen.LibrarySongExample{Title: song.Title, Artist: song.Artist}

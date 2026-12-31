@@ -1046,6 +1046,71 @@ test('sorts a folder as songs, which are on the start page', async ({ page }) =>
   await expect(found).toHaveCount(0)
 })
 
+// The question says it, the page of the folder has the folder that is meant, and there it is not asked.
+test('asks when a folder is sorted one level too high, and leads further down', async ({
+  page,
+}) => {
+  const first = 'Ann_Example_and_the_Orchestra_of_the_Very_Long_Made_up_Names_that_never_break'
+  const tabs = 'Knell_tabs_with_a_name_that_is_as_long_as_the_names_of_folders_can_be'
+  const tabOf = (title: string, artist: string) =>
+    archive({
+      'Content/score.gpif': `<GPIF><Score><Title>${title}</Title><Artist>${artist}</Artist></Score></GPIF>`,
+    })
+  onDisk(() => {
+    for (const [artist, title] of [
+      [first, 'Slow Knell'],
+      [first, 'Fast Knell'],
+      ['Bob Sample', 'Low Knell'],
+    ] as const) {
+      const at = join(folder, tabs, 'Bands', artist)
+      mkdirSync(at, { recursive: true })
+      writeFileSync(join(at, `${title}.gp`), tabOf(title, artist))
+    }
+  })
+  await readAgain(page)
+  // As at a zoom of 200 % in a small window, and on a phone.
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/library/to-sort')
+  await openSort(page, tabs, 'Songs by artist')
+  const dialog = sortDialog(page, tabs)
+  const preview = dialog.getByRole('status')
+  await expect(preview).toContainText('This makes 2 songs by 2 artists.')
+  await expect(preview).toContainText(
+    `The tabs say that ${first} is an artist, not a song. Are the artists one folder further down?`,
+  )
+  await expectToFit(page, 320, dialog.locator('button:visible, label:visible, a:visible'))
+  await expectNoViolations(page, { within: 'dialog[open]' })
+
+  const open = preview.getByRole('link', { name: `Open ${tabs}` })
+  await dialog.getByRole('radio', { name: 'Songs by artist' }).focus()
+  await page.keyboard.press('Tab')
+  await expect(open).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('heading', { name: tabs, level: 2, exact: true })).toBeVisible()
+
+  const bands = page.locator('[data-items]').getByRole('listitem').filter({ hasText: 'Bands' })
+  await bands.getByRole('button', { name: 'Sort' }).press('Enter')
+  const below = sortDialog(page, 'Bands')
+  await below.getByRole('radio', { name: 'Songs by artist' }).check()
+  await expect(below.getByRole('status')).toContainText('This makes 3 songs by 2 artists.')
+  await expect(below.getByRole('status')).not.toContainText('further down')
+  await expect(below.getByRole('status').getByRole('link')).toHaveCount(0)
+  await save(page, 'Bands', 'Bands is sorted as songs by artist.')
+  await expect(bands).toContainText('Songs by artist')
+
+  // Nothing of it is left for the tests that follow.
+  await page.goto('/library/to-sort')
+  const decided = decisions(page).filter({ hasText: tabs })
+  await decided.getByRole('button', { name: 'Undo' }).press('Enter')
+  await expect(decided).toHaveCount(0)
+  onDisk(() => rmSync(join(folder, tabs), { recursive: true }))
+  await readAgain(page)
+  await page.goto('/library/to-sort')
+  await expect(items(page).first()).toBeVisible()
+  await expect(itemOf(page, tabs)).toHaveCount(0)
+})
+
 // 003/FR-016, 004/FR-002: a folder of tabs is single entries, but for a folder of songs by artist and a pack for one song.
 test('opens a folder and sorts what is in it differently', async ({ page }) => {
   const pack = 'Gong Pack #1 & more + 50%?'
