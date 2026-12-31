@@ -13,10 +13,12 @@ The format is `tonesmith-export`, version 1.
 | `passkeys.json` | The passkeys. |
 | `settings.json` | The user's settings. |
 | `library.json` | The user's own libraries, with their entries, corrections, decisions and the names of the files. |
+| `songs.json` | The user's songs, with what is attached to them, their notes and links, and the search sites. |
 | `security-events.json` | The security events by or about the user. |
 
-The files are read from one snapshot of the database, so they agree with each other. Times are in UTC, written as
-RFC 3339.
+The files are read from one snapshot of the database, so they agree with each other. Just before it is taken, the songs
+are brought up to date with the files of the libraries, as the app does before it shows them. Times are in UTC, written
+as RFC 3339.
 
 A signed-in user downloads the archive of their own data in the web app, under **Settings**, **Account**, or with
 `POST /api/v1/me/export` ([API](API.md)).
@@ -55,6 +57,7 @@ A signed-in user downloads the archive of their own data in the web app, under *
     - `id` and `name`. `kind`: `folder`, which is read by the layout of its folders, or `calibre`, a library of Calibre.
     - `connected_at`: when an administrator connected it. `last_read_at`: when the last complete reading ended, `null`
       before the first.
+    - `accepts_files`: whether the user may add files to its folder.
     - `files_without_entry`: its files that belong to no entry, by path. Each has `path`, `size` and `missing_since` as
       below, and `left_out`: whether the user decided to leave it out. Else it waits to be sorted, unless it is missing
       or is no entry by itself.
@@ -76,6 +79,26 @@ A signed-in user downloads the archive of their own data in the web app, under *
     `choice`: `book` or `course` (it is a new one), `entry` (it is part of another entry), `single` (each file is an
     entry of its own) or `left_out`. `entry_id` is the entry that was made or joined, `null` for the last two.
     `automatic` is `true` for a book that ToneSmith joined to an equal one by itself.
+- `songs.json`: an object with `songs` and `search_sites`.
+  - `songs`: the user's songs, the first made first, those that they deleted included. Each has:
+    - `id`, `title` and `artist`, the last empty when there is none.
+    - `corrected`: whether title and artist are what the user gave. Else they are those of the folder.
+    - `deleted`: whether the user deleted the song. It is kept, so that its folder does not bring it again, and the app
+      does not show it.
+    - `created_at`, and `opened_at`: when its page was last opened, `null` before the first time.
+    - `place`: the `title` and `artist` of the folder that the song follows, the artist empty for a file directly in
+      `Songs`; `null` when there is none.
+    - `entries`: what is attached to the song, in the order of the `entry_id`s. One that was joined to
+      another entry is listed as that one, once, and one that the user may not see any more is left out, as in the app.
+      Each has `entry_id`, the `id` of the entry; `kind` and `title`, as the app shows them; `shared`: whether the entry
+      is one of a shared library, which is not in `library.json`; `automatic`: whether the folder of its file brought it,
+      and not the user; `detached`: whether the user took it off the song, which is kept so that the folder does not
+      bring it again; and `note`, empty when there is none.
+    - `links`: the addresses that the user keeps with the song, the first added first. Each has `id`, `url`, `kind`
+      (`tab`, `track`, `lesson` or `page`), `name`, empty when there is none, and `created_at`.
+  - `search_sites`: the sites on which the user looks for a song, a list in their order of objects with `name` and
+    `url`, in which `{query}` stands for what is searched for. It is `null` while the user uses the list that ToneSmith
+    starts with, and an empty list when they want no sites.
 - `security-events.json`: a list, oldest first. Events that named the user by email address before they had an
   account, such as their invite, are among them. Each entry has:
   - `id` and `occurred_at`.
@@ -153,6 +176,10 @@ The archive holds no password or password hash, no session or link token or the 
 authenticator app, no recovery code or the hash of one, no public key or credential ID of a passkey, nothing of a
 sign-in in progress at an identity provider, no client secret of a provider, and no secret setting in any form, neither
 its value nor its encrypted form.
+
+Of a shared library it holds only what the user's songs have from it: the entries that are or were attached to a song,
+by the user or by the folder of their files, each with its `id`, kind and title, and the titles, artists and folder
+names of songs that come from its folders.
 
 Of a library it holds no file, only the names. It does not say where on the server the library is, what a file says
 about itself, what the user's corrections replaced, or the fingerprints by which files are recognised.

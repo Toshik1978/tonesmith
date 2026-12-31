@@ -138,11 +138,11 @@ expected reason, then write the code (constitution, principle I).
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T023 [P] Export in `internal/export/songs.go` and `docs/DATA-EXPORT.md`: `songs.json` with songs, attachments, notes, links and search sites, and `accepts_files` in `library.json` (FR-025); the deletion of an account leaves added files in the folder
-- [ ] T024 [P] Documents (FR-027): new `docs/SONGS.md`; `docs/LIBRARY.md`, `docs/DEPLOYMENT.md` (a mount to write to, the rights, a file system with hard links, `.tonesmith-*` for programs that sync), `docs/SECURITY.md`, `docs/THREAT-MODEL.md`, `docs/README.md`, wherever they say that ToneSmith never writes to a folder
-- [ ] T025 End-to-end tests in `web/e2e/songs.spec.ts` with a library that the run generates: find, open, link, add a file, make a song; the checks of every page at 360 px and in both themes; what was in the folder is byte for byte the same (SC-006)
-- [ ] T026 Measure SC-005 with 2,000 songs and 10,000 generated files, and note the figures in `specs/004-songs/research.md`
-- [ ] T027 Close the feature: `quickstart.md` by hand, with the times of SC-001 to SC-003, the item out of `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `README.md` with its screenshots, then `task check`, `task test:e2e` and `task sonar`
+- [x] T023 [P] Export in `internal/export/songs.go` and `docs/DATA-EXPORT.md`: `songs.json` with songs, attachments, notes, links and search sites, and `accepts_files` in `library.json` (FR-025); the deletion of an account leaves added files in the folder
+- [x] T024 [P] Documents (FR-027): new `docs/SONGS.md`; `docs/LIBRARY.md`, `docs/DEPLOYMENT.md` (a mount to write to, the rights, a file system with hard links, `.tonesmith-*` for programs that sync), `docs/SECURITY.md`, `docs/THREAT-MODEL.md`, `docs/README.md`, wherever they say that ToneSmith never writes to a folder
+- [x] T025 End-to-end tests in `web/e2e/songs.spec.ts` with a library that the run generates: find, open, link, add a file, make a song; the checks of every page at 360 px and in both themes; what was in the folder is byte for byte the same (SC-006)
+- [x] T026 Measure SC-005 with 2,000 songs and 10,000 generated files, and note the figures in `specs/004-songs/research.md`
+- [x] T027 Close the feature: `quickstart.md` by hand, with the times of SC-001 to SC-003, the item out of `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `README.md` with its screenshots, then `task check`, `task test:e2e` and `task sonar`
 
 ---
 

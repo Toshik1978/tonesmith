@@ -147,7 +147,7 @@ func TestAClientThatStoppedSendingIsDropped(t *testing.T) {
 	})
 }
 
-// The end of the context, as when the service stops, ends a wait at once.
+// The end of the context, as when the client goes away, ends a wait at once. A service that stops does not end it.
 func TestAFileThatComesInEndsWithItsContext(t *testing.T) {
 	t.Parallel()
 

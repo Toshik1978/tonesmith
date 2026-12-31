@@ -34,8 +34,14 @@ ORDER BY files.path COLLATE "C", files.library_id;
 --
 -- The order of the locks, for whoever needs several: the row of the library (LockLibraryOfAnyOwner), then this one, then
 -- rows of entries, then those of song_entries. A reading takes the first and the third, Follow the second and those after
--- it, and the adding of a file all of them, so none of them waits for one that waits for it.
+-- it, and the adding of a file all of them. That one also names entries after it attached the file, which is out of this
+-- order. Nothing is known to wait for it then, and a transaction that the database ends for a deadlock is repeated.
 SELECT pg_advisory_xact_lock(hashtextextended('songs.' || (@user_id::uuid)::text, 0));
+
+-- name: PlanForGivenLists :exec
+-- PlanForGivenLists has the rest of the transaction planned for the lists that each statement is given. Without it the
+-- database may keep, after some runs in a connection, one plan made for a list of ten, which takes seconds for thousands.
+SELECT set_config('plan_cache_mode', 'force_custom_plan', true);
 
 -- name: ListNameKeys :many
 -- ListNameKeys returns of each given name what songs.name_key makes of it, by which two names are the same.
@@ -169,9 +175,8 @@ WHERE song_entries.song_id = @song_id AND songs.id = song_entries.song_id AND so
 -- FindEntryForSong tells of an entry that the given user may see now, as in GetEntry, whether it is attached to a song of
 -- theirs; no row for any other entry. Until the transaction ends nobody deletes the entry.
 SELECT EXISTS (
-    SELECT 1 FROM song_entries JOIN songs ON songs.id = song_entries.song_id
-    WHERE songs.id = @song_id AND songs.user_id = @user_id::uuid AND song_entries.entry_id = entries.id
-        AND NOT song_entries.detached
+    SELECT 1 FROM song_entries_shown AS shown JOIN songs ON songs.id = shown.song_id
+    WHERE songs.id = @song_id AND songs.user_id = @user_id::uuid AND shown.entry_id = entries.id AND NOT shown.detached
 ) AS attached
 FROM entries
 WHERE entries.id = @entry_id AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
@@ -181,52 +186,63 @@ FOR KEY SHARE OF entries;
 -- name: CountSongEntriesOfUser :one
 -- CountSongEntriesOfUser returns how many entries the given user attached to a song of theirs, without those that they
 -- took off it and those that places brought.
-SELECT count(*)
-FROM song_entries JOIN songs ON songs.id = song_entries.song_id
-WHERE song_entries.song_id = @song_id AND songs.user_id = @user_id::uuid
-    AND NOT song_entries.automatic AND NOT song_entries.detached;
+SELECT count(DISTINCT shown.entry_id)
+FROM song_entries_shown AS shown JOIN songs ON songs.id = shown.song_id
+WHERE shown.song_id = @song_id AND songs.user_id = @user_id::uuid AND NOT shown.automatic AND NOT shown.detached;
 
 -- name: AttachEntryToSong :exec
--- AttachEntryToSong attaches an entry to a song of the given user, as the user does it: also when they had taken it off.
+-- AttachEntryToSong attaches an entry to a song of the given user, as the user does it: also when they had taken it off,
+-- with everything that is shown at it, so that all of it is back when a join is taken back.
 INSERT INTO song_entries (song_id, entry_id, note)
-SELECT songs.id, @entry_id::uuid, @note::text
-FROM songs
+SELECT songs.id, attached.id, @note::text
+FROM songs, (
+    SELECT @entry_id::uuid AS id
+    UNION
+    SELECT shown.attached_id FROM song_entries_shown AS shown
+    WHERE shown.song_id = @song_id AND shown.entry_id = @entry_id::uuid
+) AS attached
 WHERE songs.id = @song_id AND songs.user_id = @user_id::uuid
 ON CONFLICT (song_id, entry_id) DO UPDATE SET automatic = false, detached = false, note = excluded.note;
 
 -- name: NoteSongEntry :exec
--- NoteSongEntry stores the note of an entry of a song of the given user.
+-- NoteSongEntry stores the note of an entry of a song of the given user, for all attachments that are shown at it.
 UPDATE song_entries SET note = @note
-FROM songs
-WHERE song_entries.song_id = @song_id AND song_entries.entry_id = @entry_id
+FROM songs, song_entries_shown AS shown
+WHERE shown.song_id = @song_id AND shown.entry_id = @entry_id AND NOT shown.detached
+    AND song_entries.song_id = shown.song_id AND song_entries.entry_id = shown.attached_id
     AND songs.id = song_entries.song_id AND songs.user_id = @user_id::uuid;
 
 -- name: DetachSongEntry :exec
--- DetachSongEntry notes that the given user took an entry off a song of theirs, and drops its note.
+-- DetachSongEntry notes that the given user took an entry off a song of theirs, with all attachments that are shown at
+-- it, and drops the notes.
 UPDATE song_entries SET detached = true, note = ''
-FROM songs
-WHERE song_entries.song_id = @song_id AND song_entries.entry_id = @entry_id
+FROM songs, song_entries_shown AS shown
+WHERE shown.song_id = @song_id AND shown.entry_id = @entry_id
+    AND song_entries.song_id = shown.song_id AND song_entries.entry_id = shown.attached_id
     AND songs.id = song_entries.song_id AND songs.user_id = @user_id::uuid;
 
 -- name: ListEntriesOfSongs :many
 -- ListEntriesOfSongs returns the entries that those of the given songs have that belong to the given user, with their
 -- kinds and how they were attached: without what was detached, and only what the user may see now, as in GetEntry. Those
--- whose files are missing are included.
-SELECT song_entries.song_id, entries.id AS entry_id, coalesce(entries.own_kind, entries.kind)::text AS kind,
-    song_entries.automatic, song_entries.note
-FROM song_entries JOIN songs ON songs.id = song_entries.song_id
-    JOIN entries ON entries.id = song_entries.entry_id
-WHERE song_entries.song_id = ANY(@song_ids::uuid[]) AND songs.user_id = @user_id::uuid AND NOT song_entries.detached
+-- whose files are missing are included. Of several attachments that are shown at one entry its own note counts, else the
+-- one of another.
+SELECT DISTINCT ON (shown.song_id, shown.entry_id)
+    shown.song_id, shown.entry_id, coalesce(entries.own_kind, entries.kind)::text AS kind, shown.automatic, shown.note
+FROM song_entries_shown AS shown JOIN songs ON songs.id = shown.song_id
+    JOIN entries ON entries.id = shown.entry_id
+WHERE shown.song_id = ANY(@song_ids::uuid[]) AND songs.user_id = @user_id::uuid AND NOT shown.detached
     AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
-    AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside);
+ORDER BY shown.song_id, shown.entry_id, shown.note = '', shown.attached_id <> shown.entry_id, shown.attached_id;
 
 -- name: ListSongsOfEntries :many
 -- ListSongsOfEntries returns the songs of the given user that have one of the given entries, once for each entry, by
 -- artist and title, those without an artist last: without deleted songs and without what was detached.
-SELECT song_entries.entry_id, songs.id, songs.title, songs.artist
-FROM song_entries JOIN songs ON songs.id = song_entries.song_id
-WHERE song_entries.entry_id = ANY(@entry_ids::uuid[]) AND songs.user_id = @user_id::uuid
-    AND NOT songs.deleted AND NOT song_entries.detached
+SELECT attached.entry_id, songs.id, songs.title, songs.artist
+FROM songs JOIN (
+    SELECT DISTINCT shown.song_id, shown.entry_id FROM song_entries_shown AS shown
+    WHERE shown.entry_id = ANY(@entry_ids::uuid[]) AND NOT shown.detached
+) AS attached ON attached.song_id = songs.id
+WHERE songs.user_id = @user_id::uuid AND NOT songs.deleted
 ORDER BY songs.artist = '', songs.name_key;
 
 -- name: ListKindsOfSongLinks :many
@@ -317,3 +333,31 @@ WHERE songs.id = @id AND songs.user_id = @user_id::uuid AND songs.place_title = 
             ARRAY[lower(normalize(others.place_artist, NFC)), lower(normalize(others.place_title, NFC))]
         )
 );
+
+-- name: ListSongsToExport :many
+-- ListSongsToExport returns the songs of the given user, deleted ones included, in the order in which they were made.
+SELECT id, created_at, title, artist, place_title, place_artist, corrected, opened_at, deleted
+FROM songs
+WHERE user_id = @user_id::uuid
+ORDER BY created_at, id;
+
+-- name: ListSongEntriesToExport :many
+-- ListSongEntriesToExport returns the attachments of the songs of the given user, detached ones included, with what is
+-- shown of the entry: only of entries that the user may see now, as in GetEntry. shared says that nobody owns the entry.
+-- Several attachments that are shown at one entry are one, as in ListEntriesOfSongs, which is detached when all are.
+SELECT DISTINCT ON (shown.song_id, shown.entry_id)
+    shown.song_id, shown.entry_id, coalesce(entries.own_kind, entries.kind)::text AS kind,
+    coalesce(entries.own_title, entries.title)::text AS title, (entries.owner_id IS NULL)::boolean AS shared,
+    shown.automatic, shown.detached, shown.note
+FROM song_entries_shown AS shown JOIN songs ON songs.id = shown.song_id
+    JOIN entries ON entries.id = shown.entry_id
+WHERE songs.user_id = @user_id::uuid AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+ORDER BY shown.song_id, shown.entry_id, shown.detached, shown.note = '', shown.attached_id <> shown.entry_id,
+    shown.attached_id;
+
+-- name: ListSongLinksToExport :many
+-- ListSongLinksToExport returns the links of the songs of the given user, in the order in which they were added.
+SELECT song_links.song_id, song_links.id, song_links.url, song_links.kind, song_links.name, song_links.created_at
+FROM song_links JOIN songs ON songs.id = song_links.song_id
+WHERE songs.user_id = @user_id::uuid
+ORDER BY song_links.created_at, song_links.id;

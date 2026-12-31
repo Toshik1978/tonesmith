@@ -1353,15 +1353,16 @@ func (q *Queries) ListLibrariesToAddTo(ctx context.Context, userID uuid.UUID) ([
 }
 
 const listLibrariesToExport = `-- name: ListLibrariesToExport :many
-SELECT id, name, kind, created_at, last_read_at FROM libraries WHERE owner_id = $1::uuid ORDER BY id
+SELECT id, name, kind, created_at, last_read_at, accepts_files FROM libraries WHERE owner_id = $1::uuid ORDER BY id
 `
 
 type ListLibrariesToExportRow struct {
-	ID         uuid.UUID
-	Name       string
-	Kind       string
-	CreatedAt  time.Time
-	LastReadAt *time.Time
+	ID           uuid.UUID
+	Name         string
+	Kind         string
+	CreatedAt    time.Time
+	LastReadAt   *time.Time
+	AcceptsFiles bool
 }
 
 // ListLibrariesToExport returns the libraries of the given user, no shared one, in the order in which they were connected.
@@ -1380,6 +1381,7 @@ func (q *Queries) ListLibrariesToExport(ctx context.Context, userID uuid.UUID) (
 			&i.Kind,
 			&i.CreatedAt,
 			&i.LastReadAt,
+			&i.AcceptsFiles,
 		); err != nil {
 			return nil, err
 		}
@@ -1528,22 +1530,22 @@ func (q *Queries) ListOtherFilesBelow(ctx context.Context, arg ListOtherFilesBel
 	return items, nil
 }
 
-const listPathsInFoldersOfSongs = `-- name: ListPathsInFoldersOfSongs :many
+const listPathsInFoldersOfArtists = `-- name: ListPathsInFoldersOfArtists :many
 SELECT files.path
 FROM files JOIN libraries ON libraries.id = files.library_id
-WHERE files.library_id = $1 AND libraries.owner_id = $2::uuid AND files.path ILIKE 'songs/%/%/%'
+WHERE files.library_id = $1 AND libraries.owner_id = $2::uuid AND files.path ILIKE 'songs/%/%'
 ORDER BY files.missing_since IS NOT NULL, files.path COLLATE "C"
 `
 
-type ListPathsInFoldersOfSongsParams struct {
+type ListPathsInFoldersOfArtistsParams struct {
 	LibraryID uuid.UUID
 	UserID    uuid.UUID
 }
 
-// ListPathsInFoldersOfSongs returns the paths of the files of a library of the given user that lie in the folder of a
-// song, Songs/<artist>/<title>, those that are there before the missing ones.
-func (q *Queries) ListPathsInFoldersOfSongs(ctx context.Context, arg ListPathsInFoldersOfSongsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listPathsInFoldersOfSongs, arg.LibraryID, arg.UserID)
+// ListPathsInFoldersOfArtists returns the paths of the files of a library of the given user that lie in the folder of an
+// artist, Songs/<artist>, or below it, those that are there before the missing ones.
+func (q *Queries) ListPathsInFoldersOfArtists(ctx context.Context, arg ListPathsInFoldersOfArtistsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listPathsInFoldersOfArtists, arg.LibraryID, arg.UserID)
 	if err != nil {
 		return nil, err
 	}

@@ -1617,6 +1617,22 @@ describe('an entry that becomes a song', () => {
     expect(page.messages()).toEqual(['success: The song is added.'])
   })
 
+  it('says what did not work after the user went elsewhere', async () => {
+    const page = await opened(answerWith(tab))
+    let release = () => {}
+    page.server.attach = () =>
+      new Promise((resolve) => (release = () => resolve(problem(500, 'internal_error'))))
+    await press(page, 'Make it a song')
+    await page.router.push(`/library/entries/${otherId}`)
+    await flushPromises()
+    release()
+    await flushPromises()
+
+    expect(page.messages()).toEqual([
+      'error: The song is there, but Long Road was not added to it. Something went wrong on the server. Try again.',
+    ])
+  })
+
   it('leads nowhere when the user left for another page', async () => {
     const page = await opened(answerWith(tab))
     let release = () => {}

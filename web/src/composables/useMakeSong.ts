@@ -33,6 +33,7 @@ export function useMakeSong(place: () => string, reload: () => Promise<void>) {
     const from = place()
     const path = { id: entry.id }
     let isThere = false
+    const notAdded = `The song is there, but ${entry.title} was not added to it.`
 
     async function request(): Promise<PageAnswer<Made>> {
       const now = await api.GET('/api/v1/library/entries/{id}', { params: { path } })
@@ -65,11 +66,11 @@ export function useMakeSong(place: () => string, reload: () => Promise<void>) {
 
     await change({
       at: entry.id,
-      failed: `Making a song of ${entry.title} failed.`,
+      failed: () => (isThere ? notAdded : `Making a song of ${entry.title} failed.`),
       button: () => button,
       reason: (answer) =>
         isThere
-          ? `The song is there, but ${entry.title} was not added to it. ${reasonOf(answer)}`
+          ? `${notAdded} ${reasonOf(answer)}`
           : (Object.values(fieldErrors(answer.error))[0] ?? reasonOf(answer)),
       request,
       async done({ song, how }) {

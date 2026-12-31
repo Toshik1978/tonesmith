@@ -68,6 +68,30 @@ watch(open, async (isOpen) => {
   titleInput.value?.focus()
 })
 
+// goOn leads to the song, which is new or was there already, or tells of it when the dialog was closed meanwhile.
+async function goOn(song: components['schemas']['Song'], isNew: boolean) {
+  const closed = !form.value
+  if (stays && !closed) {
+    open.value = false
+    emit('added', song)
+
+    return
+  }
+
+  const link = closed
+    ? { label: 'Go to the song', to: { name: 'song', params: { id: song.id } } }
+    : undefined
+  if (isNew) {
+    toasts.success('The song is added.', { link })
+  } else {
+    toasts.info('You already have this song.', { link })
+  }
+  if (!closed) {
+    open.value = false
+    await openSong(song.id)
+  }
+}
+
 async function save() {
   if (busy.value) {
     return
@@ -82,27 +106,7 @@ async function save() {
   busy.value = false
 
   if (answer.data) {
-    const closed = !form.value
-    if (stays && !closed) {
-      open.value = false
-      emit('added', answer.data)
-
-      return
-    }
-
-    const song = answer.data.id
-    const link = closed
-      ? { label: 'Go to the song', to: { name: 'song', params: { id: song } } }
-      : undefined
-    if (answer.response?.status === 201) {
-      toasts.success('The song is added.', { link })
-    } else {
-      toasts.info('You already have this song.', { link })
-    }
-    if (!closed) {
-      open.value = false
-      await openSong(song)
-    }
+    await goOn(answer.data, answer.response?.status === 201)
   } else if (answer.response?.status === 401) {
     open.value = false
     await sessionEnded()

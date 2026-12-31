@@ -28,7 +28,9 @@ to 12,500 entries for the search. No name or content of that collection is in th
 
 - **Decision**: the identity of a file is the SHA-256 of its size and its first and last 64 KiB (up to 128 KiB,
   of the whole file). A file that is gone and a new one are taken for the same only when that identity is unique on
-  both sides.
+  both sides. Of several with one identity those are taken whose name is unique among them on both sides: a file that
+  was added twice to a [song](../004-songs/spec.md) lies in one folder as `lead.gp` and `lead (2).gp`, and a new name of
+  that folder would else leave both missing and make a second song.
 - **Rationale**: a few thousand files took 1.2 s, against reading several gigabytes. The trial found one pair of different files with the
   same identity, so uniqueness is required; without it the old file is missing and the new one is new, which the user
   sees and can put right.

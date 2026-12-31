@@ -169,7 +169,11 @@ defineExpose({ focus: () => field.value?.focus() })
           </p>
           <p v-if="result.person" class="text-sm wrap-anywhere">{{ result.person }}</p>
           <!-- Several files of a song have one title. -->
-          <p v-if="result.single_file" class="text-sm wrap-anywhere text-muted-foreground">
+          <p
+            v-if="result.single_file"
+            :id="`${id}-${index}-file`"
+            class="text-sm wrap-anywhere text-muted-foreground"
+          >
             {{ result.single_file.name }}
           </p>
         </div>
@@ -181,7 +185,7 @@ defineExpose({ focus: () => field.value?.focus() })
           v-unavailable="busy"
           type="button"
           :class="buttonVariants({ variant: 'outline' })"
-          :aria-describedby="`${id}-${index}`"
+          :aria-describedby="`${id}-${index}${result.single_file ? ` ${id}-${index}-file` : ''}`"
           @click="emit('choose', { id: result.entry_id!, title: result.title })"
         >
           {{ texts.choose }}

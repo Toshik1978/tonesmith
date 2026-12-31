@@ -7,7 +7,7 @@ import { vUnavailable } from '../../directives/unavailable'
 import { alertVariants } from '../ui/alert'
 import { buttonVariants } from '../ui/button'
 import { blockLinkClass } from '../ui/link'
-import { webAddress } from './addresses'
+import { nameOfLink, webAddress } from './addresses'
 import SongBlock from './SongBlock.vue'
 
 // SongLink is a link that the user keeps with a song. It opens in a new tab, and the other site does not learn from
@@ -23,7 +23,7 @@ const { link } = defineProps<{
 const emit = defineEmits<{ change: []; remove: [button: HTMLElement] }>()
 
 const address = computed(() => webAddress(link.url))
-const title = computed(() => link.name || address.value?.host || link.url)
+const title = computed(() => nameOfLink(link))
 </script>
 
 <template>

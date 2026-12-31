@@ -15,7 +15,8 @@ type Querier interface {
 	// AdvanceUserLastSignIn records a sign-in of an active user like SetUserLastSignIn, unless one of the same time or later
 	// is recorded: every request of a sign-in outside the service names its time, and only the first of them is news.
 	AdvanceUserLastSignIn(ctx context.Context, arg AdvanceUserLastSignInParams) (int64, error)
-	// AttachEntryToSong attaches an entry to a song of the given user, as the user does it: also when they had taken it off.
+	// AttachEntryToSong attaches an entry to a song of the given user, as the user does it: also when they had taken it off,
+	// with everything that is shown at it, so that all of it is back when a join is taken back.
 	AttachEntryToSong(ctx context.Context, arg AttachEntryToSongParams) error
 	// AttachFileToSong attaches the entry of a file in a library of the given user to a song of theirs, as the user does it:
 	// also when its place brought it before, or the user had taken it off. It returns 0 for a song that is not theirs or was
@@ -237,7 +238,8 @@ type Querier interface {
 	// DeleteUser deletes a user and, through the cascading references, everything they own and the links they issued.
 	// Security events stay and name the user by ID.
 	DeleteUser(ctx context.Context, id uuid.UUID) error
-	// DetachSongEntry notes that the given user took an entry off a song of theirs, and drops its note.
+	// DetachSongEntry notes that the given user took an entry off a song of theirs, with all attachments that are shown at
+	// it, and drops the notes.
 	DetachSongEntry(ctx context.Context, arg DetachSongEntryParams) error
 	// EndOidcSignIn removes the sign-in in progress that a callback's state names, whichever provider it is at. It touches
 	// no flow that links an identity or completes an invite, and no expired one.
@@ -349,7 +351,8 @@ type Querier interface {
 	ListEntriesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListEntriesForReadingRow, error)
 	// ListEntriesOfSongs returns the entries that those of the given songs have that belong to the given user, with their
 	// kinds and how they were attached: without what was detached, and only what the user may see now, as in GetEntry. Those
-	// whose files are missing are included.
+	// whose files are missing are included. Of several attachments that are shown at one entry its own note counts, else the
+	// one of another.
 	ListEntriesOfSongs(ctx context.Context, arg ListEntriesOfSongsParams) ([]ListEntriesOfSongsRow, error)
 	// ListEntriesToExport returns the entries of the given user, no shared one, those that are set aside included, in the
 	// order in which they were made.
@@ -416,9 +419,9 @@ type Querier interface {
 	ListOtherFilesBelow(ctx context.Context, arg ListOtherFilesBelowParams) ([]ListOtherFilesBelowRow, error)
 	// ListPasskeys returns the passkeys of a user, the first added first.
 	ListPasskeys(ctx context.Context, userID uuid.UUID) ([]Passkey, error)
-	// ListPathsInFoldersOfSongs returns the paths of the files of a library of the given user that lie in the folder of a
-	// song, Songs/<artist>/<title>, those that are there before the missing ones.
-	ListPathsInFoldersOfSongs(ctx context.Context, arg ListPathsInFoldersOfSongsParams) ([]string, error)
+	// ListPathsInFoldersOfArtists returns the paths of the files of a library of the given user that lie in the folder of an
+	// artist, Songs/<artist>, or below it, those that are there before the missing ones.
+	ListPathsInFoldersOfArtists(ctx context.Context, arg ListPathsInFoldersOfArtistsParams) ([]string, error)
 	// ListPlacements returns the decisions about the libraries that the given user decides about, their own and for an
 	// administrator the shared ones, in no order, with the entry that a decision names as it is shown. made_kind is what a
 	// new one was made as.
@@ -462,14 +465,22 @@ type Querier interface {
 	// ListSingleFiles returns, for those of the given entries of which exactly one file is there, that file. It looks only at
 	// entries of the given user and shared ones.
 	ListSingleFiles(ctx context.Context, arg ListSingleFilesParams) ([]ListSingleFilesRow, error)
+	// ListSongEntriesToExport returns the attachments of the songs of the given user, detached ones included, with what is
+	// shown of the entry: only of entries that the user may see now, as in GetEntry. shared says that nobody owns the entry.
+	// Several attachments that are shown at one entry are one, as in ListEntriesOfSongs, which is detached when all are.
+	ListSongEntriesToExport(ctx context.Context, userID uuid.UUID) ([]ListSongEntriesToExportRow, error)
 	// ListSongEntriesToFollow returns the attachments of the songs that ListSongsToFollow has, detached ones included. The
 	// user may not see all of the entries any more, so they are for the comparison and not for an answer.
 	ListSongEntriesToFollow(ctx context.Context, userID uuid.UUID) ([]SongEntry, error)
+	// ListSongLinksToExport returns the links of the songs of the given user, in the order in which they were added.
+	ListSongLinksToExport(ctx context.Context, userID uuid.UUID) ([]ListSongLinksToExportRow, error)
 	// ListSongsOfEntries returns the songs of the given user that have one of the given entries, once for each entry, by
 	// artist and title, those without an artist last: without deleted songs and without what was detached.
 	ListSongsOfEntries(ctx context.Context, arg ListSongsOfEntriesParams) ([]ListSongsOfEntriesRow, error)
 	// ListSongsOpenedLast returns the songs of the given user that were opened, without deleted ones, the last first.
 	ListSongsOpenedLast(ctx context.Context, arg ListSongsOpenedLastParams) ([]ListSongsOpenedLastRow, error)
+	// ListSongsToExport returns the songs of the given user, deleted ones included, in the order in which they were made.
+	ListSongsToExport(ctx context.Context, userID uuid.UUID) ([]ListSongsToExportRow, error)
 	// ListSongsToFollow returns the songs of the given user, deleted ones included, in the order in which they were made, to
 	// compare them with the places of the files.
 	ListSongsToFollow(ctx context.Context, userID uuid.UUID) ([]ListSongsToFollowRow, error)
@@ -564,7 +575,8 @@ type Querier interface {
 	//
 	// The order of the locks, for whoever needs several: the row of the library (LockLibraryOfAnyOwner), then this one, then
 	// rows of entries, then those of song_entries. A reading takes the first and the third, Follow the second and those after
-	// it, and the adding of a file all of them, so none of them waits for one that waits for it.
+	// it, and the adding of a file all of them. That one also names entries after it attached the file, which is out of this
+	// order. Nothing is known to wait for it then, and a transaction that the database ends for a deadlock is repeated.
 	LockSongs(ctx context.Context, userID uuid.UUID) error
 	// LockSource takes the transaction-scoped advisory lock (class, hash of source) that serialises the starts of one kind
 	// by one source, so that counting what it has open and storing one more happen as one step.
@@ -622,13 +634,16 @@ type Querier interface {
 	NameSong(ctx context.Context, arg NameSongParams) error
 	// NameSongToFollow stores the names that a song of the given user has from its place, and the place.
 	NameSongToFollow(ctx context.Context, arg NameSongToFollowParams) error
-	// NoteSongEntry stores the note of an entry of a song of the given user.
+	// NoteSongEntry stores the note of an entry of a song of the given user, for all attachments that are shown at it.
 	NoteSongEntry(ctx context.Context, arg NoteSongEntryParams) error
 	// OpenSong notes when a song of the given user was opened and returns it; no row for one of another user or a deleted
 	// one. It needs no LockSongs: it changes one row, decides by nothing but that row, and nothing is decided by the time.
 	OpenSong(ctx context.Context, arg OpenSongParams) (OpenSongRow, error)
 	// Ping runs the cheapest round trip to the database; the readiness check uses it.
 	Ping(ctx context.Context) (int32, error)
+	// PlanForGivenLists has the rest of the transaction planned for the lists that each statement is given. Without it the
+	// database may keep, after some runs in a connection, one plan made for a list of ten, which takes seconds for thousands.
+	PlanForGivenLists(ctx context.Context) error
 	// PutPlacement stores the decision about a folder or a file, in place of an earlier one, and returns how many rows it
 	// stored: 0 unless the library is the given user's, or shared and the user an administrator, and the entry, if there is
 	// one, has the same owner as the library.

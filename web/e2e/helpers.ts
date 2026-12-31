@@ -1,11 +1,14 @@
-import { inflateRawSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
+import { lstatSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { crc32, inflateRawSync } from 'node:zlib'
 
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
 
 // What the specs share to look at a page: both themes, the width of the screen and the accessibility check. A spec takes
-// them from here and has no copy of its own, so that every page is held to the same rules. And the reading of a
-// downloaded archive.
+// them from here and has no copy of its own, so that every page is held to the same rules. And what the
+// specs do alike: archives, and the folders of the libraries.
 
 export const themes = ['light', 'dark'] as const
 export type Theme = (typeof themes)[number]
@@ -167,4 +170,85 @@ export function readZip(archive: Buffer): Map<string, string> {
   }
 
   return files
+}
+
+// archive makes a ZIP archive of files, which are not compressed.
+export function archive(files: Record<string, string | Buffer>) {
+  const parts: Buffer[] = []
+  const directory: Buffer[] = []
+  let at = 0
+  for (const [name, content] of Object.entries(files)) {
+    const data = Buffer.from(content)
+    const common = Buffer.alloc(26)
+    common.writeUInt16LE(20, 0)
+    common.writeUInt32LE(crc32(data), 10)
+    common.writeUInt32LE(data.length, 14)
+    common.writeUInt32LE(data.length, 18)
+    common.writeUInt16LE(name.length, 22)
+    const place = Buffer.alloc(14)
+    place.writeUInt32LE(at, 10)
+    const part = [Buffer.from('PK\x03\x04'), common, Buffer.from(name), data]
+    directory.push(Buffer.from('PK\x01\x02\x14\x00'), common, place, Buffer.from(name))
+    parts.push(...part)
+    at += Buffer.concat(part).length
+  }
+  const listed = Buffer.concat(directory)
+  const end = Buffer.alloc(18)
+  end.writeUInt16LE(Object.keys(files).length, 4)
+  end.writeUInt16LE(Object.keys(files).length, 6)
+  end.writeUInt32LE(listed.length, 8)
+  end.writeUInt32LE(at, 12)
+
+  return Buffer.concat([...parts, listed, Buffer.from('PK\x05\x06'), end])
+}
+
+// inFolder says of everything in the folder what it is, when it was changed last and what it holds.
+export function inFolder(root: string) {
+  const found: Record<string, string> = {}
+  for (const name of readdirSync(root, { encoding: 'utf8', recursive: true }).sort()) {
+    const path = join(root, name)
+    const { mode, mtimeNs } = lstatSync(path, { bigint: true })
+    const holds = lstatSync(path).isFile()
+      ? createHash('sha256').update(readFileSync(path)).digest('hex')
+      : ''
+    found[name] = `${mode} ${mtimeNs} ${holds}`
+  }
+
+  return found
+}
+
+// connectFolder connects the folder of that name in the one that the service has open, for the user of that name, or
+// else for the signed-in one.
+export async function connectFolder(page: Page, name: string, user?: string) {
+  await page.goto('/settings/admin/libraries')
+  await page.getByRole('button', { name: 'Connect a folder' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Connect a folder' })
+  await dialog.getByRole('button', { name: 'Open' }).click()
+  const row = dialog.getByRole('listitem').filter({ hasText: name })
+  await row.getByRole('button', { name: 'Choose' }).click()
+  if (user) {
+    const owner = dialog.getByRole('combobox', { name: 'Who sees it' })
+    await owner.selectOption(
+      (await owner.locator('option', { hasText: user }).getAttribute('value'))!,
+    )
+  }
+  await dialog.getByRole('button', { name: 'Connect folder' }).click()
+  await expect(dialog).toBeHidden()
+}
+
+// readAgain has the folder read anew, and waits until that is done.
+export async function readAgain(page: Page, state = 'ready') {
+  await page.goto('/settings/admin/libraries')
+  const library = () =>
+    page.evaluate(async () => (await (await fetch('/api/v1/admin/libraries')).json())[0])
+  const before = await library()
+  const answered = page.waitForResponse((response) => response.url().endsWith('/read'))
+  await page.getByRole('button', { name: 'Read now' }).click()
+  expect((await answered).ok()).toBe(true)
+  // The state is still that of the reading before until this one starts.
+  await expect(async () => {
+    const now = await library()
+    expect(now.state).toBe(state)
+    expect([now.state, now.last_read_at]).not.toEqual([before.state, before.last_read_at])
+  }).toPass()
 }

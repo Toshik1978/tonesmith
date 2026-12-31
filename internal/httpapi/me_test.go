@@ -518,6 +518,7 @@ func TestExportMyDataDownloadsTheUsersOwnArchive(t *testing.T) {
 		"security-events.json",
 		"sessions.json",
 		"settings.json",
+		"songs.json",
 	}
 	if got := slices.Sorted(maps.Keys(files)); !slices.Equal(got, want) {
 		t.Errorf("the archive holds %v, want %v", got, want)

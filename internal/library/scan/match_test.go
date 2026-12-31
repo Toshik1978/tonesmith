@@ -31,7 +31,15 @@ func TestMatchPairsWhatIsTheOnlyOneOnBothSides(t *testing.T) {
 		"two gone":               {files("a", "1", "b", "1"), files("c", "1"), map[string]string{}},
 		"two new":                {files("a", "1"), files("b", "1", "c", "1"), map[string]string{}},
 		"two of each":            {files("a", "1", "b", "1"), files("c", "1", "d", "1"), map[string]string{}},
-		"a swap":                 {files("a", "1", "b", "2"), files("a", "2", "b", "1"), map[string]string{"a": "b", "b": "a"}},
+		"two of each, in a renamed folder": {
+			files("a/x", "1", "a/x (2)", "1"), files("b/x", "1", "b/x (2)", "1"),
+			map[string]string{"a/x": "b/x", "a/x (2)": "b/x (2)"},
+		},
+		"two of each, of which one kept its name": {
+			files("a/x", "1", "a/y", "1"), files("b/x", "1", "b/z", "1"), map[string]string{"a/x": "b/x"},
+		},
+		"two of one name": {files("a/x", "1", "b/x", "1"), files("c/x", "1", "d/x", "1"), map[string]string{}},
+		"a swap":          {files("a", "1", "b", "2"), files("a", "2", "b", "1"), map[string]string{"a": "b", "b": "a"}},
 		"one beside a pair": {
 			files("a", "1", "b", "1", "c", "3"), files("d", "1", "e", "3"), map[string]string{"c": "e"},
 		},

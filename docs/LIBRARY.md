@@ -4,14 +4,16 @@ How the Library works: how to lay out your folders, connect them, sort what Tone
 folder with everyone on the instance.
 
 The Library makes your tabs, books, courses, backing tracks and videos searchable, and plays or opens them in the
-browser. The files stay where they are, in folders of the server. ToneSmith only reads them: **it never changes,
-renames, moves or deletes one of your files**, and makes new ones only in a folder for which an administrator
-[allowed it](#allow-adding-files). What you change in the app is kept in its database.
+browser. The files stay where they are, in folders of the server. **ToneSmith never changes, renames, moves or deletes
+one of your files.** It makes new ones only when you [add a file to a song](SONGS.md#add-a-file), in a folder for which
+an administrator [allowed it](#allow-adding-files). What you change in the app is kept in its database.
+
+What lies in the folder `Songs` also becomes a song with a page of its own: [Songs](SONGS.md) says how that works.
 
 The search looks in titles, persons, descriptions and names of files and folders, and the beginning of a word is enough.
 When no word begins with what you typed, it forgives a typing error in a whole word of a title, a person or the name of
-a file or folder, though not in a word with a digit or of fewer than three letters. A word that only a description has
-must be typed as it is written.
+a file or folder, though not in a word with a digit or of fewer than three letters. The titles and artists of your own
+[songs](SONGS.md) count as known words, too. A word that only a description has must be typed as it is written.
 
 ## Prepare the folders
 
@@ -134,9 +136,9 @@ one folder of one user, for that user only. This cannot be allowed for a Calibre
 when somebody else gets to see the library. ToneSmith first tries whether it can make a file there: it needs the right to
 write, and a file system with hard links. **Stop adding files** ends it; what was added stays.
 
-The user then has **Add a file** on the page of each song that has an artist, and on the start page, where ToneSmith
-proposes title and artist from the file and makes the song if it is new. It takes one tab, track, video or document of at
-most 500 MB at a time.
+The user then has **Add a file** on the start page and on the page of each song that has an artist. [Add a
+file](SONGS.md#add-a-file) says how that goes, what ToneSmith writes into the folder and what a program that copies the
+folder should skip.
 
 ### Connect a Calibre library
 
@@ -205,7 +207,7 @@ while its database is unchanged and nothing that it names was missing.
 
 - **You rename or move files or folders** within the library: their entries keep their corrections, and what you sorted
   stays sorted. ToneSmith recognises a file by its content, so do not change a file and its name between two readings.
-  Of several files with the same content it cannot tell which one moved.
+  Several files with the same content it can tell apart only by their names, as when their folder was renamed.
 - **You remove files**: they are shown as "Missing", with their last place. When all files of an entry are gone, the
   entry stays with its corrections and comes back by itself when the files do. **Remove from the Library** on its page
   removes it for good: files that come back later are read as new ones. Before the next reading the app still offers
@@ -216,11 +218,11 @@ while its database is unchanged and nothing that it names was missing.
 
 ### Disconnect a folder
 
-**Disconnect** removes a library with its entries, all corrections made to them and everything that was sorted by
-hand. This cannot be undone. The files in the folder stay as they are, and so do paper books added by hand and entries
-that also have files of another library; a book of Calibre loses its description with them. If the library was shared,
-such an entry is no longer named after a folder or file of it, but after what it has left; corrections stay.
-**Rename** changes nothing but the name of the library.
+**Disconnect** removes a library with its entries, all corrections made to them and everything that was sorted by hand.
+This cannot be undone. Its files also leave the [songs](SONGS.md#when-files-change) of the users. The files in the
+folder stay as they are, and so do paper books added by hand and entries that also have files of another library; a book
+of Calibre loses its description with them. If the library was shared, such an entry is no longer named after a folder
+or file of it, but after what it has left; corrections stay. **Rename** changes nothing but the name of the library.
 
 ## Sort and correct
 
@@ -307,7 +309,7 @@ private goes along. This cannot be undone:
 
 | | |
 |---|---|
-| Removed | All corrections of its entries, "I own a paper copy" among them, everything that was sorted by hand, and what was known of missing files. |
+| Removed | All corrections of its entries, "I own a paper copy" among them, everything that was sorted by hand, what was known of missing files, and what was attached to [songs](SONGS.md#when-files-change) by hand, with the notes. |
 | Stays with its owner | Paper books added by hand, and entries that also have files of another library. They keep their corrections and lose the files of this library. After **Stop sharing**, an entry that everyone still sees is no longer named after a folder or file of this library, but after what it has left. Your corrections of it stay. |
 | Unchanged | The files in the folder. |
 

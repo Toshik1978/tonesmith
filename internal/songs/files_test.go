@@ -197,6 +197,59 @@ func TestWhereAnAddedFileGoes(t *testing.T) {
 	}
 }
 
+// A folder is found again by the name that it has, though ToneSmith would not make one whose name ends in a dot.
+func TestAnAddedFileGoesToAFolderWhoseNameEndsInADot(t *testing.T) {
+	t.Parallel()
+
+	const byJunior, numbered = "Songs/The Examples Jr./Blue Door.gp", "Songs/Ann Example/Blue Door No..gp"
+
+	for what, tc := range map[string]struct{ there, artist, title, want string }{
+		"an artist with a dot":     {byJunior, "The Examples Jr.", "Blue Door", "Songs/The Examples Jr./Blue Door"},
+		"a title with a dot":       {numbered, "Ann Example", "Blue Door No.", "Songs/Ann Example/Blue Door No."},
+		"a new song of the artist": {byJunior, "The Examples Jr.", "New Tune", "Songs/The Examples Jr./New Tune"},
+		"the artist typed without": {byJunior, "the examples jr", "New Tune", "Songs/The Examples Jr./New Tune"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			id := f.accepting(t, tc.there)
+			song := f.song(t, tc.artist, tc.title)
+			before := f.ids(t, f.user)
+
+			want := f.disk(t)
+			want["Ada/"+tc.want], want["Ada/"+tc.want+"/solo.gp"] = "/", content
+
+			f.add(t, song, id, "solo.gp")
+
+			if got := f.disk(t); !maps.Equal(got, want) {
+				t.Errorf("the disk has %q, want %q", got, want)
+			}
+
+			f.read(t, id)
+			f.follow(t, f.user)
+
+			if got := f.ids(t, f.user); !maps.Equal(got, before) {
+				t.Errorf("songs = %v, want no other than %v", got, before)
+			}
+		})
+	}
+}
+
+// The folder that has exactly the name of the artist goes first.
+func TestAnAddedFileGoesToTheFolderOfItsOwnArtist(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	id := f.accepting(t, "Songs/The Examples/One.gp", "Songs/The Examples./Two.gp")
+	f.follow(t, f.user)
+	f.add(t, f.song(t, "The Examples.", "New Tune"), id, "solo.gp")
+
+	if got := f.disk(t); got["Ada/Songs/The Examples./New Tune/solo.gp"] != content {
+		t.Errorf("the disk has %q, want the file with the artist whose name has the dot", got)
+	}
+}
+
 // A song keeps its place when the user corrects its title, so a file goes there, and no folder makes a second song when
 // the title is corrected again.
 func TestAnAddedFileGoesToThePlaceOfACorrectedSong(t *testing.T) {
@@ -251,6 +304,9 @@ func TestWhatIsRefusedBeforeTheContentIsRead(t *testing.T) {
 	deleted := f.song(t, "Ann Example", "Gone")
 	f.exec(t, `UPDATE songs SET deleted = true, place_title = title WHERE id = $1`, deleted)
 
+	nowhere := f.song(t, "Ann Example", "Nowhere")
+	f.exec(t, `UPDATE songs SET place_artist = '..', place_title = 'Nowhere' WHERE id = $1`, nowhere)
+
 	before := f.disk(t)
 
 	for what, tc := range map[string]struct {
@@ -270,6 +326,7 @@ func TestWhatIsRefusedBeforeTheContentIsRead(t *testing.T) {
 		"no kind":                     {f.user, song, id, "gp", library.ErrFileKind},
 		"nothing but an ending":       {f.user, song, id, "...gp", library.ErrFileName},
 		"no name for a folder":        {f.user, unsafe, id, "new.gp", library.ErrFileName},
+		"a place that is no folder":   {f.user, nowhere, id, "new.gp", library.ErrFileName},
 	} {
 		body := &during{strings.NewReader(content), func() { t.Errorf("%s: the content was read", what) }, sync.Once{}}
 

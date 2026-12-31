@@ -47,6 +47,37 @@ func TestSafeFolderName(t *testing.T) {
 	}
 }
 
+// A name from a disk stays as it is, unless no folder that a reading finds can have it.
+func TestKnownFolderName(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, in, want string }{ // without a want, the name is refused
+		{"plain", "The Placeholders", "The Placeholders"},
+		{"a dot at the end", "The Examples Jr.", "The Examples Jr."},
+		{"dots and a blank at the end", "Wait... ", "Wait... "},
+		{"what other systems refuse", `Who\What?`, `Who\What?`},
+		{"255 bytes", strings.Repeat("a", 255), strings.Repeat("a", 255)},
+		{"too long", strings.Repeat("a", 256), strings.Repeat("a", 200)},
+		{"a separator", "../Away", "Away"},
+		{"a zero byte", "Long\x00Road", "Long Road"},
+		{"invalid UTF-8", "Caf\xffe", "Caf e"},
+		{"hidden", ".hidden", "hidden"},
+		{"ignored", "_hidden", "hidden"},
+		{"empty", "", ""},
+		{"dot", ".", ""},
+		{"a way up", "..", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := layout.KnownFolderName(tc.in)
+			if got != tc.want || errors.Is(err, layout.ErrNoName) != (tc.want == "") {
+				t.Errorf("KnownFolderName(%q) = %q, %v; want %q", tc.in, got, err, tc.want)
+			}
+		})
+	}
+}
+
 // Proves 004/FR-019.
 func TestSafeFileName(t *testing.T) {
 	t.Parallel()

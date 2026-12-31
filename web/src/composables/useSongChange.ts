@@ -32,8 +32,8 @@ export function useSongChange(id: () => string, reload: () => Promise<void>) {
     done,
   }: {
     at: string
-    // failed says what did not work, for a refusal that has no place any more.
-    failed: string
+    // failed says what did not work, for a refusal that has no place any more. A function is asked after the answer.
+    failed: string | (() => string)
     // button is what asked, which gets the focus back after a refusal.
     button: () => HTMLElement | null
     // reason puts a refusal into words.
@@ -59,7 +59,9 @@ export function useSongChange(id: () => string, reload: () => Promise<void>) {
       await done(answer.data as T)
     } else if (answer.response?.status === 401) {
       await sessionEnded()
-    } else if (!toldElsewhere(answer, failed, { closed: left })) {
+    } else if (
+      !toldElsewhere(answer, typeof failed === 'string' ? failed : failed(), { closed: left })
+    ) {
       if (answer.error?.code === 'not_found') {
         toasts.error(reasonOf(answer))
         await reload()

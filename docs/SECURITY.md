@@ -19,9 +19,10 @@ database. This document describes the protections that exist today.
 ### What an administrator can reach
 
 Of another user, an administrator is shown the data of the account, and of each [library](LIBRARY.md) its name, folder,
-state and number of files, but no name or content of a file. Of a Calibre library they are also shown its tags, each with
-the number of its books. The app does not let them open or share that library. An administrator who wants to see what is
-in it can still get there:
+state and number of files, but no name or content of a file. Of a Calibre library they are also shown its tags, each
+with the number of its books. Of the [songs](SONGS.md), links and search sites of a user they are shown nothing. The app
+does not let them open or share the library of another user. An administrator who wants to see what is in it can still
+get there:
 
 - They disconnect the library and connect its folder anew, for themselves or for everyone. The user loses the entries
   with their corrections; the files are the same.
@@ -80,8 +81,10 @@ tells what it says about its title and artist. A plain form on another site can 
 to 1 MiB, a file that is added to 500 MB, and one that is only read to 20 MB, and no other site is allowed to read an
 answer of the API.
 
-Requests with `GET` are not checked, so an operation with `GET` must not change anything. The two steps of a sign-in
-at an identity provider are `GET`s that do, because the browser navigates to them, and each has a rule of its own:
+Requests with `GET` are not checked, so an operation with `GET` must not change anything. The service only keeps its own
+notes then, such as when a song was opened, and brings the songs in line with the files in the folders. The two steps of
+a sign-in at an identity provider are `GET`s that do, because the browser navigates to them, and each has a rule of its
+own:
 
 - A link of an identity and a join with an invite start only when the browser says that a page of the instance sent it
   (`Sec-Fetch-Site: same-origin`). A sign-in may start from anywhere, and changes nothing in a browser that is signed in.
@@ -134,11 +137,41 @@ The cover of a book is an image from a file of a library, and is sent with the s
 bytes, whatever its name or the book says: JPEG, PNG, GIF and WebP are shown, anything else, such as SVG or a page, is
 answered as no cover.
 
+## Songs, links and search sites
+
+- A song belongs to one user, with its notes and links. To anybody else it is as one that does not exist. So are the
+  search sites.
+- Only `http` and `https` addresses with a host and without a user name are taken for links and search sites, so that
+  none runs a script in the app or hides where it leads. What is searched for is encoded and never decides which site is
+  opened.
+- They open in a new tab that has no hold on the app, and the other site is not told from where. The service itself
+  never contacts them.
+
+## Adding files
+
+Where an administrator [allowed it](LIBRARY.md#allow-adding-files), the user of a library can [add files to
+songs](SONGS.md#add-a-file). It is off until then, and these rules hold:
+
+- **Who**: only the user of the library, and only while it is a folder of that one user. It ends when the library is
+  shared or goes to somebody else. When it was allowed and when it ended is in the security events.
+- **Where**: only in the connected folder. Every step on the way is opened within it, and a link in the place of a
+  folder is refused, also when another program puts it there meanwhile.
+- **What**: only new tabs, tracks, videos and documents, by the ending of the name. The names of files and folders are
+  made safe: no part of one leads to another folder.
+- **Nothing is overwritten.** A name that is taken gives the new file another one, also when another program takes it at
+  that moment. ToneSmith deletes only its own unfinished files and the empty folders that it made for them.
+- **No half file**: a file gets its name only when it is complete. Until then it is called `.tonesmith-<id>.part`.
+- **How much**: 500 MB for each file, which goes to the disk as it comes in. To propose title and artist, up to 20 MB
+  are held in memory, for at most four files at once. How many files a user adds is not limited.
+
+An added file is as untrusted as any other in a library, and is [delivered in the same way](#headers).
+
 ## Records
 
 Passwords, tokens and secrets are not written to the log or into error messages, and the address of the database is
-never shown. The tests fail when one of the secrets they use turns up in the log or in an answer that should not have it.
-[OBSERVABILITY](OBSERVABILITY.md#logs) describes the log.
+never shown. Nor does the log have the names of files, the titles and artists of songs, or the addresses of links and
+search sites. The tests fail when one of the secrets they use turns up in the log or in an answer that should not have
+it. [OBSERVABILITY](OBSERVABILITY.md#logs) describes the log.
 
 ## What is not covered
 
@@ -146,7 +179,8 @@ never shown. The tests fail when one of the secrets they use turns up in the log
   with a passkey or through an identity provider one client address has in progress.
 - Somebody on the same network as others, behind one client address, can use up what that address may fail or start, and
   so keep the others there from signing in with a password for a time. No account or data is reached.
-- Signed-in users are trusted not to load the service on purpose.
+- Signed-in users are trusted not to load the service on purpose. Nor is there a limit on what one adds in total:
+  whoever may add files can fill the disk.
 - A PDF or e-book in a connected folder that was made to do harm can take a lot of memory, about 2.3 GB by estimate,
   while the service reads its title or its cover. Only one is read at a time. After a minute no more of the file is read, but the work
   on what was read by then can take longer. The service can still be stopped by a memory limit that is smaller. So

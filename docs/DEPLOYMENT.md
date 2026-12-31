@@ -200,9 +200,8 @@ to it, uncomment the two lines in `compose.yaml`: the mount, with your folder in
 `TONESMITH_LIBRARY_ROOTS`, which names the folder as the container sees it. Then run
 `docker compose up --detach --wait`, and connect the folder, or folders below it, under **Settings**, **Libraries**.
 
-- **Mount it read-only**, with `:ro`. ToneSmith only reads your files, and the mount makes sure of it. Leave `:ro`
-  out only for a folder to which [files may be added](LIBRARY.md#allow-adding-files); the user `65532` then needs the
-  right to write there, too.
+- **Mount it read-only**, with `:ro`. ToneSmith never changes your files, and the mount makes sure of it. Only a folder
+  [to which files are added](#folders-to-which-files-are-added) needs more.
 - **The user `65532` must be able to read it**: the files need the right to read, the folders also the right to enter
   (`r-x`), for that user, for one of its groups or for everybody. What it cannot read is counted under **Could not be
   read** on the page **Libraries**.
@@ -222,6 +221,42 @@ In Kubernetes, mount the volume with `readOnly: true` and put the number of the 
 pod's `securityContext`. Set `readOnly: true` on the `persistentVolumeClaim` of the pod's `volumes` as well: with the
 `fsGroup` that the [secrets](#secrets-from-files) need, Kubernetes may otherwise change the group and the rights of the
 files.
+
+#### Folders to which files are added
+
+An administrator can let a user [add files to songs](SONGS.md#add-a-file) in the app. ToneSmith then makes new files and
+folders in the folder of that user, below `Songs`, and changes nothing that is there. It needs three things for that:
+
+- **A mount to write to.** Keep the others read-only, and mount the folder of the user once more without `:ro`:
+
+  ```yaml
+      volumes:
+        - /srv/music:/library:ro
+        - /srv/music/anna:/library/anna # files may be added here
+  ```
+
+  In Kubernetes leave out `readOnly: true` for it, on the volume, too. Then `fsGroup` can change the group and the
+  rights of all files there, as said above. Give `fsGroup` the number of the group that the files have already, in place
+  of `65532`: it serves the secrets as well. That keeps the group, but Kubernetes can still give it the right to write to
+  all files there.
+- **The right to write** for the user `65532`, in the folder itself, in `Songs` and in the folders below it. When a
+  group gives it the right, as above, let the folders pass their group on:
+
+  ```bash
+  chgrp -R 1000 /srv/music/anna
+  find /srv/music/anna -type d -exec chmod g+rwxs {} +
+  ```
+
+  What ToneSmith makes belongs to the user `65532` and gets the rights of the folder that it lies in, a file without the
+  right to execute. So whoever may change that folder by its group may change the new file as well.
+- **A file system with hard links**, such as ext4, XFS or Btrfs. FAT and exFAT, which many USB sticks have, know none.
+  Folders on several disks and mounts are no problem, as each file is written and named within one folder.
+
+Then **Allow adding files** under **Settings**, **Libraries** tries to make a file at the top of the folder, and says so
+when that fails. It does not try the folders below: when a file is refused later, check the rights of these.
+
+While a file comes in, it is called `.tonesmith-<id>.part`. Tell programs that sync or back up the folder to skip
+`.tonesmith-*`. A reverse proxy must let [files of this size](#reverse-proxy) through.
 
 ### A forgotten password
 
@@ -315,7 +350,7 @@ sent, not put the address of the container in its place:
 The health probes under `/healthz/` are answered at any host, so an orchestrator can ask the listener at its own
 address. The proxy must also pass `Origin` and `Sec-Fetch-Site` on as the browser sent them.
 
-Where [adding files](LIBRARY.md#allow-adding-files) is allowed, the proxy must let request bodies of 500 MB through. A
+Where [adding files](SONGS.md#add-a-file) is allowed, the proxy must let request bodies of 500 MB through. A
 smaller limit of its own refuses larger files before they reach the service:
 
 - Caddy has no limit unless told otherwise.

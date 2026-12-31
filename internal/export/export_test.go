@@ -31,6 +31,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/secrets"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
+	"github.com/Toshik1978/tonesmith/internal/songs"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
@@ -118,7 +119,10 @@ func newFixture(t *testing.T) *fixture {
 		DB: store.NewDB(pool), Clock: f.clock, Random: clock.RealRandom{},
 		IdleTimeout: idleTimeout, AbsoluteTimeout: absoluteTimeout,
 	})
-	f.builder = export.NewBuilder(export.Config{DB: store.NewDB(pool), Settings: f.settings, Clock: f.clock})
+	f.builder = export.NewBuilder(export.Config{
+		DB: store.NewDB(pool), Settings: f.settings, Clock: f.clock,
+		Songs: songs.NewSongs(store.NewDB(pool), f.clock, nil),
+	})
 
 	return f
 }
@@ -516,7 +520,7 @@ func TestTheArchiveHoldsTheUsersDataInTheDocumentedFormat(t *testing.T) {
 	files, names := unzip(t, archive.Content)
 	dataFiles := []string{
 		"account.json", "sessions.json", "identities.json", "passkeys.json", "settings.json", "library.json",
-		"security-events.json",
+		"songs.json", "security-events.json",
 	}
 
 	if want := append([]string{"manifest.json"}, dataFiles...); !slices.Equal(names, want) {
@@ -779,6 +783,11 @@ func TestTheArchiveIsReadFromOneSnapshot(t *testing.T) {
 	requireEqualJSON(t, "library.json", files["library.json"], emptyLibrary())
 }
 
+// emptySongs is songs.json of a user without songs and with the search sites of the start.
+func emptySongs() map[string]any {
+	return map[string]any{"songs": []any{}, "search_sites": nil}
+}
+
 // emptyLibrary is library.json of a user who has nothing in the Library.
 func emptyLibrary() map[string]any {
 	return map[string]any{"libraries": []any{}, "entries": []any{}, "placements": []any{}}
@@ -810,6 +819,7 @@ func TestAUserWithLittleDataGetsEmptyListsAndNoPassword(t *testing.T) {
 	}
 
 	requireEqualJSON(t, "library.json", files["library.json"], emptyLibrary())
+	requireEqualJSON(t, "songs.json", files["songs.json"], emptySongs())
 }
 
 func TestAnUnknownUserHasNoExportAndNothingIsRecorded(t *testing.T) {

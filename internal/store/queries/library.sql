@@ -100,12 +100,12 @@ RETURNING *;
 -- ListLibrariesToAddTo returns the libraries of the given user that accept files, by name.
 SELECT id, name, path FROM libraries WHERE owner_id = @user_id::uuid AND accepts_files ORDER BY lower(name), id;
 
--- name: ListPathsInFoldersOfSongs :many
--- ListPathsInFoldersOfSongs returns the paths of the files of a library of the given user that lie in the folder of a
--- song, Songs/<artist>/<title>, those that are there before the missing ones.
+-- name: ListPathsInFoldersOfArtists :many
+-- ListPathsInFoldersOfArtists returns the paths of the files of a library of the given user that lie in the folder of an
+-- artist, Songs/<artist>, or below it, those that are there before the missing ones.
 SELECT files.path
 FROM files JOIN libraries ON libraries.id = files.library_id
-WHERE files.library_id = @library_id AND libraries.owner_id = @user_id::uuid AND files.path ILIKE 'songs/%/%/%'
+WHERE files.library_id = @library_id AND libraries.owner_id = @user_id::uuid AND files.path ILIKE 'songs/%/%'
 ORDER BY files.missing_since IS NOT NULL, files.path COLLATE "C";
 
 -- name: ResetLibraryOfAnyOwner :exec
@@ -779,7 +779,7 @@ ORDER BY page.place, page.partial, page.sort_title, page.id;
 
 -- name: ListLibrariesToExport :many
 -- ListLibrariesToExport returns the libraries of the given user, no shared one, in the order in which they were connected.
-SELECT id, name, kind, created_at, last_read_at FROM libraries WHERE owner_id = @user_id::uuid ORDER BY id;
+SELECT id, name, kind, created_at, last_read_at, accepts_files FROM libraries WHERE owner_id = @user_id::uuid ORDER BY id;
 
 -- name: ListEntriesToExport :many
 -- ListEntriesToExport returns the entries of the given user, no shared one, those that are set aside included, in the

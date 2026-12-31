@@ -16,6 +16,11 @@ export function webAddress(text: string): URL | null {
   return url && ['http:', 'https:'].includes(url.protocol) ? url : null
 }
 
+// nameOfLink is what a link is called: its name, else its host, as what the address says beyond that can be long.
+export function nameOfLink({ name, url }: { name: string; url: string }) {
+  return name || webAddress(url)?.host || url
+}
+
 // siteAddress is the address of a search site with the words of the search in the place of {query}, and what is missing
 // in that of {kind}. Both are encoded, so that nothing typed changes the address beyond its place. It is null for one
 // that is not of the web.

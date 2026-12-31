@@ -51,8 +51,9 @@ async function download() {
     <h4 id="export-heading" ref="heading" tabindex="-1" class="title-sub">Export your data</h4>
     <p>
       Download an archive of what ToneSmith stores about you: your account, your passkeys, your
-      linked identities, your active sessions, your settings, your security events and what is yours
-      in the Library, with your corrections. Files are named in it, not included.
+      linked identities, your active sessions, your settings, your security events, your songs with
+      their links, your search sites and what is yours in the Library, with your corrections. Files
+      are named in it, not included.
     </p>
     <p v-if="error" role="alert" :class="alertVariants({ variant: 'destructive' })">{{ error }}</p>
     <div class="flex flex-wrap items-center gap-2">

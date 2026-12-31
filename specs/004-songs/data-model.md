@@ -7,7 +7,7 @@ adds the kinds of [security events](./contracts/README.md#security-events) to th
 
 | Field | Notes |
 |---|---|
-| `accepts_files` | whether its user may add files; false by default. A check allows it only for a `folder` with an owner. Another audience sets it to false |
+| `accepts_files` | whether its user may add files; false by default. A check allows it only for a `folder` with an owner. Another audience sets it to false, unless the same change allows it for the new user |
 
 ## songs
 
@@ -34,7 +34,18 @@ A song is **untouched** when it is not corrected, has no link, and all its attac
 | `detached` | the user took it off this song; the row stays so that the place does not bring it again |
 | `note` | at most 200 characters, such as "page 42" |
 
-An entry that the user may not see any more, or that is set aside in the Library, is in no answer.
+An entry that the user may not see any more is in no answer. One that is set aside in the Library is in none either, but
+what was attached is not lost with it. When a reading or a decision joined its files to another entry, such as a book to
+an equal one, the attachment is **shown at the entry that has the files now**: on the page of the song, in what a song
+has, in the songs of an entry, in the limit of 200 and in the export. The row stays as it is, so the attachment is back
+at its own entry when the join is taken back. The view `song_entries_shown` holds this rule, and every answer reads it.
+
+- A song that has both entries shows the one that is left once, with its own note, else with that of the other.
+- Files that went to several entries, or to none, show nothing: no entry is the one that was attached.
+- Attaching, a note and detaching at the entry that is shown count for all attachments that are shown there. Those of
+  other entries stay as `detached`, so that they do not come back when the join is taken back.
+- The entry that is shown decides whether the user may see it.
+- Following the files looks at the rows as they are stored: an entry that is set aside has no place.
 
 ## song_links
 
@@ -78,7 +89,7 @@ What must hold afterwards, in this order:
 3. **Each place has a song.** Of several spellings of one place, the first by path is shown. An entry without an
    attachment to the song of its place gets an automatic one. A deleted song gets it, too, and stays deleted.
 4. **Nothing empty is left.** An untouched song with a place and without an attachment is deleted for good, a deleted song
-   likewise.
+   likewise. A note goes with its attachment, so one on an automatic attachment does not keep a song whose file left.
 
 An entry with files in several places, as equal files are one entry, belongs to the song of each of them; an automatic
 attachment stays while one of these places belongs to its song, and goes when none does. A song without a place that shows
@@ -112,11 +123,16 @@ Applied to its own result, the function changes nothing.
 
 The library belongs to the user, accepts files and is reachable; the song has an artist. The folder is that of the song's
 place, also when the song shows other names, or `Songs/<artist>/<title>` of the names shown for a song without a place, or
-with one that has no artist. When the library has no folder of the place, it is made from the names of the place. A name
-of a folder is made safe: `/`, `\` and control characters become a blank, dots, underscores and blanks at the beginning
-and dots and blanks at the end are dropped, and it is cut to 200 bytes at a character. An empty result is refused. A name of a file is treated alike and keeps its ending, which decides
-the kind: tab, track, video or document. The 200 bytes count the whole name, with the ending and the number that a taken
-name gets.
+with one that has no artist. When the library has no folder of the place, it is made from the names of the place. These
+were read from a disk and are used as they are, also when they end in a dot, as in `Songs/The Examples Jr./`: another
+name would be another place, and so a second song. Only a name that no folder can have, or that a reading ignores, is
+made safe.
+
+A name that is shown is always made safe: `/`, `\`, control characters and bytes that are not UTF-8 become a blank, dots,
+underscores and blanks at the beginning and dots and blanks at the end are dropped, and it is cut to 200 bytes at a
+character. An empty result is refused. If the library has a folder of the artist, which is called as shown or whose name
+made safe is the same, that one is taken. A name of a file is treated alike and keeps its ending, which decides the kind:
+tab, track, video or document. The 200 bytes count the whole name, with the ending and the number that a taken name gets.
 
 Steps are in [research](./research.md#4-writing-a-file) and [there](./research.md#5-an-added-file-in-the-database). The
 entry of the file is attached as by the user, so that it stays with this song whatever its place says. A song without a

@@ -4,13 +4,15 @@
 Who can attack ToneSmith, which rules must hold and where the code enforces them, and which findings are wanted. It is for
 whoever reviews a change or audits the code; what the service protects and what it does not cover is in
 [SECURITY](SECURITY.md). A change that moves or alters a rule updates it here. Approved by the owner on 2026-12-27, with the
-libraries on 2026-12-30.
+libraries on 2026-12-30, and songs and adding files on 2026-12-31.
 
 ## System
 ToneSmith is a self-hosted, multi-user web application: one Go binary that serves a JSON API and an embedded Vue
 single-page app, with PostgreSQL as its only store. It holds accounts: password, authenticator app (TOTP), passkeys,
 OpenID Connect sign-in, invites, reset links, sessions, administration, settings, export, security events. It also reads
 the libraries, folders of the server that an administrator connects for a user or for everyone, and delivers their files.
+It keeps the songs of each user, with links and search sites, and writes the files that a user adds to a song into a
+folder of that user for which an administrator allowed it.
 It runs behind a TLS-terminating reverse proxy, or behind Cloudflare Access as the only login. One operator runs it.
 It may be reachable from the internet. It may later be a hosted multi-tenant service.
 Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
@@ -20,7 +22,8 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
 - P2 Other website: a page that a signed-in user visits. Controls: cross-site requests and navigations, DNS of its own
   name. Trusted for: nothing.
 - P3 Holder of a one-time link: controls the token of a setup, invite or reset link. Trusted for: the one account it names.
-- P4 Signed-in user. Controls: own account data, names, passkey answers. Trusted for: their own data only.
+- P4 Signed-in user. Controls: own account data, names, passkey answers, songs, links, search sites, names and contents of
+  the files that they add. Trusted for: their own data only.
 - P5 Holder of a stolen or unattended session of a user. Trusted for: nothing that needs a recent sign-in.
 - P6 Identity provider, and a person with an identity there. Controls: discovery, keys, token answers, claims. Trusted
   for: the identities of its own issuer.
@@ -34,16 +37,17 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
 ## Assets
 - A1 User accounts and sessions: takeover gives the account's data and, for an administrator, the instance.
 - A2 Stored credentials: password hashes, TOTP keys, recovery codes, link tokens, client secrets of providers.
-- A3 Data of a user, private from other users and from administrators, the files and entries of their libraries included.
+- A3 Data of a user, private from other users and from administrators, the files and entries of their libraries and their songs, links and search sites included.
   What is in a library that an administrator shares is for every user to read, and for administrators to change.
   For what administrators can reach by documented operations see [SECURITY](SECURITY.md#what-an-administrator-can-reach).
+  The files in a connected folder stay byte for byte what they are.
 - A4 Availability of sign-in for all users.
 - A5 Release image and CI credentials.
 
 ## Wanted
 - W1 A person gets a session of an account that is not theirs, by any sign-in path. Where: S1, S2, S3, S4. Why: A1.
 - W2 A user or an administrator reads or changes data of another user outside the documented admin operations. Where: S5, S6,
-  S10. Why: A3.
+  S10, S11. Why: A3.
 - W3 A user who is not in `ADMIN_EMAILS` performs an admin operation. Where: S1, S6. Why: A1.
 - W4 A session, link, code, flow, passkey or identity is accepted after it was ended, used, expired or rebound, races
   included. Where: S2, S3, S4, S5. Why: A1.
@@ -51,6 +55,8 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
 - W6 A secret is readable in an answer, a log, an error, an export or a leaked database. Where: S2, S5, S6, S7. Why: A2.
 - W7 One anonymous client, with few requests, stops sign-in for others or exhausts the process. Where: S1, S2, S3. Why: A4.
 - W8 An untrusted contributor or dependency changes a release or gets a CI credential. Where: S9. Why: A5.
+- W9 By adding a file, a user or another program that writes to the folder makes ToneSmith change, replace or delete a file
+  that is there, or write outside of the folder where that user may add files. Where: S10, S11. Why: A3.
 
 ## Not wanted
 - N1 What the operator can do with the environment, database or command line.
@@ -116,7 +122,11 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
   - I18 An administrator operation that gives lasting access needs a recent sign-in with the built-in login. Enforced: `internal/httpapi/recent.go` `requireRecentSignIn`.
   - I19 A request is checked only up to its first error, so a hostile body costs no more than a valid one. Enforced: `internal/httpapi/validation.go` `newContract`.
   - I20 No `GET` does anything for its caller but the two steps of a sign-in at a provider. Any request may note the use
-    of the session or mark the browser, and with Access the first one of a person opens their account. Enforced: `api/openapi.yaml`, review.
+    of the session or mark the browser, and with Access the first one of a person opens their account. One that reads songs
+    may note when a song was opened and bring the songs in line with the files. Enforced: `api/openapi.yaml`, review.
+  - I35 A body has at most 1 MiB, a file that is added 500 MB and one that is read for title and artist 20 MB. An added
+    file is not held in memory, and at most four of the others are at once. Enforced: `internal/httpapi/middleware.go`
+    `limitBodies`, `internal/httpapi/songs_files.go` `maxFileOf`, `internal/songs/files.go` `FileFacts`.
 - sinks: every domain operation, cookies, logs
 ### S2 Password sign-in, code step, sessions, throttle
 - paths: `internal/auth/*.go`
@@ -201,7 +211,8 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
     an attachment, and its policy allows only media of the instance. Enforced: `internal/httpapi/library_files.go`
     `shownType`, `fileSecurityPolicy`. A cover is shown only as an image of four types, by its first bytes. Enforced:
     `internal/httpapi/library_covers.go` `shownImageType`.
-  - I30 Names and contents of files are not logged. Enforced: `internal/library/files.go` `Open`, `internal/library/covers.go` `Read`, `internal/httpapi/library_files.go` `sentContent`.
+  - I30 Names and contents of files are not logged. Enforced: `internal/library/files.go` `Open`, `internal/library/covers.go` `Read`, `internal/httpapi/library_files.go` `sentContent`,
+    and for a file that is added `internal/library/add.go` `Add`.
     Nor are the names and tags in the database of Calibre, or the folder that an administrator asks about. Enforced:
     `internal/library/calibre.go` `kindOfError`.
   - I31 A user sorts and changes only what is theirs, and only an administrator what is shared; files are joined only to an
@@ -216,7 +227,40 @@ Tests, `internal/testutil`, `web/e2e` and `web/src/testing` do not ship.
   - I34 Nothing private goes along when the audience of a library changes: its entries, corrections, decisions and missing
     files are deleted, and files of other libraries stay with their owner. Enforced: `internal/library/filing.go` `fileAnew`.
     An entry that stays shared has nothing more of what Calibre said. Enforced: `internal/library/shelving.go` `letGo`.
-- sinks: files of the server, answers in the origin of the app, logs
+  - I36 A file is added only by the user of a plain folder that is theirs alone and for which an administrator allowed it,
+    which is recorded. Another audience ends that. Enforced: `internal/library/add.go` `accepting`, `store`,
+    `internal/library/audience.go` `tryAdding`, `setAccepting`, `internal/store/queries/library.sql`
+    `ListLibrariesToAddTo`, `SetLibraryAudience`, and the constraint `libraries_accepts_files_check`.
+  - I37 Writing stays in the connected folder: it goes through `os.Root`, each folder on the way stays open, and a link in
+    the place of one is refused. Enforced: `internal/library/scan/write.go` `enter`, `step`.
+  - I38 The names of a new file and of folders that are made for it are made safe; a folder that is there keeps its name.
+    Only a tab, track, video or document is taken. Enforced: `internal/library/layout/names.go` `SafeFolderName`,
+    `KnownFolderName`, `SafeFileName`, `internal/library/add.go` `placeFor`.
+  - I39 Nothing that is there is changed or replaced: a file is made only under a new name, and gets its final name by a
+    hard link, which fails when the name is taken. Only unfinished files of ToneSmith, and empty folders that it made for
+    the file, are removed. Enforced: `internal/library/scan/write.go` `add`, `giveName`, `removeMade`, `RemoveUnfinished`.
+  - I40 A file that is not complete never has its final name, but one that a reading ignores. Enforced:
+    `internal/library/scan/write.go` `add`, `unfinishedName`, `internal/library/scan/scan.go` `visit`.
+- sinks: files of the server, new files and folders in connected folders, answers in the origin of the app, logs
+### S11 Songs
+- paths: `internal/songs/**`, `internal/httpapi/songs*.go`, `web/src/components/songs/**`
+- reached by: P4
+- input: ids of songs, entries, links and libraries, titles, artists, notes, addresses, searches, names and contents of
+  files that are added
+- invariants:
+  - I41 A user reaches only their own songs, links and search sites; any other is as one that does not exist. Enforced:
+    `internal/store/queries/songs.sql`, where every query of songs names the user, such as `GetSong`, `OpenSong`.
+  - I42 Only entries that the user may see are attached or shown. Enforced: `internal/store/queries/songs.sql`
+    `FindEntryForSong`, `ListEntriesOfSongs`, `ListFilesOfSongs`.
+  - I43 Links and search sites are `http` or `https` addresses with a host and without a user name, and the words of a
+    search do not decide which site is opened. Enforced: `internal/songs/invalid.go` `checkAddress`,
+    `internal/songs/sites.go` `checkSiteAddress`, and once more in the browser
+    `web/src/components/songs/addresses.ts` `webAddress`, `siteAddress`.
+  - I44 They open in a new tab without a referrer and without a hold on the app, and the service never contacts them.
+    Enforced: `web/src/components/songs/SongLink.vue`, `web/src/components/songs/SiteLinks.vue`, review.
+  - I45 Titles, artists, notes, addresses and names of files are not logged. Enforced: `internal/songs/invalid.go`
+    `InvalidError`, `internal/httpapi/songs_files.go` `fileNotAdded`.
+- sinks: PostgreSQL, new files through S10, addresses that the browser opens
 
 ## Global invariants
 - G1 Passwords, tokens and secrets are not in logs, errors or answers, except where one is shown once. Enforced: `internal/config/secret.go`, `internal/oidc/verifier.go` `LogValue`, `internal/store/db.go` `ErrDatabaseURL`.

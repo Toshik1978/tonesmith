@@ -14,24 +14,30 @@ import (
 
 const attachEntryToSong = `-- name: AttachEntryToSong :exec
 INSERT INTO song_entries (song_id, entry_id, note)
-SELECT songs.id, $1::uuid, $2::text
-FROM songs
+SELECT songs.id, attached.id, $1::text
+FROM songs, (
+    SELECT $2::uuid AS id
+    UNION
+    SELECT shown.attached_id FROM song_entries_shown AS shown
+    WHERE shown.song_id = $3 AND shown.entry_id = $2::uuid
+) AS attached
 WHERE songs.id = $3 AND songs.user_id = $4::uuid
 ON CONFLICT (song_id, entry_id) DO UPDATE SET automatic = false, detached = false, note = excluded.note
 `
 
 type AttachEntryToSongParams struct {
-	EntryID uuid.UUID
 	Note    string
+	EntryID uuid.UUID
 	SongID  uuid.UUID
 	UserID  uuid.UUID
 }
 
-// AttachEntryToSong attaches an entry to a song of the given user, as the user does it: also when they had taken it off.
+// AttachEntryToSong attaches an entry to a song of the given user, as the user does it: also when they had taken it off,
+// with everything that is shown at it, so that all of it is back when a join is taken back.
 func (q *Queries) AttachEntryToSong(ctx context.Context, arg AttachEntryToSongParams) error {
 	_, err := q.db.Exec(ctx, attachEntryToSong,
-		arg.EntryID,
 		arg.Note,
+		arg.EntryID,
 		arg.SongID,
 		arg.UserID,
 	)
@@ -118,10 +124,9 @@ func (q *Queries) CountLinksOfSong(ctx context.Context, arg CountLinksOfSongPara
 }
 
 const countSongEntriesOfUser = `-- name: CountSongEntriesOfUser :one
-SELECT count(*)
-FROM song_entries JOIN songs ON songs.id = song_entries.song_id
-WHERE song_entries.song_id = $1 AND songs.user_id = $2::uuid
-    AND NOT song_entries.automatic AND NOT song_entries.detached
+SELECT count(DISTINCT shown.entry_id)
+FROM song_entries_shown AS shown JOIN songs ON songs.id = shown.song_id
+WHERE shown.song_id = $1 AND songs.user_id = $2::uuid AND NOT shown.automatic AND NOT shown.detached
 `
 
 type CountSongEntriesOfUserParams struct {
@@ -360,8 +365,9 @@ func (q *Queries) DeleteSongsToFollow(ctx context.Context, arg DeleteSongsToFoll
 
 const detachSongEntry = `-- name: DetachSongEntry :exec
 UPDATE song_entries SET detached = true, note = ''
-FROM songs
-WHERE song_entries.song_id = $1 AND song_entries.entry_id = $2
+FROM songs, song_entries_shown AS shown
+WHERE shown.song_id = $1 AND shown.entry_id = $2
+    AND song_entries.song_id = shown.song_id AND song_entries.entry_id = shown.attached_id
     AND songs.id = song_entries.song_id AND songs.user_id = $3::uuid
 `
 
@@ -371,7 +377,8 @@ type DetachSongEntryParams struct {
 	UserID  uuid.UUID
 }
 
-// DetachSongEntry notes that the given user took an entry off a song of theirs, and drops its note.
+// DetachSongEntry notes that the given user took an entry off a song of theirs, with all attachments that are shown at
+// it, and drops the notes.
 func (q *Queries) DetachSongEntry(ctx context.Context, arg DetachSongEntryParams) error {
 	_, err := q.db.Exec(ctx, detachSongEntry, arg.SongID, arg.EntryID, arg.UserID)
 	return err
@@ -379,9 +386,8 @@ func (q *Queries) DetachSongEntry(ctx context.Context, arg DetachSongEntryParams
 
 const findEntryForSong = `-- name: FindEntryForSong :one
 SELECT EXISTS (
-    SELECT 1 FROM song_entries JOIN songs ON songs.id = song_entries.song_id
-    WHERE songs.id = $1 AND songs.user_id = $2::uuid AND song_entries.entry_id = entries.id
-        AND NOT song_entries.detached
+    SELECT 1 FROM song_entries_shown AS shown JOIN songs ON songs.id = shown.song_id
+    WHERE songs.id = $1 AND songs.user_id = $2::uuid AND shown.entry_id = entries.id AND NOT shown.detached
 ) AS attached
 FROM entries
 WHERE entries.id = $3 AND (entries.owner_id = $2::uuid OR entries.owner_id IS NULL)
@@ -605,13 +611,13 @@ func (q *Queries) LeaveSongEntriesToPlaces(ctx context.Context, arg LeaveSongEnt
 }
 
 const listEntriesOfSongs = `-- name: ListEntriesOfSongs :many
-SELECT song_entries.song_id, entries.id AS entry_id, coalesce(entries.own_kind, entries.kind)::text AS kind,
-    song_entries.automatic, song_entries.note
-FROM song_entries JOIN songs ON songs.id = song_entries.song_id
-    JOIN entries ON entries.id = song_entries.entry_id
-WHERE song_entries.song_id = ANY($1::uuid[]) AND songs.user_id = $2::uuid AND NOT song_entries.detached
+SELECT DISTINCT ON (shown.song_id, shown.entry_id)
+    shown.song_id, shown.entry_id, coalesce(entries.own_kind, entries.kind)::text AS kind, shown.automatic, shown.note
+FROM song_entries_shown AS shown JOIN songs ON songs.id = shown.song_id
+    JOIN entries ON entries.id = shown.entry_id
+WHERE shown.song_id = ANY($1::uuid[]) AND songs.user_id = $2::uuid AND NOT shown.detached
     AND (entries.owner_id = $2::uuid OR entries.owner_id IS NULL)
-    AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
+ORDER BY shown.song_id, shown.entry_id, shown.note = '', shown.attached_id <> shown.entry_id, shown.attached_id
 `
 
 type ListEntriesOfSongsParams struct {
@@ -629,7 +635,8 @@ type ListEntriesOfSongsRow struct {
 
 // ListEntriesOfSongs returns the entries that those of the given songs have that belong to the given user, with their
 // kinds and how they were attached: without what was detached, and only what the user may see now, as in GetEntry. Those
-// whose files are missing are included.
+// whose files are missing are included. Of several attachments that are shown at one entry its own note counts, else the
+// one of another.
 func (q *Queries) ListEntriesOfSongs(ctx context.Context, arg ListEntriesOfSongsParams) ([]ListEntriesOfSongsRow, error) {
 	rows, err := q.db.Query(ctx, listEntriesOfSongs, arg.SongIds, arg.UserID)
 	if err != nil {
@@ -808,6 +815,61 @@ func (q *Queries) ListNameKeys(ctx context.Context, names []string) ([]ListNameK
 	return items, nil
 }
 
+const listSongEntriesToExport = `-- name: ListSongEntriesToExport :many
+SELECT DISTINCT ON (shown.song_id, shown.entry_id)
+    shown.song_id, shown.entry_id, coalesce(entries.own_kind, entries.kind)::text AS kind,
+    coalesce(entries.own_title, entries.title)::text AS title, (entries.owner_id IS NULL)::boolean AS shared,
+    shown.automatic, shown.detached, shown.note
+FROM song_entries_shown AS shown JOIN songs ON songs.id = shown.song_id
+    JOIN entries ON entries.id = shown.entry_id
+WHERE songs.user_id = $1::uuid AND (entries.owner_id = $1::uuid OR entries.owner_id IS NULL)
+ORDER BY shown.song_id, shown.entry_id, shown.detached, shown.note = '', shown.attached_id <> shown.entry_id,
+    shown.attached_id
+`
+
+type ListSongEntriesToExportRow struct {
+	SongID    uuid.UUID
+	EntryID   uuid.UUID
+	Kind      string
+	Title     string
+	Shared    bool
+	Automatic bool
+	Detached  bool
+	Note      string
+}
+
+// ListSongEntriesToExport returns the attachments of the songs of the given user, detached ones included, with what is
+// shown of the entry: only of entries that the user may see now, as in GetEntry. shared says that nobody owns the entry.
+// Several attachments that are shown at one entry are one, as in ListEntriesOfSongs, which is detached when all are.
+func (q *Queries) ListSongEntriesToExport(ctx context.Context, userID uuid.UUID) ([]ListSongEntriesToExportRow, error) {
+	rows, err := q.db.Query(ctx, listSongEntriesToExport, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSongEntriesToExportRow{}
+	for rows.Next() {
+		var i ListSongEntriesToExportRow
+		if err := rows.Scan(
+			&i.SongID,
+			&i.EntryID,
+			&i.Kind,
+			&i.Title,
+			&i.Shared,
+			&i.Automatic,
+			&i.Detached,
+			&i.Note,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSongEntriesToFollow = `-- name: ListSongEntriesToFollow :many
 SELECT song_entries.song_id, song_entries.entry_id, song_entries.automatic, song_entries.detached, song_entries.note
 FROM song_entries JOIN songs ON songs.id = song_entries.song_id
@@ -843,11 +905,57 @@ func (q *Queries) ListSongEntriesToFollow(ctx context.Context, userID uuid.UUID)
 	return items, nil
 }
 
+const listSongLinksToExport = `-- name: ListSongLinksToExport :many
+SELECT song_links.song_id, song_links.id, song_links.url, song_links.kind, song_links.name, song_links.created_at
+FROM song_links JOIN songs ON songs.id = song_links.song_id
+WHERE songs.user_id = $1::uuid
+ORDER BY song_links.created_at, song_links.id
+`
+
+type ListSongLinksToExportRow struct {
+	SongID    uuid.UUID
+	ID        uuid.UUID
+	Url       string
+	Kind      string
+	Name      string
+	CreatedAt time.Time
+}
+
+// ListSongLinksToExport returns the links of the songs of the given user, in the order in which they were added.
+func (q *Queries) ListSongLinksToExport(ctx context.Context, userID uuid.UUID) ([]ListSongLinksToExportRow, error) {
+	rows, err := q.db.Query(ctx, listSongLinksToExport, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSongLinksToExportRow{}
+	for rows.Next() {
+		var i ListSongLinksToExportRow
+		if err := rows.Scan(
+			&i.SongID,
+			&i.ID,
+			&i.Url,
+			&i.Kind,
+			&i.Name,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSongsOfEntries = `-- name: ListSongsOfEntries :many
-SELECT song_entries.entry_id, songs.id, songs.title, songs.artist
-FROM song_entries JOIN songs ON songs.id = song_entries.song_id
-WHERE song_entries.entry_id = ANY($1::uuid[]) AND songs.user_id = $2::uuid
-    AND NOT songs.deleted AND NOT song_entries.detached
+SELECT attached.entry_id, songs.id, songs.title, songs.artist
+FROM songs JOIN (
+    SELECT DISTINCT shown.song_id, shown.entry_id FROM song_entries_shown AS shown
+    WHERE shown.entry_id = ANY($1::uuid[]) AND NOT shown.detached
+) AS attached ON attached.song_id = songs.id
+WHERE songs.user_id = $2::uuid AND NOT songs.deleted
 ORDER BY songs.artist = '', songs.name_key
 `
 
@@ -930,6 +1038,56 @@ func (q *Queries) ListSongsOpenedLast(ctx context.Context, arg ListSongsOpenedLa
 	return items, nil
 }
 
+const listSongsToExport = `-- name: ListSongsToExport :many
+SELECT id, created_at, title, artist, place_title, place_artist, corrected, opened_at, deleted
+FROM songs
+WHERE user_id = $1::uuid
+ORDER BY created_at, id
+`
+
+type ListSongsToExportRow struct {
+	ID          uuid.UUID
+	CreatedAt   time.Time
+	Title       string
+	Artist      string
+	PlaceTitle  string
+	PlaceArtist string
+	Corrected   bool
+	OpenedAt    *time.Time
+	Deleted     bool
+}
+
+// ListSongsToExport returns the songs of the given user, deleted ones included, in the order in which they were made.
+func (q *Queries) ListSongsToExport(ctx context.Context, userID uuid.UUID) ([]ListSongsToExportRow, error) {
+	rows, err := q.db.Query(ctx, listSongsToExport, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSongsToExportRow{}
+	for rows.Next() {
+		var i ListSongsToExportRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.Title,
+			&i.Artist,
+			&i.PlaceTitle,
+			&i.PlaceArtist,
+			&i.Corrected,
+			&i.OpenedAt,
+			&i.Deleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSongsToFollow = `-- name: ListSongsToFollow :many
 SELECT id, title, artist, place_title, place_artist, corrected, deleted,
     EXISTS (SELECT 1 FROM song_links WHERE song_links.song_id = songs.id) AS has_links
@@ -990,7 +1148,8 @@ SELECT pg_advisory_xact_lock(hashtextextended('songs.' || ($1::uuid)::text, 0))
 //
 // The order of the locks, for whoever needs several: the row of the library (LockLibraryOfAnyOwner), then this one, then
 // rows of entries, then those of song_entries. A reading takes the first and the third, Follow the second and those after
-// it, and the adding of a file all of them, so none of them waits for one that waits for it.
+// it, and the adding of a file all of them. That one also names entries after it attached the file, which is out of this
+// order. Nothing is known to wait for it then, and a transaction that the database ends for a deadlock is repeated.
 func (q *Queries) LockSongs(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, lockSongs, userID)
 	return err
@@ -1088,8 +1247,9 @@ func (q *Queries) NameSongToFollow(ctx context.Context, arg NameSongToFollowPara
 
 const noteSongEntry = `-- name: NoteSongEntry :exec
 UPDATE song_entries SET note = $1
-FROM songs
-WHERE song_entries.song_id = $2 AND song_entries.entry_id = $3
+FROM songs, song_entries_shown AS shown
+WHERE shown.song_id = $2 AND shown.entry_id = $3 AND NOT shown.detached
+    AND song_entries.song_id = shown.song_id AND song_entries.entry_id = shown.attached_id
     AND songs.id = song_entries.song_id AND songs.user_id = $4::uuid
 `
 
@@ -1100,7 +1260,7 @@ type NoteSongEntryParams struct {
 	UserID  uuid.UUID
 }
 
-// NoteSongEntry stores the note of an entry of a song of the given user.
+// NoteSongEntry stores the note of an entry of a song of the given user, for all attachments that are shown at it.
 func (q *Queries) NoteSongEntry(ctx context.Context, arg NoteSongEntryParams) error {
 	_, err := q.db.Exec(ctx, noteSongEntry,
 		arg.Note,
@@ -1136,6 +1296,17 @@ func (q *Queries) OpenSong(ctx context.Context, arg OpenSongParams) (OpenSongRow
 	var i OpenSongRow
 	err := row.Scan(&i.ID, &i.Title, &i.Artist)
 	return i, err
+}
+
+const planForGivenLists = `-- name: PlanForGivenLists :exec
+SELECT set_config('plan_cache_mode', 'force_custom_plan', true)
+`
+
+// PlanForGivenLists has the rest of the transaction planned for the lists that each statement is given. Without it the
+// database may keep, after some runs in a connection, one plan made for a list of ten, which takes seconds for thousands.
+func (q *Queries) PlanForGivenLists(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, planForGivenLists)
+	return err
 }
 
 const putSearchSites = `-- name: PutSearchSites :exec

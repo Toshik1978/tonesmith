@@ -11,6 +11,7 @@ Each document covers one topic; start with [DEPLOYMENT.md](DEPLOYMENT.md) to run
 | [DEPLOYMENT](DEPLOYMENT.md) | Operators | What an instance needs, how to run, back up, restore, stop and upgrade it, what its exit codes mean and when to run `migrate` as a separate step. |
 | [AUTHENTICATION](AUTHENTICATION.md) | Operators and users | How accounts are made and managed, how people sign in with a password, a passkey or an identity provider, how long a session lasts, what failed sign-ins cost and how Cloudflare Access replaces the login. |
 | [LIBRARY](LIBRARY.md) | Operators and users | How to lay out the folders with tabs, books and tracks, connect them, sort what does not fit and share a library, and who is responsible for that. |
+| [SONGS](SONGS.md) | Operators and users | How songs come from the folders, how to find one, keep links and search sites, put songs together, and add files from any device. |
 | [ENCRYPTION-KEYS](ENCRYPTION-KEYS.md) | Operators | The keys that protect stored secrets: their format, the checks at start, how to replace one and what to do when one is lost. |
 | [DATA-EXPORT](DATA-EXPORT.md) | Users and developers | What the archive of a user's data holds, file by file. |
 | [OBSERVABILITY](OBSERVABILITY.md) | Operators | How to tell whether an instance is healthy: probes, metrics and logs. |

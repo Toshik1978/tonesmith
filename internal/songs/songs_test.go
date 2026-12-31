@@ -2,6 +2,7 @@ package songs_test
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"net/url"
 	"os"
@@ -193,6 +194,42 @@ func (f *fixture) ids(t *testing.T, user uuid.UUID) map[string]uuid.UUID {
 	}
 
 	return ids
+}
+
+// TestFollowIsPlannedForItsFiles holds the plan of the query, as time says nothing on another machine. After five runs
+// the database may keep one plan for any number of files, and with one made for a few the first look at a big library
+// took 9.5 seconds (004/SC-005).
+func TestFollowIsPlannedForItsFiles(t *testing.T) {
+	const followings, songsEach = 7, 20
+
+	f := newFixture(t)
+	id := f.connect(t, "Ada", f.user, longRoad)
+
+	// A plan belongs to a connection, so there is only one.
+	pool, err := store.Open(t.Context(), f.pool.Config().ConnString(), 1)
+	requireNoError(t, "Open", err)
+	t.Cleanup(pool.Close)
+
+	f.songs = songs.NewSongs(store.NewDB(pool), clock.NewFakeClock(madeAt()), nil)
+
+	for i := range followings {
+		for j := range songsEach {
+			f.write(t, "Ada", fmt.Sprintf("Songs/Ann Example/Tune %d-%d.mp3", i, j))
+		}
+
+		f.read(t, id)
+		f.follow(t, f.user)
+	}
+
+	var forFiles, forAny int
+
+	requireNoError(t, "asking for the plans", pool.QueryRow(t.Context(), `SELECT custom_plans, generic_plans
+		FROM pg_prepared_statements WHERE statement LIKE '-- name: CreateSongEntriesToFollow %'`).Scan(&forFiles, &forAny))
+
+	if forFiles != followings || forAny != 0 {
+		t.Errorf("%d attachings were planned for their files and %d for any number, want all %d for their files",
+			forFiles, forAny, followings)
+	}
 }
 
 func TestSongsFollowAReading(t *testing.T) {

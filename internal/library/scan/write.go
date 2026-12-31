@@ -40,7 +40,7 @@ const (
 // place is relative to the connected folder, with forward slashes, and names a folder: for a song that is a single
 // file, the caller gives the folder that is to hold the files of the song. Of each name on the way the folder that is
 // there is used, also when its name differs only as [layout.NameKey] ignores it, and otherwise a new one is made. So
-// the caller gives names that are there or that [layout.SafeFolderName] made. The file gets the name that
+// the caller gives names that [layout.KnownFolderName] or [layout.SafeFolderName] returned. The file gets the name that
 // [layout.SafeFileName] makes of name, with the first number that is free.
 //
 // The file has another name, which a walk ignores, until it is complete. When content fails or ctx ends before that,

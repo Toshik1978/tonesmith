@@ -168,6 +168,33 @@ records names nobody who acted. An administrator can remove the app of somebody 
 Each entry is written at most once a minute. To get in without Access, go
 [back to the built-in login](AUTHENTICATION.md#going-back-to-the-built-in-login).
 
+## A file cannot be added to a song
+
+There is no log entry about either of these; the app tells the user.
+
+### The server does not let a file of this size through
+
+**What you see.** Adding a small file works. For a larger one the app says "The server does not let a file of this size
+through", or that the server did not answer. In the browser's tools the answer is `413`.
+
+**Why.** The reverse proxy has a smaller limit than the 500 MB of ToneSmith. nginx takes 1 MB unless told otherwise, and
+Cloudflare 100 MB on its smaller plans.
+
+**What to do.** Raise the limit of the proxy ([Reverse proxy](DEPLOYMENT.md#reverse-proxy)). Where that is not possible,
+put the file into the folder of the song yourself.
+
+### The folder cannot be written to
+
+**What you see.** **Allow adding files**, or adding a file, is refused with "ToneSmith cannot make a file in this
+folder" or "The file system of this folder has no hard links". Nothing was added.
+
+**What to do.** Check [what such a folder needs](DEPLOYMENT.md#folders-to-which-files-are-added):
+
+- The folder is mounted without `:ro`, and its disk is mounted and not full.
+- The user `65532` may write to it. When it was allowed and a file is refused all the same, look at the rights of
+  `Songs` and of the folders of the artist and the song.
+- The file system has hard links.
+
 ## Asking for help
 
 ToneSmith is a personal project without guaranteed [support](../README.md#support), so an answer may take long or not

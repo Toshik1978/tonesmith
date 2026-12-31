@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -33,7 +34,8 @@ var (
 // errFileMoved means that a new file is not where it was written: its folder was moved meanwhile.
 var errFileMoved = errors.New("library: the new file cannot be read where it was written")
 
-// storeTimeout bounds what is left to do for a file that is in its folder, which goes on when its user has left.
+// storeTimeout bounds each of the two steps that are left for a file that is in its folder: reading what it says, and
+// storing it. They go on when its user has left.
 const storeTimeout = 2 * time.Minute
 
 // Additions adds files to the folders of the users who may do that. It is safe for concurrent use.
@@ -86,15 +88,14 @@ func (a *Additions) Libraries(ctx context.Context, user uuid.UUID) ([]AcceptingL
 }
 
 // Add stores file in the folder of its song and files it as a reading does, and has attach attach it to the song. The
-// folder is that of the place of the song, as it is written on the disk. When the library has none, it is made from the
-// names of the place, also when the song shows others, and from the names shown only for a song without a place, or
-// with one that has no artist.
+// folder is that of the place of the song, as it is written on the disk. When the library has none, it is made with the
+// names of the place, also when the song shows others. Only for a song without a place, or with one that has no artist,
+// it is made from the names shown, in the folder of the artist if there is one.
 //
 // Before it reads anything of the content it returns [ErrLibraryNotFound] unless the library is one of user that
-// accepts
-// files, [ErrFileName], [ErrFileKind], or [ErrLibraryNotWritable] for a folder that cannot be reached. Later it
-// returns [ErrFileEmpty], the error of the content or of ctx, [ErrLibraryNotWritable] or [ErrNoHardLinks]. After each
-// of them the folder is as it was. Nothing is locked while the content comes in.
+// accepts files, [ErrFileName], [ErrFileKind], or [ErrLibraryNotWritable] for a folder that cannot be reached. Later
+// it returns [ErrFileEmpty], the error of the content or of ctx, [ErrLibraryNotWritable] or [ErrNoHardLinks]. After
+// each of them the folder is as it was. Nothing is locked while the content comes in.
 //
 // Once the file is in the folder, it stays. Then every failure is an [ErrFileKept], also when the library belongs to
 // somebody else by now. That it accepts files no more does not count then: a reading would store the file for the same
@@ -134,8 +135,7 @@ func (a *Additions) Add(ctx context.Context, user uuid.UUID, file NewFile, attac
 	}
 
 	// Its user may close the page now.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
-	defer cancel()
+	ctx = context.WithoutCancel(ctx)
 
 	size, err := a.store(ctx, user, library.ID, folder, path, attach)
 	if err != nil {
@@ -175,7 +175,7 @@ func (a *Additions) placeFor(ctx context.Context, user uuid.UUID, file NewFile) 
 		return "", ErrFileKind
 	}
 
-	paths, err := dbq.New(a.readings.db).ListPathsInFoldersOfSongs(ctx, dbq.ListPathsInFoldersOfSongsParams{
+	paths, err := dbq.New(a.readings.db).ListPathsInFoldersOfArtists(ctx, dbq.ListPathsInFoldersOfArtistsParams{
 		LibraryID: file.Library, UserID: user,
 	})
 	if err != nil {
@@ -183,31 +183,57 @@ func (a *Additions) placeFor(ctx context.Context, user uuid.UUID, file NewFile) 
 	}
 
 	for _, path := range paths {
-		if at, ok := layout.PlaceOfSong(path); ok && isSamePlace(at, file.Place) {
-			parts := strings.Split(path, "/")
-
+		parts := strings.Split(path, "/")
+		if at, ok := layout.PlaceOfSong(path); ok && len(parts) > 3 && isSamePlace(at, file.Place) {
 			return strings.Join(parts[:3], "/"), nil // Songs/<artist>/<title>
 		}
 	}
 
-	return newPlaceFor(file)
+	return newPlaceFor(file, paths)
 }
 
-// newPlaceFor returns the folder to make for file, or [ErrFileName].
-func newPlaceFor(file NewFile) (string, error) {
-	names := file.Place
-	if names.Title == "" || names.Artist == "" { // A file directly in Songs has a place without an artist.
-		names = file.Shown
+// newPlaceFor returns the folder to make for file, or [ErrFileName]. The names of its place are those on a disk, so
+// they stay as they are; the names shown are made safe. paths are those of the files in the folders of artists.
+func newPlaceFor(file NewFile, paths []string) (string, error) {
+	names, nameOf := file.Place, layout.KnownFolderName
+
+	isShown := names.Title == "" || names.Artist == "" // A file directly in Songs has a place without an artist.
+	if isShown {
+		names, nameOf = file.Shown, layout.SafeFolderName
 	}
 
-	artist, artistErr := layout.SafeFolderName(names.Artist)
-	title, titleErr := layout.SafeFolderName(names.Title)
+	artist, artistErr := nameOf(names.Artist)
+	title, titleErr := nameOf(names.Title)
 
 	if artistErr != nil || titleErr != nil {
 		return "", ErrFileName
 	}
 
+	if isShown {
+		artist = folderOfArtist(names.Artist, artist, paths)
+	}
+
 	return "Songs/" + artist + "/" + title, nil
+}
+
+// folderOfArtist returns the name of the folder that the artist has by paths: the one with the name shown, else the
+// first whose name made safe is the same as safe, that of the artist, or safe when there is none.
+func folderOfArtist(shown, safe string, paths []string) string {
+	found := ""
+
+	for _, path := range paths {
+		folder := strings.Split(path, "/")[1] // Songs/<artist>/...
+		if layout.NameKey(folder) == layout.NameKey(shown) {
+			return folder
+		}
+
+		made, err := layout.SafeFolderName(folder)
+		if found == "" && err == nil && layout.NameKey(made) == layout.NameKey(safe) {
+			found = folder
+		}
+	}
+
+	return cmp.Or(found, safe)
 }
 
 // isSamePlace reports whether two places are one, by the rule that also finds a folder on the disk.
@@ -229,14 +255,22 @@ func (a *Additions) store(
 		return 0, errFileMoved
 	}
 
-	// Before the transaction, as it can take long. Without an answer the file waits for the next reading.
-	said, state := a.readings.factsOf(ctx, folder, path)
+	// Before the transaction, as it can take long. Without an answer the file waits for the next reading, and is stored
+	// all the same: so the transaction has a time of its own.
+	asking, cancel := context.WithTimeout(ctx, storeTimeout)
+	said, state := a.readings.factsOf(asking, folder, path)
+
+	cancel()
+
+	ctx, cancel = context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
 
 	err = a.readings.db.InTx(ctx, func(tx store.Tx) error {
 		queries := dbq.New(tx)
 
-		// A reading files under this lock. One that listed the folder before does not know the file, and so does not
-		// miss it; one that listed it later finds it by its path.
+		// A reading files under this lock. One that listed the folder before does not know a new name, and so does not
+		// miss the file; one that listed it later finds it by its path. Only a name that was known as missing can be
+		// marked as missing once more, by a reading that listed the folder before; the next one finds the file.
 		row, txErr := lockLibrary(ctx, queries, id)
 		if txErr != nil {
 			return txErr

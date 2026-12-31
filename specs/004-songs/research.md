@@ -96,4 +96,104 @@ Amendment 1.3.0, a widening of principle III. "ToneSmith MUST NOT write to it" b
 replace or delete anything that is in it, but for its own unfinished files and folders that it made for them and that are
 still empty. It MAY add a new file there, with the folders that the file needs, when a user adds one, and only to a folder
 of that user for which an administrator allowed it." Reason: the folder is where the user wants every file of theirs, from
-whatever device it comes; a second store would split what they own.
+whatever device it comes; a second store would split what they own. The first bullet, by which ToneSmith is the master copy
+of what users upload, got the exception that follows from it: "but for a file they add to a connected folder".
+
+## 10. Measured speed
+
+Measured on 2026-12-31 with the finished feature. SC-005 is met on this machine with a margin: of the second that it
+allows, the start page took at most 160 ms in the browser, and the results at most 523 ms after the last key, of which
+300 ms are the pause that the page waits.
+
+**Machine**: that of the [Library](../003-library/research.md#10-measured-speed), with PostgreSQL 19 and the service set
+up as there, and other programs running (load 1.4 to 4.0).
+
+**Data**: 10,000 made-up files in two libraries, 7,047 of the user and 2,953 shared. 4,261 of them are 2,000 songs of
+377 artists, with one to 40 songs each and one to four files a song; the others are exercises, tracks, books and
+courses. Then what a user does: 300 songs made by hand, 500 links, 200 entries attached, 300 notes, 100 songs corrected,
+40 deleted, and 60 entries detached.
+
+### On the server
+
+From the request to the last byte of a page of 50, over HTTP on the same machine, signed in; in ms, 30 requests after 11
+to warm up (after 5 for several at once, timed to the end of the last). The statistics of the tables were fresh.
+
+| Request | Median | Slowest |
+|---|---|---|
+| Songs: first page | 41.1 | 45.3 |
+| Songs: second page | 42.6 | 47.7 |
+| Songs: last page | 41.4 | 48.7 |
+| Songs opened last | 39.0 | 44.9 |
+| One song | 40.9 | 45.2 |
+| One entry of the Library | 38.5 | 43.1 |
+| Start page: songs and those opened last at once | 46.7 | 50.5 |
+| Five start pages at once | 92.2 | 100.2 |
+| Five different searches at once, songs and Library each | 174.0 | 225.8 |
+
+| Search | Songs: median | slowest | Library: median | slowest | Both at once: median | slowest |
+|---|---|---|---|---|---|---|
+| A common word, 130 songs | 42.5 | 50.1 | 11.0 | 11.7 | 44.4 | 56.5 |
+| A word of one song | 41.3 | 48.5 | 5.1 | 6.7 | 43.0 | 58.4 |
+| Two words | 41.2 | 48.6 | 18.0 | 23.4 | | |
+| One letter | 42.9 | 47.9 | 24.7 | 28.2 | | |
+| A common word with a typing error, 139 songs | 125.4 | 149.8 | 92.6 | 100.4 | 130.5 | 201.0 |
+| Two words, both with an error | 123.8 | 169.6 | 99.6 | 120.5 | | |
+| A word without a hit | 120.7 | 130.1 | 88.5 | 110.5 | 123.8 | 141.2 |
+
+### Following the files
+
+| What changed | Median | Slowest |
+|---|---|---|
+| Nothing, the comparison alone, 30 times | 40.5 ms | 61.0 ms |
+| All 2,000 songs are new, the comparison and storing alone, 12 times | 284 ms | 301 ms |
+| The same as the first request for songs after the reading, once, before the correction below | 287 ms | |
+| The folder of an artist with 38 to 40 songs was renamed, the first request for songs, 6 times | 107 ms | 116 ms |
+
+- Nearly all of the time of a request for songs is the comparison, which reads each file below `Songs`.
+- **Found and corrected**: when some small additions had been followed over one connection, the database kept a plan
+  made for a list of ten. After six times 40 files, all others at once took 9.5 s, and 0.7 s with fresh statistics.
+  Now each list is planned for its length, and both take 0.24 s.
+
+### In the browser
+
+The built app in Chromium with a script, five times each, in ms: from opening the address, or from the last key, to the
+frame in which the lists are drawn.
+
+| What | Computer: median | slowest | Phone, 360 px: median | slowest |
+|---|---|---|---|---|
+| Start page, nothing cached | 147 | 160 | 148 | 153 |
+| Start page, opened again | 96 | 100 | 100 | 105 |
+| A common word | 398 | 433 | 402 | 442 |
+| A word of one song | 360 | 377 | 357 | 398 |
+| An artist, 46 songs | 372 | 406 | 401 | 411 |
+| A common word with a typing error, 139 songs | 493 | 517 | 482 | 523 |
+| A word without a hit | 453 | 474 | 441 | 442 |
+
+The songs are shown together with the results of the Library. As that costs little, it stays.
+
+### What this does not say
+
+- No slow connection and no real phone was measured: the phone is a narrow window on the same computer.
+- The database had its tables in memory and `fsync` off, and the files lay in a file system in memory.
+- One user worked at a time. Adding a file was not measured.
+- Nothing was measured while a library was being read, nor right after a start of the service.
+
+The generator and the scripts are not kept. To repeat it, write such files, connect the two folders through the API and
+time the requests named here, with nothing else beside it.
+
+## 11. Time to the tab, to a site and to add a file
+
+SC-001 to SC-003 hold by this estimate. As for the [Library](../003-library/research.md#11-time-to-find-and-to-play),
+**no person was timed**: the steps were counted, and the time of the app was measured on 2026-12-31, in Chromium with a
+script, five times each, on an emulated phone of 360 px. The allowance is the same: 2 s to find and press a control,
+0.5 s for each letter and 3 s to read a list or page.
+
+| Signed in, from the start page | Steps | App, slowest | With the allowance |
+|---|---|---|---|
+| SC-001: the tab of a song is downloaded | tap the search, type "long", tap the song, tap the tab | 1.1 s | 16 s of 20 |
+| SC-002: the results of a site for a title that is not there | type, tap the site: one tap of the two allowed | 1.0 s | no limit |
+| SC-003: a tab is in the folder and on the page of its song | tap the search, type "long", tap the song, tap "Add a file", tap the field, choose the file, tap "Add file" | 1.3 s | 25 s of 30 |
+
+- 0.3 s of each are the pause that the page waits after the last letter. The sites were answered by the script.
+- The service ran on the same computer, with a few songs and files of 0.2 MB. A slow connection, a real phone and its
+  own choice of a file were not measured.

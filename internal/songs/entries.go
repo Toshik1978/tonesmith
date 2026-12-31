@@ -78,18 +78,20 @@ func (s *Songs) Detach(ctx context.Context, user, id, entry uuid.UUID) (Details,
 			return err
 		}
 
-		if !slices.Contains(brought, entry) {
-			return detach(ctx, queries, user, []follow.SongEntry{{
-				Song: id, Attachment: follow.Attachment{Entry: entry},
-			}})
-		}
-
+		// An attachment that is shown here because its entry was joined to this one stays as detached: it would come
+		// back when the join is taken back, or its place bring it.
 		err = queries.DetachSongEntry(ctx, dbq.DetachSongEntryParams{SongID: id, EntryID: entry, UserID: user})
 		if err != nil {
 			return fmt.Errorf("taking the entry off: %w", err)
 		}
 
-		return nil
+		if slices.Contains(brought, entry) {
+			return nil
+		}
+
+		return detach(ctx, queries, user, []follow.SongEntry{{
+			Song: id, Attachment: follow.Attachment{Entry: entry},
+		}})
 	})
 }
 

@@ -546,6 +546,13 @@ describe('the links of a song', () => {
     expect(document.activeElement).toBe(page.wrapper.get('h2').element)
   })
 
+  it('are asked about by the site when they have no name', async () => {
+    const page = await opened(answerWith({ links: [link({ name: '' })] }))
+    await page.press('Delete tabs.example.com')
+
+    expect(page.dialog().text()).toContain('Delete tabs.example.com?')
+  })
+
   it('are refused at the field, and what was typed stays', async () => {
     const page = await opened(answerWith())
     await page.press('Add a link')
@@ -1057,6 +1064,19 @@ describe('what is added from the Library', () => {
     expect(status(page)).toBe('Nothing found in the Library for “zither”.')
   })
 
+  it('is told apart by the names of the files, too, by whoever hears it', async () => {
+    const page = await choosing()
+    const said = rows(page).map((row) =>
+      row
+        .get('button')
+        .attributes('aria-describedby')!
+        .split(' ')
+        .map((id) => document.getElementById(id)!.textContent!.trim()),
+    )
+
+    expect(said).toEqual([['Long Road', 'lead.gp'], ['Forty Roads']])
+  })
+
   it('is no file without an entry, and marked when the song has it', async () => {
     const page = await choosing([found(lead()), found(book), found(lead({ entry_id: null }))], {
       entries: [lead()],
@@ -1270,6 +1290,17 @@ describe('something that is detached', () => {
     expect(page.wrapper.get('h2').text()).toBe('Blue Door')
     expect(page.blocks()).toHaveLength(1)
     expect(line(page).exists()).toBe(false)
+    expect(page.messages()).toEqual(['success: lead.gp is detached from its song.'])
+  })
+
+  it('is told by a toast after the user left for another page', async () => {
+    const page = await opened(answerWith({ entries: [noted] }))
+    const release = held(page, answerWith())
+    await page.press('Detach lead.gp')
+    await page.router.push('/library')
+    await release()
+
+    expect(page.messages()).toEqual(['success: lead.gp is detached from its song.'])
   })
 
   it('leads to the sign-in page when the session has ended', async () => {

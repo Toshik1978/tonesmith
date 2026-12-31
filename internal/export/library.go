@@ -27,6 +27,8 @@ type userLibrary struct {
 	Kind        string     `json:"kind"`
 	ConnectedAt time.Time  `json:"connected_at"`
 	LastReadAt  *time.Time `json:"last_read_at"`
+	// AcceptsFiles says whether the user may add files to its folder.
+	AcceptsFiles bool `json:"accepts_files"`
 	// FilesWithoutEntry are those that no entry names in its files.
 	FilesWithoutEntry []looseFile `json:"files_without_entry"`
 }
@@ -124,7 +126,8 @@ func readLibraries(
 	for i, row := range rows {
 		libraries[i] = userLibrary{
 			ID: row.ID, Name: row.Name, Kind: row.Kind, ConnectedAt: row.CreatedAt.UTC(),
-			LastReadAt: utc(row.LastReadAt), FilesWithoutEntry: orEmpty(loose[row.ID]),
+			LastReadAt: utc(row.LastReadAt), AcceptsFiles: row.AcceptsFiles,
+			FilesWithoutEntry: orEmpty(loose[row.ID]),
 		}
 	}
 

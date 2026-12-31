@@ -156,9 +156,6 @@ func (f *accountsFixture) harnessWith(t *testing.T, adjust func(*httpapi.Options
 			DB: store.NewDB(f.pool), Admins: opts.Admins, Account: account, Clock: f.clock,
 		})
 		opts.Settings = settingsService
-		opts.Export = export.NewBuilder(export.Config{
-			DB: store.NewDB(f.pool), Settings: settingsService, Clock: f.clock,
-		})
 		opts.Passkeys = f.passkeys(t, publicURL)
 		opts.Providers = oidc.NewProviders(oidc.ProvidersConfig{
 			DB: store.NewDB(f.pool), Settings: settingsService, PublicURL: publicURL, Clock: f.clock,
@@ -179,6 +176,9 @@ func (f *accountsFixture) harnessWith(t *testing.T, adjust func(*httpapi.Options
 			DB: store.NewDB(f.pool), Roots: []string{f.libraryRoot}, Clock: f.clock, Facts: facts.NewReaders(),
 			Logger: opts.Logger,
 		}))
+		opts.Export = export.NewBuilder(export.Config{
+			DB: store.NewDB(f.pool), Settings: settingsService, Songs: opts.Songs, Clock: f.clock,
+		})
 		opts.Libraries = library.NewLibraries(library.Config{
 			DB: store.NewDB(f.pool), Roots: []string{f.libraryRoot}, Clock: f.clock,
 			EnqueueReading: func(_ context.Context, _ store.Tx, id uuid.UUID) error {

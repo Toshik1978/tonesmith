@@ -15,13 +15,17 @@ keep in their head. It finds them.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/library-dark.png">
-    <img src="docs/assets/library-light.png" alt="The Library with the results of a search for blues: a track, a course, a document and a tab" width="800">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/song-dark.png">
+    <img src="docs/assets/song-light.png" alt="The page of a song: two tabs, a track and a document that the user has, and a missing lesson with the sites to look for one" width="800">
   </picture>
 </p>
 
 ## What it does today
 
+- **Leads from a song to its tab.** [Songs](docs/SONGS.md) come by themselves from your folders. The page of a song has
+  its tabs, tracks, lessons and links, says what is missing and opens the sites where you search for it.
+- **Takes new files.** Add a tab to its song from your phone, and it lies in your own folder on the server, if an
+  administrator [allowed that](docs/SONGS.md#who-may-allow-it).
 - **Finds what you own.** One search over your books, courses, tabs, tracks and videos, by title, person, description or
   name of a file. It forgives typing errors in titles and names.
 - **Reads your folders in place.** An administrator connects folders of the server or a Calibre library. ToneSmith never
@@ -38,8 +42,8 @@ keep in their head. It finds them.
 
 ## What comes next
 
-Songs come next, each with its tabs, lessons and links. Then follow search inside books, and settings for your own rig,
-proposed by an AI. The [roadmap](docs/ROADMAP.md) has the details; it carries no dates.
+Search inside books comes next, then settings for your own rig, proposed by an AI. The [roadmap](docs/ROADMAP.md) has
+the details; it carries no dates.
 
 ## Running it
 
@@ -67,6 +71,7 @@ Open <http://localhost:5183>.
 [docs/](docs/README.md) lists every document. Start with one of these:
 
 - [Library](docs/LIBRARY.md): lay out, connect, sort and share your folders.
+- [Songs](docs/SONGS.md): find a song, put it together and add files to it.
 - [Deployment](docs/DEPLOYMENT.md) and [Configuration](docs/CONFIGURATION.md): run an instance.
 - [Security](docs/SECURITY.md): what the service protects, and what it does not cover.
 - [Architecture](docs/ARCHITECTURE.md) and [Development](docs/DEVELOPMENT.md): how it is built, and how to change it.

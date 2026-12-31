@@ -333,7 +333,6 @@ func (a *App) accountOptions(
 		DB: db, Registry: settings.Default(), Keyring: keyring, Clock: a.deps.Clock,
 		Guards: []settings.Guard{oidc.PasswordSignInGuard()},
 	})
-	opts.Export = export.NewBuilder(export.Config{DB: db, Settings: opts.Settings, Clock: a.deps.Clock})
 	authenticators := auth.NewAuthenticators(auth.AuthenticatorsConfig{
 		DB: db, Settings: opts.Settings, Clock: a.deps.Clock, Random: a.deps.Random,
 	})
@@ -425,6 +424,26 @@ func (a *App) setExternalAuth(opts *httpapi.Options, db *store.DB) error {
 	return nil
 }
 
+// libraryOptions sets the services of the Library and of the songs of opts, on db, and the export, which needs the
+// latter. opts.Settings must be set.
+func (a *App) libraryOptions(opts *httpapi.Options, db *store.DB, svc *services, readers *facts.Readers) {
+	opts.Libraries = library.NewLibraries(library.Config{
+		DB: db, Roots: a.cfg.LibraryRoots, Clock: a.deps.Clock, EnqueueReading: svc.jobs.EnqueueReading,
+	})
+
+	opts.Search = library.NewSearch(db)
+	opts.Entries = library.NewEntries(db)
+	opts.Placements = library.NewPlacements(db)
+	opts.Files = library.NewFiles(db, a.cfg.LibraryRoots)
+	opts.Covers = library.NewCovers(db, a.cfg.LibraryRoots, readers, a.deps.Logger)
+	opts.Songs = songs.NewSongs(db, a.deps.Clock, library.NewAdditions(library.ReadingsConfig{
+		DB: db, Roots: a.cfg.LibraryRoots, Clock: a.deps.Clock, Facts: readers, Logger: a.deps.Logger,
+	}))
+	opts.Export = export.NewBuilder(export.Config{
+		DB: db, Settings: opts.Settings, Songs: opts.Songs, Clock: a.deps.Clock,
+	})
+}
+
 // startPublic binds the public listener and serves the HTTP API and the web app on it.
 func (a *App) startPublic(
 	ctx context.Context, svc *services, keyring *secrets.Keyring, readers *facts.Readers,
@@ -453,18 +472,7 @@ func (a *App) startPublic(
 		return err
 	}
 
-	opts.Libraries = library.NewLibraries(library.Config{
-		DB: db, Roots: a.cfg.LibraryRoots, Clock: a.deps.Clock, EnqueueReading: svc.jobs.EnqueueReading,
-	})
-
-	opts.Search = library.NewSearch(db)
-	opts.Entries = library.NewEntries(db)
-	opts.Placements = library.NewPlacements(db)
-	opts.Files = library.NewFiles(db, a.cfg.LibraryRoots)
-	opts.Covers = library.NewCovers(db, a.cfg.LibraryRoots, readers, a.deps.Logger)
-	opts.Songs = songs.NewSongs(db, a.deps.Clock, library.NewAdditions(library.ReadingsConfig{
-		DB: db, Roots: a.cfg.LibraryRoots, Clock: a.deps.Clock, Facts: readers, Logger: a.deps.Logger,
-	}))
+	a.libraryOptions(&opts, db, svc, readers)
 
 	handler, err := httpapi.NewHandler(opts)
 	if err != nil {

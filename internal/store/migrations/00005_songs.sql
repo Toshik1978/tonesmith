@@ -56,6 +56,25 @@ CREATE TABLE song_entries (
 
 CREATE INDEX song_entries_entry_id_idx ON song_entries (entry_id);
 
+-- The attachments of songs at the entry where they are shown, which every answer reads. attached_id is the entry that was
+-- attached. It is the same, unless a decision or a reading joined that to another one, which has its files now. So a book
+-- stays in its song when an equal one takes it, and is itself again when that is taken back. An entry whose files went to
+-- several others, or to none, is not shown. A song can have several attachments that are shown at one entry, and one that
+-- was joined comes once for each of its files, so whoever reads this takes each entry once.
+CREATE VIEW song_entries_shown AS
+SELECT song_id, entry_id, entry_id AS attached_id, automatic, detached, note
+FROM song_entries
+WHERE NOT EXISTS (SELECT 1 FROM entries_set_aside WHERE entries_set_aside.id = song_entries.entry_id)
+UNION ALL
+SELECT song_entries.song_id, joined.entry_id, song_entries.entry_id, song_entries.automatic, song_entries.detached,
+    song_entries.note
+FROM song_entries JOIN files AS joined ON joined.former_entry_id = song_entries.entry_id
+WHERE joined.entry_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM files WHERE files.entry_id = song_entries.entry_id)
+    AND NOT EXISTS (
+        SELECT 1 FROM files WHERE files.former_entry_id = song_entries.entry_id AND files.entry_id <> joined.entry_id
+    );
+
 -- An address on the web that a user keeps with a song. Without a name the host of the address is shown.
 CREATE TABLE song_links (
     id uuid PRIMARY KEY,
@@ -105,6 +124,7 @@ ALTER TABLE security_events ADD CONSTRAINT security_events_kind_check CHECK (kin
 
 DROP TABLE search_site_lists;
 DROP TABLE song_links;
+DROP VIEW song_entries_shown;
 DROP TABLE song_entries;
 DROP TABLE songs;
 ALTER TABLE libraries DROP CONSTRAINT libraries_accepts_files_check;

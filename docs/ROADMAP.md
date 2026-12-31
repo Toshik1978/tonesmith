@@ -8,8 +8,8 @@ The items carry no dates; the numbers give the order. An item that is picked up 
 intent, its size and its open questions are settled; [CONTRIBUTING](../CONTRIBUTING.md#starting-a-feature) says what
 follows from it. Every record of these items belongs to a user of the accounts that there are.
 
-The sections Songs, which is the start page, Library and To sort are there; what of Songs is left to build is below. Rigs
-joins them in the navigation when it is built, between Library and To sort.
+The sections [Songs](SONGS.md), which is the start page, [Library](LIBRARY.md) and To sort are there. Rigs joins them in
+the navigation when it is built, between Library and To sort.
 [DESIGN](DESIGN.md#rules-for-later-features-no-page-uses-them-yet) says how their pages show the kinds of material, what
 is missing and knobs.
 
@@ -22,7 +22,8 @@ the tab, where is the lesson, and how do I set my rig for it?"**
 - **It finds and prepares; it is not a practice tool.** The player has a tab program, an amplifier and an audio
   interface for that. A track, a video or a PDF opens in the app, plainly. Speed, loops and tabs on the screen stay
   possible later and are not designed out.
-- **The song is the centre.** Tabs, lessons, rig settings, tracks, book pages and notes attach to a song.
+- **The song is the centre.** Tabs, lessons, tracks and books attach to a song today, each with a short note such as a
+  page. Rig settings and longer notes will.
 - **A song needs no files.** It can be only a title. Somebody who reads tabs on a site they subscribe to can still ask
   for rig settings and keep the links.
 - **What is missing is shown.** A song without a lesson says so, and offers there what can fill the gap.
@@ -32,22 +33,7 @@ the tab, where is the lesson, and how do I set my rig for it?"**
   tracks, an e-book has a disc.
 - **The app files, the user corrects.** It identifies what it can by itself and asks only about the rest.
 
-## 1. Songs
-
-A song with its title and artist, what the library has for it, and links attached to it.
-
-- Songs are created from what the tabs in the library say, without a question for each one. One tab file can hold
-  several songs.
-- Typing a title finds the song, or offers a new one, which is saved as soon as something is added or generated.
-- A song has two pages: "What you have" and "Rig settings".
-- A link can be a tab, a lesson, a track or a page about the song. A link to a tab counts as a tab.
-- A lesson of a course can be linked to a song. The catalogue of courses is [an item of its own](#5-courses).
-- **Search sites** are a list in the user's settings, each a name and a search address into which the title is put. The
-  app opens the site in the browser, where the user's own subscription applies. It does not sign in there, read the
-  results or copy a tab (principle II).
-- Open: how two songs of the same title are told apart, and how versions of one tab are grouped.
-
-## 2. Search inside books
+## 1. Search inside books
 
 The search of the library also covers the text of e-books and PDFs, and says the book, the chapter or page, and the
 sentence around the match.
@@ -60,7 +46,7 @@ sentence around the match.
 - Open: how the search by words treats several languages, and whether a search by meaning, which needs an AI model, adds
   enough to it.
 
-## 3. Rigs and generated settings
+## 2. Rigs and generated settings
 
 ### Rigs
 
@@ -82,6 +68,8 @@ everything as well as a board of pedals. The section Rigs holds the user's rigs,
 
 ### Settings for a song
 
+They get a page of their own beside the page of the song, "Rig settings".
+
 - The user picks a song and a rig, and the AI proposes a setting for each control. Only controls that the rig lists are
   set, so a setting for a knob that does not exist cannot be shown.
 - A title is enough. What is known besides it, such as the tuning in a tab file, is used, and the page says what the
@@ -97,7 +85,7 @@ everything as well as a board of pedals. The section Rigs holds the user's rigs,
 - Open: which AI providers, the limit on what it may cost, whether the AI may search the web for controls, and whether
   known devices are shared between the users of an instance.
 
-## 4. TONE3000
+## 3. TONE3000
 
 [TONE3000](https://www.tone3000.com) is a public catalogue of NAM captures and impulse responses, which some amplifiers
 load directly from the user's account there. Settings for a song could then name a capture and have it ready on the
@@ -118,29 +106,31 @@ What its [API](https://www.tone3000.com/api) and [API terms](https://www.tone300
 - Open: whether a self-hosted open-source app counts as independent, whether each instance needs its own key, and
   whether independents may mark favourites. These are questions to TONE3000 before anything is built.
 
-## 5. Courses
+## 4. Courses
 
 A course that the user bought on a site is catalogued, not copied: the course, its lessons, their links and topics, and
 whether a lesson was watched. The videos stay with the seller. A course whose files are in a connected folder is in the
 library already.
 
+- A single lesson can then be attached to a song. Today that is the whole course with a note, or a link to the lesson.
 - Open: whether a course is entered lesson by lesson or from a pasted list, and how a course in the library and its
   catalogue become one.
 
 ## Notes
 
 The user's own notes, alone or attached to a song, a tab, a book, a track or a rig. The last note of a song shows next
-to its rig settings. A first, plain form can come with songs.
+to its rig settings. Today there is only the short note at a thing that is attached to a song.
 
 ## Later
 
-- Files of users who have no folder on the server: uploading in the browser, or a small program that sends changes from
-  their computer. An uploaded file is kept byte for byte (principle III). Open: how a browser hands over a large folder,
-  and limits on size and storage.
+- Files of users who have no folder on the server, who cannot [add files](SONGS.md#add-a-file) today: a place for them,
+  and a small program that sends changes from their computer. An uploaded file is kept byte for byte (principle III).
+  Open: how a browser hands over a large folder, and limits on size and storage.
 - AI that proposes how to file what the layout of the folders does not say. It sees names of files, so the user starts
   it and is told what is sent.
 - Progress in a book, such as the day of a plan of exercises.
 - Looking inside disc images: their list of files, and playing a video DVD.
+- The versions of one tab as a group on the page of a song.
 - Key and tempo from the sound of a track, and filters by key, tempo and tuning.
 - Playing: a large tab that is read from a distance, a backing track with loop and speed, and a session made of several
   songs.

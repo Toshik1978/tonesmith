@@ -1,20 +1,17 @@
-import { createHash } from 'node:crypto'
-import {
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { crc32 } from 'node:zlib'
 
 import { type Browser, expect, type Locator, test, type Page } from '@playwright/test'
 
-import { expectNoViolations, expectToFit } from './helpers'
+import {
+  archive,
+  connectFolder,
+  expectNoViolations,
+  expectToFit,
+  inFolder,
+  readAgain,
+} from './helpers'
 import { environment, joined } from './signUp'
 
 // The Library against the service: an administrator without one connects a folder of made-up files, and finds them. The
@@ -27,29 +24,13 @@ const root = environment('TONESMITH_LIBRARY_ROOTS')
 const folder = join(root, 'ada')
 const book = 'Books/Jane Example - Guitar Care at Home'
 
-// inFolders says of everything in the folder that the service has open what it is, when it was changed last and what it
-// holds.
-function inFolders() {
-  const found: Record<string, string> = {}
-  for (const name of readdirSync(root, { encoding: 'utf8', recursive: true }).sort()) {
-    const path = join(root, name)
-    const { mode, mtimeNs } = lstatSync(path, { bigint: true })
-    const holds = lstatSync(path).isFile()
-      ? createHash('sha256').update(readFileSync(path)).digest('hex')
-      : ''
-    found[name] = `${mode} ${mtimeNs} ${holds}`
-  }
-
-  return found
-}
-
 // 003/SC-006: nothing that the service does changes a folder. The tests change something on the disk with onDisk alone,
 // so that what is there before each change, and at the end, has to be what the change before it left.
-let left = inFolders()
+let left = inFolder(root)
 function onDisk(change: () => void) {
-  expect(inFolders(), 'the service changed a connected folder').toEqual(left)
+  expect(inFolder(root), 'the service changed a connected folder').toEqual(left)
   change()
-  left = inFolders()
+  left = inFolder(root)
 }
 
 const paperBook = 'Kitchen Table Chords'
@@ -899,23 +880,6 @@ async function save(page: Page, name: string, said: string) {
   await expect(itemOf(page, name)).toHaveCount(0)
 }
 
-// readAgain has the folder read anew, and waits until that is done.
-async function readAgain(page: Page, state = 'ready') {
-  await page.goto('/settings/admin/libraries')
-  const library = () =>
-    page.evaluate(async () => (await (await fetch('/api/v1/admin/libraries')).json())[0])
-  const before = await library()
-  const answered = page.waitForResponse((response) => response.url().endsWith('/read'))
-  await page.getByRole('button', { name: 'Read now' }).click()
-  expect((await answered).ok()).toBe(true)
-  // The state is still that of the reading before until this one starts.
-  await expect(async () => {
-    const now = await library()
-    expect(now.state).toBe(state)
-    expect([now.state, now.last_read_at]).not.toEqual([before.state, before.last_read_at])
-  }).toPass()
-}
-
 test('sorts by hand what the layout has no place for', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/library/to-sort')
@@ -1351,36 +1315,6 @@ test('connects a Calibre library by a tag, changes it and disconnects', async ({
   await finds()
 })
 
-// archive makes a ZIP archive of files, which are not compressed.
-function archive(files: Record<string, string | Buffer>) {
-  const parts: Buffer[] = []
-  const directory: Buffer[] = []
-  let at = 0
-  for (const [name, content] of Object.entries(files)) {
-    const data = Buffer.from(content)
-    const common = Buffer.alloc(26)
-    common.writeUInt16LE(20, 0)
-    common.writeUInt32LE(crc32(data), 10)
-    common.writeUInt32LE(data.length, 14)
-    common.writeUInt32LE(data.length, 18)
-    common.writeUInt16LE(name.length, 22)
-    const place = Buffer.alloc(14)
-    place.writeUInt32LE(at, 10)
-    const part = [Buffer.from('PK\x03\x04'), common, Buffer.from(name), data]
-    directory.push(Buffer.from('PK\x01\x02\x14\x00'), common, place, Buffer.from(name))
-    parts.push(...part)
-    at += Buffer.concat(part).length
-  }
-  const listed = Buffer.concat(directory)
-  const end = Buffer.alloc(18)
-  end.writeUInt16LE(Object.keys(files).length, 4)
-  end.writeUInt16LE(Object.keys(files).length, 6)
-  end.writeUInt32LE(listed.length, 8)
-  end.writeUInt32LE(at, 12)
-
-  return Buffer.concat([...parts, listed, Buffer.from('PK\x05\x06'), end])
-}
-
 // epub makes an e-book with that cover.
 const epub = (title: string, author: string, cover: Buffer) =>
   archive({
@@ -1413,18 +1347,6 @@ async function drawnCover(page: Page) {
   })
 
   return Buffer.from(image, 'base64')
-}
-
-// connectFolder connects the folder of that name in the one that the service has open.
-async function connectFolder(page: Page, name: string) {
-  await page.goto('/settings/admin/libraries')
-  await page.getByRole('button', { name: 'Connect a folder' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Connect a folder' })
-  await dialog.getByRole('button', { name: 'Open' }).click()
-  const row = dialog.getByRole('listitem').filter({ hasText: name })
-  await row.getByRole('button', { name: 'Choose' }).click()
-  await dialog.getByRole('button', { name: 'Connect folder' }).click()
-  await expect(dialog).toBeHidden()
 }
 
 // 003/US2, scenario 2.

@@ -20,7 +20,7 @@ lead this feature. Somebody sets up their guitar and does not find the two books
 in one place, the disc that came with one of them in another. And somebody practises from a paper book and does not find
 the tracks and videos that belong to it.
 
-This feature builds the section Library. Pages for songs come after it ([roadmap](../../docs/ROADMAP.md)).
+This feature builds the section Library. Pages for songs came after it, with [Songs](../004-songs/spec.md).
 
 ### User Story 1 - I find what I own (Priority: P1)
 
@@ -190,8 +190,8 @@ next to their own material.
 - **FR-001**: An administrator MUST be able to connect a folder of the server as a library, with a name and its
   audience: one user, or everyone on the instance.
 - **FR-002**: Only folders inside those that the operator has opened to ToneSmith MUST be offered and accepted.
-- **FR-003**: ToneSmith MUST NOT create, change, move or delete anything in a connected folder, and MUST work when it
-  has no right to write there.
+- **FR-003**: ToneSmith MUST NOT change, move or delete anything in a connected folder, and MUST work when it has no
+  right to write there. It adds a file only as [Songs](../004-songs/spec.md) allows (FR-017 to FR-024 there).
 - **FR-004**: An administrator MUST be able to connect the library of the e-book program Calibre and to choose the tag of
   the books to take. Titles, authors, descriptions and formats come from there.
 - **FR-005**: An administrator MUST be able to disconnect a library, after a warning that its entries and corrections go
@@ -234,10 +234,11 @@ next to their own material.
 
 - **FR-018**: One search MUST cover titles, authors, artists, teachers, descriptions, names of files and names of
   folders, in all libraries that the user may see and in the books that they added by hand.
-- **FR-019**: The search MUST find a word with one typing error in it, two swapped letters included, and more errors in a
-  long word. It MUST rank an exact match above it. This holds for a whole word of three letters or more, without a
+- **FR-019**: The search MUST find a word with one typing error in it, two swapped letters included, and more errors in
+  a long word. It MUST rank an exact match above it. This holds for a whole word of three letters or more, without a
   digit, in a title, a person or a name of a file or folder, when no word that the user may see begins with what was
-  typed; a word that only a description has is found as it is written.
+  typed; a word that only a description has is found as it is written. The words in titles and artists of the user's own
+  [songs](../004-songs/spec.md) count among those that the user may see.
 - **FR-020**: Results MUST show the kind, the title, the person and why they matched, and MUST show a book or course
   once, with the matching file named, rather than each of its files.
 - **FR-021**: The user MUST be able to narrow results by kind, and to browse without a search.
@@ -291,14 +292,15 @@ next to their own material.
 - **SC-003**: Results appear within one second in libraries of 10,000 files.
 - **SC-004**: The first reading of 3,000 files is done within 10 minutes, and what has been read can be found meanwhile.
 - **SC-005**: In a folder that follows the layout, at least 95 % of the files are filed without a correction.
-- **SC-006**: After any use of ToneSmith, a connected folder is byte for byte what it was.
+- **SC-006**: After any use of ToneSmith, a connected folder is byte for byte what it was, but for files that its user
+  added to [songs](../004-songs/spec.md).
 - **SC-007**: After a folder has been reorganised, every correction is still in place.
 - **SC-008**: No user can see, find or open anything of another user's library.
 
 ## Assumptions
 
 - The user's files lie on the server that runs ToneSmith, or on a disk that it reaches. Users without that wait for
-  uploading, which is on the roadmap.
+  storing files on the server, which is on the roadmap.
 - The rearranging of an existing folder into the layout is done by its owner, outside of ToneSmith.
 - An e-book is read in the reading program of the user; ToneSmith offers the download.
 - A disc image is one file: it can be downloaded, and what is inside is neither listed nor played.

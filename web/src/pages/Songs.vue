@@ -257,11 +257,13 @@ const summary = computed(() => {
   }
 
   const ofSongs = items.length ? counted(items.length, cursor !== '', 'song') : 'no songs'
-  const besidesThem = inLibrary.value.length
-    ? `${items.length ? ' and' : ', but'} ${counted(inLibrary.value.length, results.value!.cursor !== '', 'result')} in the Library`
-    : ''
+  if (!inLibrary.value.length) {
+    return `${capitalized(ofSongs)} for “${q}”`
+  }
 
-  return `${capitalized(ofSongs)}${besidesThem} for “${q}”`
+  const others = counted(inLibrary.value.length, results.value!.cursor !== '', 'result')
+
+  return `${capitalized(ofSongs)}${items.length ? ' and' : ', but'} ${others} in the Library for “${q}”`
 })
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)

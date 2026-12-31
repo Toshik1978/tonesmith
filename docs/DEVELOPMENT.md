@@ -183,14 +183,21 @@ which compares everything there with what the last such change left. The script 
 directory to the service (`TONESMITH_LIBRARY_ROOTS`), and the spec fills it with made-up files. It disconnects the
 folder afterwards, so that the specs after it find the Library empty.
 
+`web/e2e/songs.spec.ts` connects a folder for a user of its own, whom the administrator allows to add files. The user
+adds them on the page of a song and on the start page, attaches, detaches, corrects and deletes, and all of it is there
+after a reading and after a folder was renamed. The administrator, who is another user, sees none of these songs. After
+each step the spec compares the folder with what was there before: every old file is the same, and nothing is new but the
+added files and their folders. How a song is found, opened and played is in `web/e2e/library.spec.ts`.
+
 `web/e2e/shell.spec.ts` opens each page at the widths of a phone and a desktop and checks it there in both themes.
 `web/e2e/focus.spec.ts` follows the keyboard focus through the main actions, accepted and refused; it answers the API
 itself, so that a request can be held and every refusal can be had. Two specs run at the same time at most. Those that
 use the service run one after the other, and only the specs listed as independent in `web/e2e/playwright.config.ts` run
 next to them. A new spec is not independent until you add it there.
 
-`web/e2e/helpers.ts` holds what the specs share: the themes, the width of the screen and the accessibility check. The
-accessibility check also fails on a text whose contrast axe could not measure.
+`web/e2e/helpers.ts` holds what the specs share: the themes, the width of the screen, the accessibility check, and how a
+folder is connected, read again and compared. The accessibility check also fails on a text whose contrast axe could not
+measure.
 
 Arguments after `--` go to Playwright: `task test:e2e -- --headed`. When a test fails, the script prints the log of the
 service. `E2E_READY_TIMEOUT` changes the 30 seconds the service gets to become ready.

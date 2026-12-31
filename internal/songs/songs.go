@@ -312,6 +312,11 @@ func (s *Songs) followLocked(ctx context.Context, queries *dbq.Queries, user uui
 		return fmt.Errorf("locking the songs: %w", err)
 	}
 
+	// A reading can bring a few files or thousands.
+	if err := queries.PlanForGivenLists(ctx); err != nil {
+		return fmt.Errorf("asking for plans for the given lists: %w", err)
+	}
+
 	files, songs, err := read(ctx, queries, user)
 	if err != nil {
 		return err

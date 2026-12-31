@@ -1395,7 +1395,8 @@ paths:
         cannot be read 422 calibre_unreadable. accepts_files true first tries to make a file in the folder, of which
         nothing stays, and is 409 library_not_writable when that fails, also when the folder cannot be reached. It is
         409 library_not_eligible for a library of Calibre, one that everyone sees, and one that got another user at that
-        moment. Another owner_id sets accepts_files to false. When something is refused, nothing changes.
+        moment. Another owner_id sets accepts_files to false, unless the same request allows it for that user. When
+        something is refused, nothing changes.
       parameters:
         - { $ref: "#/components/parameters/Id" }
         - { $ref: "#/components/parameters/ExpectedUser" }

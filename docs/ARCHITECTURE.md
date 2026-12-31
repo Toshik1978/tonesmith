@@ -6,8 +6,9 @@ is made this way. What the service protects and what it does not is in [SECURITY
 ## Overview
 
 ToneSmith is one process that serves the web app and the API. Everything it has to keep is in PostgreSQL, so several
-instances can share one database. The files of the [Library](LIBRARY.md) stay in folders of the server, which it only
-reads; each instance needs the same folders under the same paths.
+instances can share one database. The files of the [Library](LIBRARY.md) stay in folders of the server. It reads them,
+and writes there only the files that users [add to songs](SONGS.md#add-a-file). Each instance needs the same folders
+under the same paths.
 
 ```mermaid
 flowchart LR
@@ -30,7 +31,7 @@ flowchart LR
     public --> spa
     public --> api
     api --> db
-    process -->|"reads only"| folders
+    process -->|"reads, and adds files to songs"| folders
     scraper -->|"its own port"| metrics
 ```
 

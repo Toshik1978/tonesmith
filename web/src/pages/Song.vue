@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { type ComponentPublicInstance, computed, onMounted, ref, shallowRef, watch } from 'vue'
+import {
+  type ComponentPublicInstance,
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
 import { useApi } from '../api/client'
@@ -11,7 +19,7 @@ import MediaPlayer from '../components/library/MediaPlayer.vue'
 import UnreachableLibrary from '../components/library/UnreachableLibrary.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
-import type { Missing } from '../components/songs/addresses'
+import { type Missing, nameOfLink } from '../components/songs/addresses'
 import AddFile from '../components/songs/AddFile.vue'
 import AddFromLibrary from '../components/songs/AddFromLibrary.vue'
 import CorrectSong from '../components/songs/CorrectSong.vue'
@@ -240,7 +248,12 @@ const entryPath = (entry: Entry) => ({
   params: { path: { id: props.id, entry_id: entry.entry_id! } },
 })
 
-// detach asks nothing first, as undo brings back all that was lost.
+let left = false
+onBeforeUnmount(() => {
+  left = true
+})
+
+// detach asks nothing first, as undo brings back all that was lost. Where undo has no place any more, a toast says it.
 async function detach(entry: Entry, button: HTMLElement) {
   await change({
     at: entry.entry_id!,
@@ -248,7 +261,9 @@ async function detach(entry: Entry, button: HTMLElement) {
     button: () => button,
     request: () => api.DELETE('/api/v1/songs/{id}/entries/{entry_id}', entryPath(entry)),
     async done(changed) {
-      if (put(changed)) {
+      if (left || !put(changed)) {
+        toasts.success(`${nameOfEntry(entry)} is detached from its song.`)
+      } else {
         detached.value = entry
         await focusAfterAction(
           () => undoButton.value,
@@ -289,9 +304,11 @@ const lost = computed(() => {
     notes && `${notes} note${notes === 1 ? '' : 's'}`,
   ].filter(Boolean)
 
-  return counted.length
-    ? `Its ${counted.join(' and ')} ${links + notes === 1 ? 'is' : 'are'} deleted, too.`
-    : ''
+  if (!counted.length) {
+    return ''
+  }
+
+  return `Its ${counted.join(' and ')} ${links + notes === 1 ? 'is' : 'are'} deleted, too.`
 })
 
 // removeSong leads to the songs, unless the user went elsewhere meanwhile. Back does not lead to a page that is no more.
@@ -530,7 +547,7 @@ const lacks: Record<Missing, { says: string; line: string }> = {
     />
     <ConfirmDialog
       v-model:open="asking"
-      :title="`Delete ${removing?.name || 'this link'}?`"
+      :title="`Delete ${removing ? nameOfLink(removing) : 'this link'}?`"
       confirm="Delete link"
       @confirm="remove"
     >

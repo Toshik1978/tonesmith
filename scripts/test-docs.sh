@@ -40,13 +40,14 @@ authentication=docs/AUTHENTICATION.md
 encryption_keys=docs/ENCRYPTION-KEYS.md
 data_export=docs/DATA-EXPORT.md
 library=docs/LIBRARY.md
+songs=docs/SONGS.md
 design=docs/DESIGN.md
 # topics are all the documents of docs/ except the index: a document added later is one of them, and the index
 # must link to it.
 topics=()
 while IFS= read -r doc; do topics+=("$doc"); done < <(find docs -maxdepth 1 -type f -name '*.md' ! -name README.md | sort)
 
-for doc in "$readme" "$contributing" "$policy" "$index" "$configuration" "$deployment" "$observability" "$architecture" "$security" "$api_doc" "$roadmap" "$development" "$releasing" "$troubleshooting" "$authentication" "$encryption_keys" "$data_export" "$library" "$design" "${topics[@]}"; do
+for doc in "$readme" "$contributing" "$policy" "$index" "$configuration" "$deployment" "$observability" "$architecture" "$security" "$api_doc" "$roadmap" "$development" "$releasing" "$troubleshooting" "$authentication" "$encryption_keys" "$data_export" "$library" "$songs" "$design" "${topics[@]}"; do
 	if [[ -f "$doc" ]]; then pass "$doc exists"; else fail "$doc exists"; fi
 done
 if ((failures != 0)); then

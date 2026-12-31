@@ -101,7 +101,9 @@ const status = computed(() => {
     return q ? `No song found for “${q}”.` : 'You have no songs yet.'
   }
 
-  return `${songs.length} song${songs.length === 1 ? '' : 's'}${q ? ` for “${q}”` : ''}`
+  const counted = songs.length === 1 ? '1 song' : `${songs.length} songs`
+
+  return q ? `${counted} for “${q}”` : counted
 })
 
 // Two songs can have one title.

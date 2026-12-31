@@ -1,11 +1,14 @@
 // Package export builds the archive of what the service stores about one user, in the format of docs/DATA-EXPORT.md:
 // a ZIP of JSON files with the account, its sessions, linked identities and passkeys, the user's settings, their own
-// libraries with entries and decisions, and the security events by or about them.
+// libraries with entries and decisions, their songs with links and search sites, and the security events by or about
+// them.
 //
 // The archive holds nothing that would let anyone act as the user or read what is kept secret: no password hash, no
 // session or link token or the hash of one, and a secret setting only as set or not set. Nor does it hold other
-// people's data: a security event says whether another person acted or was acted upon, never who. Shared libraries are
-// left out, and the files of a library are named, not included.
+// people's data: a security event says whether another person acted or was acted upon, never who. Of shared libraries
+// it holds only what the user's songs have from them: the entries that are or were attached to a song, by the user
+// or by the folder of their files, each with its id, kind and title, and the names of songs that come from their
+// folders. The files of a library are named, not included.
 package export
 
 import (
@@ -24,6 +27,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/clock"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
+	"github.com/Toshik1978/tonesmith/internal/songs"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 )
@@ -43,6 +47,7 @@ const (
 	passkeysFile       = "passkeys.json"
 	settingsFile       = "settings.json"
 	libraryFile        = "library.json"
+	songsFile          = "songs.json"
 	securityEventsFile = "security-events.json"
 )
 
@@ -58,6 +63,8 @@ type Config struct {
 	DB *store.DB
 	// Settings lists the user's settings.
 	Settings *settings.Service
+	// Songs brings the songs of the user up to date with the files before they are read.
+	Songs *songs.Songs
 	// Clock times the archive and the security event of the export.
 	Clock clock.Clock
 }
@@ -66,12 +73,13 @@ type Config struct {
 type Builder struct {
 	db       *store.DB
 	settings *settings.Service
+	songs    *songs.Songs
 	clock    clock.Clock
 }
 
 // NewBuilder returns a Builder built from cfg.
 func NewBuilder(cfg Config) *Builder {
-	return &Builder{db: cfg.DB, settings: cfg.Settings, clock: cfg.Clock}
+	return &Builder{db: cfg.DB, settings: cfg.Settings, songs: cfg.Songs, clock: cfg.Clock}
 }
 
 // Request is a signed-in user's request for the archive of their data.
@@ -94,13 +102,18 @@ type Archive struct {
 
 // Build builds the archive of req.UserID's data and records data_exported by and about the user, in the transaction
 // the data is read in, so that an export is recorded if and only if it was built. The data is read from one snapshot,
-// so the files agree with each other; the event of this export is not among them. It returns
-// [accounts.ErrUserNotFound], recording nothing, when there is no such user.
+// so the files agree with each other; the event of this export is not among them. The songs follow the files before the
+// snapshot is taken, so that they are as the app would show them. It returns [accounts.ErrUserNotFound], recording
+// nothing, when there is no such user.
 func (b *Builder) Build(ctx context.Context, req Request) (Archive, error) {
 	var (
 		now     time.Time
 		content []byte
 	)
+
+	if err := b.songs.Follow(ctx, req.UserID); err != nil {
+		return Archive{}, fmt.Errorf("exporting a user's data: %w", err)
+	}
 
 	err := b.db.InSnapshot(ctx, func(tx store.Tx) error {
 		// Taken here, as the transaction may start over: the date must not be older than the data.
@@ -171,6 +184,11 @@ func (b *Builder) collect(ctx context.Context, tx store.Tx, req Request, now tim
 		return nil, err
 	}
 
+	userSongs, err := readSongs(ctx, queries, req.UserID)
+	if err != nil {
+		return nil, err
+	}
+
 	events, err := readSecurityEvents(ctx, queries, req.UserID, user.Email)
 	if err != nil {
 		return nil, err
@@ -183,9 +201,15 @@ func (b *Builder) collect(ctx context.Context, tx store.Tx, req Request, now tim
 		{name: passkeysFile, data: passkeys},
 		{name: settingsFile, data: userSettings},
 		{name: libraryFile, data: userLibrary},
+		{name: songsFile, data: userSongs},
 		{name: securityEventsFile, data: events},
 	}
 
+	return withManifest(data, now), nil
+}
+
+// withManifest returns data after the manifest that names its files.
+func withManifest(data []file, now time.Time) []file {
 	names := make([]string, len(data))
 	for i := range data {
 		names[i] = data[i].name
@@ -193,7 +217,7 @@ func (b *Builder) collect(ctx context.Context, tx store.Tx, req Request, now tim
 
 	contents := manifest{Format: formatName, Version: formatVersion, ExportedAt: now, Files: names}
 
-	return append([]file{{name: manifestFile, data: contents}}, data...), nil
+	return append([]file{{name: manifestFile, data: contents}}, data...)
 }
 
 // pack encodes files as indented JSON into a ZIP archive, in order, each dated now.

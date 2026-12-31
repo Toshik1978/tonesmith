@@ -514,6 +514,7 @@ test.describe('a user and their own account', () => {
       'security-events.json',
       'sessions.json',
       'settings.json',
+      'songs.json',
     ]
     expect([...files.keys()].sort()).toEqual(documented)
     expect(JSON.parse(files.get('manifest.json')!)).toMatchObject({

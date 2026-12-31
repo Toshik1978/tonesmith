@@ -674,7 +674,8 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
   the part is left out.
 - **Detaching asks nothing**, as nothing is lost. Above "What you have" a `success` box says what is detached and that it
   stays in the Library, with "Undo", which gets the focus and attaches it again with its note. The box is no toast and does
-  not run out: it stays until the next change of the song, or until the page is left.
+  not run out: it stays until the next change of the song, or until the page is left. After the user left, a toast says
+  what is detached, without "Undo".
 - **"Correct" and "Delete song"** (`outline`) stand last on the page, as "Change" and "Delete" do on that of an
   [entry](#the-page-of-an-entry). "Correct" opens `songs/CorrectSong`; when another song has the names, the refusal there
   has a link to that song. The question before a song is deleted says how many links and notes go, that all files stay in

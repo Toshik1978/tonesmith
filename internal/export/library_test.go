@@ -77,7 +77,7 @@ func TestTheArchiveHoldsTheLibraryOfTheUser(t *testing.T) {
 	read, missing := exportedAt().Add(time.Hour), exportedAt().Add(2*time.Hour)
 
 	guitar := f.library(t, &ada, nil, "Guitar", "folder")
-	f.exec(t, `UPDATE libraries SET last_read_at = $2 WHERE id = $1`, guitar, read)
+	f.exec(t, `UPDATE libraries SET last_read_at = $2, accepts_files = true WHERE id = $1`, guitar, read)
 	// The later one, though its name comes first.
 	books := f.library(t, &ada, nil, "Books", "calibre")
 
@@ -115,7 +115,7 @@ func TestTheArchiveHoldsTheLibraryOfTheUser(t *testing.T) {
 		"libraries": []map[string]any{
 			{
 				"id": guitar, "name": "Guitar", "kind": "folder", "connected_at": ts(exportedAt()),
-				"last_read_at": ts(read),
+				"last_read_at": ts(read), "accepts_files": true,
 				"files_without_entry": []map[string]any{
 					{"path": "Left/riff.gp", "size": 30, "missing_since": nil, "left_out": true},
 					{"path": "waits.gp", "size": 50, "missing_since": nil, "left_out": false},
@@ -123,7 +123,7 @@ func TestTheArchiveHoldsTheLibraryOfTheUser(t *testing.T) {
 			},
 			{
 				"id": books, "name": "Books", "kind": "calibre", "connected_at": ts(exportedAt().Add(time.Minute)),
-				"last_read_at": nil, "files_without_entry": []any{},
+				"last_read_at": nil, "accepts_files": false, "files_without_entry": []any{},
 			},
 		},
 		"entries": []map[string]any{
@@ -200,7 +200,7 @@ func TestAFileThatADecisionLeavesInItsEntryDoesNotReturnToIt(t *testing.T) {
 	requireEqualJSON(t, "library.json", f.exportOf(t, ada)["library.json"], map[string]any{
 		"libraries": []map[string]any{{
 			"id": guitar, "name": "Guitar", "kind": "folder", "connected_at": ts(exportedAt()), "last_read_at": nil,
-			"files_without_entry": []any{},
+			"files_without_entry": []any{}, "accepts_files": false,
 		}},
 		"entries": []map[string]any{
 			{

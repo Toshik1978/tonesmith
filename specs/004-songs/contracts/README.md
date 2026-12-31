@@ -77,7 +77,7 @@ say it. Only `.gp` and `.mp3` are read; any other name is `422` `invalid_file`. 
 
 `accepts_files: true` tries the folder first: `409` `library_not_writable` when no file can be made and named there. For a
 Calibre library or a shared one it is `409` `library_not_eligible`, also when it got another user meanwhile. A change of
-the audience sets it to false.
+the audience sets it to false, unless the same request allows it for the new user.
 
 ## Pages
 

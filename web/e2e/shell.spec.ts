@@ -526,8 +526,15 @@ for (const width of [320, 360, 1280]) {
 }
 
 test('a song without anything is accessible in both themes', async ({ page }) => {
-  await openSong(page, { artist: '', entries: [], links: [], unreachable_libraries: [] })
+  await openSong(page, {
+    artist: '',
+    entries: [],
+    links: [],
+    add_to: folders,
+    unreachable_libraries: [],
+  })
   await expect(page.getByRole('heading', { name: 'What you have' })).toHaveCount(0)
+  await expect(page.getByText('A song needs an artist')).toBeVisible()
   await expectNoViolations(page)
 })
 
@@ -868,6 +875,7 @@ for (const width of [360, 1280]) {
     const folder = 'Transcriptions_of_everything_that_was_ever_played_on_twelve_strings'
     const shared = '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9ab'
     const other = '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9ac'
+    let accepts = false
     await page.route('**/api/v1/admin/libraries', async (route) => {
       const { id } = await (await page.request.get('/api/v1/me')).json()
       const library = {
@@ -887,7 +895,7 @@ for (const width of [360, 1280]) {
       const shared_at = '2026-01-02T03:04:05Z'
       await route.fulfill({
         json: [
-          library,
+          { ...library, accepts_files: accepts },
           { ...library, id: shared, owner_id: null, shared_by: id, shared_at, name: 'Open tabs' },
           {
             ...library,
@@ -976,8 +984,28 @@ for (const width of [360, 1280]) {
     await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
     await expectToFit(page, width, question.locator('button'))
     await expectNoViolations(page, { within: 'dialog[open]' })
-    await page.keyboard.press('Escape')
+    // Trying to write fails, then it does not, and the page says so.
+    const change = '**/api/v1/admin/libraries/*'
+    await page.route(change, (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: 'application/problem+json',
+        json: { code: 'library_not_writable', detail: 'ToneSmith cannot write to this folder.' },
+      }),
+    )
+    await question.getByRole('button', { name: 'Allow adding files' }).press('Enter')
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('cannot write')
     await expect(allow).toBeFocused()
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+    accepts = true
+    await page.route(change, (route) => route.fulfill({ json: {} }))
+    await allow.press('Enter')
+    await question.getByRole('button', { name: 'Allow adding files' }).press('Enter')
+    await expect(page.getByRole('button', { name: 'Stop adding files' })).toBeVisible()
+    await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
 
     const unshare = page.getByRole('button', { name: 'Stop sharing' })
     await unshare.press('Enter')

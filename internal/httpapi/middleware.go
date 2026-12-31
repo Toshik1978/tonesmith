@@ -257,10 +257,8 @@ func canonicalHost(host, defaultPort string) string {
 //     pinned to the host of the public URL, or be publicOrigin. A request with neither header passes: it does not
 //     come from a browser, which sends at least one of them with every state-changing request.
 //   - A request with a body must send it as application/json, or as application/octet-stream when takesFile says that
-//
-// it sends a file. A cross-site HTML form can only send form, multipart or plain-text bodies, so this rule alone keeps
-//
-//	it from every operation.
+//     it sends a file. A cross-site HTML form can only send form, multipart or plain-text bodies, so this rule alone
+//     keeps it from every operation.
 //
 // It does not copy the request, so it may sit between the metrics middleware and the mux.
 func guardStateChanges(

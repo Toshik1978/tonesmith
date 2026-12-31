@@ -205,20 +205,24 @@ func TestASongShowsOnlyWhatItsUserMaySee(t *testing.T) {
 
 	requireTexts(t, "entries", entryLines(open()), tab, track, "video|Songs/Ann Example/Old Tune/live.mp4")
 
-	// Joined to another entry, the video leaves one that is set aside; the user had attached that one.
+	// Joined to a course, the video leaves an entry that is set aside; the user had attached that one.
 	joined := f.attached(t, f.made(t, f.user, "", "Elsewhere"), f.user, "course", "Joined", "")
 	f.exec(t, `UPDATE song_entries SET automatic = false`)
 	f.exec(t, `UPDATE files SET former_entry_id = entry_id, entry_id = $1 WHERE path LIKE '%.mp4'`, joined)
-	requireTexts(t, "entries without the one set aside", entryLines(open()), tab+"|by the user", track+"|by the user")
+
+	const course = "course|Joined|by the user"
+
+	requireTexts(t, "entries with the course in place of the one set aside", entryLines(open()),
+		tab+"|by the user", track+"|by the user", course)
 
 	f.exec(t, `UPDATE song_entries SET detached = true FROM files
 		WHERE files.entry_id = song_entries.entry_id AND path LIKE '%.gp'`)
-	requireTexts(t, "entries without the one taken off", entryLines(open()), track+"|by the user")
-	requireTexts(t, "missing kinds", open().Missing, "tab", "lesson")
+	requireTexts(t, "entries without the one taken off", entryLines(open()), track+"|by the user", course)
+	requireTexts(t, "missing kinds", open().Missing, "tab")
 
 	// The songs follow the files before one is read.
 	requireNoError(t, "Disconnect", f.libraries.Disconnect(t.Context(), f.admin, shared, client()))
-	requireTexts(t, "entries without the shared library", entryLines(open()))
+	requireTexts(t, "entries without the shared library", entryLines(open()), course)
 }
 
 func TestASongNamesTheLibrariesOutOfReach(t *testing.T) {

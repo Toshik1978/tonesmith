@@ -1,13 +1,13 @@
 // What the page checks of a file before it sends it, as a refusal of the server can come only after minutes, or get lost
 // while the file is still going out. files.test.ts holds the endings and the limits to those of the server.
 
-// fileEndings are the endings of the tabs, tracks, videos and documents that a song can have.
-export const fileEndings = [
-  ...['.gp', '.gpx', '.gp5', '.gp4', '.gp3', '.gtp', '.ptb', '.tg'],
-  ...['.mp3', '.wav', '.flac', '.ogg', '.opus', '.m4a', '.aac', '.wma', '.aif', '.aiff'],
-  ...['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi', '.wmv', '.mpg'],
-  ...['.pdf', '.txt', '.doc', '.docx', '.png', '.jpg', '.jpeg', '.musicxml', '.mxl'],
-]
+const tabs = ['.gp', '.gpx', '.gp5', '.gp4', '.gp3', '.gtp', '.ptb', '.tg']
+const tracks = ['.mp3', '.wav', '.flac', '.ogg', '.opus', '.m4a', '.aac', '.wma', '.aif', '.aiff']
+const videos = ['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi', '.wmv', '.mpg']
+const documents = ['.pdf', '.txt', '.doc', '.docx', '.png', '.jpg', '.jpeg', '.musicxml', '.mxl']
+
+// fileEndings are the endings of the files that a song can have.
+export const fileEndings = [...tabs, ...tracks, ...videos, ...documents]
 
 // maxFileBytes is the largest file that can be added, maxFactsBytes the largest that is asked for title and artist.
 export const maxFileBytes = 500_000_000

@@ -33,6 +33,20 @@ func SafeFolderName(name string) (string, error) {
 	return safe, nil
 }
 
+// KnownFolderName returns a name that was read from a disk as it is, so that the folder called so is found again, also
+// when ToneSmith would not make up such a name: one that ends in a dot, for example. Of a name that no folder can have,
+// or that a reading ignores, it makes what SafeFolderName makes.
+func KnownFolderName(name string) (string, error) {
+	const longest = 255 // bytes, which hardly any file system exceeds
+
+	if name == "" || len(name) > longest || strings.ContainsAny(name, "/\x00") || !utf8.ValidString(name) ||
+		strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+		return SafeFolderName(name)
+	}
+
+	return name, nil
+}
+
 // SafeFileName is like SafeFolderName for a file, and keeps its ending, which tells its kind. number is 1 for the name
 // itself; while a name is taken, the next number gives the next one, as in "lead (2).gp".
 func SafeFileName(name string, number int) (string, error) {

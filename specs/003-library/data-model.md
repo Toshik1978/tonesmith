@@ -225,8 +225,8 @@ Nothing of a cover is stored. It comes from the first of these that is there:
 
 ### Renamed and moved files
 
-- A gone file and a new one are the same when their identity occurs once on each side
-  ([research](./research.md#3-recognising-a-renamed-file)). Gone are the files that are not at their path, also those missing
+- A gone file and a new one are the same when their identity occurs once on each side, or, of several with one identity,
+  when the name of the file does among them ([research](./research.md#3-recognising-a-renamed-file)). Gone are the files that are not at their path, also those missing
   since an earlier reading, and those at whose path there is another content now; that content counts as new. So files can
   exchange their names. A file with new content that matches nothing, at a path whose own file did not move, has changed
   in its place and keeps its row and entry.
