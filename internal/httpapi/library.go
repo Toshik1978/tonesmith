@@ -88,7 +88,12 @@ func (a *libraryAPI) GetLibraryEntry(
 		return nil, fmt.Errorf("showing an entry: %w", err)
 	}
 
-	return gen.GetLibraryEntry200JSONResponse(libraryEntryOf(&entry)), nil
+	having, err := a.namesOfSongs.OfEntry(ctx, p.User.ID, entry.ID)
+	if err != nil {
+		return nil, fmt.Errorf("showing an entry: %w", err)
+	}
+
+	return gen.GetLibraryEntry200JSONResponse(libraryEntryOf(&entry, having)), nil
 }
 
 // CreateLibraryEntry adds a paper book for the signed-in user. A text that cannot be stored gets a 422 invalid_entry
@@ -124,7 +129,7 @@ func (a *libraryAPI) CreateLibraryEntry(
 		return nil, fmt.Errorf("adding a paper book: %w", err)
 	}
 
-	return gen.CreateLibraryEntry201JSONResponse(libraryEntryOf(&entry)), nil
+	return gen.CreateLibraryEntry201JSONResponse(libraryEntryOf(&entry, nil)), nil
 }
 
 // UpdateLibraryEntry changes the given fields of an entry, or takes corrections back. One that the signed-in user may
@@ -172,7 +177,12 @@ func (a *libraryAPI) UpdateLibraryEntry(
 		return nil, fmt.Errorf("changing an entry: %w", err)
 	}
 
-	return gen.UpdateLibraryEntry200JSONResponse(libraryEntryOf(&entry)), nil
+	having, err := a.namesOfSongs.OfEntry(ctx, p.User.ID, entry.ID)
+	if err != nil {
+		return nil, fmt.Errorf("changing an entry: %w", err)
+	}
+
+	return gen.UpdateLibraryEntry200JSONResponse(libraryEntryOf(&entry, having)), nil
 }
 
 // DeleteLibraryEntry deletes a book that was added by hand, or an entry whose files are all missing. The refusals are
@@ -256,8 +266,8 @@ func entryChangeOf(body *gen.LibraryEntryUpdate) (library.EntryChange, error) {
 	return change, nil
 }
 
-// libraryEntryOf describes an entry as the contract does.
-func libraryEntryOf(entry *library.Entry) gen.LibraryEntry {
+// libraryEntryOf describes an entry and the songs that have it as the contract does.
+func libraryEntryOf(entry *library.Entry, having []songs.Name) gen.LibraryEntry {
 	described := gen.LibraryEntry{
 		Id: entry.ID, Kind: gen.LibraryEntryKind(entry.Kind), Title: entry.Title, Person: entry.Person,
 		Description: entry.Description, Guessed: entry.Guessed, Shared: entry.Shared, ByHand: entry.ByHand,
@@ -268,6 +278,7 @@ func libraryEntryOf(entry *library.Entry) gen.LibraryEntry {
 		},
 		Corrected:            make([]gen.LibraryEntryCorrected, len(entry.Corrected)),
 		UnreachableLibraries: unreachableLibrariesOf(entry.Unreachable),
+		Songs:                songNamesOf(having),
 	}
 
 	for i, field := range entry.Corrected {
@@ -375,18 +386,23 @@ func entriesOf(results []library.SearchResult) []uuid.UUID {
 // librarySearchResultOf describes a result and the songs that have it as the contract does.
 func librarySearchResultOf(result *library.SearchResult, having []songs.Name) gen.LibrarySearchResult {
 	described := libraryResultOf(result)
-	names := make([]gen.SongName, len(having))
-
-	for i, song := range having {
-		names[i] = gen.SongName{Id: song.ID, Title: song.Title, Artist: song.Artist}
-	}
 
 	return gen.LibrarySearchResult{
 		EntryId: described.EntryId, Kind: gen.LibrarySearchResultKind(described.Kind), Title: described.Title,
 		Person: described.Person, Guessed: described.Guessed, Shared: described.Shared, Missing: described.Missing,
 		Reason: (*gen.LibrarySearchResultReason)(described.Reason), File: described.File,
-		SingleFile: described.SingleFile, Songs: names,
+		SingleFile: described.SingleFile, Songs: songNamesOf(having),
 	}
+}
+
+// songNamesOf describes the names of songs as the contract does.
+func songNamesOf(having []songs.Name) []gen.SongName {
+	names := make([]gen.SongName, len(having))
+	for i, song := range having {
+		names[i] = gen.SongName{Id: song.ID, Title: song.Title, Artist: song.Artist}
+	}
+
+	return names
 }
 
 // searchQueryOf is what the parameters of a request ask for.

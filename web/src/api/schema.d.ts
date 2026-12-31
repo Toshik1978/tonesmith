@@ -1201,7 +1201,39 @@ export interface paths {
         get: operations["getSong"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete a song
+         * @description Deletes the song with its links and notes. Its files stay as they are, and their entries in the library; they do not bring the song again. A song of another user is 404 not_found, as one that was deleted or does not exist.
+         */
+        delete: operations["deleteSong"];
+        options?: never;
+        head?: never;
+        /**
+         * Correct the title and artist of a song
+         * @description Only the given fields change, by the rules of createSong. The names are the user's from then on: no renamed folder changes them, and the song stays without its files. The answer is the whole song, which is not noted as opened. When another song of the user has the name, it is 409 song_exists with its id in song_id; one that they deleted makes way, and what lies in its place comes to this song. A song of another user is 404 not_found, as one that was deleted or does not exist. No file changes.
+         */
+        patch: operations["updateSong"];
+        trace?: never;
+    };
+    "/api/v1/songs/{id}/entries/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Attach an entry of the library to a song, or change its note
+         * @description An entry of any kind can be attached to any number of songs. One that the song has already, also by the place of its file, only gets the note, or stays as it is when none is given. The answer is the whole song, which is not noted as opened. A song has at most 200 entries that the user attached, added files included: one more is 409 too_many. A note that cannot be stored is 422 invalid_song. An entry that the user may not see is 404 not_found, as one that does not exist, and so is a song of another user, or one that was deleted or does not exist.
+         */
+        put: operations["putSongEntry"];
+        post?: never;
+        /**
+         * Take an entry off a song
+         * @description The entry stays in the library, and the place of its file does not bring it to this song again. The answer is the whole song, which is not noted as opened. An entry that the song does not have is 404 not_found; for the rest, what is not found is as in putSongEntry.
+         */
+        delete: operations["deleteSongEntry"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1238,7 +1270,7 @@ export interface paths {
         put?: never;
         /**
          * Add a file to a song
-         * @description Stores the body, byte for byte, as a new file in the folder that the song has in the library, and attaches it to the song. Nothing that is there is changed: when the name is taken, the file gets a number, as in "lead (2).gp". The name goes without what no file can be called, and its ending tells the kind. A kind that is none of tab, track, video and document, a file without content and a name of which nothing is left are 422 invalid_file. More than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist. A library that cannot be reached or written to, or whose disk is full, is 409 library_not_writable. A song of another user is 404 not_found, as one that was deleted or does not exist, and so is a library that does not accept files of this user. None of these leaves anything in the folder. When the file is there but could not be added to the song, as when that was deleted meanwhile, the answer is 500 internal_error with a detail that says so, and the next reading of the library finds the file.
+         * @description Stores the body, byte for byte, as a new file in the folder that the song has in the library, and attaches it to the song. Nothing that is there is changed: when the name is taken, the file gets a number, as in "lead (2).gp". The name goes without what no file can be called, and its ending tells the kind. A kind that is none of tab, track, video and document, a file without content and a name of which nothing is left are 422 invalid_file. More than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist, and one with the most entries that a user can attach (putSongEntry), of which an added file is one, is 409 too_many. A library that cannot be reached or written to, or whose disk is full, is 409 library_not_writable. A song of another user is 404 not_found, as one that was deleted or does not exist, and so is a library that does not accept files of this user. None of these leaves anything in the folder. When the file is there but could not be added to the song, as when that was deleted meanwhile, the answer is 500 internal_error with a detail that says so, and the next reading of the library finds the file.
          */
         post: operations["createSongFile"];
         delete?: never;
@@ -1304,8 +1336,13 @@ export interface components {
              * @description The stable, machine-readable code of the problem, by which a client decides. A released code keeps its meaning; codes may be added, so a client treats one that it does not know by the status.
              * @enum {string}
              */
-            code: "admin_identity_required" | "authenticator_exists" | "busy" | "calibre_library" | "calibre_unreadable" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_file" | "invalid_library" | "invalid_link" | "invalid_provider" | "invalid_request" | "invalid_search_site" | "invalid_setting" | "invalid_song" | "last_admin" | "last_sign_in_method" | "limit_reached" | "library_not_eligible" | "library_not_writable" | "library_of_other_user" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sharing_unconfirmed" | "sign_in_expired" | "signed_in" | "slug_taken" | "song_without_artist" | "throttled" | "too_many" | "unauthenticated" | "unsupported_media_type" | "weak_password";
+            code: "admin_identity_required" | "authenticator_exists" | "busy" | "calibre_library" | "calibre_unreadable" | "corrections_lost" | "cross_site_request" | "email_taken" | "entry_not_changeable" | "external_sign_in" | "external_sign_in_required" | "external_sign_in_unavailable" | "file_missing" | "folder_taken" | "folder_unreadable" | "forbidden" | "internal_error" | "invalid_code" | "invalid_credentials" | "invalid_display_name" | "invalid_entry" | "invalid_file" | "invalid_library" | "invalid_link" | "invalid_provider" | "invalid_request" | "invalid_search_site" | "invalid_setting" | "invalid_song" | "last_admin" | "last_sign_in_method" | "limit_reached" | "library_not_eligible" | "library_not_writable" | "library_of_other_user" | "link_gone" | "method_not_allowed" | "misdirected_request" | "no_access" | "no_enabled_provider" | "no_setup" | "not_found" | "not_ready" | "other_user_signed_in" | "own_account" | "passkey_exists" | "passkey_refused" | "passkeys_unavailable" | "password_required" | "password_sign_in_off" | "reconfirmation_required" | "request_too_large" | "sharing_unconfirmed" | "sign_in_expired" | "signed_in" | "slug_taken" | "song_exists" | "song_without_artist" | "throttled" | "too_many" | "unauthenticated" | "unsupported_media_type" | "weak_password";
             correlation_id: string;
+            /**
+             * Format: uuid
+             * @description Only with song_exists: the id of the user's song that has the name
+             */
+            song_id?: string;
             errors?: {
                 field: string;
                 message: string;
@@ -1854,6 +1891,8 @@ export interface components {
             folders: components["schemas"]["LibraryEntryFolder"][];
             /** @description Which of the libraries with files of the entry could not be reached at the last reading, by name */
             unreachable_libraries: components["schemas"]["LibraryUnreachable"][];
+            /** @description The songs of the signed-in user that have the entry, by artist and then title, those without an artist last */
+            songs: components["schemas"]["SongName"][];
         };
         /** @description What was read from the files or taken from their names, whether it is corrected or not; for a book that was added by hand what the user wrote */
         LibraryEntryRead: {
@@ -2107,6 +2146,15 @@ export interface components {
             /** @description Empty or left out when unknown */
             artist?: string;
         };
+        /** @description A field that is left out stays as it is. An empty artist takes it away. */
+        SongUpdate: {
+            title?: string;
+            artist?: string;
+        };
+        SongEntryWrite: {
+            /** @description Such as a page; empty for none. Left out, that of an attached entry stays, and one that is attached now has none. */
+            note?: string;
+        };
         /** @enum {string} */
         SongHas: "tab" | "track" | "video" | "document" | "book" | "course" | "lesson" | "link";
     };
@@ -2169,6 +2217,8 @@ export interface components {
     parameters: {
         /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
         Id: string;
+        /** @description The id of the entry of the library, as its SongEntry.entry_id. */
+        EntryId: string;
         /** @description The id of the link, as its SongLink.id. */
         LinkId: string;
         /** @description The slug of the identity provider, as its Provider.slug. */
@@ -4552,6 +4602,146 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["Problem"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteSong: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateSong: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SongUpdate"];
+            };
+        };
+        responses: {
+            /** @description The song after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Song"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    putSongEntry: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
+                id: components["parameters"]["Id"];
+                /** @description The id of the entry of the library, as its SongEntry.entry_id. */
+                entry_id: components["parameters"]["EntryId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SongEntryWrite"];
+            };
+        };
+        responses: {
+            /** @description The song with the entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Song"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
+            421: components["responses"]["MisdirectedRequest"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteSongEntry: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The id of the user (Me.id) that a request is meant for: the web app sends the user its page was loaded for. When the session is another user's, the answer is 409 other_user_signed_in (components/responses/Conflict) and nothing is done. A value that is no UUID is refused with 400 invalid_request. Without the header the request is served as it is. Every operation that changes something for the signed-in user takes it, and so does exportMyData, so that a page left open does not save another user's data as its own. */
+                "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
+            };
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
+                id: components["parameters"]["Id"];
+                /** @description The id of the entry of the library, as its SongEntry.entry_id. */
+                entry_id: components["parameters"]["EntryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The song without the entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Song"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Conflict"];
             421: components["responses"]["MisdirectedRequest"];
             default: components["responses"]["Problem"];
         };

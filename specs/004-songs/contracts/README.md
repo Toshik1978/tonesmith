@@ -11,10 +11,10 @@ for a song, link, entry or library that is not there or belongs to somebody else
 | `GET /api/v1/songs/recent` | the at most five that were opened last, in the same form |
 | `POST /api/v1/songs` | `title` and, if known, `artist`; `201` with the new [song](#a-song), also for one that was deleted and comes back, or `200` with the one that has this name |
 | `GET /api/v1/songs/{id}` | the [song](#a-song); notes that it was opened |
-| `PATCH /api/v1/songs/{id}` | corrects `title` and `artist`; `409` `song_exists` with the ID of the other song in `song_id` |
-| `DELETE /api/v1/songs/{id}` | deletes it; no file changes |
-| `PUT /api/v1/songs/{id}/entries/{entry_id}` | attaches an entry, with a `note`, or changes the note |
-| `DELETE /api/v1/songs/{id}/entries/{entry_id}` | detaches it |
+| `PATCH /api/v1/songs/{id}` | corrects `title`, `artist` or both, an empty artist is none; `200` with the song, `409` `song_exists` with the ID of the other song in `song_id` |
+| `DELETE /api/v1/songs/{id}` | deletes it; no file changes; `204` |
+| `PUT /api/v1/songs/{id}/entries/{entry_id}` | attaches an entry, if given with a `note`, or changes the note of one that is attached; `200` with the song |
+| `DELETE /api/v1/songs/{id}/entries/{entry_id}` | detaches it; `200` with the song, `404` when the song does not have it |
 | `POST /api/v1/songs/{id}/links` | adds `url`, `kind` and, if given, `name`; `201` with the song |
 | `PATCH`, `DELETE /api/v1/songs/{id}/links/{link_id}` | changes what is given of it, or deletes it; `200` with the song |
 | `POST /api/v1/songs/{id}/files` | [adds a file](#adding-a-file) |
@@ -27,11 +27,13 @@ for a song, link, entry or library that is not there or belongs to somebody else
 - `{ "sites": [{ "name": …, "url": … }] }` is what `GET` and `PUT` of the search sites take and answer. `url` has
   `{query}` after the host, and no brace in the host or port. The field of an error names the site by its place in the
   list, counted from 0: `sites.0.name`, `sites.0.url`. A list that is that of the start is not marked as such.
-- The operations on links answer with the whole [song](#a-song), as a link changes what is missing, too: the page needs no
-  other request. They do not note that the song was opened.
+- The operations on links and entries and the correction answer with the whole [song](#a-song), as they change what is
+  missing, too: the page needs no other request. They do not note that the song was opened.
+- An entry that the user may not see is `404` in the same words as one that does not exist.
 - `GET /api/v1/songs` also has `add_to`: ID and name of each library to which the user may add files.
 - An entry in `GET /api/v1/library/entries`, and in `GET /api/v1/library/entries/{id}`, has `songs`: ID, title and artist
-  of each song of the user that has it.
+  of each song of the user that has it. The single entry follows the files first, so that a song that a reading just made
+  is among them; so does the answer to a change of an entry.
 
 ## A song
 
@@ -51,7 +53,8 @@ for a song, link, entry or library that is not there or belongs to somebody else
 
 - `library_id` and `name` in the query, the file as the body, `application/octet-stream`. Answers `201` with the song.
 - `422` `invalid_file`: the kind is none of tab, track, video and document, the file is empty, or no safe name is left.
-  `413` above 500 MB. `409` `song_without_artist`. `404` for a library that does not accept files, too.
+  `413` above 500 MB. `409` `song_without_artist`, and `too_many` for a song to which the user attached 200 entries, added
+  files included, before the file is read. `404` for a library that does not accept files, too.
 - `409` `library_not_writable`: the library cannot be reached or written to, or the disk is full. Nothing was added.
 - When the file lies in the folder but could not be stored in the database or attached, as when the song was deleted
   meanwhile, the answer is `500` `internal_error` with a `detail` that says so, and the next reading finds the file.
@@ -85,8 +88,11 @@ the audience sets it to false.
 | `/settings/search-sites` | the list of sites |
 
 `?q=` keeps the search in the address. Songs is the first section of the navigation. The page of an entry in the Library
-names its songs and offers "Make it a song" and "Add to a song". The page "Rig settings" of a song comes with the rigs;
-until then a song has no navigation of its own.
+names its songs and offers "Make it a song" and "Add to a song". "Make it a song", also at a result on the start page, is
+for a tab, track, video or document without a song. It takes the title of the entry, and the person of a tab or track as
+the artist; the person of a video is its teacher and that of a document its author, so the song has no artist then until
+the user corrects it. The page "Rig settings" of a song comes with the rigs; until then a song has no navigation of its
+own.
 
 Links and search sites open in a new tab, with `noopener` and `noreferrer`.
 

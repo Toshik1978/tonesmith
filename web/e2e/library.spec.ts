@@ -376,6 +376,43 @@ test('leads from a title that is not there to a site, a new song and its link', 
   expect(strays, 'requests of the page to another site').toEqual([])
 })
 
+// 004/US4 from the side of the Library: a track that lies among exercises becomes a song, and a book goes to a song that
+// is there, with a note, and to a new one.
+test('makes a song of a track, and adds a book to songs', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/')
+  await field(page).fill('Drill 05')
+  await page.getByRole('button', { name: 'Make it a song: Drill 05' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Drill 05', level: 2 })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Play Drill 05.mp3' })).toBeVisible()
+
+  await page.goto('/library?q=Guitar Care')
+  await results(page).getByRole('link', { name: 'Guitar Care at Home' }).click()
+  await expect(page.getByText('It is in none of your songs yet.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Make it a song' })).toHaveCount(0)
+  const opener = page.getByRole('button', { name: 'Add to a song' })
+  await opener.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Add to a song' })
+  await page.keyboard.type('careful')
+  await expect(dialog.getByRole('status')).toHaveText('1 song for “careful”')
+  await dialog.getByLabel('Note').fill('page 42')
+  await dialog.getByRole('button', { name: 'Add to Careful Road, The Placeholders' }).press('Enter')
+  const songs = page.getByRole('list', { name: 'Songs', exact: true })
+  await expect(songs.locator('[data-title]')).toHaveText(['Careful Road'])
+  await expect(opener).toBeFocused()
+
+  await opener.press('Enter')
+  await expect(dialog.getByText('Has it already')).toBeVisible()
+  await page.keyboard.type('Song of Care')
+  await dialog.getByRole('button', { name: 'New song' }).press('Enter')
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Song of Care')
+  await page.keyboard.press('Enter')
+  await expect(songs.locator('[data-title]')).toHaveText(['Careful Road', 'Song of Care'])
+
+  await songs.getByRole('link', { name: 'Careful Road' }).click()
+  await expect(page.getByText('Note: page 42')).toBeVisible()
+})
+
 test('narrows to one kind, and goes back', async ({ page }) => {
   await page.goto('/library?q=care')
   await expect(results(page)).toHaveCount(3)

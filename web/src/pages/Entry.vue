@@ -12,13 +12,15 @@ import EntryForm from '../components/library/EntryForm.vue'
 import EntryPlaces from '../components/library/EntryPlaces.vue'
 import FileRow from '../components/library/FileRow.vue'
 import KindLabel from '../components/library/KindLabel.vue'
-import { persons } from '../components/library/kinds'
+import { canBeSong, persons } from '../components/library/kinds'
 import MediaPlayer from '../components/library/MediaPlayer.vue'
 import MissingFiles from '../components/library/MissingFiles.vue'
 import SharedBadge from '../components/library/SharedBadge.vue'
 import UnreachableLibrary from '../components/library/UnreachableLibrary.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
+import AddToSong from '../components/songs/AddToSong.vue'
+import SongRow from '../components/songs/SongRow.vue'
 import { alertVariants } from '../components/ui/alert'
 import { buttonVariants } from '../components/ui/button'
 import { checkboxClass } from '../components/ui/field'
@@ -27,6 +29,7 @@ import { latestLoad } from '../composables/latestLoad'
 import { ask, reasonOf, type PageAnswer } from '../composables/pageRequest'
 import { provideFilePlayer } from '../composables/useFilePlayer'
 import { useGoneRefusal } from '../composables/useGoneRefusal'
+import { useMakeSong } from '../composables/useMakeSong'
 import { useRetryLoad } from '../composables/useRetryLoad'
 import { useSession } from '../composables/useSession'
 import { useSessionEnded } from '../composables/useSessionEnded'
@@ -178,6 +181,27 @@ const mayChange = computed(
 
 const hasPlaces = computed(() => folders.value.some(({ places }) => places.length > 0))
 
+// reload is for what is no more, such as the entry or a song.
+async function reload() {
+  await load()
+  await focusAfterAction(
+    () => heading.value,
+    () => libraryLink.value?.$el,
+  )
+}
+
+const { busy: making, failure: makeFailure, makeSong } = useMakeSong(() => props.id, reload)
+
+// The dialog that adds the entry to a song.
+const choosing = ref(false)
+
+// added shows the song that the entry id has now, unless the user went to another entry meanwhile.
+async function added(id: string) {
+  if (id === props.id) {
+    await load()
+  }
+}
+
 const changing = ref(false)
 const asking = ref(false)
 const busy = ref(false)
@@ -192,6 +216,7 @@ watch(
     notFound.value = false
     loadError.value = ''
     failure.value = null
+    choosing.value = false
     changing.value = false
     asking.value = false
 
@@ -434,6 +459,45 @@ async function remove() {
         <EntryFiles :folders="rest" :libraries="severalLibraries" labelledby="files-heading" />
       </section>
 
+      <section aria-labelledby="songs-of-entry" class="flex flex-col gap-3">
+        <h3 id="songs-of-entry" class="title-section">Songs</h3>
+        <ul
+          v-if="entry.songs.length"
+          role="list"
+          aria-labelledby="songs-of-entry"
+          class="rounded-lg border border-border"
+        >
+          <SongRow v-for="song in entry.songs" :key="song.id" :song="song" />
+        </ul>
+        <p v-else>It is in none of your songs yet.</p>
+        <p
+          v-if="makeFailure.reason && !entry.songs.length"
+          role="alert"
+          :class="alertVariants({ variant: 'destructive' })"
+        >
+          {{ makeFailure.reason }}
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <button
+            v-if="!entry.songs.length && canBeSong(entry.kind)"
+            v-unavailable="making"
+            type="button"
+            :class="buttonVariants({ variant: 'outline' })"
+            @click="makeSong(entry, $event.currentTarget as HTMLElement)"
+          >
+            Make it a song
+          </button>
+          <button
+            v-unavailable="making"
+            type="button"
+            :class="buttonVariants({ variant: 'outline' })"
+            @click="choosing = true"
+          >
+            Add to a song
+          </button>
+        </div>
+      </section>
+
       <EntryPlaces
         v-if="mayChange && hasPlaces"
         :entry="entry"
@@ -479,6 +543,14 @@ async function remove() {
       :entry="entry ?? undefined"
       :reload="load"
       @gone="focusAfterAction(() => libraryLink?.$el)"
+    />
+    <AddToSong
+      v-if="entry"
+      v-model:open="choosing"
+      :entry="entry"
+      :has="entry.songs.map((song) => song.id)"
+      @saved="added"
+      @gone="reload"
     />
     <ConfirmDialog
       v-model:open="asking"

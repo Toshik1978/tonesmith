@@ -117,8 +117,9 @@ RETURNING id, title, artist;
 SELECT id, title, artist, place_title, place_artist FROM songs WHERE id = @id AND user_id = @user_id::uuid AND NOT deleted;
 
 -- name: FindSongByName :one
--- FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included.
-SELECT id, title, artist, deleted
+-- FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included,
+-- with the names of its place, which are empty without one.
+SELECT id, title, artist, place_title, place_artist, deleted
 FROM songs
 WHERE user_id = @user_id::uuid
     AND name_key = ARRAY[lower(normalize(@artist::text, NFC)), lower(normalize(@title::text, NFC))];
@@ -128,10 +129,84 @@ WHERE user_id = @user_id::uuid
 INSERT INTO songs (id, created_at, user_id, title, artist, corrected)
 VALUES (@id, @created_at::timestamptz, @user_id::uuid, @title, @artist, true);
 
--- name: BringSongBack :exec
--- BringSongBack makes a deleted song of the given user one that they named. Its place stays.
+-- name: NameSong :exec
+-- NameSong makes a song of the given user one that they named. A deleted one comes back. Its place stays.
 UPDATE songs SET deleted = false, corrected = true, title = @title, artist = @artist
 WHERE id = @id AND user_id = @user_id::uuid;
+
+-- name: MarkSongDeleted :exec
+-- MarkSongDeleted keeps a song of the given user, which has a place, as a deleted one.
+UPDATE songs SET deleted = true WHERE id = @id AND user_id = @user_id::uuid;
+
+-- name: MoveSongEntries :exec
+-- MoveSongEntries gives the attachments of a song of the given user to another one of theirs, as they are. Those of
+-- entries that the other one has, or that were taken off it, stay.
+UPDATE song_entries SET song_id = receiver.id
+FROM songs AS giver, songs AS receiver
+WHERE giver.id = @from_id AND receiver.id = @to_id AND giver.user_id = @user_id::uuid
+    AND receiver.user_id = @user_id::uuid AND song_entries.song_id = giver.id
+    AND NOT EXISTS (
+        SELECT 1 FROM song_entries AS there
+        WHERE there.song_id = receiver.id AND there.entry_id = song_entries.entry_id
+    );
+
+-- name: DeleteSongEntriesOfUser :exec
+-- DeleteSongEntriesOfUser deletes what the given user attached to a song of theirs, but for the given entries. What they
+-- took off it stays so.
+DELETE FROM song_entries
+USING songs
+WHERE song_entries.song_id = @song_id AND songs.id = song_entries.song_id AND songs.user_id = @user_id::uuid
+    AND NOT song_entries.automatic AND NOT song_entries.detached
+    AND song_entries.entry_id <> ALL(coalesce(@kept_ids::uuid[], '{}'));
+
+-- name: LeaveSongEntriesToPlaces :exec
+-- LeaveSongEntriesToPlaces makes all attachments of a song of the given user such as their places brought, without notes.
+UPDATE song_entries SET automatic = true, note = ''
+FROM songs
+WHERE song_entries.song_id = @song_id AND songs.id = song_entries.song_id AND songs.user_id = @user_id::uuid;
+
+-- name: FindEntryForSong :one
+-- FindEntryForSong tells of an entry that the given user may see now, as in GetEntry, whether it is attached to a song of
+-- theirs; no row for any other entry. Until the transaction ends nobody deletes the entry.
+SELECT EXISTS (
+    SELECT 1 FROM song_entries JOIN songs ON songs.id = song_entries.song_id
+    WHERE songs.id = @song_id AND songs.user_id = @user_id::uuid AND song_entries.entry_id = entries.id
+        AND NOT song_entries.detached
+) AS attached
+FROM entries
+WHERE entries.id = @entry_id AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+    AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
+FOR KEY SHARE OF entries;
+
+-- name: CountSongEntriesOfUser :one
+-- CountSongEntriesOfUser returns how many entries the given user attached to a song of theirs, without those that they
+-- took off it and those that places brought.
+SELECT count(*)
+FROM song_entries JOIN songs ON songs.id = song_entries.song_id
+WHERE song_entries.song_id = @song_id AND songs.user_id = @user_id::uuid
+    AND NOT song_entries.automatic AND NOT song_entries.detached;
+
+-- name: AttachEntryToSong :exec
+-- AttachEntryToSong attaches an entry to a song of the given user, as the user does it: also when they had taken it off.
+INSERT INTO song_entries (song_id, entry_id, note)
+SELECT songs.id, @entry_id::uuid, @note::text
+FROM songs
+WHERE songs.id = @song_id AND songs.user_id = @user_id::uuid
+ON CONFLICT (song_id, entry_id) DO UPDATE SET automatic = false, detached = false, note = excluded.note;
+
+-- name: NoteSongEntry :exec
+-- NoteSongEntry stores the note of an entry of a song of the given user.
+UPDATE song_entries SET note = @note
+FROM songs
+WHERE song_entries.song_id = @song_id AND song_entries.entry_id = @entry_id
+    AND songs.id = song_entries.song_id AND songs.user_id = @user_id::uuid;
+
+-- name: DetachSongEntry :exec
+-- DetachSongEntry notes that the given user took an entry off a song of theirs, and drops its note.
+UPDATE song_entries SET detached = true, note = ''
+FROM songs
+WHERE song_entries.song_id = @song_id AND song_entries.entry_id = @entry_id
+    AND songs.id = song_entries.song_id AND songs.user_id = @user_id::uuid;
 
 -- name: ListEntriesOfSongs :many
 -- ListEntriesOfSongs returns the entries that those of the given songs have that belong to the given user, with their
@@ -198,6 +273,12 @@ USING songs
 WHERE song_links.id = @id AND song_links.song_id = @song_id
     AND songs.id = song_links.song_id AND songs.user_id = @user_id::uuid;
 
+-- name: DeleteLinksOfSong :exec
+-- DeleteLinksOfSong deletes all links of a song of the given user.
+DELETE FROM song_links
+USING songs
+WHERE song_links.song_id = @song_id AND songs.id = song_links.song_id AND songs.user_id = @user_id::uuid;
+
 -- name: GetSearchSites :one
 -- GetSearchSites returns the list of search sites of the given user. There is no row while theirs is that of the start.
 SELECT sites FROM search_site_lists WHERE user_id = @user_id::uuid;
@@ -224,8 +305,8 @@ WHERE songs.id = @song_id AND songs.user_id = @user_id::uuid AND NOT songs.delet
 ON CONFLICT (song_id, entry_id) DO UPDATE SET automatic = false, detached = false;
 
 -- name: GivePlaceToSong :exec
--- GivePlaceToSong gives a song of the given user that has no place the one where its first file was put, unless that is
--- the place or the name of another song of theirs. The folder can be called otherwise than the song, as not every
+-- GivePlaceToSong gives a song of the given user that has no place the one where its first file was put, or that of a
+-- deleted song that made way for it, unless that is the place or the name of another song of theirs. The folder can be called otherwise than the song, as not every
 -- character can be in its name, and would make a song of its own then.
 UPDATE songs SET place_title = @place_title::text, place_artist = @place_artist::text
 WHERE songs.id = @id AND songs.user_id = @user_id::uuid AND songs.place_title = '' AND NOT EXISTS (

@@ -183,6 +183,53 @@ func TestAResultOfTheLibraryNamesTheSongsOfTheSignedInUserOnly(t *testing.T) {
 	}
 }
 
+// The song is that of a place, which nobody asked for the songs since it was read. The entry is shared, so that the
+// other user sees it, too, and has a song of their own.
+func TestAnEntryNamesTheSongsOfTheSignedInUserOnly(t *testing.T) {
+	t.Parallel()
+
+	w := newAdministration(t)
+	member, memberID := w.join(t, memberEmail)
+	w.storedSongFile(t, w.storedLibrary(t, nil), "Ann Example", "Old Tune")
+
+	page := entriesFound(t, member, url.Values{})
+	entry := fmt.Sprint(page.Results[0]["entry_id"])
+	songsOf := func(resp *http.Response) any { return decodedSongs(t, resp)["songs"] }
+	named := func(user uuid.UUID, title string) []any {
+		var song uuid.UUID
+
+		row := w.f.pool.QueryRow(t.Context(), `SELECT id FROM songs WHERE user_id = $1`, user)
+		if err := row.Scan(&song); err != nil {
+			t.Fatalf("looking up a song: %v", err)
+		}
+
+		return []any{map[string]any{"id": song.String(), "title": title, "artist": "Ann Example"}}
+	}
+
+	got := songsOf(member.Get(entriesPath + "/" + entry))
+	if want := named(memberID, "Old Tune"); !reflect.DeepEqual(got, want) {
+		t.Errorf("songs = %v, want %v", got, want)
+	}
+
+	w.f.exec(t, `UPDATE songs SET title = 'My Tune', corrected = true WHERE user_id = $1`, memberID)
+
+	want := named(memberID, "My Tune")
+	if got = songsOf(member.Get(entriesPath + "/" + entry)); !reflect.DeepEqual(got, want) {
+		t.Errorf("songs after a correction = %v, want %v", got, want)
+	}
+
+	got = songsOf(w.admin.Get(entriesPath + "/" + entry))
+	if want = named(w.adminID, "Old Tune"); !reflect.DeepEqual(got, want) {
+		t.Errorf("songs of the other user = %v, want %v", got, want)
+	}
+
+	// The answer to a change takes the place of the entry on its page.
+	got = songsOf(w.admin.JSON(http.MethodPatch, entriesPath+"/"+entry, map[string]any{"title": "Older Tune"}))
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("songs after a change of the entry = %v, want %v", got, want)
+	}
+}
+
 func TestTheNamesOfSongsAreNotRecorded(t *testing.T) {
 	t.Parallel()
 
@@ -215,6 +262,48 @@ func TestTheNamesOfSongsAreNotRecorded(t *testing.T) {
 	songAnswered(t, makeSong(w.admin, name), http.StatusCreated)
 	songAnswered(t, addLink(w.admin, id, secret), http.StatusCreated)
 	wantStatus(t, addLink(w.admin, id, refused), http.StatusUnprocessableEntity)
+
+	var link, tab uuid.UUID
+
+	err := w.f.pool.QueryRow(t.Context(), `SELECT song_links.id, song_entries.entry_id
+		FROM song_links JOIN song_entries USING (song_id) LIMIT 1`).Scan(&link, &tab)
+	if err != nil {
+		t.Fatalf("looking up a link and an entry: %v", err)
+	}
+
+	linkPath := linksPath(id) + "/" + link.String()
+	note := map[string]any{"note": "Flibbertigibbet"}
+
+	wantStatus(t, w.admin.JSON(http.MethodPatch, linkPath, map[string]any{"url": refused["url"]}),
+		http.StatusUnprocessableEntity)
+	wantStatus(t, correctSong(w.admin, id, name), http.StatusConflict)
+	wantStatus(t, correctSong(w.admin, id, map[string]any{"title": "Zyzzyva\x00"}), http.StatusUnprocessableEntity)
+	songAnswered(t, correctSong(w.admin, id, map[string]any{"title": "Zyzzyva old"}), http.StatusOK)
+	songAnswered(t, putEntry(w.admin, id, tab, note), http.StatusOK)
+	wantStatus(t, putEntry(w.admin, id, tab, map[string]any{"note": "Flibbertigibbet\x00"}),
+		http.StatusUnprocessableEntity)
+
+	// Each change fails in the database, too, which names what it refuses.
+	w.f.exec(t, `ALTER TABLE songs ADD CONSTRAINT none CHECK (title = '') NOT VALID`)
+	w.f.exec(t, `ALTER TABLE song_links ADD CONSTRAINT none CHECK (url = '') NOT VALID`)
+	w.f.exec(t, `ALTER TABLE song_entries ADD CONSTRAINT none CHECK (note = 'none') NOT VALID`)
+
+	for _, resp := range []*http.Response{
+		correctSong(w.admin, id, map[string]any{"title": "Zyzzyva"}),
+		w.admin.JSON(http.MethodDelete, songPath, nil),
+		putEntry(w.admin, id, tab, note),
+		w.admin.JSON(http.MethodDelete, entryPath(id, tab), nil),
+		w.admin.JSON(http.MethodPatch, linkPath, map[string]any{"name": "Flibbertigibbet"}),
+	} {
+		wantStatus(t, resp, http.StatusInternalServerError)
+	}
+
+	for _, table := range []string{"songs", "song_links", "song_entries"} {
+		w.f.exec(t, `ALTER TABLE `+table+` DROP CONSTRAINT none`)
+	}
+
+	songAnswered(t, w.admin.JSON(http.MethodDelete, linkPath, nil), http.StatusOK)
+	songAnswered(t, w.admin.JSON(http.MethodDelete, entryPath(id, tab), nil), http.StatusOK)
 
 	// A failure of the database, which is logged.
 	w.f.exec(t, "ALTER TABLE song_links RENAME COLUMN url TO gone")

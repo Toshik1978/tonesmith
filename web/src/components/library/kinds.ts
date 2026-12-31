@@ -32,6 +32,9 @@ export const persons: Record<EntryKind, string> = {
 // entryKinds are the kinds to choose from, in the order in which they are offered.
 export const entryKinds: EntryKind[] = ['book', 'course', 'tab', 'track', 'video', 'document']
 
+// canBeSong says that an entry of a kind can become a song of its own. A book and a course can only be added to one.
+export const canBeSong = (kind: ResultKind) => ['tab', 'track', 'video', 'document'].includes(kind)
+
 export const isEntryKind = (value: unknown): value is EntryKind =>
   entryKinds.includes(value as EntryKind)
 

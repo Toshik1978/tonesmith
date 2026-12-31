@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { type ComponentPublicInstance, computed, onMounted, ref, shallowRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 
 import { useApi } from '../api/client'
 import type { components } from '../api/schema'
@@ -13,36 +13,43 @@ import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
 import type { Missing } from '../components/songs/addresses'
 import AddFile from '../components/songs/AddFile.vue'
+import AddFromLibrary from '../components/songs/AddFromLibrary.vue'
+import CorrectSong from '../components/songs/CorrectSong.vue'
+import { nameOfEntry } from '../components/songs/entries'
 import LinkForm from '../components/songs/LinkForm.vue'
+import NoteForm from '../components/songs/NoteForm.vue'
 import SiteLinks from '../components/songs/SiteLinks.vue'
 import SongEntry from '../components/songs/SongEntry.vue'
 import SongLink from '../components/songs/SongLink.vue'
+import { alertVariants } from '../components/ui/alert'
 import { buttonVariants } from '../components/ui/button'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { latestLoad } from '../composables/latestLoad'
 import { useLedHere } from '../composables/openSong'
-import { ask, reasonOf } from '../composables/pageRequest'
+import { ask } from '../composables/pageRequest'
 import { provideFilePlayer } from '../composables/useFilePlayer'
-import { useGoneRefusal } from '../composables/useGoneRefusal'
 import { useRetryLoad } from '../composables/useRetryLoad'
 import { useSearchSites } from '../composables/useSearchSites'
 import { useSessionEnded } from '../composables/useSessionEnded'
+import { useSongChange } from '../composables/useSongChange'
 import { useToasts } from '../composables/useToasts'
+import { vUnavailable } from '../directives/unavailable'
 
 defineOptions({ name: 'SongPage' })
 
 // The song whose id is in the address (router.ts): everything that it has, and what it does not have, with the sites to
-// look for it. The router keeps the page when it goes from one song to another.
+// look for it. The user changes all of it here. The router keeps the page when it goes from one song to another.
 const props = defineProps<{ id: string }>()
 
 type Song = components['schemas']['Song']
+type Entry = components['schemas']['SongEntry']
 type Link = components['schemas']['SongLink']
 
 const api = useApi()
+const router = useRouter()
 const sessionEnded = useSessionEnded()
 const ledHere = useLedHere()
 const toasts = useToasts()
-const toldElsewhere = useGoneRefusal()
 
 const song = shallowRef<Song | null>(null)
 const notFound = ref(false)
@@ -120,6 +127,11 @@ watch(
     editing.value = false
     adding.value = false
     asking.value = false
+    correcting.value = false
+    picking.value = false
+    noting.value = false
+    deleting.value = false
+    detached.value = null
     song.value = null
     notFound.value = false
     loadError.value = ''
@@ -139,11 +151,20 @@ function edit(link?: Link, start: Link['kind'] = 'tab') {
   editing.value = true
 }
 
-// The question before a link is deleted, and why the server did not delete one.
+// The dialogs that correct the names, add something from the Library and change the note of an entry.
+const correcting = ref(false)
+const picking = ref(false)
+const noting = ref(false)
+const noted = shallowRef<Entry>()
+
+function changeNote(entry: Entry) {
+  noted.value = entry
+  noting.value = true
+}
+
+// The question before a link is deleted.
 const asking = ref(false)
 const removing = shallowRef<Link>()
-const busy = ref(false)
-const failure = ref({ link: '', reason: '' })
 let trigger: HTMLElement | null = null
 
 function askFirst(link: Link, button: HTMLElement) {
@@ -152,12 +173,25 @@ function askFirst(link: Link, button: HTMLElement) {
   asking.value = true
 }
 
-// show puts the song in the page that the server answered a change with, unless the user went to another one meanwhile.
+// What was detached last, until the next change.
+const detached = shallowRef<Entry | null>(null)
+const undoButton = ref<HTMLElement | null>(null)
+
+// put puts the song in the page that the server answered a change with, unless the user went to another one meanwhile.
+function put(changed: Song): boolean {
+  if (changed.id !== props.id) {
+    return false
+  }
+  song.value = changed
+  outdated = false
+  detached.value = null
+  failure.value = { at: '', reason: '' }
+
+  return true
+}
+
 async function show(changed: Song) {
-  if (changed.id === props.id) {
-    song.value = changed
-    outdated = false
-    failure.value = { link: '', reason: '' }
+  if (put(changed)) {
     await focusHeading()
   }
 }
@@ -165,6 +199,7 @@ async function show(changed: Song) {
 // reload is for what is no more, such as a link or the song.
 async function reload() {
   outdated = false
+  detached.value = null
   await load()
   await focusHeading()
 }
@@ -182,32 +217,101 @@ const focusHeading = () =>
     () => songsLink.value?.$el,
   )
 
+const { busy, failure, change } = useSongChange(() => props.id, reload)
+
 async function remove() {
   const link = removing.value!
-  const id = props.id
-  busy.value = true
-  failure.value = { link: '', reason: '' }
-  const answer = await ask(() =>
-    api.DELETE('/api/v1/songs/{id}/links/{link_id}', {
-      params: { path: { id, link_id: link.id } },
-    }),
-  )
-  busy.value = false
+  await change({
+    at: link.id,
+    failed: 'Deleting the link failed.',
+    button: () => trigger,
+    request: () =>
+      api.DELETE('/api/v1/songs/{id}/links/{link_id}', {
+        params: { path: { id: props.id, link_id: link.id } },
+      }),
+    async done(changed) {
+      toasts.success('The link is deleted.')
+      await show(changed)
+    },
+  })
+}
 
-  if (answer.data) {
-    toasts.success('The link is deleted.')
-    await show(answer.data)
-  } else if (answer.response?.status === 401) {
-    await sessionEnded()
-  } else if (!toldElsewhere(answer, 'Deleting the link failed.', { closed: id !== props.id })) {
-    if (answer.error?.code === 'not_found') {
-      toasts.error(reasonOf(answer))
-      await reload()
-    } else {
-      failure.value = { link: link.id, reason: reasonOf(answer) }
-      await focusAfterAction(() => trigger)
-    }
-  }
+const entryPath = (entry: Entry) => ({
+  params: { path: { id: props.id, entry_id: entry.entry_id! } },
+})
+
+// detach asks nothing first, as undo brings back all that was lost.
+async function detach(entry: Entry, button: HTMLElement) {
+  await change({
+    at: entry.entry_id!,
+    failed: `Detaching ${nameOfEntry(entry)} failed.`,
+    button: () => button,
+    request: () => api.DELETE('/api/v1/songs/{id}/entries/{entry_id}', entryPath(entry)),
+    async done(changed) {
+      if (put(changed)) {
+        detached.value = entry
+        await focusAfterAction(
+          () => undoButton.value,
+          () => heading.value,
+        )
+      }
+    },
+  })
+}
+
+async function undo() {
+  const entry = detached.value!
+  const name = nameOfEntry(entry)
+  await change({
+    at: 'undo',
+    failed: `Attaching ${name} again failed.`,
+    button: () => undoButton.value,
+    request: () =>
+      api.PUT('/api/v1/songs/{id}/entries/{entry_id}', {
+        ...entryPath(entry),
+        body: { note: entry.note },
+      }),
+    async done(changed) {
+      toasts.success(`${name} is attached again.`)
+      await show(changed)
+    },
+  })
+}
+
+// The question before the song is deleted, and what of it goes besides its names.
+const deleting = ref(false)
+const deleteButton = ref<HTMLElement | null>(null)
+const lost = computed(() => {
+  const links = song.value?.links.length ?? 0
+  const notes = song.value?.entries.filter(({ note }) => note).length ?? 0
+  const counted = [
+    links && `${links} link${links === 1 ? '' : 's'}`,
+    notes && `${notes} note${notes === 1 ? '' : 's'}`,
+  ].filter(Boolean)
+
+  return counted.length
+    ? `Its ${counted.join(' and ')} ${links + notes === 1 ? 'is' : 'are'} deleted, too.`
+    : ''
+})
+
+// removeSong leads to the songs, unless the user went elsewhere meanwhile. Back does not lead to a page that is no more.
+async function removeSong() {
+  const { id } = props
+  const { title } = song.value!
+  await change({
+    at: 'song',
+    failed: `Deleting ${title} failed.`,
+    button: () => deleteButton.value,
+    request: () => api.DELETE('/api/v1/songs/{id}', { params: { path: { id } } }),
+    async done() {
+      toasts.success(`${title} is deleted.`)
+      const { name, params } = router.currentRoute.value
+      if (name === 'song' && params.id === id) {
+        await router.replace({ name: 'home' })
+        await focusAfterAction(() => document.getElementById('songs-heading'))
+      }
+    },
+  })
 }
 
 // What is said of a kind that the song does not have, and the line of its outline. The classes are written out whole, as
@@ -256,9 +360,17 @@ const lacks: Record<Missing, { says: string; line: string }> = {
           <button type="button" :class="buttonVariants({ variant: 'outline' })" @click="edit()">
             Add a link
           </button>
+          <button
+            type="button"
+            :class="buttonVariants({ variant: 'outline' })"
+            @click="picking = true"
+          >
+            Add from the Library
+          </button>
         </div>
         <p v-if="!song.artist && song.add_to.length" class="text-muted-foreground">
-          A song needs an artist before files can be added to it.
+          A song needs an artist before files can be added to it. “Correct” at the end of the page
+          gives it one.
         </p>
       </div>
 
@@ -269,6 +381,32 @@ const lacks: Record<Missing, { says: string; line: string }> = {
           :key="index"
           :library="library"
         />
+      </div>
+
+      <div v-if="detached" data-detached class="flex flex-col gap-2">
+        <p
+          v-if="failure.at === 'undo'"
+          role="alert"
+          :class="alertVariants({ variant: 'destructive' })"
+        >
+          {{ failure.reason }}
+        </p>
+        <!-- No live region: the focus goes to the button, which is described by the words. -->
+        <div :class="alertVariants({ variant: 'success' })">
+          <p id="detached-words" class="min-w-0">
+            {{ nameOfEntry(detached) }} is detached from this song. It stays in the Library.
+          </p>
+          <button
+            ref="undoButton"
+            v-unavailable="busy"
+            type="button"
+            :class="buttonVariants({ variant: 'outline' })"
+            aria-describedby="detached-words"
+            @click="undo"
+          >
+            Undo
+          </button>
+        </div>
       </div>
 
       <section
@@ -282,13 +420,21 @@ const lacks: Record<Missing, { says: string; line: string }> = {
           aria-labelledby="have-heading"
           class="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3"
         >
-          <SongEntry v-for="entry in song.entries" :key="entry.entry_id!" :entry="entry" />
+          <SongEntry
+            v-for="entry in song.entries"
+            :key="entry.entry_id!"
+            :entry="entry"
+            :busy="busy"
+            :failure="failure.at === entry.entry_id ? failure.reason : ''"
+            @note="changeNote(entry)"
+            @detach="(button) => detach(entry, button)"
+          />
           <SongLink
             v-for="link in song.links"
             :key="link.id"
             :link="link"
             :busy="busy"
-            :failure="failure.link === link.id ? failure.reason : ''"
+            :failure="failure.at === link.id ? failure.reason : ''"
             @change="edit(link)"
             @remove="(button) => askFirst(link, button)"
           />
@@ -336,6 +482,34 @@ const lacks: Record<Missing, { says: string; line: string }> = {
         </ul>
       </section>
 
+      <div class="flex flex-col gap-2">
+        <p
+          v-if="failure.at === 'song'"
+          role="alert"
+          :class="alertVariants({ variant: 'destructive' })"
+        >
+          {{ failure.reason }}
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            :class="buttonVariants({ variant: 'outline' })"
+            @click="correcting = true"
+          >
+            Correct
+          </button>
+          <button
+            ref="deleteButton"
+            v-unavailable="busy"
+            type="button"
+            :class="buttonVariants({ variant: 'outline' })"
+            @click="deleting = true"
+          >
+            Delete song
+          </button>
+        </div>
+      </div>
+
       <MediaPlayer v-if="playing" :file="playing" @play="play" @close="close" />
     </section>
 
@@ -361,6 +535,39 @@ const lacks: Record<Missing, { says: string; line: string }> = {
       @confirm="remove"
     >
       The link and its address are deleted from this song.
+    </ConfirmDialog>
+    <!-- One of each for a song: an answer that comes after the user went to another one finds its dialog gone. -->
+    <CorrectSong
+      :key="`correct-${id}`"
+      v-model:open="correcting"
+      :song="song"
+      @saved="show"
+      @gone="reload"
+    />
+    <AddFromLibrary
+      :key="`add-${id}`"
+      v-model:open="picking"
+      :song="id"
+      :has="song?.entries.map((entry) => entry.entry_id!) ?? []"
+      @saved="show"
+      @gone="reload"
+    />
+    <NoteForm
+      :key="`note-${id}`"
+      v-model:open="noting"
+      :song="id"
+      :entry="noted"
+      @saved="show"
+      @gone="reload"
+    />
+    <ConfirmDialog
+      v-model:open="deleting"
+      :title="`Delete ${song?.title}?`"
+      confirm="Delete song"
+      @confirm="removeSong"
+    >
+      {{ lost }} All files stay in their folders and in the Library. The song does not come back by
+      itself.
     </ConfirmDialog>
   </div>
 </template>

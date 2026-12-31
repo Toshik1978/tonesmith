@@ -15,7 +15,8 @@ import { expectNewLook } from '../testing/newLook'
 import { installUploadStub } from '../testing/uploadStub'
 
 // The start page (004/FR-007): the songs before a search (004/FR-008), what a search shows, with the search sites and
-// "New song" below it (004/FR-009), what each song has (004/FR-010), and a file that goes to its song (004/FR-028).
+// "New song" below it (004/FR-009), what each song has (004/FR-010), a file that goes to its song (004/FR-028), and an
+// entry of the Library that becomes a song (004/US4).
 
 type Song = components['schemas']['SongSummary']
 type Result = components['schemas']['LibrarySearchResult']
@@ -104,6 +105,9 @@ async function opened({
     signedIn: true,
     // What the server answers to a new song, and what it was sent.
     created: fails as Answer,
+    // What it answers for the entry of a result, and when a song gets it.
+    entry: fails as Answer,
+    attached: (() => Response.json(paperLanterns)) as Answer,
     sent: [] as unknown[],
   }
   const asked = { songs: [] as Asked[], recent: 0, library: [] as Asked[] }
@@ -134,6 +138,12 @@ async function opened({
       return server.created({})
     },
     'GET /api/v1/songs/new': () => Response.json(paperLanterns),
+    'GET /api/v1/library/entries/entry-road-drill': () => server.entry({}),
+    'PUT /api/v1/songs/new/entries/entry-road-drill': () => {
+      server.sent.push('attached')
+
+      return server.attached({})
+    },
   })
   const session = createSession(client)
   const router = createAppRouter(createMemoryHistory(), session)
@@ -764,5 +774,106 @@ describe('a file on the start page', () => {
     await page.press('Go to the song')
     expect(page.router.currentRoute.value.fullPath).toBe('/songs/new')
     expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+  })
+})
+
+describe('a result that becomes a song', () => {
+  const drill = result('Road Drill', [], { kind: 'track', person: 'The Placeholders' })
+  const rows = (page: Awaited<ReturnType<typeof opened>>) =>
+    page.wrapper.findAll('[data-results] li')
+  const makeIt = async (page: Awaited<ReturnType<typeof opened>>) => {
+    const button = page.wrapper.get<HTMLElement>('[aria-label="Make it a song: Road Drill"]')
+    button.element.focus()
+    await button.trigger('click')
+    await flushPromises()
+
+    return button
+  }
+  const searched = async (...results: Result[]) => {
+    const page = await opened({
+      path: '/?q=road',
+      songs: songsAre([]),
+      library: resultsAre(results),
+    })
+    page.server.entry = () => Response.json({ ...drill, songs: [] })
+
+    return page
+  }
+
+  it('is a tab, track, video or document without a song', async () => {
+    const page = await searched(
+      drill,
+      ...(['tab', 'video', 'document', 'book', 'course'] as const).map((kind) =>
+        result(`Road ${kind}`, [], { kind }),
+      ),
+      result('Road File', [], { kind: 'tab', entry_id: null }),
+      result('Road Solo', [longRoad], { kind: 'tab' }),
+    )
+
+    expect(
+      rows(page).map((row) => row.find('button[aria-label^="Make it a song"]').exists()),
+    ).toEqual([true, true, true, true, false, false, false, false])
+    expectNewLook(page.wrapper)
+  })
+
+  it('leads to the song', async () => {
+    const page = await searched(drill)
+    page.server.created = () => Response.json(paperLanterns, { status: 201 })
+    await makeIt(page)
+
+    expect(page.server.sent).toEqual([
+      { title: 'Road Drill', artist: 'The Placeholders' },
+      'attached',
+    ])
+    expect(page.router.currentRoute.value.fullPath).toBe('/songs/new')
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+  })
+
+  // The songs and the Library are asked side by side, so a result can lack a song that a reading just made.
+  it('leads to the song that it has by now', async () => {
+    const page = await searched(drill)
+    page.server.entry = () => Response.json({ ...drill, songs: [paperLanterns] })
+    await makeIt(page)
+
+    expect(page.server.sent).toEqual([])
+    expect(page.router.currentRoute.value.fullPath).toBe('/songs/new')
+  })
+
+  it('says at its row what did not work', async () => {
+    const page = await searched(result('Road Tab', [], { kind: 'tab' }), drill)
+    page.server.created = () => problem(409, 'too_many', 'You have the most songs allowed.')
+    const button = await makeIt(page)
+
+    expect(rows(page)[0]!.find('[role="alert"]').exists()).toBe(false)
+    expect(rows(page)[1]!.get('[role="alert"]').text()).toBe('You have the most songs allowed.')
+    expect(document.activeElement).toBe(button.element)
+  })
+
+  it('that is no more has the search run again', async () => {
+    const page = await searched(drill)
+    page.server.entry = () => problem(404, 'not_found', 'No entry has this ID.')
+    page.server.library = resultsAre([])
+    await makeIt(page)
+
+    expect(page.messages()).toEqual(['error: No entry has this ID.'])
+    expect(rows(page)).toHaveLength(0)
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+  })
+
+  it('leads nowhere when other words were searched meanwhile', async () => {
+    const page = await searched(drill)
+    let release = () => {}
+    page.server.created = () =>
+      new Promise(
+        (resolve) => (release = () => resolve(Response.json(paperLanterns, { status: 201 }))),
+      )
+    const button = await makeIt(page)
+    expect(button.attributes('aria-disabled')).toBe('true')
+    await page.search('lanterns')
+    release()
+    await flushPromises()
+
+    expect(page.router.currentRoute.value.fullPath).toBe('/?q=lanterns')
+    expect(page.messages()).toEqual(['success: The song is added.'])
   })
 })

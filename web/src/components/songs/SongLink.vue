@@ -15,7 +15,7 @@ import SongBlock from './SongBlock.vue'
 // whatever the server let through. The page changes or deletes the link when its buttons ask for it.
 const { link } = defineProps<{
   link: components['schemas']['SongLink']
-  // busy says that a link is being deleted, and failure why this one was not.
+  // busy says that something of the song is being changed, and failure why this link was not deleted.
   busy: boolean
   failure: string
 }>()

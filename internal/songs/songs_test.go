@@ -326,6 +326,34 @@ func TestWhatTheUserDidStaysThroughReadings(t *testing.T) {
 		slices.DeleteFunc(kept, func(line string) bool { return strings.HasPrefix(line, "Far Road") })...)
 }
 
+// While the songs are compared, the first follows its detached file, leaves its name to the second, and takes that of
+// the
+// second then. The database refuses two songs of one name at any moment.
+func TestASongThatMovesTwiceIsStored(t *testing.T) {
+	t.Parallel()
+
+	const (
+		first, second = "Songs/Ann Example/First", "Songs/Ann Example/Second"
+		away          = "Songs/Ann Example/Third.gp"
+	)
+
+	f := newFixture(t)
+	id := f.connect(t, "Ada", f.user, first+"/one.gp", second+"/two.gp", second+"/three.gp")
+	f.follow(t, f.user)
+
+	ids, one, two := f.ids(t, f.user), f.entry(t, first+"/one.gp"), f.entry(t, second+"/two.gp")
+	f.detach(t, ids["First"], one)
+	f.attach(t, ids["First"], two, nil)
+	f.detach(t, ids["Second"], two)
+
+	f.move(t, first+"/one.gp", away)
+	f.move(t, second+"/three.gp", first+"/three.gp")
+	f.read(t, id)
+	f.requireAttachments(t, "after both files moved", "Second|shown|"+away+"|automatic|detached|",
+		"Second|shown|"+second+"/two.gp|by the user|attached|", "First|shown|"+second+"/two.gp|automatic|detached|",
+		"First|shown|"+first+"/three.gp|automatic|attached|", "Third|shown|"+away+"|automatic|attached|")
+}
+
 func TestOneNameInTwoLibrariesIsOneSong(t *testing.T) {
 	t.Parallel()
 

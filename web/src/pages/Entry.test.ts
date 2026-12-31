@@ -1,5 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, RouterView } from 'vue-router'
 
@@ -9,15 +9,18 @@ import { createSession, sessionKey } from '../composables/useSession'
 import { createToasts, toastsKey } from '../composables/useToasts'
 import { createUnsorted, unsortedKey } from '../composables/useUnsorted'
 import { createAppRouter } from '../router'
-import { meResponse, problem, stubApi } from '../testing/apiStub'
+import { meResponse, problem, problemWithFields, stubApi } from '../testing/apiStub'
 import { installDialogPolyfill } from '../testing/dialogPolyfill'
 import { installMediaStub } from '../testing/mediaStub'
 import { expectNewLook } from '../testing/newLook'
 
 // The page of an entry: how a book is read, what came with it, and what its user can change (003/US2, 003/FR-017 and
-// 003/FR-030), what is missing of it or out of reach (003/US5, 003/FR-009), and an entry that everyone sees (003/US6).
+// 003/FR-030), what is missing of it or out of reach (003/US5, 003/FR-009), an entry that everyone sees (003/US6), and
+// the songs that have it, of which its user can make one or choose another (004/US4, 004/FR-005).
 
 type Entry = components['schemas']['LibraryEntry']
+type Song = components['schemas']['Song']
+type SongSummary = components['schemas']['SongSummary']
 type File = components['schemas']['LibraryEntryFile']
 type Folder = components['schemas']['LibraryEntryFolder']
 type Place = components['schemas']['LibraryEntryPlace']
@@ -40,6 +43,7 @@ const book: Entry = {
   own_paper: false,
   folders: [],
   unreachable_libraries: [],
+  songs: [],
 }
 
 const byHand: Entry = {
@@ -79,6 +83,18 @@ const folder = (path: string, files: File[], library = 'Guitar'): Folder => ({
 
 const pdf = file('Guitar Care.pdf', { kind: 'document', reads_book: true, opens_as: 'pdf' })
 
+const longRoad = { id: 'road', title: 'Long Road', artist: 'The Placeholders' }
+const blueDoor = { id: 'door', title: 'Blue Door', artist: '' }
+
+const songOf = (name: typeof longRoad): Song => ({
+  ...name,
+  entries: [],
+  links: [],
+  missing: [],
+  add_to: [],
+  unreachable_libraries: [],
+})
+
 type Answer = () => Response | Promise<Response>
 
 const answerWith =
@@ -94,9 +110,20 @@ async function opened(answer: Answer, { isAdmin = false, path = `/library/entrie
     change: (() => Response.json({})) as Answer,
     remove: (() => new Response(null, { status: 204 })) as Answer,
     decide: (() => new Response(null, { status: 204 })) as Answer,
+    // The songs of the user, what they were asked for, and the answers to a new one and to what a song gets.
+    songs: [longRoad, blueDoor].map((one) => ({ ...one, has: [] })) as SongSummary[],
+    moreSongs: null as string | null,
+    searched: [] as (string | null)[],
+    make: (() => Response.json(songOf(longRoad), { status: 201 })) as Answer,
+    attach: (() => Response.json(songOf(longRoad))) as Answer,
     signedIn: true,
   }
   const sent: unknown[] = []
+  const attach = (song: string, entry: string) => async (request: Request) => {
+    sent.push({ song, entry, body: await request.json() })
+
+    return server.attach()
+  }
   const toasts = createToasts()
   const { client } = stubApi({
     'GET /api/v1/me': () =>
@@ -113,6 +140,20 @@ async function opened(answer: Answer, { isAdmin = false, path = `/library/entrie
 
       return server.change()
     },
+    'GET /api/v1/songs': (request) => {
+      server.searched.push(new URL(request.url).searchParams.get('q'))
+
+      return Response.json({ songs: server.songs, next_cursor: server.moreSongs, add_to: [] })
+    },
+    'POST /api/v1/songs': async (request) => {
+      sent.push(await request.json())
+
+      return server.make()
+    },
+    'GET /api/v1/songs/road': () => Response.json(songOf(longRoad)),
+    'GET /api/v1/me/search-sites': () => Response.json({ sites: [] }),
+    [`PUT /api/v1/songs/road/entries/${id}`]: attach('road', id),
+    [`PUT /api/v1/songs/door/entries/${id}`]: attach('door', id),
     'GET /api/v1/library/unsorted': () =>
       Response.json({ items: [], next_cursor: null, total: 7, libraries: 1 }),
     'PUT /api/v1/library/placements': async (request) => {
@@ -266,7 +307,7 @@ describe('the page of an entry', () => {
       answerWith({ ...book, kind: 'course', folders: [folder('', [file('01.mp4')])] }),
     )
 
-    expect(page.wrapper.findAll('h3').map((title) => title.text())).toEqual(['Files'])
+    expect(page.wrapper.findAll('h3').map((title) => title.text())).toEqual(['Files', 'Songs'])
     expect(names(page.section('Files'))).toEqual(['01.mp4'])
     expect(page.paperCopy().exists()).toBe(false)
   })
@@ -1418,5 +1459,346 @@ describe('sorting the folders of an entry', () => {
 
     expect(page.router.currentRoute.value.params.id).toBe(otherId)
     expect(page.wrapper.get('h2').text()).toBe('Another Book')
+  })
+})
+
+const tab: Entry = { ...book, kind: 'tab', title: 'Long Road', person: 'The Placeholders' }
+
+describe('the songs of an entry', () => {
+  const songs = (page: Page) => page.section('Songs')!
+
+  it('are listed with their artists, each a link to its page', async () => {
+    const page = await opened(answerWith({ ...tab, songs: [longRoad, blueDoor] }))
+
+    expect(
+      songs(page)
+        .findAll('li')
+        .map((row) => row.text()),
+    ).toEqual([
+      expect.stringMatching(/^Long Road\s*The Placeholders$/),
+      expect.stringMatching(/^Blue Door\s*No artist$/),
+    ])
+    expect(
+      songs(page)
+        .findAll('a')
+        .map((link) => link.attributes('href')),
+    ).toEqual(['/songs/road', '/songs/door'])
+    // It has one, so only another one can get it, too.
+    expect(
+      songs(page)
+        .findAll('button')
+        .map((button) => button.text()),
+    ).toEqual(['Add to a song'])
+    expectNewLook(page.wrapper)
+  })
+
+  it.each([
+    ['tab', true],
+    ['track', true],
+    ['video', true],
+    ['document', true],
+    ['book', false],
+    ['course', false],
+  ] as const)('are none yet of a %s, which can become one: %s', async (kind, can) => {
+    const page = await opened(answerWith({ ...tab, kind, shared: true }))
+
+    expect(songs(page).text()).toContain('It is in none of your songs yet.')
+    expect(page.button('Make it a song') !== undefined).toBe(can)
+    expect(page.button('Add to a song')).toBeDefined()
+  })
+})
+
+describe('an entry that becomes a song', () => {
+  const alert = (page: Page) => page.section('Songs')!.find('[role="alert"]')
+
+  // Only the person of a tab or a track is an artist.
+  it.each([
+    ['tab', 'The Placeholders'],
+    ['track', 'The Placeholders'],
+    ['video', ''],
+    ['document', ''],
+  ] as const)('of a %s has its title, and the artist “%s”', async (kind, artist) => {
+    const page = await opened(answerWith({ ...tab, kind }))
+    await press(page, 'Make it a song')
+
+    expect(page.sent).toEqual([
+      { title: 'Long Road', artist },
+      { song: 'road', entry: id, body: {} },
+    ])
+    expect(page.router.currentRoute.value.fullPath).toBe('/songs/road')
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+    expect(page.messages()).toEqual(['success: The song is added.'])
+  })
+
+  it('is added to the song that has its title and artist', async () => {
+    const page = await opened(answerWith(tab))
+    page.server.make = () => Response.json(songOf(longRoad))
+    await press(page, 'Make it a song')
+
+    expect(page.sent).toHaveLength(2)
+    expect(page.router.currentRoute.value.fullPath).toBe('/songs/road')
+    expect(page.messages()).toEqual([
+      'success: Long Road is added to the song that you have already.',
+    ])
+  })
+
+  it('leads to the song that it has by now', async () => {
+    const page = await opened(answerWith(tab))
+    page.server.answer = answerWith({ ...tab, songs: [longRoad] })
+    await press(page, 'Make it a song')
+
+    expect(page.sent).toEqual([])
+    expect(page.router.currentRoute.value.fullPath).toBe('/songs/road')
+    expect(page.messages()).toEqual(['info: Long Road has a song already.'])
+  })
+
+  it('says beside the button what did not work, and goes on from there', async () => {
+    const page = await opened(answerWith(tab))
+    page.server.make = () =>
+      problemWithFields([{ field: 'title', message: 'Use fewer characters.' }], 422, 'invalid_song')
+    await press(page, 'Make it a song')
+    expect(alert(page).text()).toBe('Use fewer characters.')
+
+    page.server.make = () => Response.json(songOf(longRoad), { status: 201 })
+    page.server.attach = () => problem(500, 'internal_error')
+    await press(page, 'Make it a song')
+    expect(alert(page).text()).toBe(
+      'The song is there, but Long Road was not added to it. Something went wrong on the server. Try again.',
+    )
+    expect(document.activeElement).toBe(page.button('Make it a song')!.element)
+
+    page.server.make = () => Response.json(songOf(longRoad))
+    page.server.attach = () => Response.json(songOf(longRoad))
+    await press(page, 'Make it a song')
+    expect(page.router.currentRoute.value.fullPath).toBe('/songs/road')
+  })
+
+  it('does not say so any more once it was added to a song', async () => {
+    const page = await opened(answerWith(tab))
+    page.server.make = () => problem(500, 'internal_error')
+    await press(page, 'Make it a song')
+    expect(alert(page).exists()).toBe(true)
+
+    await press(page, 'Add to a song')
+    page.server.answer = answerWith({ ...tab, songs: [blueDoor] })
+    await page.wrapper.get('[aria-label="Add to Blue Door"]').trigger('click')
+    await flushPromises()
+
+    expect(page.section('Songs')!.text()).toContain('Blue Door')
+    expect(alert(page).exists()).toBe(false)
+  })
+
+  it('that is no more loads the page again', async () => {
+    const page = await opened(answerWith(tab))
+    page.server.answer = () => problem(404, 'not_found', 'No entry has this ID.')
+    await press(page, 'Make it a song')
+
+    expect(page.messages()).toEqual(['error: No entry has this ID.'])
+    expect(page.wrapper.get('h2').text()).toBe('Entry not found')
+    expect(document.activeElement).toBe(page.wrapper.get('a').element)
+  })
+
+  it('leaves the user where they went meanwhile', async () => {
+    const page = await opened(answerWith(tab))
+    let release = () => {}
+    page.server.attach = () =>
+      new Promise((resolve) => (release = () => resolve(Response.json(songOf(longRoad)))))
+    await press(page, 'Make it a song')
+    expect(page.button('Make it a song')!.attributes('aria-disabled')).toBe('true')
+    expect(page.button('Add to a song')!.attributes('aria-disabled')).toBe('true')
+
+    await page.router.push(`/library/entries/${otherId}`)
+    await flushPromises()
+    expect(page.button('Add to a song')!.attributes('aria-disabled')).toBeUndefined()
+    release()
+    await flushPromises()
+
+    expect(page.wrapper.get('h2').text()).toBe('Another Book')
+    expect(page.messages()).toEqual(['success: The song is added.'])
+  })
+
+  it('leads nowhere when the user left for another page', async () => {
+    const page = await opened(answerWith(tab))
+    let release = () => {}
+    page.server.attach = () =>
+      new Promise((resolve) => (release = () => resolve(Response.json(songOf(longRoad)))))
+    await press(page, 'Make it a song')
+    await page.router.push('/library')
+    release()
+    await flushPromises()
+
+    expect(page.router.currentRoute.value.fullPath).toBe('/library')
+  })
+
+  it('leads to the sign-in page when the session ended', async () => {
+    const page = await opened(answerWith(tab))
+    page.server.signedIn = false
+    page.server.make = () => problem(401, 'unauthenticated')
+    await press(page, 'Make it a song')
+
+    expect(page.router.currentRoute.value.name).toBe('sign-in')
+  })
+})
+
+describe('an entry that is added to a song', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const dialog = (page: Page) => page.wrapper.get('dialog[open]')
+  const isOpen = (page: Page) => page.wrapper.find('dialog[open]').exists()
+  const rows = (page: Page) => dialog(page).findAll('[data-songs] li')
+  const status = (page: Page) => dialog(page).get('[role="status"]').text()
+  const field = (page: Page, name: string) => dialog(page).get<HTMLInputElement>(`[name="${name}"]`)
+  const choosing = async (more: Partial<Entry> = {}) => {
+    const page = await opened(answerWith({ ...book, ...more }))
+    await press(page, 'Add to a song')
+
+    return page
+  }
+  const choose = async (page: Page, name: string) => {
+    await dialog(page).get(`button[aria-label="Add to ${name}"]`).trigger('click')
+    await flushPromises()
+  }
+  // held keeps the answer to what a song gets until the function that it returns is called.
+  const held = (page: Page) => {
+    let release = () => {}
+    page.server.attach = () =>
+      new Promise((resolve) => (release = () => resolve(Response.json(songOf(longRoad)))))
+
+    return async () => {
+      release()
+      await flushPromises()
+    }
+  }
+
+  it('is offered all songs, then those that match, and is told which have it', async () => {
+    const page = await choosing({ songs: [blueDoor] })
+    expect(dialog(page).get('h2').text()).toBe('Add to a song')
+    expect(page.server.searched).toEqual([null])
+    expect(document.activeElement).toBe(dialog(page).get('input[type="search"]').element)
+    expect(rows(page)[0]!.text()).toMatch(/^Long Road\s*The Placeholders\s*Add$/)
+    expect(rows(page)[1]!.text()).toMatch(/^Blue Door\s*No artist\s*Has it already$/)
+    expect(status(page)).toBe('2 songs')
+    expectNewLook(page.wrapper)
+
+    page.server.songs = []
+    await dialog(page).get('input[type="search"]').setValue('zither')
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+    expect(page.server.searched).toEqual([null, 'zither'])
+    expect(status(page)).toBe('No song found for “zither”.')
+  })
+
+  it('says when there is no song, and when there are more', async () => {
+    const page = await opened(answerWith(book))
+    page.server.songs = []
+    await press(page, 'Add to a song')
+    expect(status(page)).toBe('You have no songs yet.')
+
+    await dialog(page).get('[aria-label="Close"]').trigger('click')
+    page.server.songs = [{ ...longRoad, has: [] }]
+    page.server.moreSongs = 'more'
+    await press(page, 'Add to a song')
+    expect(status(page)).toBe(
+      'Only the first songs are listed. Search for the title to find another.',
+    )
+  })
+
+  it('is on the page of the entry with its song, to which nothing leads away', async () => {
+    const page = await choosing()
+    await field(page, 'note').setValue('page 42')
+    page.server.answer = answerWith({ ...book, songs: [longRoad] })
+    await choose(page, 'Long Road, The Placeholders')
+
+    expect(page.sent).toEqual([{ song: 'road', entry: id, body: { note: 'page 42' } }])
+    expect(isOpen(page)).toBe(false)
+    expect(page.messages()).toEqual(['success: Guitar Care at Home is added to Long Road.'])
+    expect(page.section('Songs')!.get('li').text()).toContain('Long Road')
+    expect(page.router.currentRoute.value.fullPath).toBe(`/library/entries/${id}`)
+    expect(document.activeElement).toBe(page.button('Add to a song')!.element)
+  })
+
+  it('is refused beside the song, or at the note', async () => {
+    const page = await choosing()
+    page.server.attach = () => problem(409, 'too_many', 'This song has the most entries allowed.')
+    await choose(page, 'Blue Door')
+    expect(rows(page)[1]!.get('[role="alert"]').text()).toBe(
+      'This song has the most entries allowed.',
+    )
+    expect(rows(page)[0]!.find('[role="alert"]').exists()).toBe(false)
+
+    page.server.attach = () =>
+      problemWithFields([{ field: 'note', message: 'The note is too long.' }], 422, 'invalid_song')
+    await choose(page, 'Blue Door')
+    expect(dialog(page).find('[role="alert"]').exists()).toBe(false)
+    expect(dialog(page).text()).toContain('The note is too long.')
+    expect(document.activeElement).toBe(field(page, 'note').element)
+  })
+
+  it('loads the page again when the song is no more', async () => {
+    const page = await choosing()
+    page.server.attach = () => problem(404, 'not_found', 'No song has this ID.')
+    page.server.answer = answerWith({ ...book, title: 'Loaded Again' })
+    await choose(page, 'Long Road, The Placeholders')
+
+    expect(isOpen(page)).toBe(false)
+    expect(page.messages()).toEqual(['error: No song has this ID.'])
+    expect(page.wrapper.get('h2').text()).toBe('Loaded Again')
+  })
+
+  it('goes to a new song, too', async () => {
+    const page = await choosing()
+    await dialog(page).get('input[type="search"]').setValue('Long Road')
+    await field(page, 'note').setValue('page 42')
+    await press(page, 'New song')
+    const form = page.wrapper.findAll('dialog[open]').at(-1)!
+    expect(form.get<HTMLInputElement>('[name="title"]').element.value).toBe('Long Road')
+    await form.get('[name="artist"]').setValue('The Placeholders')
+    page.server.answer = answerWith({ ...book, songs: [longRoad] })
+    await form.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(page.sent).toEqual([
+      { title: 'Long Road', artist: 'The Placeholders' },
+      { song: 'road', entry: id, body: { note: 'page 42' } },
+    ])
+    expect(isOpen(page)).toBe(false)
+    expect(page.messages()).toEqual(['success: Guitar Care at Home is added to Long Road.'])
+    expect(page.router.currentRoute.value.fullPath).toBe(`/library/entries/${id}`)
+    expect(page.section('Songs')!.get('li').text()).toContain('Long Road')
+  })
+
+  it('says beside “New song” that the new song did not get it', async () => {
+    const page = await choosing()
+    page.server.attach = () => problem(500, 'internal_error')
+    await press(page, 'New song')
+    await page.wrapper.findAll('dialog[open]').at(-1)!.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(page.wrapper.findAll('dialog[open]')).toHaveLength(1)
+    expect(dialog(page).get('[role="alert"]').text()).toBe(
+      'Long Road is there, but this was not added to it. Something went wrong on the server. Try again.',
+    )
+    expect(document.activeElement).toBe(page.button('New song')!.element)
+  })
+
+  it('leaves another entry alone, to which the user went meanwhile', async () => {
+    const page = await choosing()
+    const release = held(page)
+    await choose(page, 'Long Road, The Placeholders')
+    expect(rows(page)[1]!.get('button').attributes('aria-disabled')).toBe('true')
+    expect(page.button('New song')!.attributes('aria-disabled')).toBe('true')
+    await page.router.push(`/library/entries/${otherId}`)
+    await flushPromises()
+    await press(page, 'Add to a song')
+    await release()
+
+    expect(isOpen(page)).toBe(true)
+    expect(page.wrapper.get('h2').text()).toBe('Another Book')
+    expect(page.messages()).toEqual(['success: Guitar Care at Home is added to Long Road.'])
   })
 })

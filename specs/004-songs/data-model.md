@@ -68,8 +68,11 @@ What must hold afterwards, in this order:
 1. **A song follows its folder.** When all automatic entries of a song now have one and the same other place, and no other
    song has that place or shows its name, the song takes that place. A song that is not corrected shows its names. While
    an attached entry is still in the song's own place, the song keeps it. In a song without automatic entries those count
-   that the user attached, as files added in the app are. In a song with neither, the detached ones count, so that what
-   the user deleted or detached does not come back with a renamed folder.
+   that the user attached, as files added in the app are. In a song with neither, the detached ones count: it stays while
+   one is in its own place and else follows them, so that what the user deleted or detached does not come back as a song.
+   What the user attached or detached does not count when it lies in the place of another song. An entry that is here only
+   because its place has the name that the song shows counts last, when no other does, so that a corrected song keeps its
+   own folder.
 2. **An entry is where its place is.** An automatic attachment whose place belongs to another song moves there. One that a
    user made, or detached, stays as it is.
 3. **Each place has a song.** Of several spellings of one place, the first by path is shown. An entry without an
@@ -90,11 +93,20 @@ Applied to its own result, the function changes nothing.
   comes back, with its files and without links, and with the name as it is typed now. A new song and one that comes back
   are `corrected`, as title and artist are the user's: neither goes when its files go, nor gets the name of a renamed
   folder.
-- **Correcting** sets `corrected`. A name that another song has is refused with that song, a deleted one makes way: its
-  place goes to the corrected song.
-- **Attaching** sets `automatic` and `detached` to false. A song has at most 200 entries that a user attached.
-- **Detaching** deletes a row that the user made, unless its place would bring the entry again; else it sets `detached`.
-- **Deleting** deletes the links and the attachments of the user. A song with a place stays as `deleted`, any other goes.
+- **Correcting** sets `corrected`, also when the name stays. A name that another song has is refused with that song; its
+  own name in another spelling is none of another. A deleted song makes way: what it has goes to the corrected song, and
+  so does its place if that song has none. A song with a place keeps it and has the files of the other place by its name.
+  When the place of the deleted song has another name, because the user had corrected that one, too, the deleted song
+  takes the name of its place and stays, or its files would make a new song.
+- **Attaching** sets `automatic` and `detached` to false. An entry that is attached and not detached only gets the note,
+  and stays `automatic` if it was. A song has at most 200 entries that a user attached: rows that are neither `automatic`
+  nor `detached`, so an added file counts. That is checked before the file is read; two files at the same moment can be
+  one more.
+- **Detaching** deletes a row that the user made, unless its place would bring the entry again; else it sets `detached`
+  and drops the note.
+- **Deleting** deletes the links, the notes and the attachments of the user. A song with a place stays as `deleted`, any
+  other goes. What the user attached and the place would bring as well becomes `automatic` instead, so that the deleted
+  song follows a renamed folder. Detached rows stay detached.
 
 ## Adding a file
 

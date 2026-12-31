@@ -47,8 +47,8 @@ func (s *Songs) AddTo(ctx context.Context, user uuid.UUID) ([]library.AcceptingL
 }
 
 // AddFile adds file to the song id of user, attached as if the user had done it, and returns the song. It returns
-// [ErrSongNotFound], [ErrSongWithoutArtist] or an error of [library.Additions.Add], which says when the file is in the
-// folder all the same: also with [ErrSongNotFound], when the song was deleted meanwhile.
+// [ErrSongNotFound], [ErrSongWithoutArtist], [ErrTooManyEntries] or an error of [library.Additions.Add], which says
+// when the file is in the folder all the same: also with [ErrSongNotFound], when the song was deleted meanwhile.
 func (s *Songs) AddFile(ctx context.Context, user, id uuid.UUID, file NewFile) (Details, error) {
 	if err := s.Follow(ctx, user); err != nil {
 		return Details{}, err
@@ -63,6 +63,12 @@ func (s *Songs) AddFile(ctx context.Context, user, id uuid.UUID, file NewFile) (
 		return Details{}, fmt.Errorf("looking up the song: %w", err)
 	case row.Artist == "":
 		return Details{}, ErrSongWithoutArtist
+	}
+
+	// Two files at the same moment can be one more than allowed, which harms nobody.
+	err = checkRoom(ctx, dbq.New(s.db), user, id)
+	if err != nil {
+		return Details{}, err
 	}
 
 	err = s.additions.Add(ctx, user, library.NewFile{

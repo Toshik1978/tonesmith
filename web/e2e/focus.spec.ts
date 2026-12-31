@@ -87,6 +87,7 @@ const entry = {
   id: '5e0d1f7a-2b64-4c9e-9a51-6c1c0e7f2d33',
   read,
   corrected: [],
+  songs: [],
   guessed: true,
   shared: false,
   by_hand: false,
@@ -131,7 +132,38 @@ const addSong = 'POST /api/v1/songs'
 const addFile = `POST /api/v1/songs/${song.id}/files`
 const addTo = [{ id: library.id, name: library.name }]
 const addLink = `POST /api/v1/songs/${song.id}/links`
+const correctSong = `PATCH /api/v1/songs/${song.id}`
+const deleteSong = `DELETE /api/v1/songs/${song.id}`
+const attached = {
+  entry_id: entry.id,
+  kind: 'tab',
+  title: song.title,
+  person: song.artist,
+  guessed: false,
+  shared: false,
+  missing: false,
+  reason: null,
+  file: null,
+  single_file: null,
+  file_name: 'lead.gp',
+  tuning: '',
+  note: '',
+  automatic: false,
+}
+const attach = `PUT /api/v1/songs/${song.id}/entries/${entry.id}`
+const detach = `DELETE /api/v1/songs/${song.id}/entries/${entry.id}`
+const withEntry = {
+  [`GET /api/v1/songs/${song.id}`]: () => ({ json: { ...song, entries: [attached] } }),
+}
 const entryPage = `/library/entries/${entry.id}`
+// The same entry as a tab, which can become a song, and the songs to which it can be added.
+const asTab = {
+  [`GET /api/v1/library/entries/${entry.id}`]: () => ({
+    json: { ...entry, kind: 'tab', title: song.title, person: song.artist },
+  }),
+  'GET /api/v1/songs': () => ({ json: { songs: [song], next_cursor: null, add_to: [] } }),
+}
+const addToSong = `Add to ${song.title}, ${song.artist}`
 const placements = '/api/v1/library/placements'
 const decide = `PUT ${placements}`
 const undo = `DELETE ${placements}`
@@ -247,6 +279,9 @@ const acceptingFiles = {
   [addSong]: () => ({ status: 201, json: song }),
 }
 const startLink = (page: Page) => named('Add a link')(page).click()
+const startCorrection = (page: Page) => named('Correct')(page).click()
+const startAdding = (page: Page) => named('Add to a song')(page).click()
+const startNote = (page: Page) => named('Add a note to lead.gp')(page).click()
 const startRename = (page: Page) => named('Rename')(page).click()
 
 interface Action {
@@ -367,6 +402,55 @@ const actions: Action[] = [
     prepare: startLink,
     button: 'Add link',
     request: addLink,
+  },
+  {
+    name: 'correcting a song',
+    path: songPage,
+    prepare: startCorrection,
+    button: 'Save song',
+    request: correctSong,
+  },
+  {
+    name: 'saving the note of something that a song has',
+    path: songPage,
+    routes: withEntry,
+    prepare: startNote,
+    button: 'Save note',
+    request: attach,
+  },
+  {
+    name: 'adding something from the Library to a song',
+    path: songPage,
+    routes: {
+      'GET /api/v1/library/entries': () => ({
+        json: { results: [{ ...attached, songs: [] }], next_cursor: null },
+      }),
+    },
+    prepare: (page) => named('Add from the Library')(page).click(),
+    button: 'Add',
+    request: attach,
+  },
+  {
+    name: 'making a song of an entry',
+    path: entryPage,
+    routes: asTab,
+    button: 'Make it a song',
+    request: addSong,
+  },
+  {
+    name: 'adding an entry to a song',
+    path: entryPage,
+    routes: asTab,
+    prepare: startAdding,
+    button: addToSong,
+    request: attach,
+  },
+  {
+    name: 'detaching something from a song',
+    path: songPage,
+    routes: withEntry,
+    button: 'Detach lead.gp',
+    request: detach,
   },
   {
     name: 'adding a file to a song',
@@ -520,6 +604,30 @@ const refusedFields: RefusedField[] = [
     field: 'Title',
   },
   {
+    name: 'a refused title of a corrected song',
+    path: songPage,
+    routes: { [correctSong]: () => problem(422, 'invalid_song', ['title', 'Enter a title.']) },
+    prepare: startCorrection,
+    button: 'Save song',
+    field: 'Title',
+  },
+  {
+    name: 'a refused note',
+    path: songPage,
+    routes: { ...withEntry, [attach]: () => problem(422, 'invalid_song', ['note', 'Too long.']) },
+    prepare: startNote,
+    button: 'Save note',
+    field: 'Note',
+  },
+  {
+    name: 'a refused note of an entry that is added to a song',
+    path: entryPage,
+    routes: { ...asTab, [attach]: () => problem(422, 'invalid_song', ['note', 'Too long.']) },
+    prepare: startAdding,
+    button: addToSong,
+    field: 'Note',
+  },
+  {
     name: 'a refused address of a link',
     path: songPage,
     routes: { [addLink]: () => problem(422, 'invalid_link', ['url', 'Enter an address.']) },
@@ -595,6 +703,90 @@ test('a file that is added on the start page gives the focus to the title of its
   await named('Add file')(page).press('Enter')
 
   await expect(heading(page, song.title)).toBeFocused()
+})
+
+test('an entry that becomes a song gives the focus to the title of the song', async ({ page }) => {
+  await open(page, entryPage, {
+    ...asTab,
+    [addSong]: () => ({ status: 201, json: song }),
+    [attach]: () => ({ json: song }),
+  })
+  await press(named('Make it a song')(page))
+
+  await expect(page).toHaveURL(songPage)
+  await expect(heading(page, song.title)).toBeFocused()
+})
+
+test('an entry that is added to a new song gives the focus back to what opened its dialog', async ({
+  page,
+}) => {
+  await open(page, entryPage, {
+    ...asTab,
+    [addSong]: () => ({ status: 201, json: song }),
+    [attach]: () => ({ json: song }),
+  })
+  await named('Add to a song')(page).press('Enter')
+  await expect(page.getByRole('searchbox', { name: 'Search your songs' })).toBeFocused()
+
+  // Escape closes the dialog of the new song only.
+  await named('New song')(page).press('Enter')
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(named('New song')(page)).toBeFocused()
+
+  await named('New song')(page).press('Enter')
+  await page.getByRole('textbox', { name: 'Title' }).fill(song.title)
+  await page.keyboard.press('Enter')
+
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(named('Add to a song')(page)).toBeFocused()
+})
+
+test('what is detached from a song gives the focus to Undo, and that to the title', async ({
+  page,
+}) => {
+  await open(page, songPage, {
+    ...withEntry,
+    [detach]: () => ({ json: song }),
+    [attach]: () => ({ json: { ...song, entries: [attached] } }),
+  })
+
+  await press(named('Detach lead.gp')(page))
+  await expect(named('Undo')(page)).toBeFocused()
+
+  await press(named('Undo')(page))
+  await expect(heading(page, song.title)).toBeFocused()
+})
+
+test('a song that is deleted gives the focus to the heading of the songs', async ({ page }) => {
+  await open(page, songPage, { [deleteSong]: () => ({ status: 204 }) })
+  await named('Delete song')(page).press('Enter')
+  const question = page.getByRole('alertdialog')
+  await expect(named('Cancel')(page)).toBeFocused()
+
+  await question.getByRole('button', { name: 'Delete song' }).press('Enter')
+
+  await expect(heading(page, 'Songs')).toBeFocused()
+})
+
+test('a name that another song has leads to that song, whose title gets the focus', async ({
+  page,
+}) => {
+  const other = { ...song, id: '6f2b1c3d-7a41-4d0e-8c55-1b9e0d3f4a67', title: 'Blue Door' }
+  await open(page, songPage, {
+    [`GET /api/v1/songs/${other.id}`]: () => ({ json: other }),
+    [correctSong]: () => ({
+      status: 409,
+      json: { code: 'song_exists', detail: 'You have another one.', song_id: other.id },
+    }),
+  })
+  await startCorrection(page)
+  await named('Save song')(page).press('Enter')
+
+  await page.getByRole('link', { name: 'Go to that song' }).press('Enter')
+
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(heading(page, other.title)).toBeFocused()
 })
 
 // A browser takes the focus from a button that is moved in the page, so both directions are tried, to the end.

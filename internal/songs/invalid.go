@@ -17,6 +17,7 @@ const (
 	fieldArtist = "artist"
 	fieldURL    = "url"
 	fieldName   = "name"
+	fieldNote   = "note"
 )
 
 // The most characters of what a user fills in.
@@ -24,6 +25,7 @@ const (
 	maxName     = 300 // a title or an artist
 	maxAddress  = 2000
 	maxLinkName = 200
+	maxNote     = 200
 )
 
 // ErrInvalid is matched by every [InvalidError].

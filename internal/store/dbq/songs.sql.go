@@ -12,6 +12,32 @@ import (
 	"uuid"
 )
 
+const attachEntryToSong = `-- name: AttachEntryToSong :exec
+INSERT INTO song_entries (song_id, entry_id, note)
+SELECT songs.id, $1::uuid, $2::text
+FROM songs
+WHERE songs.id = $3 AND songs.user_id = $4::uuid
+ON CONFLICT (song_id, entry_id) DO UPDATE SET automatic = false, detached = false, note = excluded.note
+`
+
+type AttachEntryToSongParams struct {
+	EntryID uuid.UUID
+	Note    string
+	SongID  uuid.UUID
+	UserID  uuid.UUID
+}
+
+// AttachEntryToSong attaches an entry to a song of the given user, as the user does it: also when they had taken it off.
+func (q *Queries) AttachEntryToSong(ctx context.Context, arg AttachEntryToSongParams) error {
+	_, err := q.db.Exec(ctx, attachEntryToSong,
+		arg.EntryID,
+		arg.Note,
+		arg.SongID,
+		arg.UserID,
+	)
+	return err
+}
+
 const attachFileToSong = `-- name: AttachFileToSong :execrows
 INSERT INTO song_entries (song_id, entry_id)
 SELECT songs.id, files.entry_id
@@ -36,29 +62,6 @@ func (q *Queries) AttachFileToSong(ctx context.Context, arg AttachFileToSongPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const bringSongBack = `-- name: BringSongBack :exec
-UPDATE songs SET deleted = false, corrected = true, title = $1, artist = $2
-WHERE id = $3 AND user_id = $4::uuid
-`
-
-type BringSongBackParams struct {
-	Title  string
-	Artist string
-	ID     uuid.UUID
-	UserID uuid.UUID
-}
-
-// BringSongBack makes a deleted song of the given user one that they named. Its place stays.
-func (q *Queries) BringSongBack(ctx context.Context, arg BringSongBackParams) error {
-	_, err := q.db.Exec(ctx, bringSongBack,
-		arg.Title,
-		arg.Artist,
-		arg.ID,
-		arg.UserID,
-	)
-	return err
 }
 
 const changeSongLink = `-- name: ChangeSongLink :execrows
@@ -109,6 +112,27 @@ type CountLinksOfSongParams struct {
 // CountLinksOfSong returns how many links a song of the given user has.
 func (q *Queries) CountLinksOfSong(ctx context.Context, arg CountLinksOfSongParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countLinksOfSong, arg.SongID, arg.UserID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countSongEntriesOfUser = `-- name: CountSongEntriesOfUser :one
+SELECT count(*)
+FROM song_entries JOIN songs ON songs.id = song_entries.song_id
+WHERE song_entries.song_id = $1 AND songs.user_id = $2::uuid
+    AND NOT song_entries.automatic AND NOT song_entries.detached
+`
+
+type CountSongEntriesOfUserParams struct {
+	SongID uuid.UUID
+	UserID uuid.UUID
+}
+
+// CountSongEntriesOfUser returns how many entries the given user attached to a song of theirs, without those that they
+// took off it and those that places brought.
+func (q *Queries) CountSongEntriesOfUser(ctx context.Context, arg CountSongEntriesOfUserParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countSongEntriesOfUser, arg.SongID, arg.UserID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -230,6 +254,23 @@ func (q *Queries) CreateSongsToFollow(ctx context.Context, arg CreateSongsToFoll
 	return err
 }
 
+const deleteLinksOfSong = `-- name: DeleteLinksOfSong :exec
+DELETE FROM song_links
+USING songs
+WHERE song_links.song_id = $1 AND songs.id = song_links.song_id AND songs.user_id = $2::uuid
+`
+
+type DeleteLinksOfSongParams struct {
+	SongID uuid.UUID
+	UserID uuid.UUID
+}
+
+// DeleteLinksOfSong deletes all links of a song of the given user.
+func (q *Queries) DeleteLinksOfSong(ctx context.Context, arg DeleteLinksOfSongParams) error {
+	_, err := q.db.Exec(ctx, deleteLinksOfSong, arg.SongID, arg.UserID)
+	return err
+}
+
 const deleteSearchSites = `-- name: DeleteSearchSites :exec
 DELETE FROM search_site_lists WHERE user_id = $1::uuid
 `
@@ -237,6 +278,27 @@ DELETE FROM search_site_lists WHERE user_id = $1::uuid
 // DeleteSearchSites makes the list of search sites of the given user that of the start again.
 func (q *Queries) DeleteSearchSites(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteSearchSites, userID)
+	return err
+}
+
+const deleteSongEntriesOfUser = `-- name: DeleteSongEntriesOfUser :exec
+DELETE FROM song_entries
+USING songs
+WHERE song_entries.song_id = $1 AND songs.id = song_entries.song_id AND songs.user_id = $2::uuid
+    AND NOT song_entries.automatic AND NOT song_entries.detached
+    AND song_entries.entry_id <> ALL(coalesce($3::uuid[], '{}'))
+`
+
+type DeleteSongEntriesOfUserParams struct {
+	SongID  uuid.UUID
+	UserID  uuid.UUID
+	KeptIds []uuid.UUID
+}
+
+// DeleteSongEntriesOfUser deletes what the given user attached to a song of theirs, but for the given entries. What they
+// took off it stays so.
+func (q *Queries) DeleteSongEntriesOfUser(ctx context.Context, arg DeleteSongEntriesOfUserParams) error {
+	_, err := q.db.Exec(ctx, deleteSongEntriesOfUser, arg.SongID, arg.UserID, arg.KeptIds)
 	return err
 }
 
@@ -296,8 +358,54 @@ func (q *Queries) DeleteSongsToFollow(ctx context.Context, arg DeleteSongsToFoll
 	return err
 }
 
+const detachSongEntry = `-- name: DetachSongEntry :exec
+UPDATE song_entries SET detached = true, note = ''
+FROM songs
+WHERE song_entries.song_id = $1 AND song_entries.entry_id = $2
+    AND songs.id = song_entries.song_id AND songs.user_id = $3::uuid
+`
+
+type DetachSongEntryParams struct {
+	SongID  uuid.UUID
+	EntryID uuid.UUID
+	UserID  uuid.UUID
+}
+
+// DetachSongEntry notes that the given user took an entry off a song of theirs, and drops its note.
+func (q *Queries) DetachSongEntry(ctx context.Context, arg DetachSongEntryParams) error {
+	_, err := q.db.Exec(ctx, detachSongEntry, arg.SongID, arg.EntryID, arg.UserID)
+	return err
+}
+
+const findEntryForSong = `-- name: FindEntryForSong :one
+SELECT EXISTS (
+    SELECT 1 FROM song_entries JOIN songs ON songs.id = song_entries.song_id
+    WHERE songs.id = $1 AND songs.user_id = $2::uuid AND song_entries.entry_id = entries.id
+        AND NOT song_entries.detached
+) AS attached
+FROM entries
+WHERE entries.id = $3 AND (entries.owner_id = $2::uuid OR entries.owner_id IS NULL)
+    AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
+FOR KEY SHARE OF entries
+`
+
+type FindEntryForSongParams struct {
+	SongID  uuid.UUID
+	UserID  uuid.UUID
+	EntryID uuid.UUID
+}
+
+// FindEntryForSong tells of an entry that the given user may see now, as in GetEntry, whether it is attached to a song of
+// theirs; no row for any other entry. Until the transaction ends nobody deletes the entry.
+func (q *Queries) FindEntryForSong(ctx context.Context, arg FindEntryForSongParams) (bool, error) {
+	row := q.db.QueryRow(ctx, findEntryForSong, arg.SongID, arg.UserID, arg.EntryID)
+	var attached bool
+	err := row.Scan(&attached)
+	return attached, err
+}
+
 const findSongByName = `-- name: FindSongByName :one
-SELECT id, title, artist, deleted
+SELECT id, title, artist, place_title, place_artist, deleted
 FROM songs
 WHERE user_id = $1::uuid
     AND name_key = ARRAY[lower(normalize($2::text, NFC)), lower(normalize($3::text, NFC))]
@@ -310,13 +418,16 @@ type FindSongByNameParams struct {
 }
 
 type FindSongByNameRow struct {
-	ID      uuid.UUID
-	Title   string
-	Artist  string
-	Deleted bool
+	ID          uuid.UUID
+	Title       string
+	Artist      string
+	PlaceTitle  string
+	PlaceArtist string
+	Deleted     bool
 }
 
-// FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included.
+// FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included,
+// with the names of its place, which are empty without one.
 func (q *Queries) FindSongByName(ctx context.Context, arg FindSongByNameParams) (FindSongByNameRow, error) {
 	row := q.db.QueryRow(ctx, findSongByName, arg.UserID, arg.Artist, arg.Title)
 	var i FindSongByNameRow
@@ -324,6 +435,8 @@ func (q *Queries) FindSongByName(ctx context.Context, arg FindSongByNameParams) 
 		&i.ID,
 		&i.Title,
 		&i.Artist,
+		&i.PlaceTitle,
+		&i.PlaceArtist,
 		&i.Deleted,
 	)
 	return i, err
@@ -461,8 +574,8 @@ type GivePlaceToSongParams struct {
 	UserID      uuid.UUID
 }
 
-// GivePlaceToSong gives a song of the given user that has no place the one where its first file was put, unless that is
-// the place or the name of another song of theirs. The folder can be called otherwise than the song, as not every
+// GivePlaceToSong gives a song of the given user that has no place the one where its first file was put, or that of a
+// deleted song that made way for it, unless that is the place or the name of another song of theirs. The folder can be called otherwise than the song, as not every
 // character can be in its name, and would make a song of its own then.
 func (q *Queries) GivePlaceToSong(ctx context.Context, arg GivePlaceToSongParams) error {
 	_, err := q.db.Exec(ctx, givePlaceToSong,
@@ -471,6 +584,23 @@ func (q *Queries) GivePlaceToSong(ctx context.Context, arg GivePlaceToSongParams
 		arg.ID,
 		arg.UserID,
 	)
+	return err
+}
+
+const leaveSongEntriesToPlaces = `-- name: LeaveSongEntriesToPlaces :exec
+UPDATE song_entries SET automatic = true, note = ''
+FROM songs
+WHERE song_entries.song_id = $1 AND songs.id = song_entries.song_id AND songs.user_id = $2::uuid
+`
+
+type LeaveSongEntriesToPlacesParams struct {
+	SongID uuid.UUID
+	UserID uuid.UUID
+}
+
+// LeaveSongEntriesToPlaces makes all attachments of a song of the given user such as their places brought, without notes.
+func (q *Queries) LeaveSongEntriesToPlaces(ctx context.Context, arg LeaveSongEntriesToPlacesParams) error {
+	_, err := q.db.Exec(ctx, leaveSongEntriesToPlaces, arg.SongID, arg.UserID)
 	return err
 }
 
@@ -866,6 +996,68 @@ func (q *Queries) LockSongs(ctx context.Context, userID uuid.UUID) error {
 	return err
 }
 
+const markSongDeleted = `-- name: MarkSongDeleted :exec
+UPDATE songs SET deleted = true WHERE id = $1 AND user_id = $2::uuid
+`
+
+type MarkSongDeletedParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// MarkSongDeleted keeps a song of the given user, which has a place, as a deleted one.
+func (q *Queries) MarkSongDeleted(ctx context.Context, arg MarkSongDeletedParams) error {
+	_, err := q.db.Exec(ctx, markSongDeleted, arg.ID, arg.UserID)
+	return err
+}
+
+const moveSongEntries = `-- name: MoveSongEntries :exec
+UPDATE song_entries SET song_id = receiver.id
+FROM songs AS giver, songs AS receiver
+WHERE giver.id = $1 AND receiver.id = $2 AND giver.user_id = $3::uuid
+    AND receiver.user_id = $3::uuid AND song_entries.song_id = giver.id
+    AND NOT EXISTS (
+        SELECT 1 FROM song_entries AS there
+        WHERE there.song_id = receiver.id AND there.entry_id = song_entries.entry_id
+    )
+`
+
+type MoveSongEntriesParams struct {
+	FromID uuid.UUID
+	ToID   uuid.UUID
+	UserID uuid.UUID
+}
+
+// MoveSongEntries gives the attachments of a song of the given user to another one of theirs, as they are. Those of
+// entries that the other one has, or that were taken off it, stay.
+func (q *Queries) MoveSongEntries(ctx context.Context, arg MoveSongEntriesParams) error {
+	_, err := q.db.Exec(ctx, moveSongEntries, arg.FromID, arg.ToID, arg.UserID)
+	return err
+}
+
+const nameSong = `-- name: NameSong :exec
+UPDATE songs SET deleted = false, corrected = true, title = $1, artist = $2
+WHERE id = $3 AND user_id = $4::uuid
+`
+
+type NameSongParams struct {
+	Title  string
+	Artist string
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// NameSong makes a song of the given user one that they named. A deleted one comes back. Its place stays.
+func (q *Queries) NameSong(ctx context.Context, arg NameSongParams) error {
+	_, err := q.db.Exec(ctx, nameSong,
+		arg.Title,
+		arg.Artist,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
+}
+
 const nameSongToFollow = `-- name: NameSongToFollow :exec
 UPDATE songs
 SET title = $1, artist = $2, place_title = $3, place_artist = $4
@@ -889,6 +1081,31 @@ func (q *Queries) NameSongToFollow(ctx context.Context, arg NameSongToFollowPara
 		arg.PlaceTitle,
 		arg.PlaceArtist,
 		arg.ID,
+		arg.UserID,
+	)
+	return err
+}
+
+const noteSongEntry = `-- name: NoteSongEntry :exec
+UPDATE song_entries SET note = $1
+FROM songs
+WHERE song_entries.song_id = $2 AND song_entries.entry_id = $3
+    AND songs.id = song_entries.song_id AND songs.user_id = $4::uuid
+`
+
+type NoteSongEntryParams struct {
+	Note    string
+	SongID  uuid.UUID
+	EntryID uuid.UUID
+	UserID  uuid.UUID
+}
+
+// NoteSongEntry stores the note of an entry of a song of the given user.
+func (q *Queries) NoteSongEntry(ctx context.Context, arg NoteSongEntryParams) error {
+	_, err := q.db.Exec(ctx, noteSongEntry,
+		arg.Note,
+		arg.SongID,
+		arg.EntryID,
 		arg.UserID,
 	)
 	return err

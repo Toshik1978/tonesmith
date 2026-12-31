@@ -1,5 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, RouterView } from 'vue-router'
 
@@ -16,12 +16,14 @@ import { installUploadStub } from '../testing/uploadStub'
 
 // The page of a song: everything that it has (004/FR-011), what it does not have, with the search sites there
 // (004/FR-012), links that the user adds, changes and deletes (004/FR-013) and that open outside of ToneSmith
-// (004/FR-014), and files that the user adds (004/FR-018).
+// (004/FR-014), files that the user adds (004/FR-018), and what else the user changes: the names, what is attached from
+// the Library, and that there is the song (004/FR-004, 004/FR-005).
 
 type Song = components['schemas']['Song']
 type SongEntry = components['schemas']['SongEntry']
 type SongLink = components['schemas']['SongLink']
 type Site = components['schemas']['SearchSite']
+type Result = components['schemas']['LibrarySearchResult']
 type Answer = () => Response | Promise<Response>
 
 const entry = (
@@ -92,11 +94,15 @@ async function opened(answer: Answer, sites = sitesAre(guitar, web)) {
   const server = {
     answer,
     sites,
-    // What the server answers to a change of a link, and what it was sent.
+    // What the server answers to a change, and what it was sent.
     changed: answerWith(),
     sent: [] as { request: string; body?: unknown }[],
     other: answerWith({ id: '8', title: 'Blue Door', artist: '' }),
     signedIn: true,
+    // What the Library finds, whether there is more, and what it was asked.
+    results: [] as Result[],
+    more: false,
+    searched: [] as Record<string, string>[],
   }
   const change = async (request: Request) => {
     const text = await request.text()
@@ -117,6 +123,23 @@ async function opened(answer: Answer, sites = sitesAre(guitar, web)) {
     'POST /api/v1/songs/7/links': change,
     'PATCH /api/v1/songs/7/links/link-1': change,
     'DELETE /api/v1/songs/7/links/link-1': change,
+    'PATCH /api/v1/songs/7': change,
+    'DELETE /api/v1/songs/7': change,
+    'PUT /api/v1/songs/7/entries/entry-lead.gp': change,
+    'DELETE /api/v1/songs/7/entries/entry-lead.gp': change,
+    'PUT /api/v1/songs/7/entries/entry-book': change,
+    'GET /api/v1/library/entries': ({ url }) => {
+      server.searched.push(Object.fromEntries(new URL(url).searchParams))
+
+      return Response.json({
+        results: server.results,
+        next_cursor: server.more ? 'more' : null,
+        has_libraries: true,
+        unreachable_libraries: [],
+      })
+    },
+    'GET /api/v1/songs': () => Response.json({ songs: [], next_cursor: null, add_to: [] }),
+    'GET /api/v1/songs/recent': () => Response.json({ songs: [] }),
   })
   const session = createSession(client)
   const router = createAppRouter(createMemoryHistory(), session)
@@ -162,7 +185,7 @@ async function opened(answer: Answer, sites = sitesAre(guitar, web)) {
       await found.trigger('click')
       await flushPromises()
     },
-    async fill(values: { url?: string; kind?: string; name?: string }) {
+    async fill(values: Record<string, string>) {
       for (const [name, value] of Object.entries(values)) {
         await wrapper.get(`dialog [name="${name}"]`).setValue(value)
       }
@@ -180,7 +203,9 @@ async function opened(answer: Answer, sites = sitesAre(guitar, web)) {
       ),
     messages: () => toasts.items.value.map(({ kind, message }) => `${kind}: ${message}`),
     loads: () =>
-      fetch.mock.calls.filter(([{ url }]) => new URL(url).pathname === '/api/v1/songs/7').length,
+      fetch.mock.calls.filter(
+        ([{ method, url }]) => method === 'GET' && new URL(url).pathname === '/api/v1/songs/7',
+      ).length,
     // blocks are the things that the song has, as text; headings those of the parts.
     blocks: () => wrapper.findAll('[data-thing]').map((block) => block.text()),
     headings: () => wrapper.findAll('h3').map((heading) => heading.text()),
@@ -626,6 +651,7 @@ describe('a file for a song', () => {
 
     expect(button('Add a file')).toBeUndefined()
     expect(wrapper.text()).toContain('A song needs an artist before files can be added to it.')
+    expect(wrapper.text()).toContain('“Correct”')
   })
 
   it('is not mentioned to a user without such a library, also when there is no artist', async () => {
@@ -867,6 +893,476 @@ describe('a file for a song', () => {
 
     expect(page.router.currentRoute.value.name).toBe('sign-in')
     expect(page.messages()).toEqual(['info: Your session has ended. Sign in again.'])
+  })
+})
+
+// held keeps the answer to the next change back until it is released.
+function held(page: Awaited<ReturnType<typeof opened>>, answer: Answer) {
+  let release = () => {}
+  page.server.changed = () =>
+    new Promise((resolve) => (release = () => resolve(answer() as Response)))
+
+  return async () => {
+    release()
+    await flushPromises()
+  }
+}
+
+const lead = (more: Partial<SongEntry> = {}) => entry('tab', 'lead.gp', 'download', more)
+const gone = () => problem(404, 'not_found', 'You have no song with this ID.')
+
+describe('the names of a song', () => {
+  const correcting = async (answer = answerWith()) => {
+    const page = await opened(answer)
+    await page.press('Correct')
+
+    return page
+  }
+
+  it('are corrected, and an artist can be taken away', async () => {
+    const page = await correcting()
+    expect(page.dialog().get('h2').text()).toBe('Correct title and artist')
+    expect(page.shown()).toEqual({ title: 'Long Road', artist: 'The Placeholders' })
+    expect(document.activeElement).toBe(page.wrapper.get('dialog [name="title"]').element)
+    expectNewLook(page.wrapper)
+
+    page.server.changed = answerWith({ title: 'Longer Road', artist: '' })
+    await page.fill({ title: 'Longer Road', artist: '' })
+    await page.submit()
+
+    expect(page.server.sent).toEqual([
+      { request: 'PATCH /api/v1/songs/7', body: { title: 'Longer Road', artist: '' } },
+    ])
+    expect(page.wrapper.get('h2').text()).toBe('Longer Road')
+    expect(page.wrapper.text()).toContain('No artist')
+    expect(page.loads()).toBe(1)
+    expect(page.wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(page.messages()).toEqual(['success: The song is corrected.'])
+    expect(document.activeElement).toBe(page.button('Correct').element)
+  })
+
+  it('are refused when another song has them, with a way to that one', async () => {
+    const page = await correcting()
+    page.server.changed = () =>
+      Response.json(
+        {
+          type: 'about:blank',
+          title: 'Problem',
+          status: 409,
+          code: 'song_exists',
+          detail: 'You have another song with this title and artist.',
+          correlation_id: 'test-correlation',
+          song_id: '8',
+        },
+        { status: 409, headers: { 'content-type': 'application/problem+json' } },
+      )
+    await page.fill({ title: 'Blue Door' })
+    await page.submit()
+
+    expect(page.dialog().get('[role="alert"]').text()).toBe(
+      'You have another song with this title and artist.',
+    )
+    expect(page.shown().title).toBe('Blue Door')
+    const way = page.dialog().get('a')
+    expect(way.text()).toBe('Go to that song')
+    expect(way.attributes('href')).toBe('/songs/8')
+
+    await way.trigger('click')
+    await flushPromises()
+    expect(page.router.currentRoute.value.path).toBe('/songs/8')
+    expect(page.wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+    expect(document.activeElement?.textContent).toBe('Blue Door')
+  })
+
+  it('are refused at the field', async () => {
+    const page = await correcting()
+    page.server.changed = () =>
+      problemWithFields([{ field: 'title', message: 'Enter a title.' }], 422, 'invalid_song')
+    await page.fill({ title: '' })
+    await page.submit()
+
+    const field = page.wrapper.get('dialog [name="title"]')
+    expect(field.attributes('aria-invalid')).toBe('true')
+    expect(page.dialog().text()).toContain('Enter a title.')
+    expect(document.activeElement).toBe(field.element)
+  })
+
+  it('are not corrected when the song is no more', async () => {
+    const page = await correcting()
+    page.server.answer = gone
+    page.server.changed = gone
+    await page.submit()
+
+    expect(page.messages()).toEqual(['error: You have no song with this ID.'])
+    expect(page.wrapper.get('h2').text()).toBe('Song not found')
+    expect(document.activeElement).toBe(page.wrapper.get('a').element)
+  })
+
+  it('leave another song alone, to which the user went meanwhile', async () => {
+    const page = await correcting()
+    const release = held(page, answerWith({ title: 'Longer Road' }))
+    await page.submit()
+    await page.router.push('/songs/8')
+    await flushPromises()
+    await page.press('Correct')
+    await release()
+
+    expect(page.wrapper.get('h2').text()).toBe('Blue Door')
+    expect(page.shown().title).toBe('Blue Door')
+    expect(page.messages()).toEqual(['success: The song is corrected.'])
+  })
+})
+
+describe('what is added from the Library', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const found = (one: SongEntry): Result => ({ ...one, songs: [] })
+  const choosing = async (results = [found(lead()), found(book)], song: Partial<Song> = {}) => {
+    const page = await opened(answerWith(song))
+    page.server.results = results
+    await page.press('Add from the Library')
+
+    return page
+  }
+  const rows = (page: Awaited<ReturnType<typeof opened>>) =>
+    page.dialog().findAll('[data-entries] li')
+  const status = (page: Awaited<ReturnType<typeof opened>>) =>
+    page.dialog().get('[role="status"]').text()
+
+  it('is looked for among everything, with one request', async () => {
+    const page = await choosing()
+    expect(page.dialog().get('h2').text()).toBe('Add from the Library')
+    expect(page.server.searched).toEqual([{}])
+    expect(rows(page).map((row) => row.get('[data-title]').text())).toEqual([
+      'Long Road',
+      'Forty Roads',
+    ])
+    // Two tabs of a song have one title.
+    expect(rows(page)[0]!.text()).toContain('lead.gp')
+    expect(status(page)).toBe('2 found')
+    expect(document.activeElement).toBe(page.dialog().get('input[type="search"]').element)
+    expectNewLook(page.wrapper)
+
+    page.server.results = []
+    await page.dialog().get('input[type="search"]').setValue('zither')
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+    expect(page.server.searched).toEqual([{}, { q: 'zither' }])
+    expect(status(page)).toBe('Nothing found in the Library for “zither”.')
+  })
+
+  it('is no file without an entry, and marked when the song has it', async () => {
+    const page = await choosing([found(lead()), found(book), found(lead({ entry_id: null }))], {
+      entries: [lead()],
+    })
+
+    expect(rows(page)).toHaveLength(2)
+    expect(rows(page)[0]!.text()).toContain('Already in this song')
+    expect(rows(page)[0]!.find('button').exists()).toBe(false)
+    expect(rows(page)[1]!.find('button').exists()).toBe(true)
+  })
+
+  it('does not say that there is nothing when there is more', async () => {
+    const page = await opened(answerWith())
+    page.server.results = [found(lead({ entry_id: null }))]
+    page.server.more = true
+    await page.press('Add from the Library')
+
+    expect(status(page)).toBe(
+      'Only the first results are listed. Search for the title to find another.',
+    )
+  })
+
+  it('goes to the song with its note', async () => {
+    const page = await choosing([found(book)])
+    page.server.changed = answerWith({ entries: [book] })
+    await page.fill({ note: 'page 42' })
+    await page.press('Add')
+
+    expect(page.server.sent).toEqual([
+      { request: 'PUT /api/v1/songs/7/entries/entry-book', body: { note: 'page 42' } },
+    ])
+    expect(page.blocks()).toEqual([expect.stringContaining('Note: page 42')])
+    expect(page.wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(page.messages()).toEqual(['success: Forty Roads is added to the song.'])
+    expect(document.activeElement).toBe(page.button('Add from the Library').element)
+  })
+
+  it('needs no note', async () => {
+    const page = await choosing([found(book)])
+    await page.press('Add')
+
+    // A note that the entry has by now, from another tab, stays.
+    expect(page.server.sent[0]!.body).toEqual({})
+  })
+
+  it('is refused beside what was chosen, or at the note', async () => {
+    const page = await choosing()
+    page.server.changed = () => problem(409, 'too_many', 'This song has the most entries allowed.')
+    await page.press('Add')
+    expect(rows(page)[0]!.get('[role="alert"]').text()).toBe(
+      'This song has the most entries allowed.',
+    )
+    expect(rows(page)[1]!.find('[role="alert"]').exists()).toBe(false)
+
+    page.server.changed = () =>
+      problemWithFields([{ field: 'note', message: 'The note is too long.' }], 422, 'invalid_song')
+    await page.press('Add')
+    expect(page.dialog().find('[role="alert"]').exists()).toBe(false)
+    expect(page.dialog().text()).toContain('The note is too long.')
+    expect(document.activeElement).toBe(page.dialog().get('[name="note"]').element)
+  })
+
+  it('that is no more loads the page again', async () => {
+    const page = await choosing()
+    page.server.changed = () => problem(404, 'not_found', 'You have no entry with this ID.')
+    await page.press('Add')
+
+    expect(page.messages()).toEqual(['error: You have no entry with this ID.'])
+    expect(page.wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(page.loads()).toBe(2)
+  })
+})
+
+describe('the note of something that a song has', () => {
+  it('is added, changed and taken away', async () => {
+    const page = await opened(answerWith({ entries: [lead()] }))
+    await page.press('Add a note to lead.gp')
+    expect(page.dialog().get('h2').text()).toBe('Add a note')
+    expect(page.dialog().text()).toContain('lead.gp')
+    expect(document.activeElement).toBe(page.dialog().get('[name="note"]').element)
+    expectNewLook(page.wrapper)
+
+    page.server.changed = answerWith({ entries: [lead({ note: 'capo 2' })] })
+    await page.fill({ note: 'capo 2' })
+    await page.submit()
+    expect(page.blocks()[0]).toContain('Note: capo 2')
+    expect(document.activeElement).toBe(page.button('Change note of lead.gp').element)
+
+    await page.press('Change note of lead.gp')
+    expect(page.dialog().get('h2').text()).toBe('Change note')
+    expect(page.shown()).toEqual({ note: 'capo 2' })
+    page.server.changed = answerWith({ entries: [lead()] })
+    await page.fill({ note: '' })
+    await page.submit()
+
+    expect(page.blocks()[0]).not.toContain('Note')
+    expect(page.server.sent).toEqual([
+      { request: 'PUT /api/v1/songs/7/entries/entry-lead.gp', body: { note: 'capo 2' } },
+      { request: 'PUT /api/v1/songs/7/entries/entry-lead.gp', body: { note: '' } },
+    ])
+    expect(page.messages()).toEqual([
+      'success: The note is saved.',
+      'success: The note is taken away.',
+    ])
+  })
+
+  it('is refused at the field', async () => {
+    const page = await opened(answerWith({ entries: [lead()] }))
+    await page.press('Add a note to lead.gp')
+    page.server.changed = () =>
+      problemWithFields([{ field: 'note', message: 'The note is too long.' }], 422, 'invalid_song')
+    await page.submit()
+
+    expect(page.dialog().text()).toContain('The note is too long.')
+    expect(document.activeElement).toBe(page.dialog().get('[name="note"]').element)
+  })
+})
+
+describe('something that is detached', () => {
+  const noted = lead({ note: 'capo 2' })
+  const detached = async (after = answerWith({ missing: ['tab'] })) => {
+    const page = await opened(answerWith({ entries: [noted], links: [link()] }))
+    page.server.changed = after
+    await page.press('Detach lead.gp')
+
+    return page
+  }
+  const line = (page: Awaited<ReturnType<typeof opened>>) => page.wrapper.find('[data-detached]')
+
+  it('goes unasked, and the page says so with the focus on Undo', async () => {
+    const page = await detached()
+
+    expect(page.server.sent).toEqual([{ request: 'DELETE /api/v1/songs/7/entries/entry-lead.gp' }])
+    expect(page.blocks()).toEqual([])
+    const undo = page.button('Undo')
+    expect(document.activeElement).toBe(undo.element)
+    const said = document.getElementById(undo.attributes('aria-describedby')!)!
+    expect(said.textContent?.trim()).toBe(
+      'lead.gp is detached from this song. It stays in the Library.',
+    )
+    expect(page.messages()).toEqual([])
+    expectNewLook(page.wrapper)
+  })
+
+  it('comes back with its note', async () => {
+    const page = await detached()
+    page.server.changed = answerWith({ entries: [noted] })
+    await page.press('Undo')
+
+    expect(page.server.sent[1]).toEqual({
+      request: 'PUT /api/v1/songs/7/entries/entry-lead.gp',
+      body: { note: 'capo 2' },
+    })
+    expect(page.blocks()).toEqual([expect.stringContaining('Note: capo 2')])
+    expect(line(page).exists()).toBe(false)
+    expect(page.messages()).toEqual(['success: lead.gp is attached again.'])
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+  })
+
+  it('can be brought back until the next change or another song', async () => {
+    const page = await detached(answerWith({ links: [link()] }))
+    await page.press('Delete With the solo')
+    expect(line(page).exists()).toBe(true)
+    page.server.changed = answerWith()
+    await page.press('Delete link')
+    expect(line(page).exists()).toBe(false)
+
+    const other = await detached()
+    await other.router.push('/songs/8')
+    await flushPromises()
+    expect(line(other).exists()).toBe(false)
+  })
+
+  it('can be brought back once more after a refusal, which stands there', async () => {
+    const page = await detached()
+    page.server.changed = () => problem(500, 'internal_error')
+    await page.press('Undo')
+
+    expect(line(page).text()).toContain('Try again')
+    expect(document.activeElement).toBe(page.button('Undo').element)
+  })
+
+  it('cannot come back when it is no more', async () => {
+    const page = await detached()
+    page.server.changed = () => problem(404, 'not_found', 'You have no entry with this ID.')
+    await page.press('Undo')
+
+    expect(page.messages()).toEqual(['error: You have no entry with this ID.'])
+    expect(line(page).exists()).toBe(false)
+    expect(page.loads()).toBe(2)
+  })
+
+  it('stays when that is refused, and says so', async () => {
+    const page = await detached(() => problem(500, 'internal_error'))
+
+    expect(page.wrapper.get('[data-thing] [role="alert"]').text()).toContain('Try again')
+    expect(line(page).exists()).toBe(false)
+    expect(document.activeElement).toBe(page.button('Detach lead.gp').element)
+  })
+
+  it('changes nothing on another song, to which the user went meanwhile', async () => {
+    const page = await opened(answerWith({ entries: [noted] }))
+    page.server.other = answerWith({ id: '8', title: 'Blue Door', entries: [noted] })
+    const release = held(page, answerWith())
+    await page.press('Detach lead.gp')
+    await page.router.push('/songs/8')
+    await flushPromises()
+    expect(page.button('Detach lead.gp').attributes('aria-disabled')).toBeUndefined()
+    await release()
+
+    expect(page.wrapper.get('h2').text()).toBe('Blue Door')
+    expect(page.blocks()).toHaveLength(1)
+    expect(line(page).exists()).toBe(false)
+  })
+
+  it('leads to the sign-in page when the session has ended', async () => {
+    const page = await opened(answerWith({ entries: [noted] }))
+    page.server.signedIn = false
+    page.server.changed = () => problem(401, 'unauthenticated')
+    await page.press('Detach lead.gp')
+
+    expect(page.router.currentRoute.value.name).toBe('sign-in')
+  })
+})
+
+describe('a song that is deleted', () => {
+  const done = () => new Response(null, { status: 204 })
+  const asked = async (more: Partial<Song> = {}) => {
+    const page = await opened(answerWith(more))
+    await page.press('Delete song')
+
+    return page
+  }
+  const confirm = (page: Awaited<ReturnType<typeof opened>>) =>
+    page.wrapper.get('dialog[open] [data-action="confirm"]').trigger('click').then(flushPromises)
+
+  it('goes after a question that says what goes and what stays', async () => {
+    const page = await asked({
+      entries: [lead(), book],
+      links: [link(), link({ id: 'link-2', name: 'Another' })],
+    })
+    const question = page.dialog().text()
+    expect(question).toContain('Delete Long Road?')
+    expect(question).toContain('Its 2 links and 1 note are deleted, too.')
+    expect(question).toContain('All files stay in their folders and in the Library')
+    expect(question).toContain('does not come back by itself')
+    expect(page.server.sent).toEqual([])
+
+    page.server.changed = done
+    await confirm(page)
+
+    expect(page.server.sent).toEqual([{ request: 'DELETE /api/v1/songs/7' }])
+    expect(page.router.currentRoute.value.name).toBe('home')
+    expect(page.messages()).toEqual(['success: Long Road is deleted.'])
+    expect(document.activeElement).toBe(page.wrapper.get('h2').element)
+    expect(document.activeElement?.textContent).toBe('Songs')
+  })
+
+  it.each([
+    [{}, ''],
+    [{ links: [link()] }, 'Its 1 link is deleted, too.'],
+    [{ entries: [book, { ...lead(), note: 'capo 2' }] }, 'Its 2 notes are deleted, too.'],
+  ])('is asked about with what it has: %o', async (more, says) => {
+    const page = await asked(more)
+
+    expect(/Its .*? too\./.exec(page.dialog().text())?.[0] ?? '').toBe(says)
+  })
+
+  it('stays when that is refused, and the page says so', async () => {
+    const page = await asked()
+    page.server.changed = () => problem(500, 'internal_error')
+    await confirm(page)
+
+    expect(page.wrapper.get('[role="alert"]').text()).toContain('Try again')
+    expect(document.activeElement).toBe(page.button('Delete song').element)
+  })
+
+  it('is gone already for a user who deleted it elsewhere', async () => {
+    const page = await asked()
+    page.server.answer = gone
+    page.server.changed = gone
+    await confirm(page)
+
+    expect(page.messages()).toEqual(['error: You have no song with this ID.'])
+    expect(page.wrapper.get('h2').text()).toBe('Song not found')
+  })
+
+  it.each([
+    ['done', done, 'success: Long Road is deleted.'],
+    [
+      'refused',
+      () => problem(500, 'internal_error'),
+      'error: Deleting Long Road failed. Something went wrong on the server. Try again.',
+    ],
+  ])('leaves the user on the song they went to meanwhile, when %s', async (_, answer, says) => {
+    const page = await asked()
+    const release = held(page, answer)
+    await confirm(page)
+    await page.router.push('/songs/8')
+    await flushPromises()
+    await release()
+
+    expect(page.router.currentRoute.value.path).toBe('/songs/8')
+    expect(page.wrapper.get('h2').text()).toBe('Blue Door')
+    expect(page.messages()).toEqual([says])
+    expect(page.wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 })
 

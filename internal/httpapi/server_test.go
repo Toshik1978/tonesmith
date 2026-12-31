@@ -177,6 +177,7 @@ type problem struct {
 	Detail        string `json:"detail"`
 	Code          string `json:"code"`
 	CorrelationID string `json:"correlation_id"`
+	SongID        string `json:"song_id"`
 	Errors        []struct {
 		Field   string `json:"field"`
 		Message string `json:"message"`

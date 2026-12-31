@@ -358,6 +358,22 @@ func TestASongFollowsItsFolder(t *testing.T) {
 			songs: []follow.Song{corrected(1, "Band/Right", "Band/Old", auto(1))},
 			want:  []string{"1 Band/Right: 1"},
 		},
+		// 004/FR-006: the correction outlives the renaming, with the files of the folder.
+		"renamed, corrected to the name of another folder": {
+			files: []follow.File{file(1, "Band/New/a.gp"), file(2, "Band/Right/b.gp")},
+			songs: []follow.Song{corrected(1, "Band/Right", "Band/Old", auto(1), auto(2))},
+			want:  []string{"1 Band/Right at [Band/New]: 1 2"},
+		},
+		"renamed, with a file that was added in the app, corrected to the name of another folder": {
+			files: []follow.File{file(1, "Band/New/a.gp"), file(2, "Band/Right/b.gp")},
+			songs: []follow.Song{corrected(1, "Band/Right", "Band/Old", byUser(1), auto(2))},
+			want:  []string{"1 Band/Right at [Band/New]: +1 2"},
+		},
+		"only the files of its name are left": {
+			files: []follow.File{file(1, "Band/Right/a.gp"), file(2, "Band/Right/b.gp")},
+			songs: []follow.Song{corrected(1, "Band/Right", "Band/Old", detached(1), auto(2))},
+			want:  []string{"1 Band/Right: -1 2"},
+		},
 		"renamed, with what the user detached": {
 			files: []follow.File{file(1, "Band/New/a.gp"), file(2, "Band/New/b.gp")},
 			songs: []follow.Song{placed(1, "Band/Old", auto(1), detached(2))},
@@ -368,6 +384,12 @@ func TestASongFollowsItsFolder(t *testing.T) {
 			songs: []follow.Song{linked(placed(1, "Band/Old", byUser(1), byUser(7)))},
 			want:  []string{"1 Band/New: +1 +7"},
 		},
+		// 004/FR-006: what the user attached from the folder of another song does not hold the song back.
+		"renamed, with a file that was added in the app and one of another song": {
+			files: []follow.File{file(1, "Band/New/a.gp"), file(2, "Band/Road/b.gp")},
+			songs: []follow.Song{placed(1, "Band/Old", byUser(1), byUser(2)), placed(2, "Band/Road", auto(2))},
+			want:  []string{"1 Band/New: +1 +2", "2 Band/Road: 2"},
+		},
 		"renamed, and an entry of it lies in the folder of another song, too": {
 			files: []follow.File{file(1, "Band/New/a.mp3"), file(1, "Band/Road/a.mp3"), file(2, "Band/New/b.gp")},
 			songs: []follow.Song{linked(placed(1, "Band/Old", auto(1), auto(2))), placed(2, "Band/Road", auto(1))},
@@ -377,6 +399,15 @@ func TestASongFollowsItsFolder(t *testing.T) {
 			files: []follow.File{file(1, "Band/B/a.gp"), file(2, "Band/C/a.gp")},
 			songs: []follow.Song{linked(placed(1, "Band/A", auto(1))), linked(placed(2, "Band/B", auto(2)))},
 			want:  []string{"1 Band/B: 1", "2 Band/C: 2"},
+		},
+		// The first goes to the folder of its detached file, leaves its name to the second, and then takes that of the
+		// second.
+		"one moves twice, and another one takes its name in between": {
+			files: []follow.File{file(5, "Band/A/a.gp"), file(3, "Band/D.gp"), file(6, "Band/C/a.gp")},
+			songs: []follow.Song{
+				placed(1, "Band/C", detached(3), byUser(5)), placed(2, "Band/A", detached(5), auto(6)),
+			},
+			want: []string{"1 Band/A: -3 +5", "2 Band/C: -5 6", "100 Band/D: 3"},
 		},
 		"a deleted one renamed": {
 			files: []follow.File{file(1, "Band/New/a.gp")},
@@ -432,6 +463,39 @@ func TestASongWithDetachedEntriesOnlyFollowsItsFolder(t *testing.T) {
 			files: renamed,
 			songs: []follow.Song{corrected(1, "Band/Right", "Band/Old", detached(1))},
 			want:  []string{"1 Band/Right at [Band/New]: -1"},
+		},
+		"with an entry of another song in its place": {
+			files: []follow.File{file(1, "Band/New/a.gp"), file(2, "Band/Road/b.gp")},
+			songs: []follow.Song{placed(1, "Band/Old", detached(1), byUser(2)), placed(2, "Band/Road", auto(2))},
+			want:  []string{"1 Band/New: -1 +2", "2 Band/Road: 2"},
+		},
+		"with files of another folder by its name": {
+			files: []follow.File{file(1, "Band/Old/a.gp"), file(2, "Band/Right/b.gp")},
+			songs: []follow.Song{corrected(1, "Band/Right", "Band/Old", detached(1), auto(2))},
+			want:  []string{"1 Band/Right at [Band/Old]: -1 2"},
+		},
+		"with files of another folder by its name, renamed": {
+			files: []follow.File{file(1, "Band/New/a.gp"), file(2, "Band/Right/b.gp")},
+			songs: []follow.Song{corrected(1, "Band/Right", "Band/Old", detached(1), auto(2))},
+			want:  []string{"1 Band/Right at [Band/New]: -1 2"},
+		},
+		"with files of another folder by its name, which the user attached": {
+			files: []follow.File{file(1, "Band/Old/a.gp"), file(2, "Band/Right/b.gp")},
+			songs: []follow.Song{corrected(1, "Band/Right", "Band/Old", detached(1), byUser(2))},
+			want:  []string{"1 Band/Right at [Band/Old]: -1 +2"},
+		},
+		"with files of another folder by its name, which the user attached, renamed": {
+			files: []follow.File{file(1, "Band/New/a.gp"), file(2, "Band/Right/b.gp")},
+			songs: []follow.Song{corrected(1, "Band/Right", "Band/Old", detached(1), byUser(2))},
+			want:  []string{"1 Band/Right at [Band/New]: -1 +2"},
+		},
+		"one lies in the folder of another song": {
+			files: []follow.File{file(1, "Band/New/a.gp"), file(2, "Band/Road/b.gp")},
+			songs: []follow.Song{
+				linked(placed(1, "Band/Old", detached(1), detached(2))),
+				placed(2, "Band/Road", auto(2)),
+			},
+			want: []string{"1 Band/New: -1 -2", "2 Band/Road: 2"},
 		},
 		"one is still in the folder": {
 			files: []follow.File{file(1, "Band/New/a.gp"), file(2, "Band/Old/b.gp")},
@@ -624,7 +688,7 @@ func (p *player) changeSong() {
 func TestAnySequenceOfChanges(t *testing.T) {
 	t.Parallel()
 
-	for seed := range uint64(100) {
+	for seed := range uint64(200) {
 		p := &player{rand: rand.New(rand.NewPCG(seed, 4))}
 
 		for range 40 {
@@ -638,11 +702,31 @@ func TestAnySequenceOfChanges(t *testing.T) {
 
 			p.songs = followed(t, p.files, p.songs)
 			p.checkFiles(t)
+			p.checkChange(t)
 
 			if t.Failed() {
 				t.Fatalf("seed %d, files %+v", seed, p.files)
 			}
 		}
+	}
+}
+
+// checkChange changes a song while no file moves. No new song comes of that, whatever was detached or deleted; only a
+// song with another name can leave files behind that its old name had brought.
+func (p *player) checkChange(t *testing.T) {
+	t.Helper()
+
+	before := slices.Clone(p.songs)
+	p.changeSong()
+
+	renamed := slices.ContainsFunc(p.songs, func(song follow.Song) bool {
+		return slices.ContainsFunc(before, func(one follow.Song) bool {
+			return one.ID == song.ID && one.Shown != song.Shown
+		})
+	})
+
+	if made := follow.Follow(p.files, p.songs, layout.NameKey).Made; len(made) > 0 && !renamed {
+		t.Errorf("a change of %q made %q", tell(p.songs), tell(made))
 	}
 }
 
@@ -663,6 +747,26 @@ func (p *player) checkFiles(t *testing.T) {
 		if !has(func(song follow.Song) layout.SongPlace { return song.Place }) &&
 			!has(func(song follow.Song) layout.SongPlace { return song.Shown }) {
 			t.Errorf("no song has %s, songs are %q", one.Path, tell(p.songs))
+		}
+	}
+}
+
+// The entries that places bring are those that come again when they are taken off (004/FR-005).
+func TestWhatPlacesBringToASong(t *testing.T) {
+	t.Parallel()
+
+	files := []follow.File{
+		file(1, "Band/Old/a.gp"), file(2, "Band/Old/b.gp"), file(2, "Band/Road/b.gp"), file(3, "Band/Right/c.gp"),
+		file(4, "Band/Road/d.gp"),
+	}
+	songs := []follow.Song{
+		corrected(1, "Band/Right", "Band/Old", auto(1), byUser(2), detached(3), byUser(4), byUser(5)),
+		placed(2, "Band/Road", auto(2), auto(4)), corrected(3, "Band/None", ""),
+	}
+
+	for song, want := range map[int][]uuid.UUID{1: {id(1), id(2), id(3)}, 2: {id(2), id(4)}, 3: nil, 9: nil} {
+		if got := follow.Brought(files, songs, layout.NameKey, id(song)); !slices.Equal(got, want) {
+			t.Errorf("places bring %v to song %d, want %v", got, song, want)
 		}
 	}
 }

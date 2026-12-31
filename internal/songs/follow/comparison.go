@@ -13,6 +13,7 @@ const (
 	automatic = iota
 	byUser
 	detached
+	byName // whatever the kind, only as the name of the song is that of their place
 )
 
 // nameKey is artist and title in the form in which they are compared. Without a title it is no name.
@@ -31,7 +32,6 @@ type song struct {
 
 	before *Song   // nil for a new one
 	place  nameKey // of its place
-	moved  int     // when it took its place, counted from 1, or 0
 }
 
 type comparison struct {
@@ -41,7 +41,7 @@ type comparison struct {
 	songs    []*song                // in the order of their IDs, then the new ones
 	byPlace  map[nameKey]*song
 	byName   map[nameKey]*song
-	moves    int
+	changed  []Song // what each change of a name or place made of a song, in the order in which they were made
 }
 
 func newComparison(files []File, songs []Song, key func(name string) string) *comparison {
@@ -128,17 +128,16 @@ func (c *comparison) adoptPlaces() {
 }
 
 // followFolders lets songs take the place to which their folder was renamed, and tells whether one did. It repeats
-// that, as a song can leave the place that another one waits for. It ends, as a song with an attached entry in its
-// place
-// stays, and one with detached entries only moves to where they all are.
+// that, as a song can leave the place that another one waits for. It ends, as a song stays where the entries are that
+// brought it there.
 func (c *comparison) followFolders() bool {
-	before := c.moves
+	before := len(c.changed)
 
 	for again := true; again; {
 		again = false
 
 		// What the user attached or detached can have come from the folder of another song, which goes first.
-		for _, group := range []int{automatic, byUser, detached} {
+		for _, group := range []int{automatic, byUser, detached, byName} {
 			for _, one := range c.songs {
 				if at := c.newPlace(one, group); at != nil {
 					c.take(one, at)
@@ -149,14 +148,14 @@ func (c *comparison) followFolders() bool {
 		}
 	}
 
-	return c.moves > before
+	return len(c.changed) > before
 }
 
 // newPlace is the place that all entries of the given group of a song now have, unless it belongs to another song. Only
 // the first group of the song that has a place counts: files that were added in the app are attached as by the user,
-// and what the user detached must not make a new song when its folder is renamed. A song stays while an attached entry
-// is in
-// its own place, or a detached one if it has no others.
+// and what the user detached must not make a new song when its folder is renamed. The files of its name come last, as
+// they tell nothing of its folder while there is anything else. A song stays while an attached entry is in its own
+// place, or a detached one if no other entry tells where its folder is.
 func (c *comparison) newPlace(one *song, group int) *place {
 	groups := c.placesOfEntries(one)
 
@@ -165,9 +164,7 @@ func (c *comparison) newPlace(one *song, group int) *place {
 		return nil
 	}
 
-	inOwn := func(places []*place) bool {
-		return slices.ContainsFunc(places, func(at *place) bool { return at.key == one.place })
-	}
+	inOwn := func(places []*place) bool { return isIn(one.place, places) }
 	if slices.ContainsFunc(groups[group], inOwn) || group == automatic && slices.ContainsFunc(groups[byUser], inOwn) {
 		return nil
 	}
@@ -182,26 +179,43 @@ func (c *comparison) newPlace(one *song, group int) *place {
 	return nil
 }
 
-// placesOfEntries are the places of each entry of a song, by groups, without the entries that have none.
-func (c *comparison) placesOfEntries(one *song) [3][][]*place {
-	var groups [3][][]*place
+// placesOfEntries are the places of each entry of a song, by groups, without the entries that tell nothing of its
+// folder: those that have no place, and those in the folders of other songs that the user attached or detached.
+func (c *comparison) placesOfEntries(one *song) [4][][]*place {
+	var groups [4][][]*place
 
 	for _, attached := range one.Attachments {
+		places := c.placesOf[attached.Entry]
 		group := byUser
 
 		switch {
+		case !isIn(one.place, places) && c.brings(one, attached.Entry):
+			group = byName
 		case attached.Detached:
 			group = detached
 		case attached.Automatic:
 			group = automatic
 		}
 
-		if places := c.placesOf[attached.Entry]; len(places) > 0 {
+		if len(places) > 0 && (group == automatic || !c.areOfOthers(one, places)) {
 			groups[group] = append(groups[group], places)
 		}
 	}
 
 	return groups
+}
+
+// areOfOthers tells whether each of the places belongs to another song than the given one.
+func (c *comparison) areOfOthers(one *song, places []*place) bool {
+	return !slices.ContainsFunc(places, func(at *place) bool {
+		owner := c.songOf(at)
+
+		return owner == nil || owner == one || at.key == one.place
+	})
+}
+
+func isIn(key nameKey, places []*place) bool {
+	return slices.ContainsFunc(places, func(at *place) bool { return at.key == key })
 }
 
 // take gives a song a place that belongs to no other, and its name unless the user corrected that.
@@ -211,7 +225,7 @@ func (c *comparison) take(one *song, at *place) {
 	}
 
 	c.byPlace[at.key] = one
-	one.Place, one.place = at.spelled, at.key
+	one.place = at.key
 
 	if !one.Corrected {
 		if name := c.keyOf(one.Shown); c.byName[name] == one {
@@ -219,11 +233,19 @@ func (c *comparison) take(one *song, at *place) {
 		}
 
 		c.byName[at.key] = one
+	}
+
+	c.spell(one, at)
+}
+
+// spell writes the place of a song, and its name unless the user corrected that, as at is spelled, and records it.
+func (c *comparison) spell(one *song, at *place) {
+	one.Place = at.spelled
+	if !one.Corrected {
 		one.Shown = at.spelled
 	}
 
-	c.moves++
-	one.moved = c.moves
+	c.changed = append(c.changed, Song{ID: one.ID, Shown: one.Shown, Place: one.Place})
 }
 
 func (c *comparison) makeSongs() {
@@ -236,6 +258,11 @@ func (c *comparison) makeSongs() {
 	}
 }
 
+// brings tells whether one of the places of an entry belongs to a song.
+func (c *comparison) brings(one *song, entry uuid.UUID) bool {
+	return slices.ContainsFunc(c.placesOf[entry], func(at *place) bool { return c.songOf(at) == one })
+}
+
 // moveEntries takes automatic entries off the songs in whose places they are not any more, and attaches each entry to
 // the songs of its places. What the user attached or detached stays.
 func (c *comparison) moveEntries() {
@@ -243,8 +270,7 @@ func (c *comparison) moveEntries() {
 
 	for _, one := range c.songs {
 		one.Attachments = slices.DeleteFunc(one.Attachments, func(attached Attachment) bool {
-			stays := !attached.Automatic || attached.Detached ||
-				slices.ContainsFunc(c.placesOf[attached.Entry], func(at *place) bool { return c.songOf(at) == one })
+			stays := !attached.Automatic || attached.Detached || c.brings(one, attached.Entry)
 			if !stays && notes[attached.Entry] == "" {
 				notes[attached.Entry] = attached.Note
 			}
@@ -264,28 +290,20 @@ func (c *comparison) moveEntries() {
 	}
 }
 
-// spellPlaces writes the places, and the names that come from them, as the first path does.
+// spellPlaces writes the places, and the names that come from them, as the first path does. The name stays the same to
+// whoever compares names, so no other song can have it.
 func (c *comparison) spellPlaces() {
 	for _, at := range c.places {
 		one := c.byPlace[at.key]
-		if one == nil {
-			continue
-		}
-
-		one.Place = at.spelled
-		if !one.Corrected {
-			one.Shown = at.spelled
+		if one != nil && (one.Place != at.spelled || !one.Corrected && one.Shown != at.spelled) {
+			c.spell(one, at)
 		}
 	}
 }
 
-// changes is the difference between the songs before and now. Songs that took a place come in the order in which they
-// did, as one can have the name that another one had.
+// changes is the difference between the songs before and now.
 func (c *comparison) changes() Changes {
-	var (
-		result  Changes
-		changed []*song
-	)
+	result := Changes{Changed: c.changed}
 
 	for _, one := range c.songs {
 		switch {
@@ -294,18 +312,8 @@ func (c *comparison) changes() Changes {
 		case one.isEmpty():
 			result.Gone = append(result.Gone, one.ID)
 		default:
-			if one.Shown != one.before.Shown || one.Place != one.before.Place {
-				changed = append(changed, one)
-			}
-
 			one.compareAttachments(&result)
 		}
-	}
-
-	slices.SortStableFunc(changed, func(a, b *song) int { return cmp.Compare(a.moved, b.moved) })
-
-	for _, one := range changed {
-		result.Changed = append(result.Changed, one.Song)
 	}
 
 	return result

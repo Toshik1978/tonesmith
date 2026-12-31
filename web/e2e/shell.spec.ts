@@ -152,7 +152,7 @@ const folders = ['a', 'b'].map((end) => ({
 }))
 
 // The start page with what takes the most room. The answers are made up, so that nothing is left in the database.
-for (const width of [360, 1280]) {
+for (const width of [320, 360, 1280]) {
   test(`the songs and what a search finds fit ${width} px and are accessible in both themes`, async ({
     page,
   }) => {
@@ -184,6 +184,20 @@ for (const width of [360, 1280]) {
       },
       songs: [{ ...long, id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9ae' }],
     }
+    // This one can become a song, which is refused.
+    const loose = {
+      ...drill,
+      entry_id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9af',
+      title: long.title,
+      songs: [],
+    }
+    await page.route('**/api/v1/library/entries/*', (route) =>
+      route.fulfill({
+        status: 404,
+        contentType: 'application/problem+json',
+        json: { code: 'made_up', detail: 'The action was refused.' },
+      }),
+    )
     await page.route('**/api/v1/songs*', (route) =>
       route.fulfill({ json: { songs, next_cursor: 'more', add_to: folders } }),
     )
@@ -192,7 +206,7 @@ for (const width of [360, 1280]) {
     await page.route('**/api/v1/library/entries*', (route) =>
       route.fulfill({
         json: {
-          results: [drill],
+          results: [drill, loose],
           next_cursor: 'more',
           has_libraries: true,
           unreachable_libraries: [],
@@ -211,6 +225,8 @@ for (const width of [360, 1280]) {
       `Song: ${long.title}`,
     )
     await expect(page.getByRole('link', { name: /^Search .* for “morning”/ })).toHaveCount(3)
+    await page.getByRole('button', { name: `Make it a song: ${long.title}` }).click()
+    await expect(page.getByRole('main').getByRole('alert')).toHaveText('The action was refused.')
     await expectToFit(page, width, fieldsAndButtons(page))
     await expectNoViolations(page)
 
@@ -315,7 +331,7 @@ async function openSong(page: Page, more: object = {}) {
   await expect(page.getByRole('heading', { name: 'What is missing' })).toBeVisible()
 }
 
-for (const width of [360, 1280]) {
+for (const width of [320, 360, 1280]) {
   test(`the page of a song fits ${width} px and is accessible in both themes`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await openSong(page)
@@ -323,7 +339,7 @@ for (const width of [360, 1280]) {
     const lefts = await page
       .locator('main [data-thing]')
       .evaluateAll((all) => all.map((one) => one.getBoundingClientRect().left))
-    expect(new Set(lefts).size).toBe(width === 360 ? 1 : 3)
+    expect(new Set(lefts).size).toBe(width === 1280 ? 3 : 1)
     // A long name breaks inside its block.
     const wider = await page
       .locator('[data-kind]:has([data-name])')
@@ -345,6 +361,167 @@ for (const width of [360, 1280]) {
     // "Go to the player" shows only with the focus.
     await expectToFit(page, width, page.locator('main a:visible'))
     await expectNoViolations(page)
+  })
+}
+
+for (const width of [320, 360, 1280]) {
+  test(`what changes a song fits ${width} px and is accessible in both themes`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await openSong(page)
+    const press = (name: string | RegExp) => page.getByRole('button', { name }).first().click()
+    const fits = async (role: 'dialog' | 'alertdialog', name: string | RegExp) => {
+      const dialog = page.getByRole(role, { name })
+      await expect(dialog).toBeVisible()
+      await expectToFit(page, width, dialog.locator('a, button, input'))
+      await expectNoViolations(page, { within: 'dialog[open]' })
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+    }
+
+    await page.route('**/api/v1/songs/*', (route) =>
+      route.request().method() === 'PATCH'
+        ? route.fulfill({
+            status: 409,
+            contentType: 'application/problem+json',
+            json: {
+              code: 'song_exists',
+              detail: 'You have another song with this title and artist.',
+              song_id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9ab',
+            },
+          })
+        : route.fallback(),
+    )
+    await press('Correct')
+    await press('Save song')
+    await expect(page.getByRole('link', { name: 'Go to that song' })).toBeVisible()
+    await fits('dialog', 'Correct title and artist')
+
+    await press(/^Add a note to copper/)
+    await fits('dialog', 'Add a note')
+
+    const result = (number: number, title: string, name: string) => ({
+      entry_id: `5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9b${number}`,
+      kind: 'tab',
+      title,
+      person: 'The Extraordinarilylongnamedplaceholderorchestra of Somewhere',
+      single_file: { id: `5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9c${number}`, name, opens_as: 'pdf' },
+      songs: [],
+    })
+    await page.route('**/api/v1/library/entries*', (route) =>
+      route.fulfill({
+        json: {
+          results: [
+            result(1, 'Long Road', 'lead.gp'),
+            result(9, 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerk', madeUpTab.name),
+          ],
+          next_cursor: null,
+        },
+      }),
+    )
+    await page.route('**/api/v1/songs/*/entries/*', (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: 'application/problem+json',
+        json: { code: 'too_many', detail: 'This song has the most entries allowed.' },
+      }),
+    )
+    await press('Add from the Library')
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
+    await fits('dialog', 'Add from the Library')
+
+    await press('Delete song')
+    await fits('alertdialog', /^Delete Donau/)
+
+    await page.unroute('**/api/v1/songs/*/entries/*')
+    await page.route('**/api/v1/songs/*/entries/*', async (route) => {
+      const song = await page.evaluate(async () =>
+        (await fetch(`/api/v1${location.pathname}`)).json(),
+      )
+      await route.fulfill({ json: { ...song, entries: song.entries.slice(1) } })
+    })
+    await press(/^Detach copper/)
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeFocused()
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+  })
+}
+
+for (const width of [320, 360, 1280]) {
+  test(`the songs of an entry and the dialog for another fit ${width} px and are accessible in both themes`, async ({
+    page,
+  }) => {
+    const id = (end: string) => `5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9${end}`
+    const long = {
+      id: id('aa'),
+      title: 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerk in the Morning',
+      artist: 'The Extraordinarilylongnamedplaceholderorchestra of Somewhere',
+    }
+    const other = { id: id('ab'), title: 'Untold', artist: '' }
+    const names = { kind: 'tab', title: long.title, person: long.artist, description: '' }
+    const entry = {
+      ...names,
+      id: id('ac'),
+      read: names,
+      corrected: [],
+      guessed: false,
+      shared: true,
+      by_hand: false,
+      paper: false,
+      own_paper: false,
+      folders: [],
+      unreachable_libraries: [],
+      songs: [] as object[],
+    }
+    const refuse = { status: 409, contentType: 'application/problem+json' }
+    await page.route('**/api/v1/library/entries/*', (route) => route.fulfill({ json: entry }))
+    await page.route('**/api/v1/songs*', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ ...refuse, json: { code: 'too_many', detail: 'Too many songs.' } })
+        : route.fulfill({
+            json: {
+              songs: [long, other].map((song) => ({ ...song, has: ['tab'] })),
+              next_cursor: 'more',
+              add_to: [],
+            },
+          }),
+    )
+    await page.route('**/api/v1/songs/*/entries/*', (route) =>
+      route.fulfill({ ...refuse, json: { code: 'too_many', detail: 'Too many entries.' } }),
+    )
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(`/library/entries/${entry.id}`)
+    await expect(page.getByText('It is in none of your songs yet.')).toBeVisible()
+    await page.getByRole('button', { name: 'Make it a song' }).click()
+    await expect(page.getByRole('main').getByRole('alert')).toHaveText('Too many songs.')
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+
+    entry.songs = [other]
+    await page.reload()
+    await expect(page.getByRole('list', { name: 'Songs' })).toContainText('Untold')
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+
+    // High enough for the whole dialog, as axe cannot measure a line that its edge cuts.
+    await page.setViewportSize({ width, height: 1200 })
+    await page.getByRole('button', { name: 'Add to a song' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add to a song' })
+    await expect(dialog.getByText('Has it already')).toBeVisible()
+    await dialog.getByRole('button', { name: `Add to ${long.title}` }).click()
+    await expect(dialog.getByRole('alert')).toHaveText('Too many entries.')
+    await expectToFit(page, width, dialog.locator('button, input'))
+    await expectNoViolations(page, { within: 'dialog[open]' })
+
+    await dialog.getByRole('button', { name: 'New song' }).click()
+    const adding = page.getByRole('dialog', { name: 'New song' })
+    await expect(adding.getByRole('textbox', { name: 'Title' })).toBeFocused()
+    await expectToFit(page, width, adding.locator('button, input'))
+    await page.keyboard.press('Escape')
+    await expect(adding).toBeHidden()
+    await expect(dialog).toBeVisible()
   })
 }
 

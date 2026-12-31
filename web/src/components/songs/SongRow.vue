@@ -7,8 +7,10 @@ import { linkClass } from '../ui/link'
 import { rowClass } from '../ui/row'
 
 // SongRow is one song in a list of them: its title, which leads to its page, its artist, as two songs can have one
-// title, and the kinds of what the user has for it. The row can take the focus, for when the button below the list goes.
-defineProps<{ song: components['schemas']['SongSummary'] }>()
+// title, and the kinds of what the user has for it, where that is known. The row can take the focus, for when the button below the list goes.
+defineProps<{
+  song: components['schemas']['SongName'] & Partial<components['schemas']['SongSummary']>
+}>()
 </script>
 
 <template>
@@ -26,7 +28,7 @@ defineProps<{ song: components['schemas']['SongSummary'] }>()
       <p v-if="song.artist" class="wrap-anywhere">{{ song.artist }}</p>
       <p v-else class="text-muted-foreground">No artist</p>
     </div>
-    <ul v-if="song.has.length" role="list" aria-label="What it has" class="flex flex-wrap gap-1">
+    <ul v-if="song.has?.length" role="list" aria-label="What it has" class="flex flex-wrap gap-1">
       <li v-for="kind in song.has" :key="kind" class="flex"><KindLabel :kind="kind" /></li>
     </ul>
   </li>

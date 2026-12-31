@@ -24,6 +24,7 @@ const entry: Entry = {
   kind: 'book',
   read: { kind: 'book', title: book.title, person: book.person, description: book.description },
   corrected: [],
+  songs: [],
   guessed: false,
   shared: false,
   by_hand: true,

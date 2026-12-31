@@ -119,6 +119,12 @@ func (a *songsAPI) fileNotAdded(ctx context.Context, err error) (gen.CreateSongF
 		}, nil
 	}
 
+	if refused, ok := fileRefusedBySong(ctx, err); ok {
+		return gen.CreateSongFile409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: refused,
+		}, nil
+	}
+
 	switch {
 	case errors.Is(err, songs.ErrSongNotFound):
 		return gen.CreateSongFile404ApplicationProblemPlusJSONResponse{
@@ -129,11 +135,6 @@ func (a *songsAPI) fileNotAdded(ctx context.Context, err error) (gen.CreateSongF
 			ProblemApplicationProblemPlusJSONResponse: notFoundProblem(ctx,
 				"You have no library with this ID that accepts files."),
 		}, nil
-	case errors.Is(err, songs.ErrSongWithoutArtist):
-		return gen.CreateSongFile409ApplicationProblemPlusJSONResponse{
-			ConflictApplicationProblemPlusJSONResponse: conflict(ctx, codeSongWithoutArtist,
-				"The folder of a song lies in that of its artist. Give the song an artist first."),
-		}, nil
 	case errors.Is(err, errFileNotReceived):
 		return gen.CreateSongFiledefaultApplicationProblemPlusJSONResponse{
 			StatusCode: http.StatusBadRequest,
@@ -141,6 +142,19 @@ func (a *songsAPI) fileNotAdded(ctx context.Context, err error) (gen.CreateSongF
 		}, nil
 	default:
 		return nil, fmt.Errorf("adding a file to a song: %w", err)
+	}
+}
+
+// fileRefusedBySong returns the problem for err when it says that the song takes no file, or not one more.
+func fileRefusedBySong(ctx context.Context, err error) (gen.ConflictApplicationProblemPlusJSONResponse, bool) {
+	switch {
+	case errors.Is(err, songs.ErrSongWithoutArtist):
+		return conflict(ctx, codeSongWithoutArtist,
+			"The folder of a song lies in that of its artist. Give the song an artist first."), true
+	case errors.Is(err, songs.ErrTooManyEntries):
+		return tooManyEntries(ctx), true
+	default:
+		return gen.ConflictApplicationProblemPlusJSONResponse{}, false
 	}
 }
 

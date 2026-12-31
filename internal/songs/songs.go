@@ -29,6 +29,19 @@ type Songs struct {
 	reading chan struct{}
 }
 
+// Correction is what a user corrects of a song, as in [Songs.Create]; what is nil stays as it is.
+type Correction struct {
+	Title, Artist *string
+}
+
+// SongExistsError is returned for a name that another song of the user has.
+type SongExistsError struct {
+	// ID is that of the other song.
+	ID uuid.UUID
+}
+
+func (SongExistsError) Error() string { return "songs: another song has this name" }
+
 // NewSongs returns a Songs service that works on db, times new songs by clk and adds files with additions.
 func NewSongs(db *store.DB, clk clock.Clock, additions *library.Additions) *Songs {
 	return &Songs{
@@ -77,6 +90,79 @@ func (s *Songs) Create(ctx context.Context, user uuid.UUID, title, artist string
 	return song, created, err
 }
 
+// Correct names the song id of user as they say and returns it. No renamed folder changes the name from then on. A
+// deleted song of theirs that has the name makes way. It returns [ErrSongNotFound], a [SongExistsError] or an
+// [InvalidError] for what it refuses, and changes nothing then.
+func (s *Songs) Correct(ctx context.Context, user, id uuid.UUID, correction Correction) (Details, error) {
+	invalid := InvalidError{}
+
+	if correction.Title != nil {
+		correction.Title = new(invalid.check(fieldTitle, *correction.Title, 1, maxName))
+	}
+
+	if correction.Artist != nil {
+		correction.Artist = new(invalid.check(fieldArtist, *correction.Artist, 0, maxName))
+	}
+
+	if len(invalid) > 0 {
+		return Details{}, invalid
+	}
+
+	return s.change(ctx, user, id, func(queries *dbq.Queries, song *dbq.GetSongRow) error {
+		if correction.Title != nil {
+			song.Title = *correction.Title
+		}
+
+		if correction.Artist != nil {
+			song.Artist = *correction.Artist
+		}
+
+		return rename(ctx, queries, user, song)
+	})
+}
+
+// Delete deletes the song id of user with its links and what they attached and noted, and no file. When places bring
+// files to the song, it stays as a deleted one, so that they make no new song. It returns [ErrSongNotFound] when there
+// is nothing to delete.
+func (s *Songs) Delete(ctx context.Context, user, id uuid.UUID) error {
+	_, err := s.changeLocked(ctx, user, id, func(queries *dbq.Queries, song *dbq.GetSongRow) error {
+		if song.PlaceTitle == "" {
+			return deleteForGood(ctx, queries, user, id)
+		}
+
+		// The files that were added in the app lie in the place, too. Were they taken off now, the song would not
+		// follow a folder that is renamed before the next comparison, and a new song would come of it.
+		brought, err := broughtTo(ctx, queries, user, id)
+		if err != nil {
+			return err
+		}
+
+		err = queries.DeleteSongEntriesOfUser(ctx, dbq.DeleteSongEntriesOfUserParams{
+			SongID: id, UserID: user, KeptIds: brought,
+		})
+		if err != nil {
+			return fmt.Errorf("deleting what the user attached: %w", err)
+		}
+
+		err = queries.LeaveSongEntriesToPlaces(ctx, dbq.LeaveSongEntriesToPlacesParams{SongID: id, UserID: user})
+		if err != nil {
+			return fmt.Errorf("deleting the notes: %w", err)
+		}
+
+		if err = queries.DeleteLinksOfSong(ctx, dbq.DeleteLinksOfSongParams{SongID: id, UserID: user}); err != nil {
+			return fmt.Errorf("deleting the links: %w", err)
+		}
+
+		if err = queries.MarkSongDeleted(ctx, dbq.MarkSongDeletedParams{ID: id, UserID: user}); err != nil {
+			return fmt.Errorf("deleting the song: %w", err)
+		}
+
+		return nil
+	})
+
+	return err
+}
+
 // Follow makes the songs of user those of the files that they may see now. Whoever reads songs calls it before.
 //
 // Nearly always nothing is different; then nothing is locked or written. It may be called at the same time as anything
@@ -122,9 +208,7 @@ func (s *Songs) createLocked(
 	case !row.Deleted:
 		return Details{ID: row.ID, Title: row.Title, Artist: row.Artist}, false, nil
 	default:
-		err = queries.BringSongBack(ctx, dbq.BringSongBackParams{
-			ID: row.ID, UserID: user, Title: title, Artist: artist,
-		})
+		err = queries.NameSong(ctx, dbq.NameSongParams{ID: row.ID, UserID: user, Title: title, Artist: artist})
 	}
 
 	if err != nil {
@@ -132,6 +216,90 @@ func (s *Songs) createLocked(
 	}
 
 	return Details{ID: row.ID, Title: title, Artist: artist}, true, nil
+}
+
+// rename stores the new names in song, unless another song of user has them. The caller has locked the songs of user.
+func rename(ctx context.Context, queries *dbq.Queries, user uuid.UUID, song *dbq.GetSongRow) error {
+	other, err := queries.FindSongByName(ctx, dbq.FindSongByNameParams{
+		UserID: user, Title: song.Title, Artist: song.Artist,
+	})
+
+	switch {
+	case errors.Is(err, sql.ErrNoRows) || err == nil && other.ID == song.ID:
+	case err != nil:
+		return fmt.Errorf("looking for a song of this name: %w", err)
+	case !other.Deleted:
+		return SongExistsError{ID: other.ID}
+	default:
+		err = makeWay(ctx, queries, user, &other, song)
+		if err != nil {
+			return err
+		}
+	}
+
+	err = queries.NameSong(ctx, dbq.NameSongParams{ID: song.ID, UserID: user, Title: song.Title, Artist: song.Artist})
+	if err != nil {
+		return fmt.Errorf("storing the names of the song: %w", err)
+	}
+
+	return nil
+}
+
+// makeWay takes the name from deleted, a song that user deleted, for song, which is to have it. A song without a place
+// gets that of the deleted one, with its files. One with a place keeps that, and only gets the files that the name
+// brings: when the place of the deleted one has another name, that one stays there as deleted, or its files would
+// make a new song.
+func makeWay(
+	ctx context.Context, queries *dbq.Queries, user uuid.UUID, deleted *dbq.FindSongByNameRow, song *dbq.GetSongRow,
+) error {
+	if song.PlaceTitle != "" {
+		_, err := queries.FindSongByName(ctx, dbq.FindSongByNameParams{
+			UserID: user, Title: deleted.PlaceTitle, Artist: deleted.PlaceArtist,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			err = queries.NameSongToFollow(ctx, dbq.NameSongToFollowParams{
+				ID: deleted.ID, UserID: user, Title: deleted.PlaceTitle, Artist: deleted.PlaceArtist,
+				PlaceTitle: deleted.PlaceTitle, PlaceArtist: deleted.PlaceArtist,
+			})
+			if err != nil {
+				return fmt.Errorf("naming the deleted song: %w", err)
+			}
+
+			return nil
+		}
+
+		if err != nil {
+			return fmt.Errorf("looking for a song with the name of a place: %w", err)
+		}
+	}
+
+	err := queries.MoveSongEntries(ctx, dbq.MoveSongEntriesParams{FromID: deleted.ID, ToID: song.ID, UserID: user})
+	if err != nil {
+		return fmt.Errorf("moving the entries of the deleted song: %w", err)
+	}
+
+	err = deleteForGood(ctx, queries, user, deleted.ID)
+	if err != nil {
+		return err
+	}
+
+	err = queries.GivePlaceToSong(ctx, dbq.GivePlaceToSongParams{
+		ID: song.ID, UserID: user, PlaceTitle: deleted.PlaceTitle, PlaceArtist: deleted.PlaceArtist,
+	})
+	if err != nil {
+		return fmt.Errorf("storing the place of the song: %w", err)
+	}
+
+	return nil
+}
+
+func deleteForGood(ctx context.Context, queries *dbq.Queries, user, id uuid.UUID) error {
+	err := queries.DeleteSongsToFollow(ctx, dbq.DeleteSongsToFollowParams{UserID: user, Ids: []uuid.UUID{id}})
+	if err != nil {
+		return fmt.Errorf("deleting a song: %w", err)
+	}
+
+	return nil
 }
 
 // followLocked compares once more, when no other call can change the songs of user, and stores the difference. Names

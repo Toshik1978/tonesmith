@@ -272,13 +272,18 @@ rather than writing the markup again.
 | `ShowMore` | "Show more" below a list that comes page by page, and why the next page did not come. With `composables/useShowMore.ts`. | `more`, `busy`, `error`, `label`; event `show(button)`. |
 | `DetailDialog` | The large dialog for one thing and what can be done to it. | `title`; `v-model:open`; default slot: the content. |
 | `library/ResultRow` | One [result](#a-search-and-its-results) of the Library, an `<li>`. | `result`; default slot: what else a page says of it. |
-| `songs/SongRow` | One song in a [list of songs](#the-start-page), an `<li>`. | `song`. |
+| `songs/SongRow` | One song in a [list of songs](#the-start-page), an `<li>`, also on [the page of an entry](#the-page-of-an-entry), which does not know what the song has. | `song`. |
 | `songs/SongBlock` | The frame of one thing on [the page of a song](#the-page-of-a-song), an `<li>`: the [filled block](#kinds-of-material) of its kind. In the two below. | `kind`; default slot: its title and facts; slot `status`: what stands below the block. |
-| `songs/SongEntry` | An entry of the Library that a song has. Only on a page that calls `provideFilePlayer`. | `entry`. |
+| `songs/SongEntry` | An entry of the Library that a song has, with its note and "Detach". Only on a page that calls `provideFilePlayer`. | `entry`, `busy`, `failure`; events `note`, `detach(button)`. |
 | `songs/SongLink` | A link that a song has, with "Change" and "Delete". | `link`, `busy`, `failure`; events `change`, `remove(button)`. |
 | `songs/LinkForm` | The dialog that adds a link to a song or changes one. | `song` (its ID), `link` (none: adds one), `kind` (what a new one starts with); `v-model:open`; events `saved(song)`, `gone`. |
+| `songs/CorrectSong` | The dialog that corrects title and artist of a song, and leads to the song that has the names already. | `song`; `v-model:open`; events `saved(song)`, `gone`. |
+| `songs/AddFromLibrary` | The dialog that attaches an entry of the Library to a song, with a note. | `song` (its ID), `has` (the IDs of its entries); `v-model:open`; events `saved(song)`, `gone`. |
+| `songs/AddToSong` | The dialog that attaches an entry of the Library to a song that is there or new, with a note ([The page of an entry](#the-page-of-an-entry)). | `entry`, `has` (the IDs of its songs); `v-model:open`; events `saved(entry)` (its ID), `gone`. |
+| `songs/NoteField` | The field of a note, in the three dialogs that take one. | `hint`, `error`, `busy`; `v-model`; exposes `input`. |
+| `songs/NoteForm` | The dialog with the note of an entry that a song has. | `song` (its ID), `entry`; `v-model:open`; events `saved(song)`, `gone`. |
 | `songs/AddFile` | The dialog that [adds a file](#adding-a-file) to a song. Without a song it asks for title and artist and leads to the page of that song. | `libraries` (those that take files), `song` (its ID); `v-model:open`; events `saved(song)`, `stale` (the page may show no longer what there is). |
-| `songs/NewSong` | The dialog that adds a song and leads to its page, or to that of the song that has this name already. | `words` (what the title starts with); `v-model:open`. |
+| `songs/NewSong` | The dialog that adds a song and leads to its page, or to that of the song that has this name already. | `words` (what the title starts with), `stays` (hands the song to its owner in place of leading there); `v-model:open`; event `added(song)`, with `stays` only. |
 | `songs/SiteLinks` | The search sites of the user with the words filled in ([The start page](#the-start-page)). The page loads them with `composables/useSearchSites.ts`. | `sites`, `words`, `missing` (the kind that is looked for). |
 | `library/KindLabel` | The name of a kind in its colour, of a result, an [entry](#the-page-of-an-entry) or what a song has. Both are in `library/kinds.ts`. | `kind`. |
 | `library/BookCover` | The cover of a book on the page of its [entry](#the-page-of-an-entry), in room that it has from the start. | `id`. |
@@ -293,7 +298,7 @@ rather than writing the markup again.
 | `library/WhatFilesSay` | Below a corrected field of that form: what the files say, with "Use this". | `said`, `busy`; event `use`. |
 | `library/SortDialog` | The dialog that asks what a folder or a file is ([The list to sort](#the-list-to-sort)). | `place`, `reload`; `v-model:open`. |
 | `library/LossDialog` | The question before a decision about a folder or file loses [corrections](#the-list-to-sort), with `useLossQuestion`. | `v-model:open`; event `confirm`. |
-| `library/EntryPicker` | In that dialog: the search for the book or course to join to. | `shared`, `except`, `error`; event `choose(entry)`. |
+| `library/EntryPicker` | The search for an entry: in that dialog for the book or course to join to, in `songs/AddFromLibrary` for anything. | `shared` (none: entries of every kind, own and shared), `except`, `has` (marked as in the song), `error`, `busy`; slots `fields` (below the search), `refusal` (below a result, with its `entry`); event `choose(entry)`; exposes `focus()`. |
 | `library/EntryPlaces` | The folders of an [entry](#the-page-of-an-entry), with "Separate" and "Sort differently". | `entry`, `libraries` (whether to name them), `reload(id)`. |
 | `library/PathName` | A path: the name `font-semibold`, the way to it before it in `muted-foreground`. | `path`. |
 | `admin/UserDialog` | The dialog of one account: its facts and what an administrator can do with it. | `user`, `passwordSignIn`, `reload`; `v-model:open`. |
@@ -590,7 +595,9 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
   opened, and below them "All songs" by artist.
 - **With words** it lists the songs that match under "Matching songs", and below them under "In the Library" the results
   that belong to none of these songs, in the rows of the Library. A result that has a song names it as a link, after
-  "Song:". A part without anything is left out, and an `EmptyState` says when both are empty. When only the Library
+  "Song:". One without a song that is a tab, track, video or document has "Make it a song" (`outline`), which does what it
+  does on [the page of an entry](#the-page-of-an-entry); its accessible name ends with the title, and a refusal is an alert
+  above it. A part without anything is left out, and an `EmptyState` says when both are empty. When only the Library
   fails, the songs stay, and the failure stands below them.
 - **A song** is a row of a bordered list, as a result is: its title (`font-semibold`), the link to its page, and below
   it the artist, or "No artist" in `muted-foreground`. Below them, or from `sm` in a column of their own, stand the kinds of
@@ -642,11 +649,16 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
   a link to a track". Both open `songs/LinkForm`, whose kind starts with what is missing there, else with the tab. The
   page shows the song that the server answers with.
 - **"Add a file"** (`outline`) stands before it when the user has a library that takes files (`add_to`), and opens the
-  dialog of [Adding a file](#adding-a-file). When the song has no artist, a sentence that it needs one first stands below
-  in place of the button. Without such a library there is neither.
+  dialog of [Adding a file](#adding-a-file). When the song has no artist, a sentence that it needs one first, and that
+  "Correct" gives it one, stands below in place of the button. Without such a library there is neither.
+- **"Add from the Library"** (`outline`) stands last in that row and opens `songs/AddFromLibrary`: the search of the
+  Library over every kind, own and shared, then a field for a note, then what was found, each with the name of its file,
+  as several files of a song have one title. "Add" attaches it with the note and closes the dialog. What the song has
+  already says "Already in this song" in place of the button. A refusal stands below the result that was pressed.
 - **A tab, track, video or document** (`songs/SongEntry`) has the name of its file as its title, which downloads, plays
   or opens it as [everywhere](#files-and-the-player), and below it `text-sm` the tuning, where it is known, and the note
-  of the user ("Note: …"). The one in the player says "In the player" and keeps its colour. The player has no "Next"
+  of the user ("Note: …"). Below the block of every entry stand "Add a note" or "Change note", which opens
+  `songs/NoteForm`, and "Detach". The one in the player says "In the player" and keeps its colour. The player has no "Next"
   here.
 - **What is no single file** has a title that leads to its page in the Library: a book and a course, with the author or
   teacher below; a file that is missing, with a `warning` box below the block that begins with "Missing"; and a file
@@ -660,6 +672,17 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
   Each offers the search sites, as [the start page](#the-start-page) does, with artist and title and with what is missing
   filled in, and below them "Add a link". A thing whose file is missing stands in both parts. When nothing is missing,
   the part is left out.
+- **Detaching asks nothing**, as nothing is lost. Above "What you have" a `success` box says what is detached and that it
+  stays in the Library, with "Undo", which gets the focus and attaches it again with its note. The box is no toast and does
+  not run out: it stays until the next change of the song, or until the page is left.
+- **"Correct" and "Delete song"** (`outline`) stand last on the page, as "Change" and "Delete" do on that of an
+  [entry](#the-page-of-an-entry). "Correct" opens `songs/CorrectSong`; when another song has the names, the refusal there
+  has a link to that song. The question before a song is deleted says how many links and notes go, that all files stay in
+  their folders and in the Library, and that the song does not come back by itself. Then a toast says so on the page of the
+  songs, whose heading takes the focus.
+- **Changes without a form** (detaching, undoing, deleting) go through `composables/useSongChange.ts`, one at a time: a
+  refusal stands where it was asked for, what is no more loads the page again with a toast, and an answer that comes after
+  the user went to another song changes nothing there.
 - **No song at the address**, or one of another user: an `EmptyState` "Song not found" in place of the page, with a link
   to the songs.
 
@@ -724,6 +747,19 @@ failures of [the search of the Library](#a-search-and-its-results), without a ch
   what the files say, with "Use this", which puts that into the field; saving then takes the correction back. Only what
   was changed is sent. A book that was added by hand has nothing that was read, and no kind to choose. For a shared entry
   the form says once, as plain text, "Everyone sees this change."
+- **"Songs"** stands below the files and has the songs of the user that have the entry, in the rows of a [list of
+  songs](#the-start-page) without the kinds, or "It is in none of your songs yet." An entry is detached on the page of the
+  song, not here. The part is there for everyone, also at a shared entry, as songs are the user's own.
+- **"Make it a song"** (`outline`) is there for a tab, track, video or document that has no song. One press makes the song
+  or finds the one of that title and artist, adds the entry and leads to the song; a toast says which it was
+  (`composables/useMakeSong.ts`). The artist is that of a tab or a track: the teacher of a video and the author of a
+  document are none. An entry that has a song by now leads to that one. A refusal is an alert above the button, and
+  says so when the song is there already and only the entry is not in it; the next press goes on from there.
+- **"Add to a song"** (`outline`) is there for every entry and opens `songs/AddToSong`: the search of the user's songs, a
+  field for a note, "New song", then the songs, all by artist before anything is typed. "Add" attaches the entry and
+  closes the dialog, a toast names the song, and the page lists it. A song that has the entry says "Has it already" in
+  place of the button. "New song" opens `songs/NewSong` over the dialog with the words that were typed, and the entry goes
+  to the song that it makes or finds. A refusal stands below the song that was pressed, or above "New song".
 - **"Where it comes from"** lists the folders and files that the entry consists of, for who may change it, and says that
   files on the server are never moved or changed. One that is there by a decision says "Sorted by hand", with the folder
   that was decided about when that is further up, and has "Separate", which takes the decision back. One that a reading
@@ -813,6 +849,7 @@ Buttons have words, not icons. The product icon `/icon.svg` has `alt=""` because
 | Situation | What the app does |
 |---|---|
 | Something is lost, such as by a delete | Ask first with `ConfirmDialog`, which says what is lost. |
+| Something is taken off a page that can be put back whole | Do it unasked, and say so in a box on the page with "Undo", as [the page of a song](#the-page-of-a-song) does. |
 | Somebody is locked out, or something cannot be undone: disabling an account, ending sessions, revoking a link | Ask first with `ConfirmDialog`, which says what will happen. |
 | Something is sent to another service (a wish or a note to an AI provider) | No page does this yet. Only when the user starts it; ask for consent the first time with `ConfirmDialog` and `consent`, which says what is sent and to whom. |
 | Something was made by an AI | No page shows such a thing yet. It is marked as generated wherever it is shown. |

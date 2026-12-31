@@ -52,6 +52,7 @@ const (
 	codeSlugTaken            = "slug_taken"
 	codeInvalidLibrary       = "invalid_library"
 	codeInvalidFile          = "invalid_file"
+	codeSongExists           = "song_exists"
 	codeSongWithoutArtist    = "song_without_artist"
 	codeInvalidEntry         = "invalid_entry"
 	codeInvalidSong          = "invalid_song"
@@ -107,7 +108,7 @@ func writeProblem(w http.ResponseWriter, r *http.Request, status int, code, deta
 func sendProblem(w http.ResponseWriter, problem gen.Problem) {
 	encoded, err := json.Marshal(problem)
 	if err != nil {
-		// A Problem holds only strings and integers, so encoding cannot fail.
+		// A Problem holds only strings, integers and IDs, so encoding cannot fail.
 		panic("encoding a problem: " + err.Error())
 	}
 

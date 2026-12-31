@@ -156,6 +156,18 @@ func (s *Songs) OfEntries(ctx context.Context, user uuid.UUID, entries []uuid.UU
 	return names, nil
 }
 
+// OfEntry returns the names of the songs of user that have an entry of the Library, in the order of OfEntries. It calls
+// Follow, so that a song that a reading just made is among them.
+func (s *Songs) OfEntry(ctx context.Context, user, entry uuid.UUID) ([]Name, error) {
+	if err := s.Follow(ctx, user); err != nil {
+		return nil, err
+	}
+
+	names, err := s.OfEntries(ctx, user, []uuid.UUID{entry})
+
+	return names[entry], err
+}
+
 // addKinds adds to songs the kinds of their entries and links, in order.
 func addKinds(ctx context.Context, queries *dbq.Queries, user uuid.UUID, songs []Song) error {
 	at := make(map[uuid.UUID]*Song, len(songs))

@@ -3,6 +3,7 @@
 package follow
 
 import (
+	"slices"
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/library/layout"
@@ -43,7 +44,7 @@ type SongEntry struct {
 // in the order of the fields, and each in the order that it has: then no two songs show the same name at any moment. No
 // entry is both removed from a song and added to it, so these two parts can be stored in either order.
 type Changes struct {
-	Changed []Song      // songs whose Shown or Place is another now; what became of their entries is below
+	Changed []Song      // each change of Shown and Place, of which a song can have several; only these and ID are set
 	Made    []Song      // new songs with their attachments, still without an ID
 	Removed []SongEntry // attachments that go
 	Added   []SongEntry // new attachments of songs that are there already
@@ -74,4 +75,27 @@ func Follow(files []File, songs []Song, key func(name string) string) Changes {
 	c.spellPlaces()
 
 	return c.changes()
+}
+
+// Brought returns the entries that the places of files bring to the song with this ID, whether they are attached to it,
+// detached or neither: those that [Follow] attaches when they are not there. The songs are as Follow left them.
+func Brought(files []File, songs []Song, key func(name string) string, id uuid.UUID) []uuid.UUID {
+	c := newComparison(files, songs, key)
+
+	at := slices.IndexFunc(c.songs, func(one *song) bool { return one.ID == id })
+	if at < 0 {
+		return nil
+	}
+
+	var entries []uuid.UUID
+
+	for entry := range c.placesOf {
+		if c.brings(c.songs[at], entry) {
+			entries = append(entries, entry)
+		}
+	}
+
+	slices.SortFunc(entries, uuid.UUID.Compare)
+
+	return entries
 }

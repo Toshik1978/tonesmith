@@ -18,7 +18,7 @@ async function appFor(path: string, me = () => meResponse(), version = versionRe
   const { client } = stubApi({
     'GET /api/v1/me': () => server.me(),
     'GET /api/v1/version': version,
-    'GET /api/v1/songs': () => Response.json({ songs: [], next_cursor: null }),
+    'GET /api/v1/songs': () => Response.json({ songs: [], next_cursor: null, add_to: [] }),
     'GET /api/v1/songs/recent': () => Response.json({ songs: [] }),
   })
   const toasts = createToasts()

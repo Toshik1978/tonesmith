@@ -6,6 +6,7 @@ import { useApi } from '../api/client'
 import { fieldErrors } from '../api/problems'
 import type { components } from '../api/schema'
 import EmptyState from '../components/EmptyState.vue'
+import { canBeSong } from '../components/library/kinds'
 import MediaPlayer from '../components/library/MediaPlayer.vue'
 import ResultRow from '../components/library/ResultRow.vue'
 import LoadFailure from '../components/LoadFailure.vue'
@@ -16,17 +17,20 @@ import AddFile from '../components/songs/AddFile.vue'
 import NewSong from '../components/songs/NewSong.vue'
 import SiteLinks from '../components/songs/SiteLinks.vue'
 import SongRow from '../components/songs/SongRow.vue'
+import { alertVariants } from '../components/ui/alert'
 import { buttonVariants } from '../components/ui/button'
 import { linkClass } from '../components/ui/link'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { latestLoad } from '../composables/latestLoad'
 import { ask, type PageAnswer } from '../composables/pageRequest'
 import { provideFilePlayer } from '../composables/useFilePlayer'
+import { useMakeSong } from '../composables/useMakeSong'
 import { useRetryLoad } from '../composables/useRetryLoad'
 import { useSearchSites } from '../composables/useSearchSites'
 import { useSearchWords } from '../composables/useSearchWords'
 import { useSessionEnded } from '../composables/useSessionEnded'
 import { useShowMore } from '../composables/useShowMore'
+import { vUnavailable } from '../directives/unavailable'
 
 defineOptions({ name: 'SongsPage' })
 
@@ -174,11 +178,13 @@ const typedWords = computed(() => words.value.trim())
 const adding = ref(false)
 const addingFile = ref(false)
 
-// reload is for what changed while the dialog was open. "Add a file" can go with it.
+// reload is for what is no more, or changed while a dialog was open. The control that had the focus can go with it.
 async function reload() {
   await load()
   await focusAfterAction(() => heading.value)
 }
+
+const { busy: making, failure: makeFailure, makeSong } = useMakeSong(() => props.q, reload)
 
 const songsMore = useShowMore({
   async next() {
@@ -400,6 +406,32 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
               song.title
             }}</RouterLink><template v-if="song.artist">, {{ song.artist }}</template>
           </p>
+          <div
+            v-if="result.entry_id && !result.songs.length && canBeSong(result.kind)"
+            class="flex flex-col items-start gap-2"
+          >
+            <p
+              v-if="makeFailure.at === result.entry_id"
+              role="alert"
+              :class="alertVariants({ variant: 'destructive' })"
+            >
+              {{ makeFailure.reason }}
+            </p>
+            <button
+              v-unavailable="making"
+              type="button"
+              :class="buttonVariants({ variant: 'outline' })"
+              :aria-label="`Make it a song: ${result.title}`"
+              @click="
+                makeSong(
+                  { id: result.entry_id, title: result.title },
+                  $event.currentTarget as HTMLElement,
+                )
+              "
+            >
+              Make it a song
+            </button>
+          </div>
         </ResultRow>
       </ul>
       <ShowMore

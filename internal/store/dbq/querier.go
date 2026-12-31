@@ -15,12 +15,12 @@ type Querier interface {
 	// AdvanceUserLastSignIn records a sign-in of an active user like SetUserLastSignIn, unless one of the same time or later
 	// is recorded: every request of a sign-in outside the service names its time, and only the first of them is news.
 	AdvanceUserLastSignIn(ctx context.Context, arg AdvanceUserLastSignInParams) (int64, error)
+	// AttachEntryToSong attaches an entry to a song of the given user, as the user does it: also when they had taken it off.
+	AttachEntryToSong(ctx context.Context, arg AttachEntryToSongParams) error
 	// AttachFileToSong attaches the entry of a file in a library of the given user to a song of theirs, as the user does it:
 	// also when its place brought it before, or the user had taken it off. It returns 0 for a song that is not theirs or was
 	// deleted, and for a file without an entry.
 	AttachFileToSong(ctx context.Context, arg AttachFileToSongParams) (int64, error)
-	// BringSongBack makes a deleted song of the given user one that they named. Its place stays.
-	BringSongBack(ctx context.Context, arg BringSongBackParams) error
 	// BrowseEntries returns the entries that the given user may see, by title, after a position in that order; an empty
 	// title and a zero ID are before the first. With only_ids it returns those of these entries.
 	BrowseEntries(ctx context.Context, arg BrowseEntriesParams) ([]BrowseEntriesRow, error)
@@ -66,6 +66,9 @@ type Querier interface {
 	// CountSettingsToReencrypt returns how many stored secrets are encrypted under a key other than @primary_key_id:
 	// the old keys can be removed once it is zero.
 	CountSettingsToReencrypt(ctx context.Context, primaryKeyID string) (int64, error)
+	// CountSongEntriesOfUser returns how many entries the given user attached to a song of theirs, without those that they
+	// took off it and those that places brought.
+	CountSongEntriesOfUser(ctx context.Context, arg CountSongEntriesOfUserParams) (int64, error)
 	// CountUsersByEmail tells whether an email has an account, ignoring case (the same rule as the unique index).
 	CountUsersByEmail(ctx context.Context, lower string) (int64, error)
 	// CreateEntry stores an entry of the given owner, without one a shared entry. The caller takes the owner from the
@@ -170,6 +173,8 @@ type Querier interface {
 	// DeleteLibraryOfAnyOwner disconnects a library, for the administration. Its files and placements go with it, its
 	// entries stay: the caller deletes those that would have no file left before it, in the same transaction.
 	DeleteLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) (int64, error)
+	// DeleteLinksOfSong deletes all links of a song of the given user.
+	DeleteLinksOfSong(ctx context.Context, arg DeleteLinksOfSongParams) error
 	// DeleteMissingFilesOfEntry forgets the files of an entry that are gone, before the entry is deleted. The caller has
 	// judged that it may go.
 	DeleteMissingFilesOfEntry(ctx context.Context, entryID uuid.UUID) error
@@ -215,6 +220,9 @@ type Querier interface {
 	// DeleteSetting removes the stored setting of a scope, owner and key, so its default applies again; it reports
 	// whether there was one.
 	DeleteSetting(ctx context.Context, arg DeleteSettingParams) (int64, error)
+	// DeleteSongEntriesOfUser deletes what the given user attached to a song of theirs, but for the given entries. What they
+	// took off it stays so.
+	DeleteSongEntriesOfUser(ctx context.Context, arg DeleteSongEntriesOfUserParams) error
 	// DeleteSongEntriesToFollow takes entries off songs of the given user: the first entry off the first song, and so on.
 	DeleteSongEntriesToFollow(ctx context.Context, arg DeleteSongEntriesToFollowParams) error
 	// DeleteSongLink deletes a link of a song of the given user.
@@ -229,10 +237,16 @@ type Querier interface {
 	// DeleteUser deletes a user and, through the cascading references, everything they own and the links they issued.
 	// Security events stay and name the user by ID.
 	DeleteUser(ctx context.Context, id uuid.UUID) error
+	// DetachSongEntry notes that the given user took an entry off a song of theirs, and drops its note.
+	DetachSongEntry(ctx context.Context, arg DetachSongEntryParams) error
 	// EndOidcSignIn removes the sign-in in progress that a callback's state names, whichever provider it is at. It touches
 	// no flow that links an identity or completes an invite, and no expired one.
 	EndOidcSignIn(ctx context.Context, arg EndOidcSignInParams) (int64, error)
-	// FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included.
+	// FindEntryForSong tells of an entry that the given user may see now, as in GetEntry, whether it is attached to a song of
+	// theirs; no row for any other entry. Until the transaction ends nobody deletes the entry.
+	FindEntryForSong(ctx context.Context, arg FindEntryForSongParams) (bool, error)
+	// FindSongByName returns the song of the given user that has this name by the rule of name_key, a deleted one included,
+	// with the names of its place, which are empty without one.
 	FindSongByName(ctx context.Context, arg FindSongByNameParams) (FindSongByNameRow, error)
 	// FindSongs returns the songs of the given user, without deleted ones, by artist and title, those without an artist
 	// last. With beginnings, a tsquery, it returns those that match it, and first those that match whole, the same words
@@ -295,8 +309,8 @@ type Querier interface {
 	// GetUserByEmail returns the account of an email, disabled or not, ignoring case.
 	GetUserByEmail(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
-	// GivePlaceToSong gives a song of the given user that has no place the one where its first file was put, unless that is
-	// the place or the name of another song of theirs. The folder can be called otherwise than the song, as not every
+	// GivePlaceToSong gives a song of the given user that has no place the one where its first file was put, or that of a
+	// deleted song that made way for it, unless that is the place or the name of another song of theirs. The folder can be called otherwise than the song, as not every
 	// character can be in its name, and would make a song of its own then.
 	GivePlaceToSong(ctx context.Context, arg GivePlaceToSongParams) error
 	// HasCalibreLibraryAt tells whether the folder at a path is connected as a library of Calibre, for the administration.
@@ -312,6 +326,8 @@ type Querier interface {
 	IsAuthenticatorConfirmed(ctx context.Context, userID uuid.UUID) (bool, error)
 	// LeaveOutFiles marks files of a library that have no entry as left out by the user.
 	LeaveOutFiles(ctx context.Context, arg LeaveOutFilesParams) error
+	// LeaveSongEntriesToPlaces makes all attachments of a song of the given user such as their places brought, without notes.
+	LeaveSongEntriesToPlaces(ctx context.Context, arg LeaveSongEntriesToPlacesParams) error
 	// ListActiveUserIDs returns the IDs of the users whose accounts are active.
 	ListActiveUserIDs(ctx context.Context) ([]uuid.UUID, error)
 	// ListAutomaticJoins returns what readings joined in the libraries of an owner, without one in the shared ones, with the
@@ -585,20 +601,29 @@ type Querier interface {
 	// behind does not record again what another recorded. Without it any other end is new: a successful sign-in clears a
 	// block but not its mark, and the blocks that follow start short again, so one may end earlier than the marked one.
 	MarkRefusalsRecorded(ctx context.Context, arg MarkRefusalsRecordedParams) (int64, error)
+	// MarkSongDeleted keeps a song of the given user, which has a place, as a deleted one.
+	MarkSongDeleted(ctx context.Context, arg MarkSongDeletedParams) error
 	// MoveFilesForReading stores where files of a library are now that were renamed or moved. They keep their entries and,
 	// but for those that are said to wait, their facts.
 	MoveFilesForReading(ctx context.Context, arg MoveFilesForReadingParams) error
 	// MovePlacementsForReading makes decisions about folders and files of a library, whose paths were released, decisions
 	// about the paths that these have now.
 	MovePlacementsForReading(ctx context.Context, arg MovePlacementsForReadingParams) error
+	// MoveSongEntries gives the attachments of a song of the given user to another one of theirs, as they are. Those of
+	// entries that the other one has, or that were taken off it, stay.
+	MoveSongEntries(ctx context.Context, arg MoveSongEntriesParams) error
 	// NameCalibreEntryForReading stores what Calibre says about a book of the given library, whose ID can be another one than
 	// before. The corrections stay, and an entry that has all of it already is not written.
 	NameCalibreEntryForReading(ctx context.Context, arg NameCalibreEntryForReadingParams) error
 	// NameEntriesForReading stores what was read of entries, each with the description of the file at the same place in
 	// describing, if there is one with that ID. The corrections stay, and an entry that has all of it already is not written.
 	NameEntriesForReading(ctx context.Context, arg NameEntriesForReadingParams) error
+	// NameSong makes a song of the given user one that they named. A deleted one comes back. Its place stays.
+	NameSong(ctx context.Context, arg NameSongParams) error
 	// NameSongToFollow stores the names that a song of the given user has from its place, and the place.
 	NameSongToFollow(ctx context.Context, arg NameSongToFollowParams) error
+	// NoteSongEntry stores the note of an entry of a song of the given user.
+	NoteSongEntry(ctx context.Context, arg NoteSongEntryParams) error
 	// OpenSong notes when a song of the given user was opened and returns it; no row for one of another user or a deleted
 	// one. It needs no LockSongs: it changes one row, decides by nothing but that row, and nothing is decided by the time.
 	OpenSong(ctx context.Context, arg OpenSongParams) (OpenSongRow, error)

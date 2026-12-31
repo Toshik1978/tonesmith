@@ -379,6 +379,7 @@ func TestAUserOpensAnEntryWithItsFiles(t *testing.T) {
 		"by_hand":     false,
 		"paper":       false,
 		"own_paper":   false,
+		"songs":       []any{},
 		"unreachable_libraries": []any{
 			map[string]any{"name": "Guitar", "last_read_at": "2026-12-09T10:01:00Z"},
 		},
@@ -528,6 +529,7 @@ func TestAUserAddsChangesAndDeletesAPaperBook(t *testing.T) {
 		"folders":               []any{},
 		"unreachable_libraries": []any{},
 		"corrected":             []any{},
+		"songs":                 []any{},
 		"read": map[string]any{
 			"kind": "book", "title": "Scales", "person": "Jane Example", "description": "First line\nSecond line",
 		},

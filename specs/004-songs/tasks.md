@@ -125,11 +125,11 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: Make a song of a tab from a pack, attach it to a second one, correct a title, read the folder again.
 
-- [ ] T020 [US4] Changing songs in `internal/songs/songs.go`, `internal/songs/entries.go`, `api/openapi.yaml` and `internal/httpapi/songs.go`
+- [x] T020 [US4] Changing songs in `internal/songs/songs.go`, `internal/songs/entries.go`, `api/openapi.yaml` and `internal/httpapi/songs.go`
   - `PATCH` and `DELETE` of a song, attaching and detaching, by data-model.md "Changes by the user" with `songs.corrected`, `songs.deleted`, `song_entries.automatic`, `song_entries.detached` and `song_entries.note` (FR-004, FR-005). Each of them outlives a reading (FR-006).
-- [ ] T021 [US4] On the page of a song in `web/src/pages/Song.vue` and `web/src/components/songs/`
+- [x] T021 [US4] On the page of a song in `web/src/pages/Song.vue` and `web/src/components/songs/`
   - Correcting title and artist, with a way to the other song when the name is taken; "Add from the Library" with the picker that is there; note, detaching with undo, deleting with a question that says what stays.
-- [ ] T022 [US4] In the Library in `web/src/pages/Entry.vue`, `web/src/pages/Songs.vue` and `web/src/components/songs/`
+- [x] T022 [US4] In the Library in `web/src/pages/Entry.vue`, `web/src/pages/Songs.vue` and `web/src/components/songs/`
   - "Make it a song" and "Add to a song", and the songs that an entry has; `GET /api/v1/library/entries/{id}` gets `songs`.
 
 **Checkpoint**: All stories work.

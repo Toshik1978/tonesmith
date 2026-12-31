@@ -1885,6 +1885,112 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [songs]
+      operationId: updateSong
+      summary: Correct the title and artist of a song
+      description: >
+        Only the given fields change, by the rules of createSong. The names are the user's from then on: no renamed
+        folder changes them, and the song stays without its files. The answer is the whole song, which is not noted as
+        opened. When another song of the user has the name, it is 409 song_exists with its id in song_id; one that they
+        deleted makes way, and what lies in its place comes to this song. A song of another user is 404 not_found, as
+        one that was deleted or does not exist. No file changes.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SongUpdate" }
+      responses:
+        "200":
+          description: The song after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Song" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [songs]
+      operationId: deleteSong
+      summary: Delete a song
+      description: >
+        Deletes the song with its links and notes. Its files stay as they are, and their entries in the library; they do
+        not bring the song again. A song of another user is 404 not_found, as one that was deleted or does not exist.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/songs/{id}/entries/{entry_id}:
+    put:
+      tags: [songs]
+      operationId: putSongEntry
+      summary: Attach an entry of the library to a song, or change its note
+      description: >
+        An entry of any kind can be attached to any number of songs. One that the song has already, also by the place of
+        its file, only gets the note, or stays as it is when none is given. The answer is the whole song, which is not
+        noted as opened. A song has at most 200 entries that the user attached, added files included: one more is 409
+        too_many. A note that cannot be stored is 422 invalid_song. An entry that the user may not see is 404 not_found,
+        as one that does not exist, and so is a song of another user, or one that was deleted or does not exist.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/EntryId" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SongEntryWrite" }
+      responses:
+        "200":
+          description: The song with the entry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Song" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [songs]
+      operationId: deleteSongEntry
+      summary: Take an entry off a song
+      description: >
+        The entry stays in the library, and the place of its file does not bring it to this song again. The answer is the
+        whole song, which is not noted as opened. An entry that the song does not have is 404 not_found; for the rest,
+        what is not found is as in putSongEntry.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/EntryId" }
+        - { $ref: "#/components/parameters/ExpectedUser" }
+      responses:
+        "200":
+          description: The song without the entry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Song" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/songs/file-facts:
     post:
       tags: [songs]
@@ -1929,7 +2035,8 @@ paths:
         the song. Nothing that is there is changed: when the name is taken, the file gets a number, as in "lead (2).gp".
         The name goes without what no file can be called, and its ending tells the kind. A kind that is none of tab,
         track, video and document, a file without content and a name of which nothing is left are 422 invalid_file. More
-        than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist. A library that
+        than 500 MB are 413 request_too_large. A song without an artist is 409 song_without_artist, and one with the most
+        entries that a user can attach (putSongEntry), of which an added file is one, is 409 too_many. A library that
         cannot be reached or written to, or whose disk is full, is 409 library_not_writable. A song of another user is
         404 not_found, as one that was deleted or does not exist, and so is a library that does not accept files of this
         user. None of these leaves anything in the folder. When the file is there but could not be added to the song, as
@@ -2062,6 +2169,12 @@ components:
       in: path
       required: true
       description: The id of the user, invite, identity, provider, library, entry, file or song that the path names.
+      schema: { type: string, format: uuid }
+    EntryId:
+      name: entry_id
+      in: path
+      required: true
+      description: The id of the entry of the library, as its SongEntry.entry_id.
       schema: { type: string, format: uuid }
     LinkId:
       name: link_id
@@ -2220,6 +2333,7 @@ components:
             - sign_in_expired
             - signed_in
             - slug_taken
+            - song_exists
             - song_without_artist
             - throttled
             - too_many
@@ -2227,6 +2341,10 @@ components:
             - unsupported_media_type
             - weak_password
         correlation_id: { type: string }
+        song_id:
+          type: string
+          format: uuid
+          description: "Only with song_exists: the id of the user's song that has the name"
         errors:
           type: array
           items:
@@ -2870,7 +2988,7 @@ components:
       type: object
       required:
         [id, kind, title, person, description, read, corrected, guessed, shared, by_hand, paper, own_paper, folders,
-         unreachable_libraries]
+         unreachable_libraries, songs]
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: "#/components/schemas/LibraryEntryKind" }
@@ -2903,6 +3021,11 @@ components:
           type: array
           description: Which of the libraries with files of the entry could not be reached at the last reading, by name
           items: { $ref: "#/components/schemas/LibraryUnreachable" }
+        songs:
+          type: array
+          description: >
+            The songs of the signed-in user that have the entry, by artist and then title, those without an artist last
+          items: { $ref: "#/components/schemas/SongName" }
     LibraryEntryRead:
       type: object
       description: >
@@ -3241,6 +3364,24 @@ components:
       properties:
         title: { type: string, minLength: 1, maxLength: 300 }
         artist: { type: string, maxLength: 300, description: Empty or left out when unknown }
+    SongUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: A field that is left out stays as it is. An empty artist takes it away.
+      properties:
+        title: { type: string, minLength: 1, maxLength: 300 }
+        artist: { type: string, maxLength: 300 }
+    SongEntryWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          maxLength: 200
+          description: >
+            Such as a page; empty for none. Left out, that of an attached entry stays, and one that is attached now has
+            none.
     SongHas:
       type: string
       enum: [tab, track, video, document, book, course, lesson, link]

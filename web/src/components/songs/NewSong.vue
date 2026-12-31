@@ -3,6 +3,7 @@ import { nextTick, ref, useId, watch } from 'vue'
 
 import { useApi } from '../../api/client'
 import { fieldErrors } from '../../api/problems'
+import type { components } from '../../api/schema'
 import { focusAfterAction, focusRefused } from '../../composables/focusAfterAction'
 import { useOpenSong } from '../../composables/openSong'
 import { ask, reasonOf } from '../../composables/pageRequest'
@@ -16,10 +17,16 @@ import { buttonVariants } from '../ui/button'
 import { inputClass } from '../ui/field'
 
 // NewSong is the dialog that adds a song by its title and leads to its page, or to that of the song that has this name
-// already. words are those of the search, which the title starts with.
-const { words } = defineProps<{ words: string }>()
+// already.
+const { words, stays = false } = defineProps<{
+  // words are those of the search, which the title starts with.
+  words: string
+  // stays has the owner go on with the song in place of its page (added).
+  stays?: boolean
+}>()
 
 const open = defineModel<boolean>('open', { required: true })
+const emit = defineEmits<{ added: [song: components['schemas']['Song']] }>()
 
 const api = useApi()
 const openSong = useOpenSong()
@@ -75,9 +82,16 @@ async function save() {
   busy.value = false
 
   if (answer.data) {
+    const closed = !form.value
+    if (stays && !closed) {
+      open.value = false
+      emit('added', answer.data)
+
+      return
+    }
+
     const song = answer.data.id
-    const stays = !form.value
-    const link = stays
+    const link = closed
       ? { label: 'Go to the song', to: { name: 'song', params: { id: song } } }
       : undefined
     if (answer.response?.status === 201) {
@@ -85,7 +99,7 @@ async function save() {
     } else {
       toasts.info('You already have this song.', { link })
     }
-    if (!stays) {
+    if (!closed) {
       open.value = false
       await openSong(song)
     }

@@ -128,6 +128,135 @@ func (a *songsAPI) CreateSong(
 	return gen.CreateSong201JSONResponse(songOf(&song)), nil
 }
 
+// UpdateSong corrects the given names of a song and answers with the song. A text that cannot be stored gets a 422
+// invalid_song problem that names its field, the name of another song a 409 song_exists with the ID of that one, and a
+// song that is not the signed-in user's the 404 problem of [songsAPI.GetSong].
+func (a *songsAPI) UpdateSong(
+	ctx context.Context,
+	request gen.UpdateSongRequestObject,
+) (gen.UpdateSongResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	song, err := a.songs.Correct(ctx, p.User.ID, request.Id, songs.Correction{
+		Title: request.Body.Title, Artist: request.Body.Artist,
+	})
+	if invalid, ok := errors.AsType[songs.InvalidError](err); ok {
+		return gen.UpdateSong422ApplicationProblemPlusJSONResponse(invalidTexts(ctx, codeInvalidSong, invalid)), nil
+	}
+
+	if exists, ok := errors.AsType[songs.SongExistsError](err); ok {
+		problem := conflict(ctx, codeSongExists, "You have another song with this title and artist.")
+		problem.SongId = &exists.ID
+
+		return gen.UpdateSong409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: problem,
+		}, nil
+	}
+
+	if problem, ok := partNotFound(ctx, err); ok {
+		return gen.UpdateSong404ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: problem,
+		}, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("correcting a song: %w", err)
+	}
+
+	return gen.UpdateSong200JSONResponse(songOf(&song)), nil
+}
+
+// DeleteSong deletes a song, and no file. One that is not the signed-in user's gets the 404 problem of
+// [songsAPI.GetSong].
+func (a *songsAPI) DeleteSong(
+	ctx context.Context,
+	request gen.DeleteSongRequestObject,
+) (gen.DeleteSongResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	err = a.songs.Delete(ctx, p.User.ID, request.Id)
+	if problem, ok := partNotFound(ctx, err); ok {
+		return gen.DeleteSong404ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: problem,
+		}, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("deleting a song: %w", err)
+	}
+
+	return gen.DeleteSong204Response{}, nil
+}
+
+// PutSongEntry attaches an entry to a song, or changes the note of one that is attached, and answers with the song. A
+// note that cannot be stored gets a 422 invalid_song problem, a song with the most entries allowed a 409 too_many, and
+// an entry that the signed-in user may not see the 404 problem of an ID that names none.
+func (a *songsAPI) PutSongEntry(
+	ctx context.Context,
+	request gen.PutSongEntryRequestObject,
+) (gen.PutSongEntryResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	song, err := a.songs.Attach(ctx, p.User.ID, request.Id, request.EntryId, request.Body.Note)
+	if invalid, ok := errors.AsType[songs.InvalidError](err); ok {
+		return gen.PutSongEntry422ApplicationProblemPlusJSONResponse(invalidTexts(ctx, codeInvalidSong, invalid)), nil
+	}
+
+	if problem, ok := partNotFound(ctx, err); ok {
+		return gen.PutSongEntry404ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: problem,
+		}, nil
+	}
+
+	if errors.Is(err, songs.ErrTooManyEntries) {
+		return gen.PutSongEntry409ApplicationProblemPlusJSONResponse{
+			ConflictApplicationProblemPlusJSONResponse: tooManyEntries(ctx),
+		}, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("attaching an entry: %w", err)
+	}
+
+	return gen.PutSongEntry200JSONResponse(songOf(&song)), nil
+}
+
+// DeleteSongEntry takes an entry off a song and answers with the song. What is not found is as in
+// [songsAPI.PutSongEntry], and an entry that the song does not have is, too.
+//
+//nolint:dupl // Alike in shape only: each operation has generated types of its own.
+func (a *songsAPI) DeleteSongEntry(
+	ctx context.Context,
+	request gen.DeleteSongEntryRequestObject,
+) (gen.DeleteSongEntryResponseObject, error) {
+	p, err := principalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	song, err := a.songs.Detach(ctx, p.User.ID, request.Id, request.EntryId)
+	if problem, ok := partNotFound(ctx, err); ok {
+		return gen.DeleteSongEntry404ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: problem,
+		}, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("taking an entry off a song: %w", err)
+	}
+
+	return gen.DeleteSongEntry200JSONResponse(songOf(&song)), nil
+}
+
 // CreateSongLink adds a link to a song and answers with the song. A text that cannot be stored gets a 422 invalid_link
 // problem that names its field, a song with the most links allowed a 409 too_many, and one that is not the signed-in
 // user's the 404 problem of [songsAPI.GetSong].
@@ -185,7 +314,7 @@ func (a *songsAPI) UpdateSongLink(
 		return gen.UpdateSongLink422ApplicationProblemPlusJSONResponse(invalidTexts(ctx, codeInvalidLink, invalid)), nil
 	}
 
-	if problem, ok := linkNotFound(ctx, err); ok {
+	if problem, ok := partNotFound(ctx, err); ok {
 		return gen.UpdateSongLink404ApplicationProblemPlusJSONResponse{
 			ProblemApplicationProblemPlusJSONResponse: problem,
 		}, nil
@@ -199,6 +328,8 @@ func (a *songsAPI) UpdateSongLink(
 }
 
 // DeleteSongLink deletes a link and answers with the song. What is not found is as in [songsAPI.UpdateSongLink].
+//
+//nolint:dupl // Alike in shape only: each operation has generated types of its own.
 func (a *songsAPI) DeleteSongLink(
 	ctx context.Context,
 	request gen.DeleteSongLinkRequestObject,
@@ -209,7 +340,7 @@ func (a *songsAPI) DeleteSongLink(
 	}
 
 	song, err := a.songs.DeleteLink(ctx, p.User.ID, request.Id, request.LinkId)
-	if problem, ok := linkNotFound(ctx, err); ok {
+	if problem, ok := partNotFound(ctx, err); ok {
 		return gen.DeleteSongLink404ApplicationProblemPlusJSONResponse{
 			ProblemApplicationProblemPlusJSONResponse: problem,
 		}, nil
@@ -222,11 +353,18 @@ func (a *songsAPI) DeleteSongLink(
 	return gen.DeleteSongLink200JSONResponse(songOf(&song)), nil
 }
 
-// linkNotFound returns the problem for err when it says that the song or its link is not there.
-func linkNotFound(ctx context.Context, err error) (gen.ProblemApplicationProblemPlusJSONResponse, bool) {
+// tooManyEntries is the problem for one more entry of a song, or a file, when its user attached the most allowed.
+func tooManyEntries(ctx context.Context) gen.ConflictApplicationProblemPlusJSONResponse {
+	return conflict(ctx, codeTooMany, "This song has the most entries allowed. Take one off first.")
+}
+
+// partNotFound returns the problem for err when it says that the song, or its entry or link, is not there.
+func partNotFound(ctx context.Context, err error) (gen.ProblemApplicationProblemPlusJSONResponse, bool) {
 	switch {
 	case errors.Is(err, songs.ErrSongNotFound):
 		return notFoundProblem(ctx, noSuchSong), true
+	case errors.Is(err, songs.ErrEntryNotFound):
+		return notFoundProblem(ctx, "There is no such entry, or the song does not have it."), true
 	case errors.Is(err, songs.ErrLinkNotFound):
 		return notFoundProblem(ctx, "This song has no link with this ID."), true
 	default:
