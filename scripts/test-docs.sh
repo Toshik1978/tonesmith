@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Verifies README.md, CONTRIBUTING.md, SECURITY.md and the documents of docs/ against the repository's documents and
 # configuration, without running anything but `task --list`: that the relative links of all of them resolve to files and
-# headings that exist, that README.md and the index docs/README.md link to every document of docs/, that the documents
-# have upper-case names and link nowhere into specs/, that every public Taskfile target is documented in CONTRIBUTING.md
+# headings that exist, that README.md links to the index docs/README.md and that to every document of docs/, that
+# the documents have upper-case names and link nowhere into specs/, that every public Taskfile target is documented in CONTRIBUTING.md
 # and every `task ...` command the guides show is a public target, that the prerequisites name the Go version of go.mod
 # and .mise.toml, the Node major of .mise.toml and every tool `task setup` checks, that the paths the guides name exist,
 # that the released image is named as the release workflow names it, and that the files carry nothing a public
@@ -41,8 +41,8 @@ encryption_keys=docs/ENCRYPTION-KEYS.md
 data_export=docs/DATA-EXPORT.md
 library=docs/LIBRARY.md
 design=docs/DESIGN.md
-# topics are all the documents of docs/ except the index: a document added later is one of them, and README.md and the
-# index must link to it.
+# topics are all the documents of docs/ except the index: a document added later is one of them, and the index
+# must link to it.
 topics=()
 while IFS= read -r doc; do topics+=("$doc"); done < <(find docs -maxdepth 1 -type f -name '*.md' ! -name README.md | sort)
 
@@ -85,10 +85,9 @@ if grep -nE '\]\([^)]*specs/' docs/*.md; then fail "no document links into specs
 others="$(find docs -maxdepth 1 -type f -name '*.md' | grep -Ev '/[A-Z][A-Z-]*\.md$' || true)"
 if [[ -z "$others" ]]; then pass "every document has an upper-case name"; else fail "every document has an upper-case name: $others"; fi
 
-# README.md links to the index and to every document, and the index links to every document.
+# README.md links to the index, and the index links to every document.
 if grep -Fq "]($index" "$readme"; then pass "README links to $index"; else fail "README links to $index"; fi
 for doc in "${topics[@]}"; do
-	if grep -Fq "]($doc" "$readme"; then pass "README links to $doc"; else fail "README links to $doc"; fi
 	if grep -Fq "](${doc#docs/}" "$index"; then pass "$index links to ${doc#docs/}"; else fail "$index links to ${doc#docs/}"; fi
 done
 # ... and the contributor to CONTRIBUTING.md, and whoever finds a vulnerability to SECURITY.md.

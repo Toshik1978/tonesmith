@@ -126,7 +126,7 @@ What each kind of test needs and how the end-to-end tests keep your development 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#tests).
 
 `scripts/test-docs.sh`, part of `task test`, checks what a file can say about another file: that every relative link
-and anchor of the documents resolves, that `README.md` and the index link to every document, that the documents have
+and anchor of the documents resolves, that the index links to every document, that the documents have
 upper-case names, that every `task` command the guides show is a public target and every public target is documented
 here, that the versions of Go, Node and gitleaks agree with `.mise.toml`, and that the paths the guides name exist. It
 reads no Go or TypeScript source. A table or a sentence that must match the code, such as the configuration keys and
