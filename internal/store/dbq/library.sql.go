@@ -237,7 +237,7 @@ func (q *Queries) CreateEntry(ctx context.Context, arg CreateEntryParams) error 
 const createLibrary = `-- name: CreateLibrary :one
 INSERT INTO libraries (id, created_at, owner_id, name, kind, path, tag, state, shared_by, shared_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, 'new', $8, $9)
-RETURNING id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at
+RETURNING id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at, accepts_files
 `
 
 type CreateLibraryParams struct {
@@ -281,6 +281,7 @@ func (q *Queries) CreateLibrary(ctx context.Context, arg CreateLibraryParams) (L
 		&i.SkippedFiles,
 		&i.SharedBy,
 		&i.SharedAt,
+		&i.AcceptsFiles,
 	)
 	return i, err
 }
@@ -605,7 +606,7 @@ func (q *Queries) GetFile(ctx context.Context, arg GetFileParams) (GetFileRow, e
 }
 
 const getLibraryOfAnyOwner = `-- name: GetLibraryOfAnyOwner :one
-SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at FROM libraries WHERE id = $1
+SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at, accepts_files FROM libraries WHERE id = $1
 `
 
 // GetLibraryOfAnyOwner returns a library, whoever owns it: for the administration and the reading, never for the request
@@ -627,6 +628,7 @@ func (q *Queries) GetLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) (Libra
 		&i.SkippedFiles,
 		&i.SharedBy,
 		&i.SharedAt,
+		&i.AcceptsFiles,
 	)
 	return i, err
 }
@@ -1215,7 +1217,7 @@ func (q *Queries) ListFilesToReadFacts(ctx context.Context, arg ListFilesToReadF
 }
 
 const listLibrariesOfAnyOwner = `-- name: ListLibrariesOfAnyOwner :many
-SELECT libraries.id, libraries.created_at, libraries.owner_id, libraries.name, libraries.kind, libraries.path, libraries.tag, libraries.state, libraries.last_read_at, libraries.fingerprint, libraries.skipped_files, libraries.shared_by, libraries.shared_at,
+SELECT libraries.id, libraries.created_at, libraries.owner_id, libraries.name, libraries.kind, libraries.path, libraries.tag, libraries.state, libraries.last_read_at, libraries.fingerprint, libraries.skipped_files, libraries.shared_by, libraries.shared_at, libraries.accepts_files,
     (SELECT count(*) FROM files WHERE files.library_id = libraries.id AND files.missing_since IS NULL) AS files,
     (libraries.skipped_files + (SELECT count(*) FROM files WHERE files.library_id = libraries.id
         AND files.missing_since IS NULL AND files.facts_state = 'unreadable'))::bigint AS unreadable_files
@@ -1255,6 +1257,7 @@ func (q *Queries) ListLibrariesOfAnyOwner(ctx context.Context) ([]ListLibrariesO
 			&i.Library.SkippedFiles,
 			&i.Library.SharedBy,
 			&i.Library.SharedAt,
+			&i.Library.AcceptsFiles,
 			&i.Files,
 			&i.UnreadableFiles,
 		); err != nil {
@@ -1913,7 +1916,7 @@ func (q *Queries) LockEntryToJoin(ctx context.Context, arg LockEntryToJoinParams
 }
 
 const lockLibrariesOfEntry = `-- name: LockLibrariesOfEntry :many
-SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at FROM libraries
+SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at, accepts_files FROM libraries
 WHERE id IN (
     SELECT library_id FROM files WHERE entry_id = $1::uuid
     UNION
@@ -1958,6 +1961,7 @@ func (q *Queries) LockLibrariesOfEntry(ctx context.Context, arg LockLibrariesOfE
 			&i.SkippedFiles,
 			&i.SharedBy,
 			&i.SharedAt,
+			&i.AcceptsFiles,
 		); err != nil {
 			return nil, err
 		}
@@ -1970,7 +1974,7 @@ func (q *Queries) LockLibrariesOfEntry(ctx context.Context, arg LockLibrariesOfE
 }
 
 const lockLibrariesOfOwner = `-- name: LockLibrariesOfOwner :many
-SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at FROM libraries WHERE owner_id IS NOT DISTINCT FROM $1::uuid ORDER BY id FOR NO KEY UPDATE
+SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at, accepts_files FROM libraries WHERE owner_id IS NOT DISTINCT FROM $1::uuid ORDER BY id FOR NO KEY UPDATE
 `
 
 // LockLibrariesOfOwner returns the libraries of an owner, without one the shared ones, and locks their rows until the
@@ -1999,6 +2003,7 @@ func (q *Queries) LockLibrariesOfOwner(ctx context.Context, ownerID *uuid.UUID) 
 			&i.SkippedFiles,
 			&i.SharedBy,
 			&i.SharedAt,
+			&i.AcceptsFiles,
 		); err != nil {
 			return nil, err
 		}
@@ -2011,7 +2016,7 @@ func (q *Queries) LockLibrariesOfOwner(ctx context.Context, ownerID *uuid.UUID) 
 }
 
 const lockLibraryOfAnyOwner = `-- name: LockLibraryOfAnyOwner :one
-SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at FROM libraries WHERE id = $1 FOR UPDATE
+SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at, accepts_files FROM libraries WHERE id = $1 FOR UPDATE
 `
 
 // LockLibraryOfAnyOwner returns a library, whoever owns it, and locks its row until the transaction ends, for a change
@@ -2033,6 +2038,7 @@ func (q *Queries) LockLibraryOfAnyOwner(ctx context.Context, id uuid.UUID) (Libr
 		&i.SkippedFiles,
 		&i.SharedBy,
 		&i.SharedAt,
+		&i.AcceptsFiles,
 	)
 	return i, err
 }
@@ -2049,7 +2055,7 @@ func (q *Queries) LockLibraryPaths(ctx context.Context) error {
 }
 
 const lockLibraryToDecide = `-- name: LockLibraryToDecide :one
-SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at FROM libraries WHERE id = $1 AND (owner_id = $2::uuid OR owner_id IS NULL) FOR UPDATE
+SELECT id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at, accepts_files FROM libraries WHERE id = $1 AND (owner_id = $2::uuid OR owner_id IS NULL) FOR UPDATE
 `
 
 type LockLibraryToDecideParams struct {
@@ -2076,6 +2082,7 @@ func (q *Queries) LockLibraryToDecide(ctx context.Context, arg LockLibraryToDeci
 		&i.SkippedFiles,
 		&i.SharedBy,
 		&i.SharedAt,
+		&i.AcceptsFiles,
 	)
 	return i, err
 }
@@ -2723,7 +2730,7 @@ const setLibraryAudience = `-- name: SetLibraryAudience :one
 UPDATE libraries
 SET owner_id = $1, shared_by = $2, shared_at = $3
 WHERE id = $4
-RETURNING id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at
+RETURNING id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at, accepts_files
 `
 
 type SetLibraryAudienceParams struct {
@@ -2757,6 +2764,7 @@ func (q *Queries) SetLibraryAudience(ctx context.Context, arg SetLibraryAudience
 		&i.SkippedFiles,
 		&i.SharedBy,
 		&i.SharedAt,
+		&i.AcceptsFiles,
 	)
 	return i, err
 }
@@ -2830,7 +2838,7 @@ UPDATE libraries
 SET name = $1, tag = $2, fingerprint = CASE WHEN tag = $2 THEN fingerprint ELSE '' END,
     state = CASE WHEN tag = $2 THEN state ELSE 'new' END
 WHERE id = $3
-RETURNING id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at
+RETURNING id, created_at, owner_id, name, kind, path, tag, state, last_read_at, fingerprint, skipped_files, shared_by, shared_at, accepts_files
 `
 
 type UpdateLibraryOfAnyOwnerParams struct {
@@ -2859,6 +2867,7 @@ func (q *Queries) UpdateLibraryOfAnyOwner(ctx context.Context, arg UpdateLibrary
 		&i.SkippedFiles,
 		&i.SharedBy,
 		&i.SharedAt,
+		&i.AcceptsFiles,
 	)
 	return i, err
 }

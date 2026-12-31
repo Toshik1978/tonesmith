@@ -1,0 +1,98 @@
+# Data Model: Songs
+
+Migration `00005_songs.sql`. IDs are UUIDs, times `timestamptz`. Everything is deleted with its user. The migration also
+adds the kinds of [security events](./contracts/README.md#security-events) to the check of `security_events`.
+
+## libraries
+
+| Field | Notes |
+|---|---|
+| `accepts_files` | whether its user may add files; false by default. A check allows it only for a `folder` with an owner. Another audience sets it to false |
+
+## songs
+
+| Field | Notes |
+|---|---|
+| `id`, `created_at` | |
+| `user_id` | the only one who sees the song |
+| `title`, `artist` | 1 to 300 and 0 to 300 characters, as shown; an empty artist is none |
+| `place_title`, `place_artist` | the names of the place that the song was made of or follows; empty for a song without one |
+| `corrected` | whether the user gave title and artist; else they are those of the place |
+| `opened_at` | when its page was last opened; empty before the first time |
+| `deleted` | the user deleted a song that has a place: it is in no answer, and stays so that it does not come again. A check allows it only for a song with a place |
+| `name_key` | generated, the list of `artist` and `title`: lower case, NFC; unique for each user, deleted songs included |
+| `search` | generated from `title` and `artist`, as for entries |
+
+A song is **untouched** when it is not corrected, has no link, and all its attachments are automatic and without a note.
+
+## song_entries
+
+| Field | Notes |
+|---|---|
+| `song_id`, `entry_id` | together the key; the row goes with either |
+| `automatic` | the place of its file brought it, not the user |
+| `detached` | the user took it off this song; the row stays so that the place does not bring it again |
+| `note` | at most 200 characters, such as "page 42" |
+
+An entry that the user may not see any more, or that is set aside in the Library, is in no answer.
+
+## song_links
+
+| Field | Notes |
+|---|---|
+| `id`, `song_id`, `created_at` | |
+| `url` | `http` or `https` with a host and without a user name, at most 2,000 characters |
+| `kind` | `tab`, `track`, `lesson` or `page` |
+| `name` | at most 200 characters; empty shows the host of the address |
+
+A song has at most 100 links.
+
+## search_site_lists
+
+| Field | Notes |
+|---|---|
+| `user_id` | the key; no row means the [list of the start](./research.md#8-search-sites) |
+| `sites` | JSON: at most 20, each with `name` (1 to 40 characters) and `url`, as for a link, with `{query}` after the host |
+
+An empty list is a list: the user wants no sites.
+
+## Following the files
+
+Input, for one user: each file that they may see, that is below `Songs` and whose entry is a tab, track, video or
+document, with its entry and [its place](./research.md#2-which-song-a-place-belongs-to); a file directly in `Songs` has a
+place without an artist. And their songs with the automatic and detached attachments. Files that wait, are left out or are
+part of a book or course have no place here. A missing file keeps its last place.
+
+What must hold afterwards, in this order:
+
+1. **A song follows its folder.** When all automatic entries of a song now have one and the same other place, and no other
+   song has that place or shows its name, the song takes that place. A song that is not corrected shows its names.
+2. **An entry is where its place is.** An automatic attachment whose place belongs to another song moves there. One that a
+   user made, or detached, stays as it is.
+3. **Each place has a song.** Of several spellings of one place, the first by path is shown. An entry without an
+   attachment to the song of its place gets an automatic one. A deleted song gets it, too, and stays deleted.
+4. **Nothing empty is left.** An untouched song with a place and without an attachment is deleted for good, a deleted song
+   likewise.
+
+Applied to its own result, the function changes nothing.
+
+## Changes by the user
+
+- **New song**: title and artist, trimmed. If a song of the user shows this name, that one is the answer; a deleted one
+  comes back, with its files and without links.
+- **Correcting** sets `corrected`. A name that another song has is refused with that song, a deleted one makes way: its
+  place goes to the corrected song.
+- **Attaching** sets `automatic` and `detached` to false. A song has at most 200 entries that a user attached.
+- **Detaching** deletes a row that the user made, unless its place would bring the entry again; else it sets `detached`.
+- **Deleting** deletes the links and the attachments of the user. A song with a place stays as `deleted`, any other goes.
+
+## Adding a file
+
+The library belongs to the user, accepts files and is reachable; the song has an artist. The folder is that of the song's
+place, or `Songs/<artist>/<title>` of the names shown. A name of a folder is made safe: `/`, `\` and control characters
+become a blank, dots, underscores and blanks at the beginning and dots and blanks at the end are dropped, and it is cut to
+200 bytes at a character. An empty result is refused. A name of a file is treated alike and keeps its ending, which decides
+the kind: tab, track, video or document.
+
+Steps are in [research](./research.md#4-writing-a-file) and [there](./research.md#5-an-added-file-in-the-database). The
+entry of the file is attached as by the user, so that it stays with this song whatever its place says.

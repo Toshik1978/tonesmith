@@ -47,12 +47,15 @@ clearly on the right side of that; a player who follows a made-up "original" rig
 ### III. User-Owned Library
 
 - Users own what they add and write: files, catalogue entries, notes, practice records, and rigs.
-  ToneSmith is the master copy of what users write and upload and MUST NOT change or delete it
-  without the user's action.
+  ToneSmith is the master copy of what users write and upload, but for a file they add to a
+  connected folder, and MUST NOT change or delete it without the user's action.
 - An uploaded file MUST be kept byte for byte as it was uploaded. Derived data (extracted text,
   previews, metadata) is stored apart from it and can be rebuilt. The files of a connected folder
-  belong to that folder, which is their master copy: ToneSmith MUST NOT write to it, and keeps what
-  the user adds about them apart.
+  belong to that folder, which is their master copy: ToneSmith MUST NOT change, rename, replace or
+  delete anything that is in it, but for its own unfinished files and folders that it made for them
+  and that are still empty. It MAY add a new file there, with the folders that the file needs, when
+  a user adds one, and only to a folder of that user for which an administrator allowed it. It keeps
+  what the user adds about the files of a folder apart.
 - What the user wrote MUST stay distinguishable from what was imported or generated, and an import
   or a generation MUST NOT overwrite it silently.
 - Users MUST be able to export all of their data in documented, open formats and to delete it.
@@ -224,4 +227,4 @@ Rationale: self-hosters debug from logs alone; structured, consistent logs make 
 - Compliance is checked at plan time (Constitution Check), during code review, and by
   `/speckit-analyze` before implementation. Unjustified violations block merge.
 
-**Version**: 1.2.0 | **Ratified**: 2026-12-26 | **Last Amended**: 2026-12-30
+**Version**: 1.3.0 | **Ratified**: 2026-12-26 | **Last Amended**: 2026-12-31

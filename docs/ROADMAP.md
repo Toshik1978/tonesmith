@@ -41,13 +41,11 @@ A song with its title and artist, what the library has for it, and links attache
 - Typing a title finds the song, or offers a new one, which is saved as soon as something is added or generated.
 - A song has two pages: "What you have" and "Rig settings".
 - A link can be a tab, a lesson, a track or a page about the song. A link to a tab counts as a tab.
-- **Courses** are catalogued, not copied: the course, its lessons, their links and topics, and whether a lesson was
-  watched. The videos stay with the seller.
+- A lesson of a course can be linked to a song. The catalogue of courses is [an item of its own](#5-courses).
 - **Search sites** are a list in the user's settings, each a name and a search address into which the title is put. The
   app opens the site in the browser, where the user's own subscription applies. It does not sign in there, read the
   results or copy a tab (principle II).
-- Open: how two songs of the same title are told apart, how versions of one tab are grouped, and whether a course is
-  entered lesson by lesson or from a pasted list.
+- Open: how two songs of the same title are told apart, and how versions of one tab are grouped.
 
 ## 2. Search inside books
 
@@ -120,6 +118,15 @@ What its [API](https://www.tone3000.com/api) and [API terms](https://www.tone300
 - Open: whether a self-hosted open-source app counts as independent, whether each instance needs its own key, and
   whether independents may mark favourites. These are questions to TONE3000 before anything is built.
 
+## 5. Courses
+
+A course that the user bought on a site is catalogued, not copied: the course, its lessons, their links and topics, and
+whether a lesson was watched. The videos stay with the seller. A course whose files are in a connected folder is in the
+library already.
+
+- Open: whether a course is entered lesson by lesson or from a pasted list, and how a course in the library and its
+  catalogue become one.
+
 ## Notes
 
 The user's own notes, alone or attached to a song, a tab, a book, a track or a rig. The last note of a song shows next
@@ -132,7 +139,7 @@ to its rig settings. A first, plain form can come with songs.
   and limits on size and storage.
 - AI that proposes how to file what the layout of the folders does not say. It sees names of files, so the user starts
   it and is told what is sent.
-- Progress in a book or a course, such as the day of a plan of exercises or the lessons that were watched.
+- Progress in a book, such as the day of a plan of exercises.
 - Looking inside disc images: their list of files, and playing a video DVD.
 - Key and tempo from the sound of a track, and filters by key, tempo and tuning.
 - Playing: a large tab that is read from a distance, a backing track with loop and speed, and a session made of several

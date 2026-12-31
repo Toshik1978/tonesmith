@@ -452,5 +452,6 @@ can read the events.
 | `passkey_added`, `passkey_removed` | A passkey was added or removed. |
 | `library_connected`, `library_disconnected` | An administrator connected a folder as the library of a user or of everyone, or disconnected it. Both are recorded when an administrator gives their own library to another user. |
 | `library_shared`, `library_unshared` | An administrator shared a library with everyone, after confirming the right to, or made a shared one that of a single user. |
+| `library_adding_allowed`, `library_adding_ended` | An administrator allowed the user of a library to add files to its folder, or ended that. |
 
 What anybody can repeat without an account is recorded in bounded number, not one by one. Events are kept for 180 days.

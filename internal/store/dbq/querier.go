@@ -301,6 +301,10 @@ type Querier interface {
 	// ListFilesOfEntry returns the files of an entry of the given user or of a shared one, missing ones included, with
 	// their libraries, in no order; no row for an entry of another user.
 	ListFilesOfEntry(ctx context.Context, arg ListFilesOfEntryParams) ([]ListFilesOfEntryRow, error)
+	// ListFilesOfSongs returns the files below the folder Songs, however that is written, of the libraries of the given user
+	// and the shared ones, whose entry is shown as a tab, track, video or document. Missing ones are included. They are in
+	// the order of the bytes of their paths, whatever the database sorts by.
+	ListFilesOfSongs(ctx context.Context, userID uuid.UUID) ([]ListFilesOfSongsRow, error)
 	// ListFilesToExport returns the files of the libraries of the given user, of no shared one, missing ones included, by
 	// library as ListLibrariesToExport has them and then by path, in the order of its bytes whatever the database sorts by.
 	ListFilesToExport(ctx context.Context, userID uuid.UUID) ([]ListFilesToExportRow, error)
@@ -379,6 +383,12 @@ type Querier interface {
 	// ListSingleFiles returns, for those of the given entries of which exactly one file is there, that file. It looks only at
 	// entries of the given user and shared ones.
 	ListSingleFiles(ctx context.Context, arg ListSingleFilesParams) ([]ListSingleFilesRow, error)
+	// ListSongEntriesToFollow returns the attachments of the songs that ListSongsToFollow has, detached ones included. The
+	// user may not see all of the entries any more, so they are for the comparison and not for an answer.
+	ListSongEntriesToFollow(ctx context.Context, userID uuid.UUID) ([]SongEntry, error)
+	// ListSongsToFollow returns the songs of the given user, deleted ones included, in the order in which they were made, to
+	// compare them with the places of the files.
+	ListSongsToFollow(ctx context.Context, userID uuid.UUID) ([]ListSongsToFollowRow, error)
 	// ListUnfiledFiles returns the files that are there and have no entry, of the libraries that the given user decides
 	// about: their own, and for an administrator the shared ones.
 	ListUnfiledFiles(ctx context.Context, arg ListUnfiledFilesParams) ([]ListUnfiledFilesRow, error)

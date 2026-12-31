@@ -78,6 +78,10 @@ const (
 	LibraryUnshared Kind = "library_unshared"
 	// LibraryDisconnected says that a library was removed, with its entries.
 	LibraryDisconnected Kind = "library_disconnected"
+	// LibraryAddingAllowed says that the target may add files to the folder of their library.
+	LibraryAddingAllowed Kind = "library_adding_allowed"
+	// LibraryAddingEnded says that the target may not do so any more.
+	LibraryAddingEnded Kind = "library_adding_ended"
 )
 
 var (
@@ -128,6 +132,8 @@ func Kinds() []Kind {
 		LibraryShared,
 		LibraryUnshared,
 		LibraryDisconnected,
+		LibraryAddingAllowed,
+		LibraryAddingEnded,
 	}
 }
 

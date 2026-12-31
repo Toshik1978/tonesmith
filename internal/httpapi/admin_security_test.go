@@ -338,6 +338,12 @@ func TestAdminListSecurityEventsNeverShowsSecrets(t *testing.T) {
 	}
 }
 
+// kindsNotRecorded are the kinds that the schema has and nothing records yet: no administrator can allow files to be
+// added to a library. A kind leaves this list when something records it.
+func kindsNotRecorded() []securitylog.Kind {
+	return []securitylog.Kind{securitylog.LibraryAddingAllowed, securitylog.LibraryAddingEnded}
+}
+
 // Every kind of event there is, made as a person or the operator makes it, is in the list with its time, who did it and
 // from where. The setup link is the operator's, issued by the service that the command line calls.
 func TestEveryKindOfSecurityEventIsListed(t *testing.T) {
@@ -376,7 +382,11 @@ func TestEveryKindOfSecurityEventIsListed(t *testing.T) {
 
 	slices.Sort(got)
 
-	want := slices.Sorted(slices.Values(securitylog.Kinds()))
+	want := slices.DeleteFunc(securitylog.Kinds(), func(kind securitylog.Kind) bool {
+		return slices.Contains(kindsNotRecorded(), kind)
+	})
+	slices.Sort(want)
+
 	if got = slices.Compact(got); !slices.Equal(got, want) {
 		t.Errorf("listed kinds = %v, want %v", got, want)
 	}

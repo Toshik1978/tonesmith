@@ -78,7 +78,9 @@ func referencesUser(constraint string) bool {
 		"passkeys_user_id_fkey",
 		"libraries_owner_id_fkey",
 		"libraries_shared_by_fkey",
-		"entries_owner_id_fkey":
+		"entries_owner_id_fkey",
+		"songs_user_id_fkey",
+		"search_site_lists_user_id_fkey":
 		return true
 	default:
 		return false

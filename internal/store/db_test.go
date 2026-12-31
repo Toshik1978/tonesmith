@@ -33,7 +33,13 @@ func openPool(t *testing.T, databaseURL string, maxConns int) *pgxpool.Pool {
 
 // wantMigrations are the embedded migrations in version order. A new migration file is added here.
 func wantMigrations() []string {
-	return []string{"00001_baseline.sql", "00002_river.sql", "00003_accounts.sql", "00004_library.sql"}
+	return []string{
+		"00001_baseline.sql",
+		"00002_river.sql",
+		"00003_accounts.sql",
+		"00004_library.sql",
+		"00005_songs.sql",
+	}
 }
 
 // wantApplied is the state after migrating a new database: every embedded migration applied exactly once.

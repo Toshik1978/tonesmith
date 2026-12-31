@@ -61,6 +61,7 @@ type Library struct {
 	SkippedFiles int64
 	SharedBy     *uuid.UUID
 	SharedAt     *time.Time
+	AcceptsFiles bool
 }
 
 type OidcFlow struct {
@@ -120,6 +121,14 @@ type Setting struct {
 	KeyID      *string
 	UpdatedAt  time.Time
 	UpdatedBy  *uuid.UUID
+}
+
+type SongEntry struct {
+	SongID    uuid.UUID
+	EntryID   uuid.UUID
+	Automatic bool
+	Detached  bool
+	Note      string
 }
 
 type User struct {

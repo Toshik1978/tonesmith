@@ -140,6 +140,8 @@ A signed-in user downloads the archive of their own data in the web app, under *
 | `library_shared` | An administrator shared a library with everyone, after confirming the right to. |
 | `library_unshared` | An administrator made a shared library that of one user. |
 | `library_disconnected` | An administrator disconnected a library. |
+| `library_adding_allowed` | An administrator allowed the user of a library to add files to its folder. |
+| `library_adding_ended` | An administrator ended that. |
 | `data_exported` | An export of a user's data. |
 
 A later release may add setting types, kinds of event, keys of `detail` and values of them, so a reader should accept
