@@ -11,6 +11,7 @@ import (
 
 	"github.com/Toshik1978/tonesmith/internal/httpapi/gen"
 	"github.com/Toshik1978/tonesmith/internal/library"
+	"github.com/Toshik1978/tonesmith/internal/songs"
 )
 
 // defaultLibraryLimit is the page size when the request names none, as api/openapi.yaml declares.
@@ -38,6 +39,11 @@ func (a *libraryAPI) ListLibraryEntries(
 		return nil, fmt.Errorf("searching the library: %w", err)
 	}
 
+	songsOf, err := a.namesOfSongs.OfEntries(ctx, p.User.ID, entriesOf(page.Results))
+	if err != nil {
+		return nil, fmt.Errorf("searching the library: %w", err)
+	}
+
 	hasLibraries, err := a.search.HasLibraries(ctx, p.User.ID)
 	if err != nil {
 		return nil, fmt.Errorf("searching the library: %w", err)
@@ -49,12 +55,12 @@ func (a *libraryAPI) ListLibraryEntries(
 	}
 
 	response := gen.ListLibraryEntries200JSONResponse{
-		Results: make([]gen.LibraryResult, len(page.Results)), HasLibraries: hasLibraries,
+		Results: make([]gen.LibrarySearchResult, len(page.Results)), HasLibraries: hasLibraries,
 		NextCursor: nextCursor(page.NextCursor), UnreachableLibraries: unreachableLibrariesOf(unreachable),
 	}
 
 	for i := range page.Results {
-		response.Results[i] = libraryResultOf(&page.Results[i])
+		response.Results[i] = librarySearchResultOf(&page.Results[i], songsOf[page.Results[i].EntryID])
 	}
 
 	return response, nil
@@ -356,6 +362,36 @@ func libraryResultOf(result *library.SearchResult) gen.LibraryResult {
 	}
 
 	return described
+}
+
+// entriesOf returns the IDs of the entries among results.
+func entriesOf(results []library.SearchResult) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(results))
+
+	for i := range results {
+		if id := results[i].EntryID; id != uuid.Nil() {
+			ids = append(ids, id)
+		}
+	}
+
+	return ids
+}
+
+// librarySearchResultOf describes a result and the songs that have it as the contract does.
+func librarySearchResultOf(result *library.SearchResult, having []songs.Name) gen.LibrarySearchResult {
+	described := libraryResultOf(result)
+	names := make([]gen.SongName, len(having))
+
+	for i, song := range having {
+		names[i] = gen.SongName{Id: song.ID, Title: song.Title, Artist: song.Artist}
+	}
+
+	return gen.LibrarySearchResult{
+		EntryId: described.EntryId, Kind: gen.LibrarySearchResultKind(described.Kind), Title: described.Title,
+		Person: described.Person, Guessed: described.Guessed, Shared: described.Shared, Missing: described.Missing,
+		Reason: (*gen.LibrarySearchResultReason)(described.Reason), File: described.File,
+		SingleFile: described.SingleFile, Songs: names,
+	}
 }
 
 // searchQueryOf is what the parameters of a request ask for.

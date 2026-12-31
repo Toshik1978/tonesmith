@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/clock"
+	"github.com/Toshik1978/tonesmith/internal/library"
 	"github.com/Toshik1978/tonesmith/internal/library/layout"
 	"github.com/Toshik1978/tonesmith/internal/songs/follow"
 	"github.com/Toshik1978/tonesmith/internal/store"
@@ -18,10 +19,14 @@ import (
 type Songs struct {
 	db    *store.DB
 	clock clock.Clock
+	// library knows the words that a user can mean, so that a word is the same in both.
+	library *library.Search
 }
 
 // NewSongs returns a Songs service that works on db and times new songs by clk.
-func NewSongs(db *store.DB, clk clock.Clock) *Songs { return &Songs{db: db, clock: clk} }
+func NewSongs(db *store.DB, clk clock.Clock) *Songs {
+	return &Songs{db: db, clock: clk, library: library.NewSearch(db)}
+}
 
 // Follow makes the songs of user those of the files that they may see now. Whoever reads songs calls it before.
 //

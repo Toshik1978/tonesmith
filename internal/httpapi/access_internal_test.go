@@ -26,6 +26,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
+	"github.com/Toshik1978/tonesmith/internal/songs"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
@@ -247,6 +248,7 @@ func getVersionWith(t *testing.T, logger *slog.Logger) *httptest.ResponseRecorde
 		Placements:      &library.Placements{},
 		Files:           &library.Files{},
 		Covers:          &library.Covers{},
+		Songs:           &songs.Songs{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

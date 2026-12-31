@@ -13,9 +13,11 @@ import SortDialog from '../components/library/SortDialog.vue'
 import type { Place } from '../components/library/sorting'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
+import ShowMore from '../components/ShowMore.vue'
 import { alertVariants } from '../components/ui/alert'
 import { buttonVariants } from '../components/ui/button'
 import { linkClass } from '../components/ui/link'
+import { rowClass } from '../components/ui/row'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { pagedList } from '../composables/pagedList'
 import { ask, type PageAnswer } from '../composables/pageRequest'
@@ -39,8 +41,6 @@ const heading = ref<HTMLElement | null>(null)
 const decidedHeading = ref<HTMLElement | null>(null)
 const itemList = ref<HTMLElement | null>(null)
 const decidedList = ref<HTMLElement | null>(null)
-const moreItems = ref<HTMLElement | null>(null)
-const moreDecisions = ref<HTMLElement | null>(null)
 
 // How many items wait, and how many libraries the user sorts, as the last answer said.
 const total = ref(0)
@@ -268,30 +268,19 @@ async function takeBack({ library_id, path }: Placement, event: Event) {
           </button>
         </li>
       </ul>
-      <p
-        v-if="waiting.moreError.value"
-        role="alert"
-        :class="alertVariants({ variant: 'destructive' })"
-      >
-        {{ waiting.moreError.value }}
-      </p>
-      <div v-if="waiting.cursor.value">
-        <button
-          ref="moreItems"
-          v-unavailable="waiting.loadingMore.value"
-          type="button"
-          :class="buttonVariants({ variant: 'outline' })"
-          @click="
+      <ShowMore
+        :more="waiting.cursor.value !== ''"
+        :busy="waiting.loadingMore.value"
+        :error="waiting.moreError.value"
+        @show="
+          (button) =>
             waiting.showMore(
-              () => moreItems,
+              () => button,
               () => itemList,
               () => heading,
             )
-          "
-        >
-          Show more
-        </button>
-      </div>
+        "
+      />
     </div>
 
     <LoadFailure
@@ -322,7 +311,7 @@ async function takeBack({ library_id, path }: Placement, event: Event) {
           v-for="(placement, index) in decided.items.value"
           :key="`${placement.library_id}/${placement.path}`"
           tabindex="-1"
-          class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border p-4 last:border-b-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          :class="[rowClass, 'flex flex-wrap items-center gap-x-4 gap-y-1']"
         >
           <div class="flex min-w-0 flex-1 basis-48 flex-col">
             <PathName :id="`${id}-decision-${index}`" :path="placement.path" />
@@ -359,30 +348,19 @@ async function takeBack({ library_id, path }: Placement, event: Event) {
           </button>
         </li>
       </ul>
-      <p
-        v-if="decided.moreError.value"
-        role="alert"
-        :class="alertVariants({ variant: 'destructive' })"
-      >
-        {{ decided.moreError.value }}
-      </p>
-      <div v-if="decided.cursor.value">
-        <button
-          ref="moreDecisions"
-          v-unavailable="decided.loadingMore.value"
-          type="button"
-          :class="buttonVariants({ variant: 'outline' })"
-          @click="
+      <ShowMore
+        :more="decided.cursor.value !== ''"
+        :busy="decided.loadingMore.value"
+        :error="decided.moreError.value"
+        @show="
+          (button) =>
             decided.showMore(
-              () => moreDecisions,
+              () => button,
               () => decidedList,
               () => decidedHeading,
             )
-          "
-        >
-          Show more
-        </button>
-      </div>
+        "
+      />
     </section>
 
     <SortDialog v-model:open="sorting" :place="place" :reload="reload" />

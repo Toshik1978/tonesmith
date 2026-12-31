@@ -24,6 +24,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
+	"github.com/Toshik1978/tonesmith/internal/songs"
 )
 
 // apiPrefix is the path prefix of the JSON API. Paths under it that match no operation get a 404 problem.
@@ -108,6 +109,8 @@ type Options struct {
 	Files *library.Files
 	// Covers finds and reads the covers of the books that the signed-in user may see.
 	Covers *library.Covers
+	// Songs finds the songs of the signed-in user.
+	Songs *songs.Songs
 	// SignInMetrics counts sign-in attempts by method and outcome (auth_sign_in_total).
 	SignInMetrics *observability.SignInMetrics
 	// Assets is the built web app, with index.html at its root. When set, it is served for every path that no
@@ -126,6 +129,7 @@ type server struct {
 	accountAPI
 	adminAPI
 	libraryAPI
+	songsAPI
 }
 
 // healthAPI tells the operator's probes and the web app about the process: whether it is alive and ready, and which
@@ -211,6 +215,13 @@ type libraryAPI struct {
 	placements *library.Placements
 	files      *library.Files
 	covers     *library.Covers
+	// namesOfSongs names the songs of a user beside the entries that these have.
+	namesOfSongs *songs.Songs
+}
+
+// songsAPI is what the signed-in user does with their songs.
+type songsAPI struct {
+	songs *songs.Songs
 }
 
 // NewHandler returns the handler for the public listener. From the outside in, a request passes through:
@@ -332,7 +343,9 @@ func newServer(opts Options, cookie, startedCookie auth.SessionCookie) *server {
 		adminSettings: opts.Settings, events: opts.SecurityEvents, libraries: opts.Libraries,
 
 		search: opts.Search, entries: opts.Entries, placements: opts.Placements, files: opts.Files,
-		covers: opts.Covers,
+		covers: opts.Covers, namesOfSongs: opts.Songs,
+
+		songs: opts.Songs,
 
 		providers: opts.Providers, inviteCookie: auth.NewInviteCookie(opts.Dev),
 
@@ -393,6 +406,7 @@ func missingDependency(opts Options) string {
 		{"library placement service", opts.Placements == nil},
 		{"library file service", opts.Files == nil},
 		{"cover service", opts.Covers == nil},
+		{"song service", opts.Songs == nil},
 	}
 
 	for _, dependency := range dependencies {

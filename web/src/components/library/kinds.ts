@@ -2,17 +2,20 @@ import type { components } from '../../api/schema'
 
 export type EntryKind = components['schemas']['LibraryEntryKind']
 type ResultKind = components['schemas']['LibraryResult']['kind']
+type SongHas = components['schemas']['SongHas']
 
-// kindLabels has the name of each kind of a result and the classes of its label. A course and a video are lessons, and
-// what has no colour of its own has that of a note (docs/DESIGN.md, "Kinds of material"). The classes are written out
-// whole, as Tailwind finds only whole names in the source.
-export const kindLabels: Record<ResultKind, { name: string; fill: string }> = {
+// kindLabels has the name of each kind of a result, and of what a song has, with the classes of its label. A course and
+// a video are lessons, and what has no colour of its own has that of a note (docs/DESIGN.md, "Kinds of material"). The
+// classes are written out whole, as Tailwind finds only whole names in the source.
+export const kindLabels: Record<ResultKind | SongHas, { name: string; fill: string }> = {
   book: { name: 'Book', fill: 'bg-kind-book text-kind-book-foreground' },
   course: { name: 'Course', fill: 'bg-kind-lesson text-kind-lesson-foreground' },
   tab: { name: 'Tab', fill: 'bg-kind-tab text-kind-tab-foreground' },
   track: { name: 'Track', fill: 'bg-kind-track text-kind-track-foreground' },
   video: { name: 'Video', fill: 'bg-kind-lesson text-kind-lesson-foreground' },
   document: { name: 'Document', fill: 'bg-kind-note text-kind-note-foreground' },
+  lesson: { name: 'Lesson', fill: 'bg-kind-lesson text-kind-lesson-foreground' },
+  link: { name: 'Link', fill: 'bg-kind-note text-kind-note-foreground' },
   other: { name: 'File', fill: 'bg-kind-note text-kind-note-foreground' },
 }
 

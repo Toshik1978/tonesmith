@@ -1,5 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { Inbox, Library, LibraryBig } from '@lucide/vue'
+import { Inbox, Library, LibraryBig, Music } from '@lucide/vue'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
@@ -152,14 +152,16 @@ describe('useSections', () => {
 
 describe('the sections of the application', () => {
   it.each([
-    ['/', 'library'],
+    ['/', 'home'],
+    ['/?q=road', 'home'],
+    ['/songs/7', 'home'],
     ['/library?q=setup', 'library'],
     ['/library/entries/7', 'library'],
     ['/library/to-sort', 'to-sort'],
     ['/settings/account', undefined],
     ['/settings/admin/users', undefined],
     ['/no/such/page', undefined],
-  ])('are the Library and To sort on %s, current: %s', async (path, current) => {
+  ])('are Songs, the Library and To sort on %s, current: %s', async (path, current) => {
     const { session } = await sessionOf()
 
     const sections = await sectionsOn(
@@ -169,6 +171,7 @@ describe('the sections of the application', () => {
     )
 
     expect(sections.value).toEqual([
+      { name: 'home', label: 'Songs', icon: Music, current: current === 'home' },
       { name: 'library', label: 'Library', icon: LibraryBig, current: current === 'library' },
       { name: 'to-sort', label: 'To sort', icon: Inbox, current: current === 'to-sort' },
     ])

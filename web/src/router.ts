@@ -1,4 +1,4 @@
-import { Inbox, LibraryBig } from '@lucide/vue'
+import { Inbox, LibraryBig, Music } from '@lucide/vue'
 import type { Component } from 'vue'
 import {
   createRouter,
@@ -27,6 +27,8 @@ import Security from './pages/settings/Security.vue'
 import Sessions from './pages/settings/Sessions.vue'
 import SettingsLayout from './pages/settings/SettingsLayout.vue'
 import SignIn from './pages/SignIn.vue'
+import Song from './pages/Song.vue'
+import Songs from './pages/Songs.vue'
 import ToSort from './pages/ToSort.vue'
 
 declare module 'vue-router' {
@@ -48,7 +50,7 @@ declare module 'vue-router' {
 // toSignIn sends a signed-out visitor to sign in, and back to the page they asked for, to, afterwards. The start page
 // is where a sign-in leads anyway, so asking for it, with nothing after it, leaves no return address.
 function toSignIn(to: RouteLocationNormalized): RouteLocationRaw {
-  return to.redirectedFrom?.fullPath === '/'
+  return to.fullPath === '/'
     ? { name: 'sign-in' }
     : { name: 'sign-in', query: { redirect: to.fullPath } }
 }
@@ -63,6 +65,9 @@ function takeReturnPath(): string | null {
   return kept
 }
 
+// wordsOf returns the words of a search from the query of an address.
+const wordsOf = (q: unknown) => (typeof q === 'string' ? q.trim() : '')
+
 // createAppRouter returns the application's router. Every route needs a signed-in user unless it is public, and a route
 // marked admin an administrator; the session says who is signed in.
 export function createAppRouter(
@@ -74,10 +79,21 @@ export function createAppRouter(
     // The last segment of a client route must not contain a dot: the service answers such a path with 404 when it is
     // loaded directly, not with the app. A value that may contain a dot goes into the query.
     routes: [
-      // The start page is the Library until the songs are built. The router leads on before its guards run: they see the
-      // Library, redirected from home.
-      { path: '/', name: 'home', redirect: { name: 'library' } },
-      // A section with more than one page: its first page is where the navigation leads.
+      // A section with more than one page: its first page is where the navigation leads. That of the songs is the start
+      // page of the app.
+      {
+        path: '/',
+        meta: { section: { label: 'Songs', icon: Music } },
+        children: [
+          {
+            path: '',
+            name: 'home',
+            component: Songs,
+            props: ({ query: { q } }) => ({ q: wordsOf(q) }),
+          },
+          { path: 'songs/:id', name: 'song', component: Song, props: true },
+        ],
+      },
       {
         path: '/library',
         meta: { section: { label: 'Library', icon: LibraryBig } },
@@ -87,7 +103,7 @@ export function createAppRouter(
             name: 'library',
             component: Library,
             props: ({ query: { q, kind } }) => ({
-              q: typeof q === 'string' ? q.trim() : '',
+              q: wordsOf(q),
               kind: isEntryKind(kind) ? kind : '',
             }),
           },
@@ -189,7 +205,7 @@ export function createAppRouter(
               component: () => import('./pages/dev/DialogHarness.vue'),
               meta: { public: true },
             },
-            // A sample of a song's page, which tries the visual rules of later features.
+            // A sample of the rig settings of a song, which tries the visual rules of later features.
             {
               path: '/__harness/song',
               name: 'dev-song-harness',
@@ -234,7 +250,7 @@ export function createAppRouter(
 
     // The service ends every sign-in through a provider on the start page, which loads the application anew. The
     // visitor goes on to the page they signed in for, if the sign-in page kept one.
-    if (from === START_LOCATION && to.redirectedFrom?.name === 'home' && kept !== null) {
+    if (from === START_LOCATION && to.name === 'home' && kept !== null) {
       const path = returnPath(router, kept)
       if (path !== '/') {
         return path

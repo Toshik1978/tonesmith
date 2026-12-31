@@ -124,7 +124,7 @@ describe('signing in', () => {
       password: 'a made-up passphrase',
     })
     expect(session.isSignedIn.value).toBe(true)
-    expect(router.currentRoute.value.fullPath).toBe('/library')
+    expect(router.currentRoute.value.fullPath).toBe('/')
   })
 
   it('returns to the page that was asked for, with its query and fragment', async () => {
@@ -147,7 +147,7 @@ describe('signing in', () => {
 
     await submit()
 
-    expect(router.currentRoute.value.fullPath).toBe('/library')
+    expect(router.currentRoute.value.fullPath).toBe('/')
   })
 
   it('shows the refusal in the words of the server and stays', async () => {
@@ -268,7 +268,7 @@ describe('signing in', () => {
     await flushPromises()
 
     expect(session.isSignedIn.value).toBe(true)
-    expect(router.currentRoute.value.fullPath).toBe('/library')
+    expect(router.currentRoute.value.fullPath).toBe('/')
   })
 })
 
@@ -335,7 +335,7 @@ describe('an account with an authenticator app', () => {
       .find((button) => button.text() === 'Try again')!
       .trigger('click')
     await flushPromises()
-    expect(page.router.currentRoute.value.fullPath).toBe('/library')
+    expect(page.router.currentRoute.value.fullPath).toBe('/')
   })
 
   it('is signed in before Continue is pressed after a recovery code', async () => {

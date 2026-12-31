@@ -30,7 +30,7 @@ ORDER BY files.path COLLATE "C", files.library_id;
 -- name: LockSongs :exec
 -- LockSongs is taken by each transaction that changes the songs of a user or what belongs to them, before it reads what
 -- it decides by, so that the changes of one user run one after another. No row is locked: whoever only refers to the
--- user, or reads the songs, does not wait.
+-- user, or reads the songs, does not wait. OpenSong alone needs no lock.
 SELECT pg_advisory_xact_lock(hashtextextended('songs.' || (@user_id::uuid)::text, 0));
 
 -- name: ListNameKeys :many
@@ -75,3 +75,70 @@ FROM (
 -- name: DeleteSongsToFollow :exec
 -- DeleteSongsToFollow deletes songs of the given user for good, with what is attached to them.
 DELETE FROM songs WHERE user_id = @user_id::uuid AND id = ANY(@ids::uuid[]);
+
+-- name: FindSongs :many
+-- FindSongs returns the songs of the given user, without deleted ones, by artist and title, those without an artist
+-- last. With beginnings, a tsquery, it returns those that match it, and first those that match whole, the same words
+-- as a whole; the others are partial. The songs begin after a position in that order; one with an empty list as the name
+-- is before the first.
+SELECT id, title, artist, name_key, partial::boolean AS partial
+FROM (
+    SELECT songs.*, coalesce(NOT search @@ sqlc.narg(whole)::text::tsquery, false) AS partial
+    FROM songs
+    WHERE user_id = @user_id::uuid AND NOT deleted
+        AND (sqlc.narg(beginnings)::text IS NULL OR search @@ sqlc.narg(beginnings)::text::tsquery)
+) AS found
+WHERE (partial, artist = '', name_key) > (@after_partial::boolean, @after_no_artist::boolean, @after_name::text[])
+ORDER BY partial, artist = '', name_key
+LIMIT @page_size;
+
+-- name: ListSongsOpenedLast :many
+-- ListSongsOpenedLast returns the songs of the given user that were opened, without deleted ones, the last first.
+SELECT id, title, artist
+FROM songs
+WHERE user_id = @user_id::uuid AND NOT deleted AND opened_at IS NOT NULL
+ORDER BY opened_at DESC, id
+LIMIT @max_songs;
+
+-- name: OpenSong :one
+-- OpenSong notes when a song of the given user was opened and returns it; no row for one of another user or a deleted
+-- one. It needs no LockSongs: it changes one row, decides by nothing but that row, and nothing is decided by the time.
+UPDATE songs SET opened_at = @opened_at::timestamptz
+WHERE id = @id AND user_id = @user_id::uuid AND NOT deleted
+RETURNING id, title, artist;
+
+-- name: ListEntriesOfSongs :many
+-- ListEntriesOfSongs returns the entries that those of the given songs have that belong to the given user, with their
+-- kinds and how they were attached: without what was detached, and only what the user may see now, as in GetEntry. Those
+-- whose files are missing are included.
+SELECT song_entries.song_id, entries.id AS entry_id, coalesce(entries.own_kind, entries.kind)::text AS kind,
+    song_entries.automatic, song_entries.note
+FROM song_entries JOIN songs ON songs.id = song_entries.song_id
+    JOIN entries ON entries.id = song_entries.entry_id
+WHERE song_entries.song_id = ANY(@song_ids::uuid[]) AND songs.user_id = @user_id::uuid AND NOT song_entries.detached
+    AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
+    AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside);
+
+-- name: ListSongsOfEntries :many
+-- ListSongsOfEntries returns the songs of the given user that have one of the given entries, once for each entry, by
+-- artist and title, those without an artist last: without deleted songs and without what was detached.
+SELECT song_entries.entry_id, songs.id, songs.title, songs.artist
+FROM song_entries JOIN songs ON songs.id = song_entries.song_id
+WHERE song_entries.entry_id = ANY(@entry_ids::uuid[]) AND songs.user_id = @user_id::uuid
+    AND NOT songs.deleted AND NOT song_entries.detached
+ORDER BY songs.artist = '', songs.name_key;
+
+-- name: ListKindsOfSongLinks :many
+-- ListKindsOfSongLinks returns the kinds of the links that those of the given songs have that belong to the given user,
+-- each once for a song. That of a link to a page is link.
+SELECT DISTINCT song_links.song_id,
+    (CASE song_links.kind WHEN 'page' THEN 'link' ELSE song_links.kind END)::text AS kind
+FROM song_links JOIN songs ON songs.id = song_links.song_id
+WHERE song_links.song_id = ANY(@song_ids::uuid[]) AND songs.user_id = @user_id::uuid;
+
+-- name: ListLinksOfSong :many
+-- ListLinksOfSong returns the links of a song of the given user, by kind and then in the order in which they were added.
+SELECT song_links.id, song_links.url, song_links.kind, song_links.name
+FROM song_links JOIN songs ON songs.id = song_links.song_id
+WHERE song_links.song_id = @song_id AND songs.user_id = @user_id::uuid
+ORDER BY array_position(ARRAY['tab', 'track', 'lesson', 'page'], song_links.kind), song_links.created_at, song_links.id;

@@ -119,6 +119,11 @@ var operationAccess = map[string]access{
 	"GetLibraryFileContent": accessUser,
 	"GetLibraryEntryCover":  accessUser,
 
+	// The songs of the signed-in user, which nobody else sees, administrators included.
+	"ListSongs":       accessUser,
+	"ListRecentSongs": accessUser,
+	"GetSong":         accessUser,
+
 	// The libraries of all users, and the folders that can become one.
 	"AdminListLibraryFolders": accessAdmin,
 	"AdminListLibraryTags":    accessAdmin,

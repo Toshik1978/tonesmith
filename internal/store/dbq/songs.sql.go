@@ -106,6 +106,127 @@ func (q *Queries) DeleteSongsToFollow(ctx context.Context, arg DeleteSongsToFoll
 	return err
 }
 
+const findSongs = `-- name: FindSongs :many
+SELECT id, title, artist, name_key, partial::boolean AS partial
+FROM (
+    SELECT songs.id, songs.created_at, songs.user_id, songs.title, songs.artist, songs.place_title, songs.place_artist, songs.corrected, songs.opened_at, songs.deleted, songs.name_key, songs.search, coalesce(NOT search @@ $1::text::tsquery, false) AS partial
+    FROM songs
+    WHERE user_id = $2::uuid AND NOT deleted
+        AND ($3::text IS NULL OR search @@ $3::text::tsquery)
+) AS found
+WHERE (partial, artist = '', name_key) > ($4::boolean, $5::boolean, $6::text[])
+ORDER BY partial, artist = '', name_key
+LIMIT $7
+`
+
+type FindSongsParams struct {
+	Whole         *string
+	UserID        uuid.UUID
+	Beginnings    *string
+	AfterPartial  bool
+	AfterNoArtist bool
+	AfterName     []string
+	PageSize      int32
+}
+
+type FindSongsRow struct {
+	ID      uuid.UUID
+	Title   string
+	Artist  string
+	NameKey []string
+	Partial bool
+}
+
+// FindSongs returns the songs of the given user, without deleted ones, by artist and title, those without an artist
+// last. With beginnings, a tsquery, it returns those that match it, and first those that match whole, the same words
+// as a whole; the others are partial. The songs begin after a position in that order; one with an empty list as the name
+// is before the first.
+func (q *Queries) FindSongs(ctx context.Context, arg FindSongsParams) ([]FindSongsRow, error) {
+	rows, err := q.db.Query(ctx, findSongs,
+		arg.Whole,
+		arg.UserID,
+		arg.Beginnings,
+		arg.AfterPartial,
+		arg.AfterNoArtist,
+		arg.AfterName,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindSongsRow{}
+	for rows.Next() {
+		var i FindSongsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Artist,
+			&i.NameKey,
+			&i.Partial,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEntriesOfSongs = `-- name: ListEntriesOfSongs :many
+SELECT song_entries.song_id, entries.id AS entry_id, coalesce(entries.own_kind, entries.kind)::text AS kind,
+    song_entries.automatic, song_entries.note
+FROM song_entries JOIN songs ON songs.id = song_entries.song_id
+    JOIN entries ON entries.id = song_entries.entry_id
+WHERE song_entries.song_id = ANY($1::uuid[]) AND songs.user_id = $2::uuid AND NOT song_entries.detached
+    AND (entries.owner_id = $2::uuid OR entries.owner_id IS NULL)
+    AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
+`
+
+type ListEntriesOfSongsParams struct {
+	SongIds []uuid.UUID
+	UserID  uuid.UUID
+}
+
+type ListEntriesOfSongsRow struct {
+	SongID    uuid.UUID
+	EntryID   uuid.UUID
+	Kind      string
+	Automatic bool
+	Note      string
+}
+
+// ListEntriesOfSongs returns the entries that those of the given songs have that belong to the given user, with their
+// kinds and how they were attached: without what was detached, and only what the user may see now, as in GetEntry. Those
+// whose files are missing are included.
+func (q *Queries) ListEntriesOfSongs(ctx context.Context, arg ListEntriesOfSongsParams) ([]ListEntriesOfSongsRow, error) {
+	rows, err := q.db.Query(ctx, listEntriesOfSongs, arg.SongIds, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEntriesOfSongsRow{}
+	for rows.Next() {
+		var i ListEntriesOfSongsRow
+		if err := rows.Scan(
+			&i.SongID,
+			&i.EntryID,
+			&i.Kind,
+			&i.Automatic,
+			&i.Note,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilesOfSongs = `-- name: ListFilesOfSongs :many
 SELECT entries.id AS entry_id, files.path
 FROM files JOIN libraries ON libraries.id = files.library_id
@@ -134,6 +255,90 @@ func (q *Queries) ListFilesOfSongs(ctx context.Context, userID uuid.UUID) ([]Lis
 	for rows.Next() {
 		var i ListFilesOfSongsRow
 		if err := rows.Scan(&i.EntryID, &i.Path); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listKindsOfSongLinks = `-- name: ListKindsOfSongLinks :many
+SELECT DISTINCT song_links.song_id,
+    (CASE song_links.kind WHEN 'page' THEN 'link' ELSE song_links.kind END)::text AS kind
+FROM song_links JOIN songs ON songs.id = song_links.song_id
+WHERE song_links.song_id = ANY($1::uuid[]) AND songs.user_id = $2::uuid
+`
+
+type ListKindsOfSongLinksParams struct {
+	SongIds []uuid.UUID
+	UserID  uuid.UUID
+}
+
+type ListKindsOfSongLinksRow struct {
+	SongID uuid.UUID
+	Kind   string
+}
+
+// ListKindsOfSongLinks returns the kinds of the links that those of the given songs have that belong to the given user,
+// each once for a song. That of a link to a page is link.
+func (q *Queries) ListKindsOfSongLinks(ctx context.Context, arg ListKindsOfSongLinksParams) ([]ListKindsOfSongLinksRow, error) {
+	rows, err := q.db.Query(ctx, listKindsOfSongLinks, arg.SongIds, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListKindsOfSongLinksRow{}
+	for rows.Next() {
+		var i ListKindsOfSongLinksRow
+		if err := rows.Scan(&i.SongID, &i.Kind); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLinksOfSong = `-- name: ListLinksOfSong :many
+SELECT song_links.id, song_links.url, song_links.kind, song_links.name
+FROM song_links JOIN songs ON songs.id = song_links.song_id
+WHERE song_links.song_id = $1 AND songs.user_id = $2::uuid
+ORDER BY array_position(ARRAY['tab', 'track', 'lesson', 'page'], song_links.kind), song_links.created_at, song_links.id
+`
+
+type ListLinksOfSongParams struct {
+	SongID uuid.UUID
+	UserID uuid.UUID
+}
+
+type ListLinksOfSongRow struct {
+	ID   uuid.UUID
+	Url  string
+	Kind string
+	Name string
+}
+
+// ListLinksOfSong returns the links of a song of the given user, by kind and then in the order in which they were added.
+func (q *Queries) ListLinksOfSong(ctx context.Context, arg ListLinksOfSongParams) ([]ListLinksOfSongRow, error) {
+	rows, err := q.db.Query(ctx, listLinksOfSong, arg.SongID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLinksOfSongRow{}
+	for rows.Next() {
+		var i ListLinksOfSongRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.Kind,
+			&i.Name,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -209,6 +414,93 @@ func (q *Queries) ListSongEntriesToFollow(ctx context.Context, userID uuid.UUID)
 	return items, nil
 }
 
+const listSongsOfEntries = `-- name: ListSongsOfEntries :many
+SELECT song_entries.entry_id, songs.id, songs.title, songs.artist
+FROM song_entries JOIN songs ON songs.id = song_entries.song_id
+WHERE song_entries.entry_id = ANY($1::uuid[]) AND songs.user_id = $2::uuid
+    AND NOT songs.deleted AND NOT song_entries.detached
+ORDER BY songs.artist = '', songs.name_key
+`
+
+type ListSongsOfEntriesParams struct {
+	EntryIds []uuid.UUID
+	UserID   uuid.UUID
+}
+
+type ListSongsOfEntriesRow struct {
+	EntryID uuid.UUID
+	ID      uuid.UUID
+	Title   string
+	Artist  string
+}
+
+// ListSongsOfEntries returns the songs of the given user that have one of the given entries, once for each entry, by
+// artist and title, those without an artist last: without deleted songs and without what was detached.
+func (q *Queries) ListSongsOfEntries(ctx context.Context, arg ListSongsOfEntriesParams) ([]ListSongsOfEntriesRow, error) {
+	rows, err := q.db.Query(ctx, listSongsOfEntries, arg.EntryIds, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSongsOfEntriesRow{}
+	for rows.Next() {
+		var i ListSongsOfEntriesRow
+		if err := rows.Scan(
+			&i.EntryID,
+			&i.ID,
+			&i.Title,
+			&i.Artist,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSongsOpenedLast = `-- name: ListSongsOpenedLast :many
+SELECT id, title, artist
+FROM songs
+WHERE user_id = $1::uuid AND NOT deleted AND opened_at IS NOT NULL
+ORDER BY opened_at DESC, id
+LIMIT $2
+`
+
+type ListSongsOpenedLastParams struct {
+	UserID   uuid.UUID
+	MaxSongs int32
+}
+
+type ListSongsOpenedLastRow struct {
+	ID     uuid.UUID
+	Title  string
+	Artist string
+}
+
+// ListSongsOpenedLast returns the songs of the given user that were opened, without deleted ones, the last first.
+func (q *Queries) ListSongsOpenedLast(ctx context.Context, arg ListSongsOpenedLastParams) ([]ListSongsOpenedLastRow, error) {
+	rows, err := q.db.Query(ctx, listSongsOpenedLast, arg.UserID, arg.MaxSongs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSongsOpenedLastRow{}
+	for rows.Next() {
+		var i ListSongsOpenedLastRow
+		if err := rows.Scan(&i.ID, &i.Title, &i.Artist); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSongsToFollow = `-- name: ListSongsToFollow :many
 SELECT id, title, artist, place_title, place_artist, corrected, deleted,
     EXISTS (SELECT 1 FROM song_links WHERE song_links.song_id = songs.id) AS has_links
@@ -265,7 +557,7 @@ SELECT pg_advisory_xact_lock(hashtextextended('songs.' || ($1::uuid)::text, 0))
 
 // LockSongs is taken by each transaction that changes the songs of a user or what belongs to them, before it reads what
 // it decides by, so that the changes of one user run one after another. No row is locked: whoever only refers to the
-// user, or reads the songs, does not wait.
+// user, or reads the songs, does not wait. OpenSong alone needs no lock.
 func (q *Queries) LockSongs(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, lockSongs, userID)
 	return err
@@ -297,4 +589,31 @@ func (q *Queries) NameSongToFollow(ctx context.Context, arg NameSongToFollowPara
 		arg.UserID,
 	)
 	return err
+}
+
+const openSong = `-- name: OpenSong :one
+UPDATE songs SET opened_at = $1::timestamptz
+WHERE id = $2 AND user_id = $3::uuid AND NOT deleted
+RETURNING id, title, artist
+`
+
+type OpenSongParams struct {
+	OpenedAt time.Time
+	ID       uuid.UUID
+	UserID   uuid.UUID
+}
+
+type OpenSongRow struct {
+	ID     uuid.UUID
+	Title  string
+	Artist string
+}
+
+// OpenSong notes when a song of the given user was opened and returns it; no row for one of another user or a deleted
+// one. It needs no LockSongs: it changes one row, decides by nothing but that row, and nothing is decided by the time.
+func (q *Queries) OpenSong(ctx context.Context, arg OpenSongParams) (OpenSongRow, error) {
+	row := q.db.QueryRow(ctx, openSong, arg.OpenedAt, arg.ID, arg.UserID)
+	var i OpenSongRow
+	err := row.Scan(&i.ID, &i.Title, &i.Artist)
+	return i, err
 }

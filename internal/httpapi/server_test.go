@@ -32,6 +32,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
+	"github.com/Toshik1978/tonesmith/internal/songs"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
 )
 
@@ -105,6 +106,7 @@ func newHarness(t *testing.T, adjust func(opts *httpapi.Options)) harness {
 		Placements:      &library.Placements{},
 		Files:           &library.Files{},
 		Covers:          &library.Covers{},
+		Songs:           &songs.Songs{},
 	}
 
 	if adjust != nil {

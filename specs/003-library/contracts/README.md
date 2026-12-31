@@ -177,7 +177,7 @@ item, a file as itself.
 
 | Address | Page |
 |---|---|
-| `/` | leads to `/library` until the songs are built |
+| `/` | the start page, which is that of the [songs](../../004-songs/contracts/README.md#pages) |
 | `/library` | search, kinds, results, "Add a paper book" |
 | `/library/entries/:id` | the entry; for a book how to read it and what came with it, for a book or course its files by folder, and the player; not found alike for no entry and for one of another user |
 | `/library/to-sort` | what waits, with its number in the navigation, and what the user decided, with undo |

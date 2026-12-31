@@ -121,6 +121,7 @@ const contents: Record<string, Buffer> = {
   [`${tunes}/CD/03 Short tone.wav`]: tone(20),
   [`${tunes}/CD/04 Riff.gp`]: Buffer.from(Array.from({ length: 1024 }, (_, index) => index % 256)),
   'Tracks/Drill 01.wav': tone(20),
+  'Songs/The Placeholders/Long Road/slow.wav': tone(20),
 }
 
 const files = [
@@ -131,7 +132,7 @@ const files = [
   'Songs/The Placeholders/Long Road/take.mp4',
   // More than the Library lists at once.
   ...Array.from(
-    { length: 59 },
+    { length: 58 },
     (_, index) => `Tracks/Drill ${String(index + 2).padStart(2, '0')}.mp3`,
   ),
   `${evenings}/Twelve Evenings.pdf`,
@@ -184,7 +185,8 @@ test.afterAll(async ({ browser }) => {
 
 const field = (page: Page) => page.getByRole('searchbox', { name: 'Search' })
 const kind = (page: Page) => page.getByRole('combobox', { name: 'Kind' })
-const results = (page: Page) => page.getByRole('list', { name: 'Library' }).getByRole('listitem')
+const results = (page: Page, name = 'Library') =>
+  page.getByRole('list', { name, exact: true }).getByRole('listitem')
 const status = (page: Page) => page.locator('[data-found]')
 // seen are the controls that show without the focus.
 const seen = (page: Page) =>
@@ -194,7 +196,8 @@ const controls = (page: Page) =>
 
 test('an administrator without a library is led to connect a folder', async ({ page }) => {
   await page.goto('/')
-  await expect(page).toHaveURL(/\/library$/)
+  await expect(page.getByRole('heading', { name: 'No songs yet' })).toBeVisible()
+  await page.getByRole('link', { name: 'Go to the Library' }).click()
   await expect(page.getByRole('heading', { name: 'No library yet' })).toBeVisible()
 
   await page.getByRole('link', { name: 'Connect a folder' }).click()
@@ -233,6 +236,69 @@ test('finds by name, by person with a typing error and by the name of a file', a
   await page.reload()
   await expect(field(page)).toHaveValue('humidity')
   await expect(results(page)).toHaveCount(1)
+})
+
+test('the start page has the songs of the folder, and finds them and the rest', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const all = page.getByRole('list', { name: 'All songs' })
+  // The first list in the page, before a song was opened. A song says what it has.
+  await expect(all.locator('[data-title]')).toHaveText(['Careful Road', 'Long Road'])
+  await expect(all.locator('[data-kind]')).toHaveText(['Tab', 'Track', 'Video'])
+  await expect(page.getByRole('heading', { name: 'Opened last' })).toHaveCount(0)
+
+  // With a typing error, as in the Library.
+  await field(page).pressSequentially('caer')
+  await expect(status(page)).toHaveText('1 song and 2 results in the Library for “caer”')
+  await expect(field(page)).toBeFocused()
+  await expect(page).toHaveURL(/\/\?q=caer$/)
+  await expect(page.getByRole('list', { name: 'Matching songs' })).toContainText('Careful Road')
+  await expect(results(page, 'In the Library')).toHaveCount(2)
+  await expect(page.getByRole('list', { name: 'In the Library' })).not.toContainText('Careful Road')
+
+  await page.getByRole('link', { name: 'Careful Road' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Careful Road' })).toBeVisible()
+  await page.goBack()
+  await expect(field(page)).toHaveValue('caer')
+  await page.getByRole('link', { name: 'Songs', exact: true }).click()
+  await expect(page.getByRole('list', { name: 'Opened last' })).toContainText('Careful Road')
+})
+
+// 004/US1 as a whole: from the start page to the tab, and to a track that plays.
+test('leads from the start page to the tab and the track of a song', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/')
+  await field(page).fill('careful')
+  await page
+    .getByRole('list', { name: 'Matching songs' })
+    .getByRole('link', { name: 'Careful Road' })
+    .click()
+  await expect(page.getByRole('heading', { name: 'Careful Road', level: 2 })).toBeVisible()
+  await expect(
+    page.getByRole('list', { name: 'What is missing' }).getByRole('listitem'),
+  ).toHaveText([/^Track/, /^Lesson/])
+  const download = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Download Careful Road.gp' }).click()
+  const saved = await download
+  expect(saved.suggestedFilename()).toBe('Careful Road.gp')
+  expect(readFileSync(await saved.path(), 'utf8')).toBe('made up')
+
+  await page.goto('/')
+  await field(page).fill('long')
+  await page
+    .getByRole('list', { name: 'Matching songs' })
+    .getByRole('link', { name: 'Long Road' })
+    .click()
+  const track = page.getByRole('button', { name: 'Play slow.wav' })
+  await track.press('Enter')
+  await expect.poll(() => isPlaying(page)).toBe(true)
+  await expect(track).toBeFocused()
+  await expect(
+    page.getByRole('list', { name: 'What is missing' }).getByRole('listitem'),
+  ).toHaveText([/^Tab/])
+  await player(page).getByRole('button', { name: 'Close the player' }).press('Enter')
+  await expect(track).toBeFocused()
 })
 
 test('narrows to one kind, and goes back', async ({ page }) => {

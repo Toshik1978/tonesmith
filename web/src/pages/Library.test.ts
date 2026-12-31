@@ -16,7 +16,7 @@ import { expectNewLook } from '../testing/newLook'
 // The search over everything that the user may see (003/US1, 003/FR-018 to 003/FR-021), and the paper
 // books that are added by hand (003/FR-030).
 
-type Result = components['schemas']['LibraryResult']
+type Result = components['schemas']['LibrarySearchResult']
 type ResultPage = components['schemas']['LibraryResultPage']
 
 const book: Result = {
@@ -30,6 +30,7 @@ const book: Result = {
   reason: null,
   file: null,
   single_file: null,
+  songs: [],
 }
 
 const titled = (title: string, more: Partial<Result> = {}): Result => ({ ...book, title, ...more })

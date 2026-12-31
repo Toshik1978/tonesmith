@@ -25,15 +25,17 @@ WHERE (owner_id = $1::uuid OR owner_id IS NULL)
     AND shown.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
     AND ($2::text IS NULL OR kind = $2::text)
     AND ($3::boolean IS NULL OR (owner_id IS NULL) = $3::boolean)
-    AND (lower(title), id) > ($4::text, $5::uuid)
+    AND ($4::uuid[] IS NULL OR id = ANY($4::uuid[]))
+    AND (lower(title), id) > ($5::text, $6::uuid)
 ORDER BY lower(title), id
-LIMIT $6
+LIMIT $7
 `
 
 type BrowseEntriesParams struct {
 	UserID     uuid.UUID
 	OnlyKind   *string
 	OnlyShared *bool
+	OnlyIds    []uuid.UUID
 	AfterTitle string
 	AfterID    uuid.UUID
 	PageSize   int32
@@ -50,12 +52,13 @@ type BrowseEntriesRow struct {
 }
 
 // BrowseEntries returns the entries that the given user may see, by title, after a position in that order; an empty
-// title and a zero ID are before the first.
+// title and a zero ID are before the first. With only_ids it returns those of these entries.
 func (q *Queries) BrowseEntries(ctx context.Context, arg BrowseEntriesParams) ([]BrowseEntriesRow, error) {
 	rows, err := q.db.Query(ctx, browseEntries,
 		arg.UserID,
 		arg.OnlyKind,
 		arg.OnlyShared,
+		arg.OnlyIds,
 		arg.AfterTitle,
 		arg.AfterID,
 		arg.PageSize,
@@ -1006,6 +1009,53 @@ func (q *Queries) ListFilesForReading(ctx context.Context, libraryID uuid.UUID) 
 	return items, nil
 }
 
+const listFilesOfEntries = `-- name: ListFilesOfEntries :many
+SELECT entries.id AS entry_id, files.library_id, files.path, files.tuning, files.missing_since
+FROM files JOIN entries ON entries.id = files.entry_id
+WHERE entries.id = ANY($1::uuid[]) AND (entries.owner_id = $2::uuid OR entries.owner_id IS NULL)
+`
+
+type ListFilesOfEntriesParams struct {
+	Ids    []uuid.UUID
+	UserID uuid.UUID
+}
+
+type ListFilesOfEntriesRow struct {
+	EntryID      uuid.UUID
+	LibraryID    uuid.UUID
+	Path         string
+	Tuning       string
+	MissingSince *time.Time
+}
+
+// ListFilesOfEntries returns the files of those of the given entries that are of the given user or shared, missing ones
+// included, in no order.
+func (q *Queries) ListFilesOfEntries(ctx context.Context, arg ListFilesOfEntriesParams) ([]ListFilesOfEntriesRow, error) {
+	rows, err := q.db.Query(ctx, listFilesOfEntries, arg.Ids, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilesOfEntriesRow{}
+	for rows.Next() {
+		var i ListFilesOfEntriesRow
+		if err := rows.Scan(
+			&i.EntryID,
+			&i.LibraryID,
+			&i.Path,
+			&i.Tuning,
+			&i.MissingSince,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilesOfEntry = `-- name: ListFilesOfEntry :many
 SELECT files.id, files.library_id, libraries.name AS library_name, libraries.kind AS library_kind,
     files.path, files.kind, files.size, files.title,
@@ -1602,10 +1652,13 @@ UNION
 SELECT words.lexeme::text FROM files JOIN libraries ON libraries.id = files.library_id, unnest(files.search) AS words
 WHERE (libraries.owner_id = $1::uuid OR libraries.owner_id IS NULL)
     AND (files.entry_id IS NOT NULL OR (files.missing_since IS NULL AND NOT files.left_out))
+UNION
+SELECT words.lexeme::text FROM songs, unnest(songs.search) AS words
+WHERE songs.user_id = $1::uuid AND NOT songs.deleted
 `
 
-// ListSearchVocabulary returns the words of the titles, persons and names of files that the given user may see, to
-// compare a word with them that matches nothing.
+// ListSearchVocabulary returns the words of the titles, persons and names of files that the given user may see, and those
+// of their own songs, to compare a word with them that matches nothing.
 func (q *Queries) ListSearchVocabulary(ctx context.Context, userID uuid.UUID) ([]string, error) {
 	rows, err := q.db.Query(ctx, listSearchVocabulary, userID)
 	if err != nil {
@@ -1762,6 +1815,10 @@ WHERE NOT EXISTS (
             AND (libraries.owner_id = $2::uuid OR libraries.owner_id IS NULL)
             AND (files.entry_id IS NOT NULL OR (files.missing_since IS NULL AND NOT files.left_out))
     )
+    AND NOT EXISTS (
+        SELECT 1 FROM songs
+        WHERE songs.search @@ (word || ':*')::tsquery AND songs.user_id = $2::uuid AND NOT songs.deleted
+    )
 `
 
 type ListUnmatchedSearchWordsParams struct {
@@ -1770,8 +1827,8 @@ type ListUnmatchedSearchWordsParams struct {
 }
 
 // ListUnmatchedSearchWords returns those of the given words, each quoted as a tsquery has it, with which no word begins
-// in an entry or a file that the given user may see. A missing file is seen only with its entry,
-// and one that the user left out not at all.
+// in an entry or a file that the given user may see, or in a song of theirs. A missing file is seen only with its entry,
+// and one that the user left out not at all, like a song that they deleted.
 func (q *Queries) ListUnmatchedSearchWords(ctx context.Context, arg ListUnmatchedSearchWordsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listUnmatchedSearchWords, arg.Words, arg.UserID)
 	if err != nil {
@@ -2796,7 +2853,7 @@ type SplitSearchTextParams struct {
 }
 
 // SplitSearchText returns the different words of what a user typed, in their order. It splits and writes them as the
-// search columns of entries and files do, so that they can be compared.
+// search columns of entries, files and songs do, so that they can be compared.
 func (q *Queries) SplitSearchText(ctx context.Context, arg SplitSearchTextParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, splitSearchText, arg.Query, arg.MaxWords)
 	if err != nil {

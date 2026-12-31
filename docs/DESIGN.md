@@ -55,8 +55,8 @@ confirms a loss, with `destructive-foreground` (`#ffffff`, dark `#2a0a0a`) on it
 | `info` | `#075985` | `#38bdf8` | `#f0f9ff` | `#10283a` |
 
 Each kind of material has a fill (`kind-tab`), the text on it (`kind-tab-foreground`) and the line of a dashed outline
-(`kind-tab-line`). The Library uses the first two for the label of a [result](#a-search-and-its-results);
-[Rules for later features](#rules-for-later-features-no-page-uses-them-yet) says how else they are used.
+(`kind-tab-line`). The Library and Songs use the first two for the labels of their [rows](#a-search-and-its-results);
+[Kinds of material](#kinds-of-material) says how else they are used.
 
 | Kind | Fill, light | Fill, dark | Text on it, light | Text on it, dark | Line, light | Line, dark |
 |---|---|---|---|---|---|---|
@@ -227,9 +227,9 @@ sections in the top bar. The app is built for the phone first and adds columns u
 |---|---|---|
 | (none) | from 0 | One column; dialogs fill the screen. |
 | `sm` | 40 rem (640 px) | A large dialog becomes a window; recovery codes stand in two columns. |
-| `md` | 45 rem (720 px) | The sections move from the bar at the bottom into the top bar; two columns of the blocks of a [song](#the-page-of-a-song), which no page uses yet. |
+| `md` | 45 rem (720 px) | The sections move from the bar at the bottom into the top bar; two columns of the blocks of a [song](#the-page-of-a-song). |
 | `lg` | 64 rem (1024 px) | Side columns; two columns of cards, of forms and of the fields of a form. |
-| `xl` | 80 rem (1280 px) | Three columns of the blocks of a [song](#the-page-of-a-song); no page uses it yet. |
+| `xl` | 80 rem (1280 px) | Three columns of the blocks of a [song](#the-page-of-a-song). |
 
 `short` is a variant of this app for a low and wide window, such as a phone held sideways (see
 [The app shell](#the-app-shell)).
@@ -268,16 +268,21 @@ rather than writing the markup again.
 | `EmptyState` | A place that has nothing yet: what will appear and how to start. | `title`, `description`, `level` (2, 3 or 4); slots `icon`, `action`. |
 | `LoadFailure` | The content of a page or part could not be loaded; offers Try again. | `message`, `retry` (default true), `busy`, `told`; event `retry(button)`. |
 | `LoadingMessage` | Says that something loads, until the page takes it away. | `text`. |
+| `SearchField` | The field of a [search](#a-search-and-its-results) with its label, hint and refusal. With `composables/useSearchWords.ts`. | `hint`, `error`; `v-model`; event `typed`. |
+| `ShowMore` | "Show more" below a list that comes page by page, and why the next page did not come. With `composables/useShowMore.ts`. | `more`, `busy`, `error`, `label`; event `show(button)`. |
 | `DetailDialog` | The large dialog for one thing and what can be done to it. | `title`; `v-model:open`; default slot: the content. |
-| `library/ResultRow` | One [result](#a-search-and-its-results) of the Library, an `<li>`. | `result`. |
-| `library/KindLabel` | The name of a kind in its colour, of a result or an [entry](#the-page-of-an-entry). Both are in `library/kinds.ts`. | `kind`. |
+| `library/ResultRow` | One [result](#a-search-and-its-results) of the Library, an `<li>`. | `result`; default slot: what else a page says of it. |
+| `songs/SongRow` | One song in a [list of songs](#the-start-page), an `<li>`. | `song`. |
+| `songs/SongBlock` | The frame of one thing on [the page of a song](#the-page-of-a-song), an `<li>`: the [filled block](#kinds-of-material) of its kind. In the two below. | `kind`; default slot: its title and facts; slot `status`: the box below the block. |
+| `songs/SongEntry`, `songs/SongLink` | An entry of the Library, or a link, that a song has. `SongEntry` only on a page that calls `provideFilePlayer`. | `entry`; `link`. |
+| `library/KindLabel` | The name of a kind in its colour, of a result, an [entry](#the-page-of-an-entry) or what a song has. Both are in `library/kinds.ts`. | `kind`. |
 | `library/BookCover` | The cover of a book on the page of its [entry](#the-page-of-an-entry), in room that it has from the start. | `id`. |
 | `library/SharedBadge` | "Shared", in a neutral badge: every user sees this result, entry, folder or decision. | None. |
 | `library/EntryFiles` | The files of an [entry](#the-page-of-an-entry) by folder, one folder open at a time. | `folders`, `libraries` (whether to name them), `labelledby`. |
 | `library/FileRow` | One file of an entry, an `<li>`: its name as its control, its title where the name does not have it, its tuning and its size, whether it is in the player, and of a missing one since when and its last place. | `file`, `folder` (in its library), `place`. |
 | `library/MissingFiles` | The warning at the top of an [entry](#the-page-of-an-entry) whose files are all missing. | `folders`, `libraries` (whether to name them); default slot: what can be done. |
 | `library/UnreachableLibrary` | The line that says that a library cannot be reached, with the time of its last good reading, on the Library page and that of an entry. | `library`. |
-| `library/FileControls` | What can be done with a [file](#files-and-the-player): Play, Open or Download. Only on a page that calls `provideFilePlayer` (`composables/useFilePlayer.ts`). | `file`, `verb` (shows "Play" in place of the name). |
+| `library/FileControls` | What can be done with a [file](#files-and-the-player): Play, Open or Download. Only on a page that calls `provideFilePlayer` (`composables/useFilePlayer.ts`). | `file`, `verb` (shows "Play" in place of the name), `on-block` (on a [filled block](#kinds-of-material)). |
 | `library/MediaPlayer` | The [player](#files-and-the-player). One on a page, shown while `provideFilePlayer` has a file in it. | `file`, `next`; events `play(file)`, `close`. |
 | `library/EntryForm` | The dialog with the form that adds a paper book, changes one that was added by hand, or [corrects](#the-page-of-an-entry) any other entry. The focus starts on the first field. | `entry` (none: adds a book), `reload`; `v-model:open`; event `gone` (the entry is no more, and with it what opened the dialog). |
 | `library/WhatFilesSay` | Below a corrected field of that form: what the files say, with "Use this". | `said`, `busy`; event `use`. |
@@ -525,7 +530,8 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
 
 ### A search and its results
 
-`pages/Library.vue` is the pattern.
+`pages/Library.vue` is the pattern; `composables/useSearchWords.ts` keeps the words in the address. [The start
+page](#the-start-page) follows it, too.
 
 - **The form** is a `<form role="search">` with a labelled field of `type="search"` and, beside it from `md`, a native
   select "Kind" whose first option is "All kinds". There is no button: the search starts 300 ms after the typing stops,
@@ -557,11 +563,74 @@ was closed, or when a link leads to [a file that is missing](#files-and-the-play
   is never cut, or "Found in the description." In `muted-foreground` comes "Guessed from the name". Last, a result that
   is one file has its Play, Open or Download ([Files and the player](#files-and-the-player)). A search for other words
   does not stop what plays.
-- **The colours of the label**: `book` for a book, `lesson` for a course and a video, `tab` for a tab, `track` for a
-  track, `note` for a document and any other file.
+- **The colours of the label**: `book` for a book, `lesson` for a course, a video and a lesson, `tab` for a tab, `track`
+  for a track, `note` for a document, a link and any other file.
 - **More results** come with a button "Show more" (`outline`) below the list, never by scrolling. It keeps the focus;
   with the last results it goes, and the focus goes to the first new row (`tabindex="-1"`). A failure is an alert above
-  the button, which is the other try. `composables/pagedList.ts` does this for a list that has no search.
+  the button, which is the other try. `ShowMore` with `composables/useShowMore.ts` does this, and
+  `composables/pagedList.ts` the whole of a list that has no search.
+
+### The start page
+
+`pages/Songs.vue` shows the songs of the user. Its search has the form, the address, the line above the results and the
+failures of [the search of the Library](#a-search-and-its-results), without a choice of kind.
+
+- **Without words** it lists the songs that were opened last under "Opened last", which is not there before one was
+  opened, and below them "All songs" by artist.
+- **With words** it lists the songs that match under "Matching songs", and below them under "In the Library" the results
+  that belong to none of these songs, in the rows of the Library. A result that has a song names it as a link, after
+  "Song:". A part without anything is left out, and an `EmptyState` says when both are empty. When only the Library
+  fails, the songs stay, and the failure stands below them.
+- **A song** is a row of a bordered list, as a result is: its title (`font-semibold`), the link to its page, and below
+  it the artist, or "No artist" in `muted-foreground`. Below them, or from `sm` in a column of their own, stand the kinds of
+  what it has, as the labels of the Library.
+- **Each list has a "Show more" of its own** that names it: "Show more songs", "Show more from the Library".
+- **A user without any song** reads in an `EmptyState` "No songs yet" which place of a folder makes one, and is led to
+  the Library.
+
+### Kinds of material
+
+- A kind is tab, lesson, rig, track, book or note. In a long list it is a label of a row ([A search and its
+  results](#a-search-and-its-results), which also says which kind has which colour); the rules below are for the few
+  things of a song. Its colour always stands with the name of the kind, and is used for nothing else. A status beside it
+  is told apart by its form and its words, not by its colour.
+- **What exists is a filled block** (`songs/SongBlock`): `flex flex-col gap-1 rounded-lg p-4` with
+  `bg-kind-tab text-kind-tab-foreground` (for its kind), the name of the kind above (`text-sm font-semibold`) and the
+  title below (`title-sub`). Where the block leads somewhere, its title is the link: 44 px high, underlined, in the text
+  colour of the block, and so is its focus outline, as `ring` cannot be seen on a fill. That is `blockLinkClass` of
+  `components/ui/link.ts`, in place of `linkClass`; `library/FileControls` takes it with `on-block`.
+- **What is missing is a dashed outline**: `flex flex-col items-start gap-2 rounded-lg border-2 border-dashed p-4` with
+  `border-kind-lesson-line` (the `-line` colour of the kind) and `text-foreground`. It holds the name of the kind
+  (`text-sm font-semibold`), a sentence that says what is missing and, where the app can help, what to do about it, as
+  `outline` buttons.
+- **A status of a thing** is the pale box of an alert below its block (`flex min-w-0 flex-col gap-2` around both), never
+  a fill of the block.
+
+### The page of a song
+
+`pages/Song.vue` shows everything that a song has, and what it does not have, on one page.
+
+- **Top**: the title of the song as the page title, the artist below it, or "No artist", in `muted-foreground`
+  (`flex flex-col gap-1` around both). Below them stands the line of each library that has files of the song and
+  [cannot be reached](#a-search-and-its-results). The page stacks its parts with `gap-8`.
+- **"What you have"** has a [block](#kinds-of-material) for each thing, in
+  `grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3`, in the order of the server: first what is from the
+  Library, then the links. Without any, the part is left out.
+- **A tab, track, video or document** (`songs/SongEntry`) has the name of its file as its title, which downloads, plays
+  or opens it as [everywhere](#files-and-the-player), and below it `text-sm` the tuning, where it is known, and the note
+  of the user ("Note: …"). The one in the player says "In the player" and keeps its colour. The player has no "Next"
+  here.
+- **What is no single file** has a title that leads to its page in the Library: a book and a course, with the author or
+  teacher below; a file that is missing, with a `warning` box below the block that begins with "Missing"; and a file
+  that is there more than once, with an `info` box that says so.
+- **A link** (`songs/SongLink`) has its name as the title, after the sign `ExternalLink`, and the host of its address
+  below it; without a name the host is the title. It opens a new tab with `rel="noopener noreferrer"`, and its
+  `aria-label` says the name, the host and the new tab. Its kind is that which the user gave it, and Link for a page. An
+  address that is neither `http` nor `https` is shown as text, never as a link.
+- **"What is missing"** has a dashed outline for the tab, the track and the lesson that the song lacks, in the same grid.
+  A thing whose file is missing stands in both parts. When nothing is missing, the part is left out.
+- **No song at the address**, or one of another user: an `EmptyState` "Song not found" in place of the page, with a link
+  to the songs.
 
 ### The page of an entry
 
@@ -772,7 +841,7 @@ End-to-end tests run with `task test:e2e` against the built service.
 2. Add the route to `web/src/router.ts`: no dot in the last segment. The component goes into `web/src/pages/`, in a
    folder for its area. A page that is a new section of the app has `meta.section: { label, icon }` in its route, with
    an icon from `@lucide/vue` (`NOTICE` has the entry for them). The navigation lists the sections in the order of the
-   routes: Library, to which `/` leads, and To sort. Songs is not listed until it is built, and then comes first.
+   routes: Songs, whose page is the start page at `/`, Library and To sort.
 3. Write the unit test first, next to the page, with `stubApi`.
 4. Build the page as a `<section aria-labelledby>` with its `<h2>`, load it with `usePageLoad` (or, where it needs
    more, with `latestLoad` and `useRetryLoad`, as `admin/Users.vue` does), and show loading, `LoadFailure` and
@@ -788,28 +857,9 @@ End-to-end tests run with `task test:e2e` against the built service.
 
 ## Rules for later features (no page uses them yet)
 
-The features of [ROADMAP.md](ROADMAP.md) show material of different kinds, what is missing and knobs.
-`web/src/pages/dev/SampleSongPage.vue` shows these rules with made-up data, at `/__harness/song` of the development
-server. No component for them is shared yet: the feature that needs such a part builds the component, and its part of
-the sample page goes then.
-
-### Kinds of material
-
-- A kind is tab, lesson, rig, track, book or note. In a long list it is a label of a row ([A search and its
-  results](#a-search-and-its-results)); the rules below are for the few things of a song. Its colour always stands with
-  the name of the kind, and is used for nothing else. A status beside it is told apart by its form and its words, not by
-  its colour.
-- **What exists is a filled block**: `flex flex-col gap-1 rounded-lg p-4` with `bg-kind-tab text-kind-tab-foreground`
-  (for its kind), the name of the kind above (`text-sm font-semibold`) and the title below (`title-sub`). Where the
-  block leads somewhere, its title is the link: 44 px high, underlined, in the text colour of the block. It does not use
-  `linkClass`, whose colour is `primary`, and its focus outline has the text colour of the block too
-  (`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current`), as `ring` cannot be seen on
-  a fill.
-- **What is missing is a dashed outline**: `flex flex-col items-start gap-2 rounded-lg border-2 border-dashed p-4` with
-  `border-kind-lesson-line` (the `-line` colour of the kind) and `text-foreground`. It holds the name of the kind
-  (`text-sm font-semibold`), a sentence that says what is missing and exactly one action, an `outline` button.
-- **A status of a thing** is the pale box of an alert below its block (`flex min-w-0 flex-col gap-2` around both), never
-  a fill of the block.
+The rigs of [ROADMAP.md](ROADMAP.md) bring knobs. `web/src/pages/dev/SampleSongPage.vue` shows these rules, and the
+filled block of a rig, with made-up data, at `/__harness/song` of the development server. No component for them is
+shared yet: the feature that needs such a part builds the component, and the sample page goes then.
 
 ### Knobs
 
@@ -825,28 +875,19 @@ stand in the order of its panel, in a row that wraps (`flex flex-wrap gap-4`).
   without numbers is read as the hour it points at (`angle = hour * 30`) and reads "2 o'clock".
 - The dials are a `<dl>`: the drawing stands inside the `<dt>`, before the name, and the value is the `<dd>`.
 
-### The page of a song
+### The rig settings of a song
 
-A song has two pages, each with its own address: "What you have" and "Rig settings". Both are pages of the section
-Songs. The sample shows what they hold on one page. This layout is a starting point, as Songs and Rigs are not designed
-yet: the spec of the feature may change it, and the guide is corrected in the same commit. The rules for kinds, outlines
-and knobs are not a starting point: they hold.
+They are a page of their own of the section Songs, beside [the page of the song](#the-page-of-a-song), and come with the
+rigs. This layout is a starting point, as Rigs is not designed yet: the spec of the feature may change it, and the guide
+is corrected in the same commit. The rules for [kinds](#kinds-of-material) and [knobs](#knobs) are not a starting point:
+they hold. The marks and controls of generating (which rig, the hint, what was generated or changed, an unconfirmed
+tuning, what the settings are based on) belong to the spec of Rigs.
 
-The marks and controls of generating (which rig, the hint, what was generated or changed, an unconfirmed tuning, what
-the settings are based on), adding a second thing of a kind, and a link without a kind belong to the specs of Songs and
-Rigs.
-
-- **Top**: the title of the song as the page title (`<h2 class="title-page">`), the artist below it in
-  `muted-foreground` (`flex flex-col gap-1` around both), then a `<nav aria-label="Song pages">` with the links to the
-  two pages. They look and are marked like those of the [Settings](#settings) navigation and stand in a row at every
-  width.
-- **Parts**: the page stacks its parts with `gap-8`. A part is a `<section aria-labelledby>` with `flex flex-col gap-3`
-  and a section title (`<h3 class="title-section">`).
-- **What you have**: a part "What you have" with the blocks, one for each thing, in
-  `grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3`; then a part "What is missing" with one dashed
-  outline for each kind that the song lacks, in the same grid.
-- **Rig settings**: one part for each device, in the order of the chain, headed by its name, with its dials. The tuning
-  comes first. It and every control that is not a knob (a switch, a choice, a preset) are facts in a description list
+- **Navigation**: a song has none until then. With the second page, a `<nav aria-label="Song pages">` with the links to
+  the two stands below the artist. They look and are marked like those of the [Settings](#settings) navigation and stand
+  in a row at every width.
+- **Parts**: one for each device, in the order of the chain, headed by its name, with its dials. The tuning comes first.
+  It and every control that is not a knob (a switch, a choice, a preset) are facts in a description list
   ([Page structure](#page-structure)). The result is marked with a `neutral` badge "Generated". The song's tab, lesson,
   book page and last note are filled blocks in a column: beside the settings from `lg` (`lg:w-56`), below them on a
   narrower screen.

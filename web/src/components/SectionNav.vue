@@ -13,7 +13,7 @@ import { badgeVariants } from './ui/badge'
 // data-bottom-bar tells style.css that the bar is there, which gives its height to --bottom-bar.
 //
 // To sort has the number of what waits beside it. In the bar it is laid over the free place beside the icon, so that
-// nothing moves when it comes; in the top bar the section is the last one, and there is room after it.
+// nothing moves when it comes, with less room at its sides, so that 1,234 fits; in the top bar the section is the last one, and there is room after it.
 const api = useApi()
 const session = useSession()
 const sections = useSections()
@@ -74,7 +74,7 @@ const waiting = computed(() => unsorted.total.value && number.format(unsorted.to
             aria-hidden="true"
             :class="[
               badgeVariants({ variant: section.current ? 'plain' : 'accent' }),
-              'max-md:absolute max-md:top-1 max-md:left-1/2 max-md:ms-3 max-md:short:right-1 max-md:short:left-auto max-md:short:ms-0',
+              'max-md:absolute max-md:px-1 max-md:top-1 max-md:left-1/2 max-md:ms-3 max-md:short:right-1 max-md:short:left-auto max-md:short:ms-0',
             ]"
             >{{ waiting }}</span
           >

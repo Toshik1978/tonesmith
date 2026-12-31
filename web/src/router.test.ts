@@ -17,6 +17,9 @@ function routerFor(user: 'signed-out' | 'signed-in') {
 
 describe('the routes of the application', () => {
   it.each([
+    ['/', 'home'],
+    ['/?q=setup#top', 'home'],
+    ['/songs/7', 'song'],
     ['/library', 'library'],
     ['/library/entries/7', 'library-entry'],
     ['/no/such/page', 'not-found'],
@@ -27,17 +30,6 @@ describe('the routes of the application', () => {
 
     expect(router.currentRoute.value.name).toBe(name)
     expect(router.currentRoute.value.fullPath).toBe(path)
-  })
-
-  it.each([
-    ['/', '/library'],
-    ['/?q=setup#top', '/library?q=setup#top'],
-  ])('leads from %s to %s', async (path, library) => {
-    const { router } = routerFor('signed-in')
-
-    await router.push(path)
-
-    expect(router.currentRoute.value.fullPath).toBe(library)
   })
 
   // The service answers a path whose last segment has a dot with 404, not with the app.
@@ -76,13 +68,13 @@ describe('router guards', () => {
 
     await router.push('/?sort=name#top')
 
-    expect(router.currentRoute.value.query).toEqual({ redirect: '/library?sort=name#top' })
+    expect(router.currentRoute.value.query).toEqual({ redirect: '/?sort=name#top' })
   })
 
   it.each([
-    ['/no/such/page', '/library'],
-    ['//evil.example.com', '/library'],
-    ['/?from=mail#top', '/library?from=mail#top'],
+    ['/no/such/page', '/'],
+    ['//evil.example.com', '/'],
+    ['/?from=mail#top', '/?from=mail#top'],
   ])(
     'sends a signed-in user who opens the sign-in page with the return address %s to %s',
     async (redirect, path) => {
@@ -116,7 +108,7 @@ describe('router guards', () => {
 
     await router.push('/sign-in')
 
-    expect(router.currentRoute.value.name).toBe('library')
+    expect(router.currentRoute.value.name).toBe('home')
   })
 
   it('asks the server who is signed in once, not on every navigation', async () => {
@@ -143,7 +135,7 @@ describe('coming back from an identity provider', () => {
     expect(keptReturnPath()).toBeNull()
 
     await router.push('/')
-    expect(router.currentRoute.value.name).toBe('library')
+    expect(router.currentRoute.value.name).toBe('home')
   })
 
   it.each(['//evil.example.com/', '/auth/oidc/corp/start?intent=link', '/no/such/page'])(
@@ -154,7 +146,7 @@ describe('coming back from an identity provider', () => {
 
       await router.push('/')
 
-      expect(router.currentRoute.value.fullPath).toBe('/library')
+      expect(router.currentRoute.value.fullPath).toBe('/')
     },
   )
 
@@ -204,7 +196,7 @@ describe('a kept return address and a later way to the start page', () => {
     await session.refresh()
     await router.push('/')
 
-    expect(router.currentRoute.value.fullPath).toBe('/library')
+    expect(router.currentRoute.value.fullPath).toBe('/')
   })
 })
 
@@ -223,6 +215,6 @@ describe('router guards behind a login in front of the service', () => {
 
     await router.push(path)
 
-    expect(router.currentRoute.value.name).toBe('library')
+    expect(router.currentRoute.value.name).toBe('home')
   })
 })

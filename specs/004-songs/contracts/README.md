@@ -7,7 +7,7 @@ for a song, link, entry or library that is not there or belongs to somebody else
 
 | Operation | Effect |
 |---|---|
-| `GET /api/v1/songs` | the songs by artist, then title, those without an artist last; with `q` those that match, best first; pages by `cursor` and `limit`. Each has id, title, artist and `has`: the kinds of what it has |
+| `GET /api/v1/songs` | the songs by artist, then title, those without an artist last; with `q` those that match, best first; pages by `cursor` and `limit`. Each has id, title, artist and `has`: the kinds of its entries, less those that are missing, and of its links, each once: `tab`, `track`, `video`, `document`, `book`, `course`, `lesson`, `link`. A link counts as its kind, one of the kind `page` is `link` |
 | `GET /api/v1/songs/recent` | the at most five that were opened last, in the same form |
 | `POST /api/v1/songs` | `title` and `artist`; `201` with the new song, or `200` with the one that has this name |
 | `GET /api/v1/songs/{id}` | the [song](#a-song); notes that it was opened |
@@ -31,8 +31,10 @@ for a song, link, entry or library that is not there or belongs to somebody else
 ## A song
 
 - `entries`: each with the fields of a result of the Library's search, so that the same parts of the app show it, and
-  `tuning`, `note` and `automatic`. By kind (tab, track, video, document, book, course), then by the name of the file,
-  numbers as numbers.
+  `file_name`, `tuning`, `note` and `automatic`. By kind (tab, track, video, document, book, course), then by the name of
+  the file, a book or course by its title, numbers as numbers.
+- `file_name`: the name of the file by which the entry is sorted, never its path: of several equal files the first that is
+  there, else the first that is missing. Empty for a book, a course and an entry without a file.
 - `links`: by kind, then in the order in which they were added.
 - `missing`: those of `tab`, `track` and `lesson` that it does not have. A link counts as its kind. A video, a course and
   a book are lessons. A file that is missing does not count.

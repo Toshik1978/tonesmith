@@ -2,14 +2,10 @@ package library
 
 import (
 	"context"
-	"encoding/base64"
-	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 	"uuid"
 
 	"github.com/Toshik1978/tonesmith/internal/library/layout"
@@ -33,9 +29,6 @@ const (
 	ReasonDescription = "description"
 )
 
-// ErrInvalidCursor is returned by [Search.Find] for a cursor that it did not issue.
-var ErrInvalidCursor = errors.New("library: invalid cursor")
-
 // SearchQuery is what a user looks for.
 type SearchQuery struct {
 	// Text is what the user typed; no character has a meaning of its own. An empty or blank one browses all entries.
@@ -50,6 +43,9 @@ type SearchQuery struct {
 	Cursor string
 	// Size is the largest number of results of the page, which is at least 1.
 	Size int
+
+	// ids narrows browsing to these entries; nil for all.
+	ids []uuid.UUID
 }
 
 // SearchPage is one page of results.
@@ -115,11 +111,11 @@ func (s *Search) HasLibraries(ctx context.Context, user uuid.UUID) (bool, error)
 
 // Find returns a page of what user may see and what has every word of the query: an entry has those of its files, too.
 // A word finds what begins with it, and one that finds nothing at all is replaced by the closest words of titles,
-// persons and names of files. Matches of the name come first, then those of files and then those of descriptions; in
-// each group whole words before beginnings, then by title. Without a text it returns the entries by title. It returns
-// [ErrInvalidCursor] for a cursor it did not issue.
+// persons, names of files and the songs of user. Matches of the name come first, then those of files and then those of
+// descriptions; in each group whole words before beginnings, then by title. Without a text it returns the entries by
+// title. It returns [ErrInvalidCursor] for a cursor it did not issue.
 func (s *Search) Find(ctx context.Context, user uuid.UUID, query SearchQuery) (SearchPage, error) {
-	after, err := parsePosition(query.Cursor)
+	after, err := ParsePosition(query.Cursor)
 	if err != nil {
 		return SearchPage{}, err
 	}
@@ -131,7 +127,7 @@ func (s *Search) Find(ctx context.Context, user uuid.UUID, query SearchQuery) (S
 	} else {
 		var words [][]string
 
-		words, err = s.words(ctx, user, query.Text)
+		words, err = s.Words(ctx, user, query.Text)
 		if err != nil || len(words) == 0 {
 			return SearchPage{}, err
 		}
@@ -152,6 +148,56 @@ func (s *Search) Find(ctx context.Context, user uuid.UUID, query SearchQuery) (S
 	}
 
 	return page, nil
+}
+
+// Words returns, for each word of text, the words to look for, of which one is enough: itself, or the closest ones when
+// it is nowhere in the libraries and songs that user may see. Each is quoted as a tsquery has it. It returns none when
+// text has no word, or one that is nowhere and has no close one, as then nothing has all words.
+func (s *Search) Words(ctx context.Context, user uuid.UUID, text string) ([][]string, error) {
+	typed, err := s.queries.SplitSearchText(ctx, dbq.SplitSearchTextParams{
+		Query: storable(text), MaxWords: maxSearchWords,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("splitting the query: %w", err)
+	}
+
+	words, asked := make([][]string, len(typed)), make([]string, len(typed))
+	for i, word := range typed {
+		asked[i] = quoted(word)
+		words[i] = []string{asked[i]}
+	}
+
+	unmatched, err := s.queries.ListUnmatchedSearchWords(ctx, dbq.ListUnmatchedSearchWordsParams{
+		UserID: user, Words: asked,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("looking the words up: %w", err)
+	}
+
+	if len(unmatched) == 0 {
+		return words, nil
+	}
+
+	vocabulary, err := s.queries.ListSearchVocabulary(ctx, user)
+	if err != nil {
+		return nil, fmt.Errorf("listing the known words: %w", err)
+	}
+
+	for i, word := range typed {
+		if !slices.Contains(unmatched, asked[i]) {
+			continue
+		}
+
+		if words[i] = closest(word, vocabulary); len(words[i]) == 0 {
+			return nil, nil
+		}
+
+		for j, other := range words[i] {
+			words[i][j] = quoted(other)
+		}
+	}
+
+	return words, nil
 }
 
 // addSingleFiles names the file of each of the results that is one file. A file without an entry was found by itself.
@@ -213,49 +259,52 @@ func (s *Search) markMissing(ctx context.Context, user uuid.UUID, results []Sear
 }
 
 func (s *Search) browse(
-	ctx context.Context, user uuid.UUID, query SearchQuery, after position,
+	ctx context.Context, user uuid.UUID, query SearchQuery, after Position,
 ) (SearchPage, error) {
 	rows, err := s.queries.BrowseEntries(ctx, dbq.BrowseEntriesParams{
 		UserID:     user,
 		OnlyKind:   optional(query.Kind),
 		OnlyShared: query.Shared,
-		AfterTitle: after.title,
-		AfterID:    after.id,
-		PageSize:   oneMore(query.Size),
+		OnlyIds:    query.ids,
+		AfterTitle: after.Title,
+		AfterID:    after.ID,
+		PageSize:   OneMore(query.Size),
 	})
 	if err != nil {
 		return SearchPage{}, fmt.Errorf("listing the entries: %w", err)
 	}
 
-	return pageOf(rows, query.Size, func(row *dbq.BrowseEntriesRow) (SearchResult, position) {
+	results, next := PageOf(rows, query.Size, func(row *dbq.BrowseEntriesRow) (SearchResult, Position) {
 		return SearchResult{
 			EntryID: row.ID, Kind: row.Kind, Title: row.Title, Person: row.Person,
 			Guessed: row.Guessed, Shared: row.Shared,
-		}, position{title: row.SortTitle, id: row.ID}
-	}), nil
+		}, Position{Title: row.SortTitle, ID: row.ID}
+	})
+
+	return SearchPage{Results: results, NextCursor: next}, nil
 }
 
-// search finds what has all words, each of which is a list of words of which one is enough.
+// search finds what has all words, as [Search.Words] returns them.
 func (s *Search) search(
-	ctx context.Context, user uuid.UUID, query SearchQuery, words [][]string, after position,
+	ctx context.Context, user uuid.UUID, query SearchQuery, words [][]string, after Position,
 ) (SearchPage, error) {
 	params := dbq.SearchLibraryParams{
 		UserID:       user,
 		WordCount:    int64(len(words)),
 		OnlyKind:     optional(query.Kind),
 		OnlyShared:   query.Shared,
-		AfterPlace:   after.place,
-		AfterPartial: after.partial,
-		AfterTitle:   after.title,
-		AfterID:      after.id,
-		PageSize:     oneMore(query.Size),
+		AfterPlace:   after.Place,
+		AfterPartial: after.Partial,
+		AfterTitle:   after.Title,
+		AfterID:      after.ID,
+		PageSize:     OneMore(query.Size),
 	}
 
 	var number int32
 	for _, alternatives := range words {
 		for _, word := range alternatives {
 			params.Numbers = append(params.Numbers, number)
-			params.Words = append(params.Words, quoted(word))
+			params.Words = append(params.Words, word)
 		}
 
 		number++
@@ -266,53 +315,11 @@ func (s *Search) search(
 		return SearchPage{}, fmt.Errorf("searching: %w", err)
 	}
 
-	return pageOf(rows, query.Size, func(row *dbq.SearchLibraryRow) (SearchResult, position) {
-		return resultOf(row), position{place: row.Place, partial: row.Partial, title: row.SortTitle, id: row.ID}
-	}), nil
-}
-
-// words returns, for each word of text, the words to look for: itself, or the closest ones when it is nowhere. It
-// returns none when text has no word, or one that is nowhere and has no close one, as then nothing has all words.
-func (s *Search) words(ctx context.Context, user uuid.UUID, text string) ([][]string, error) {
-	typed, err := s.queries.SplitSearchText(ctx, dbq.SplitSearchTextParams{
-		Query: storable(text), MaxWords: maxSearchWords,
+	results, next := PageOf(rows, query.Size, func(row *dbq.SearchLibraryRow) (SearchResult, Position) {
+		return resultOf(row), Position{Place: row.Place, Partial: row.Partial, Title: row.SortTitle, ID: row.ID}
 	})
-	if err != nil {
-		return nil, fmt.Errorf("splitting the query: %w", err)
-	}
 
-	words, asked := make([][]string, len(typed)), make([]string, len(typed))
-	for i, word := range typed {
-		words[i], asked[i] = []string{word}, quoted(word)
-	}
-
-	unmatched, err := s.queries.ListUnmatchedSearchWords(ctx, dbq.ListUnmatchedSearchWordsParams{
-		UserID: user, Words: asked,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("looking the words up: %w", err)
-	}
-
-	if len(unmatched) == 0 {
-		return words, nil
-	}
-
-	vocabulary, err := s.queries.ListSearchVocabulary(ctx, user)
-	if err != nil {
-		return nil, fmt.Errorf("listing the known words: %w", err)
-	}
-
-	for i, word := range typed {
-		if !slices.Contains(unmatched, asked[i]) {
-			continue
-		}
-
-		if words[i] = closest(word, vocabulary); len(words[i]) == 0 {
-			return nil, nil
-		}
-	}
-
-	return words, nil
+	return SearchPage{Results: results, NextCursor: next}, nil
 }
 
 // storable returns the beginning of text without what the database refuses in a text.
@@ -439,71 +446,4 @@ func optional(text string) *string {
 	}
 
 	return &text
-}
-
-// oneMore is what to ask for to get a page of size: one more row tells whether there is a next page.
-func oneMore(size int) int32 {
-	return int32(size + 1) //nolint:gosec // size is capped by the API contract, far below int32.
-}
-
-// pageOf makes a page of size from rows, of which there is one more when there is a next page. describe returns the
-// result and the position of a row.
-func pageOf[Row any](rows []Row, size int, describe func(*Row) (SearchResult, position)) SearchPage {
-	page := SearchPage{Results: make([]SearchResult, min(len(rows), size))}
-
-	var last position
-	for i := range page.Results {
-		page.Results[i], last = describe(&rows[i])
-	}
-
-	if len(rows) > size {
-		page.NextCursor = last.cursor()
-	}
-
-	return page
-}
-
-// position is where a page ends and the next begins: what the results are ordered by, of its last result. The zero one
-// is before the first result. When browsing, only title and id count.
-type position struct {
-	place   int32
-	partial bool
-	title   string
-	id      uuid.UUID
-}
-
-// cursor encodes p as an opaque string.
-func (p position) cursor() string {
-	return base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, "%d.%t.%s.%s", p.place, p.partial, p.id, p.title))
-}
-
-// parsePosition decodes a cursor made by [position.cursor], or an empty one.
-func parsePosition(cursor string) (position, error) {
-	if cursor == "" {
-		return position{}, nil
-	}
-
-	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil || !utf8.Valid(raw) || slices.Contains(raw, 0) { // which the database would refuse
-		return position{}, ErrInvalidCursor
-	}
-
-	const fields = 4
-
-	parts := strings.SplitN(string(raw), ".", fields)
-	if len(parts) != fields {
-		return position{}, ErrInvalidCursor
-	}
-
-	place, placeErr := strconv.ParseInt(parts[0], 10, 32)
-	partial, partialErr := strconv.ParseBool(parts[1])
-	id, idErr := uuid.Parse(parts[2])
-
-	// These readers take more spellings than cursor writes; only its own is one of ours.
-	p := position{place: int32(place), partial: partial, title: parts[3], id: id}
-	if errors.Join(placeErr, partialErr, idErr) != nil || p.cursor() != cursor {
-		return position{}, ErrInvalidCursor
-	}
-
-	return p, nil
 }

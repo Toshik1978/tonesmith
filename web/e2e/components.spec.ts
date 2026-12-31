@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Locator, type Page } from '@playwright/test'
 
-import { expectNoViolations, expectToFit, themes, useTheme } from './helpers'
+import { colourOf, expectNoViolations, expectToFit, themes, useTheme } from './helpers'
 
 // ConfirmDialog and ToastHost in a real browser, on the harness page (src/pages/dev/DialogHarness.vue) that the Vite
 // development server serves next to the service (see playwright.config.ts). jsdom does not model the top layer, the
@@ -332,7 +332,7 @@ test.describe('toasts', () => {
 
 // The navigation of the sections, on the harness page and on their own. The API is answered here with a made-up user, for
 // whom as much waits to be sorted as the number has room for: nobody signs in.
-const sections = ['Library', 'To sort, 1,234 waiting']
+const sections = ['Songs', 'Library', 'To sort, 1,234 waiting']
 const waiting = { items: [], next_cursor: null, total: 1234, libraries: 1 }
 const longName = 'Maximiliane Alexandra Featherstonehaugh-Worthington'
 
@@ -353,6 +353,10 @@ async function openSignedIn(page: Page, path: string, displayName = 'Ada Example
       },
     }),
   )
+  await page.route('**/api/v1/songs*', (route) =>
+    route.fulfill({ json: { songs: [], next_cursor: null } }),
+  )
+  await page.route('**/api/v1/songs/recent', (route) => route.fulfill({ json: { songs: [] } }))
   await page.route('**/api/v1/library/entries*', (route) =>
     route.fulfill({ json: { results: [], next_cursor: null, has_libraries: false } }),
   )
@@ -492,7 +496,7 @@ test.describe('navigation', () => {
     test(`the number at To sort moves nothing at ${width} by ${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height })
       await openSignedIn(page, '/library')
-      await expect(nav(page).getByRole('link', { name: sections[1] })).toBeVisible()
+      await expect(nav(page).getByRole('link', { name: sections[2] })).toBeVisible()
       let answer = () => {}
       const answered = new Promise<void>((resolve) => (answer = resolve))
       await page.route('**/api/v1/library/unsorted*', async (route) => {
@@ -512,7 +516,7 @@ test.describe('navigation', () => {
       expect(await boxes()).toEqual(before)
       // Beside the name and in the window, on the ground of the current section as well.
       const [name, icon] = [before.at(-1)!, before.at(-2)!]
-      for (const current of ['Library', 'To sort']) {
+      for (const current of ['Songs', 'Library', 'To sort']) {
         await nav(page).getByRole('link', { name: current }).click()
         await expectCurrent(page, current)
         await expectInWindow(page, number)
@@ -573,7 +577,7 @@ test.describe('navigation', () => {
       expect(await boxOf(nav(page))).toEqual(place)
       await expectNoViolations(page)
 
-      for (const section of ['To sort', 'Library']) {
+      for (const section of ['To sort', 'Library', 'Songs']) {
         await nav(page).getByRole('link', { name: section }).click()
         await expectCurrent(page, section)
       }
@@ -597,98 +601,29 @@ test.describe('navigation', () => {
   }
 })
 
-// The sample song page (src/pages/dev/SampleSongPage.vue) tries the visual rules that later features will follow.
-const kinds = ['tab', 'lesson', 'rig', 'track', 'book', 'note']
-
-// colourOf is the computed value of a token of style.css in the theme of the page.
-function colourOf(page: Page, token: string) {
-  return page.evaluate((name) => {
-    const probe = document.body.appendChild(document.createElement('div'))
-    probe.style.color = `var(${name})`
-    const { color } = getComputedStyle(probe)
-    probe.remove()
-
-    return color
-  }, token)
-}
-
+// The sample song page (src/pages/dev/SampleSongPage.vue) tries the visual rules that later features will follow. The
+// real page of a song is in shell.spec.ts.
 test.describe('sample song page', () => {
   for (const width of [360, 1280]) {
-    test(`fits ${width} px, breaks long names and has no accessibility violations`, async ({
-      page,
-    }) => {
+    test(`fits ${width} px and has no accessibility violations`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 })
       await openSignedIn(page, '/__harness/song')
       await expect(account(page)).toBeVisible()
 
       await expectToFit(page, width)
-      const names = page.locator('main [data-name]')
-      expect(await names.count()).toBeGreaterThan(0)
-      for (const name of await names.all()) {
-        const { overflow, right, limit } = await name.evaluate((element) => ({
-          overflow: element.scrollWidth - element.clientWidth,
-          right: element.getBoundingClientRect().right,
-          limit: element.parentElement!.getBoundingClientRect().right,
-        }))
-        expect(overflow).toBeLessThanOrEqual(0)
-        expect(right).toBeLessThanOrEqual(limit)
-      }
-      const columns = new Set<number>()
-      for (const block of await page.locator('main [data-kind]').all()) {
-        columns.add((await boxOf(block)).x)
-      }
-      expect(columns.size > 1).toBe(width > 360)
       await expectNoViolations(page)
     })
   }
 
-  test('shows a focus outline on every control that Tab reaches', async ({ page }) => {
+  test('fills the block of a rig with its colour', async ({ page }) => {
     await openSignedIn(page, '/__harness/song')
-    const buttons = page.locator('main').getByRole('button')
-    await expect(buttons.first()).toBeVisible()
-
-    // A press on the title sets where Tab goes on from.
-    await page.locator('main h2').click()
-    for (const button of await buttons.all()) {
-      await page.keyboard.press('Tab')
-      await expect(button).toBeFocused()
-      await expect(button).toHaveCSS('outline-style', 'solid')
-      await expect(button).toHaveCSS('outline-width', '2px')
-    }
-  })
-
-  test('fills the block of each kind with its colour, under its name', async ({ page }) => {
-    await openSignedIn(page, '/__harness/song')
-    await expect(page.locator('main [data-kind]')).toHaveCount(kinds.length)
+    const block = page.locator('main [data-kind="rig"]')
+    await expect(block.getByText('Rig', { exact: true })).toBeVisible()
 
     for (const theme of themes) {
       await useTheme(page, theme)
-      for (const kind of kinds) {
-        const block = page.locator(`main [data-kind="${kind}"]`)
-        const name = kind[0]!.toUpperCase() + kind.slice(1)
-        await expect(block.getByText(name, { exact: true })).toBeVisible()
-        await expect(block).toHaveCSS(
-          'background-color',
-          await colourOf(page, `--color-kind-${kind}`),
-        )
-      }
+      await expect(block).toHaveCSS('background-color', await colourOf(page, '--color-kind-rig'))
     }
-  })
-
-  test('outlines what is missing with dashes and offers one action', async ({ page }) => {
-    await openSignedIn(page, '/__harness/song')
-    const missing = page.locator('main [data-missing]')
-    await expect(missing).toHaveCSS('border-top-style', 'dashed')
-
-    for (const theme of themes) {
-      await useTheme(page, theme)
-      await expect(missing).toHaveCSS(
-        'border-top-color',
-        await colourOf(page, '--color-kind-lesson-line'),
-      )
-    }
-    await expect(missing.getByText('Lesson', { exact: true })).toBeVisible()
-    await expect(missing.locator('a, button, input, select, textarea')).toHaveCount(1)
   })
 
   test('writes the name and the value of each dial below it', async ({ page }) => {

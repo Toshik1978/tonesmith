@@ -36,6 +36,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/secrets"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
+	"github.com/Toshik1978/tonesmith/internal/songs"
 	"github.com/Toshik1978/tonesmith/internal/store"
 )
 
@@ -460,6 +461,7 @@ func (a *App) startPublic(
 	opts.Placements = library.NewPlacements(db)
 	opts.Files = library.NewFiles(db, a.cfg.LibraryRoots)
 	opts.Covers = library.NewCovers(db, a.cfg.LibraryRoots, readers, a.deps.Logger)
+	opts.Songs = songs.NewSongs(db, a.deps.Clock)
 
 	handler, err := httpapi.NewHandler(opts)
 	if err != nil {

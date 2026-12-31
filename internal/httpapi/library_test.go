@@ -125,18 +125,21 @@ func TestAUserSearchesAndBrowsesTheirLibrary(t *testing.T) {
 		return map[string]any{
 			"entry_id": book.String(), "kind": "book", "title": "Scales", "person": "Jane Example", "guessed": false,
 			"shared": false, "missing": false, "reason": reason, "file": file, "single_file": nil,
+			"songs": []any{},
 		}
 	}
 	tabFound := map[string]any{
 		"entry_id": tab.String(), "kind": "tab", "title": "Blues", "person": "", "guessed": false,
 		"shared": true, "missing": false, "reason": nil, "file": nil,
 		"single_file": map[string]any{"id": blues.String(), "name": "Blues.gp", "opens_as": "download"},
+		"songs":       []any{},
 	}
 	looseFound := map[string]any{
 		"entry_id": nil, "kind": "book", "title": "Zebra", "person": "", "guessed": true,
 		"shared": false, "missing": false, "reason": "file",
 		"file":        map[string]any{"id": loose.String(), "path": "Old stuff/Zebra.epub", "kind": "ebook"},
 		"single_file": map[string]any{"id": loose.String(), "name": "Zebra.epub", "opens_as": "download"},
+		"songs":       []any{},
 	}
 
 	for name, tc := range map[string]struct {

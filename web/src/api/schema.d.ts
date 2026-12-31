@@ -1119,6 +1119,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/songs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search or browse the user's songs
+         * @description Without q, or with a blank one, all songs by artist and then title, those without an artist last. With q, those that have every word of it in title and artist: a word matches what begins with it, one that matches nothing in the library or the songs of the user is replaced by the closest words, and no character is an operator; only the first 12 words count. Songs that have the words as a whole come first, then by artist and title.
+         */
+        get: operations["listSongs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/songs/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the songs that the user opened last
+         * @description At most five, the last first. A song that was never opened is not among them.
+         */
+        get: operations["listRecentSongs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/songs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a song
+         * @description The song with everything the user has for it. It is noted as opened now, for listRecentSongs. A song of another user is 404 not_found, as one that was deleted or does not exist.
+         */
+        get: operations["getSong"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1560,7 +1620,7 @@ export interface components {
         /** @enum {string} */
         LibraryEntryKind: "book" | "course" | "tab" | "track" | "video" | "document";
         LibraryResultPage: {
-            results: components["schemas"]["LibraryResult"][];
+            results: components["schemas"]["LibrarySearchResult"][];
             /** @description Null on the last page */
             next_cursor?: string | null;
             /** @description Whether there is a library that the user sees, their own or a shared one, whatever the search finds. */
@@ -1605,6 +1665,11 @@ export interface components {
             reason: "name" | "file" | "description" | null;
             file: components["schemas"]["LibraryMatchedFile"];
             single_file: components["schemas"]["LibrarySingleFile"];
+        };
+        /** @description A result, and the songs that have it. */
+        LibrarySearchResult: components["schemas"]["LibraryResult"] & {
+            /** @description The songs of the signed-in user that have the entry, by artist and then title, those without an artist last. They are as listSongs last made them of the files. Empty for a file without an entry. */
+            songs: components["schemas"]["SongName"][];
         };
         /** @description The file that matches best when the reason is file; else null */
         LibraryMatchedFile: {
@@ -1820,6 +1885,68 @@ export interface components {
             reads_book: boolean;
             opens_as: components["schemas"]["LibraryOpensAs"];
         };
+        SongPage: {
+            songs: components["schemas"]["SongSummary"][];
+            /** @description Null on the last page */
+            next_cursor: string | null;
+        };
+        RecentSongs: {
+            songs: components["schemas"]["SongSummary"][];
+        };
+        SongName: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @description Empty when unknown */
+            artist: string;
+        };
+        /** @description A song as a list shows it. */
+        SongSummary: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @description Empty when unknown */
+            artist: string;
+            /** @description The kinds of what the song has, each once and in the order of the enum. An entry of which all files are missing does not count. A link counts as its kind: tab, track or lesson, and link for one to a page. */
+            has: components["schemas"]["SongHas"][];
+        };
+        Song: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @description Empty when unknown */
+            artist: string;
+            /** @description The entries of the library that it has, by kind: tab, track, video, document, book, course. Those of a kind are ordered by the name of their file, books and courses by title; numbers in names count as numbers. */
+            entries: components["schemas"]["SongEntry"][];
+            /** @description By kind: tab, track, lesson, page; those of a kind in the order in which they were added */
+            links: components["schemas"]["SongLink"][];
+            /** @description What the song does not have, in the order of the enum. A video, a book and a course are lessons, a link counts as its kind, and an entry of which all files are missing does not count. */
+            missing: ("tab" | "track" | "lesson")[];
+            /** @description Which of the libraries with files of the song could not be reached at the last reading, by name */
+            unreachable_libraries: components["schemas"]["LibraryUnreachable"][];
+        };
+        /** @description An entry as a search of the library without a text shows it, and how it belongs to the song. */
+        SongEntry: components["schemas"]["LibraryResult"] & {
+            /** @description The name, with its ending and without a folder, of the file of a tab, track, video or document. Of several equal files it is the first that is there, or else the first that is missing. Empty for a book, a course and an entry without a file. */
+            file_name: string;
+            /** @description What the file of a tab, track, video or document says; empty when it does not */
+            tuning: string;
+            /** @description What the user noted, such as a page; empty when there is nothing */
+            note: string;
+            /** @description The place of its file brought it to the song, not the user */
+            automatic: boolean;
+        };
+        SongLink: {
+            /** Format: uuid */
+            id: string;
+            url: string;
+            /** @enum {string} */
+            kind: "tab" | "track" | "lesson" | "page";
+            /** @description Empty when the user gave none; then the host of the address is shown */
+            name: string;
+        };
+        /** @enum {string} */
+        SongHas: "tab" | "track" | "video" | "document" | "book" | "course" | "lesson" | "link";
     };
     responses: {
         /** @description An error, as a problem document; Problem.code says which. */
@@ -1878,7 +2005,7 @@ export interface components {
         };
     };
     parameters: {
-        /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+        /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
         Id: string;
         /** @description The slug of the identity provider, as its Provider.slug. */
         ProviderSlug: string;
@@ -2483,7 +2610,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2513,7 +2640,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2758,7 +2885,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2955,7 +3082,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -2985,7 +3112,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3019,7 +3146,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3051,7 +3178,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3081,7 +3208,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3111,7 +3238,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3173,7 +3300,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3260,7 +3387,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3295,7 +3422,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3613,7 +3740,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3643,7 +3770,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3679,7 +3806,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3773,7 +3900,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3803,7 +3930,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3833,7 +3960,7 @@ export interface operations {
                 "ToneSmith-Expected-User"?: components["parameters"]["ExpectedUser"];
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -3994,7 +4121,7 @@ export interface operations {
                 "If-None-Match"?: string;
             };
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -4034,7 +4161,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The id of the user, invite, identity, provider, library, entry or file that the path names. */
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
                 id: components["parameters"]["Id"];
             };
             cookie?: never;
@@ -4083,6 +4210,86 @@ export interface operations {
                     "text/plain": string;
                 };
             };
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSongs: {
+        parameters: {
+            query?: {
+                /** @description What the user typed. */
+                q?: string;
+                /** @description The next_cursor of the page before, of a request with the same q; without it, the first songs. One that the server did not issue is 400 invalid_request. */
+                cursor?: string;
+                /** @description How many songs the page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of songs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRecentSongs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The songs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentSongs"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            421: components["responses"]["MisdirectedRequest"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSong: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of the user, invite, identity, provider, library, entry, file or song that the path names. */
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The song */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Song"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["Problem"];
             421: components["responses"]["MisdirectedRequest"];
             default: components["responses"]["Problem"];
         };

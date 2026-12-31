@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"strings"
 	"testing"
 	"uuid"
@@ -535,5 +536,60 @@ func TestACursorOfNobodyIsRefused(t *testing.T) {
 				t.Errorf("Find with the cursor %q = %v, want ErrInvalidCursor", cursor, err)
 			}
 		}
+	}
+}
+
+// Entries that are named by their IDs are described as browsing shows them, under the same rule of who sees what.
+func TestEntriesAreDescribedByTheirIDs(t *testing.T) {
+	t.Parallel()
+
+	s := newShelf(t)
+	tenth := s.entry(t, s.mine, "tab", "Ann", "A", "", "Songs/Ann/a/take 10.gp")
+	second := s.entry(t, s.shared, "tab", "Ann", "B", "", "Songs/Ann/b/Take 2.gp")
+	// Two equal files are one entry; the one that is there gives the name.
+	equal := s.entry(t, s.mine, "tab", "Ann", "C", "", "Songs/Ann/c/take 1.gp", "Songs/Ann/c/take 3.gp")
+	missing := s.entry(t, s.mine, "tab", "Ann", "D", "", "Songs/Ann/d/take 11.gp")
+	without := s.entry(t, s.mine, "tab", "Ann", "Take 12", "")
+	course := s.entry(t, s.mine, "course", "Ann", "Take 4", "", "Courses/a.mp4", "Courses/b.mp4")
+	book := s.entry(t, s.mine, "book", "Ann", "Take 5", "", "Books/one.pdf")
+	foreign := s.entry(t, s.theirs, "tab", "Ann", "Foreign", "", "Songs/Ann/Foreign.gp")
+	aside := s.entry(t, s.mine, "tab", "Ann", "Aside", "", "Songs/Ann/Aside.gp")
+	s.entry(t, s.mine, "tab", "Ann", "Not asked for", "", "Songs/Ann/Other.gp")
+	s.exec(t, `UPDATE files SET tuning = 'DADGAD'`)
+	s.exec(t, `UPDATE files SET missing_since = now(), tuning = 'gone' WHERE path LIKE '%take 1.gp'`)
+	s.exec(t, `UPDATE files SET missing_since = now() WHERE path LIKE '%take 11.gp'`)
+	s.exec(t, `UPDATE files SET former_entry_id = entry_id, entry_id = $1 WHERE path LIKE '%Aside.gp'`, course)
+	s.exec(t, `UPDATE libraries SET state = 'unreachable' WHERE id <> $1`, s.mine)
+
+	ids := []uuid.UUID{tenth, second, equal, missing, without, course, book, foreign, aside, uuid.NewV7()}
+
+	described, unreachable, err := s.search.Describe(t.Context(), s.owner, ids)
+	if err != nil {
+		t.Fatalf("Describe: %v", err)
+	}
+
+	browsed := map[uuid.UUID]library.SearchResult{}
+	for _, result := range s.find(t, s.owner, library.SearchQuery{}).Results {
+		browsed[result.EntryID] = result
+	}
+
+	got := make([]string, len(described))
+	for i, one := range described {
+		got[i] = one.Title + "|" + one.FileName + "|" + one.Tuning
+
+		if !reflect.DeepEqual(one.SearchResult, browsed[one.EntryID]) {
+			t.Errorf("%s = %+v, browsing shows %+v", one.Title, one.SearchResult, browsed[one.EntryID])
+		}
+	}
+
+	requireNames(t, "entries by the names of their files", got, "B|Take 2.gp|DADGAD", "C|take 3.gp|DADGAD",
+		"Take 4||", "Take 5||", "A|take 10.gp|DADGAD", "D|take 11.gp|DADGAD", "Take 12||")
+
+	if len(unreachable) != 1 || unreachable[0].ID != s.shared {
+		t.Errorf("libraries out of reach = %v, want only the shared one", unreachable)
+	}
+
+	if described, _, err = s.search.Describe(t.Context(), s.owner, nil); err != nil || len(described) != 0 {
+		t.Errorf("Describe of nothing = %v, %v", described, err)
 	}
 }

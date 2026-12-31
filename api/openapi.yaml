@@ -45,6 +45,8 @@ tags:
       and libraries.
   - name: library
     description: What a user finds in their own libraries and in the shared ones.
+  - name: songs
+    description: The songs of the signed-in user, which nobody else sees.
 
 paths:
   /healthz/live:
@@ -1731,6 +1733,77 @@ paths:
         "421": { $ref: "#/components/responses/MisdirectedRequest" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /api/v1/songs:
+    get:
+      tags: [songs]
+      operationId: listSongs
+      summary: Search or browse the user's songs
+      description: >
+        Without q, or with a blank one, all songs by artist and then title, those without an artist last. With q, those
+        that have every word of it in title and artist: a word matches what begins with it, one that matches nothing in
+        the library or the songs of the user is replaced by the closest words, and no character is an operator; only the
+        first 12 words count. Songs that have the words as a whole come first, then by artist and title.
+      parameters:
+        - name: q
+          in: query
+          description: What the user typed.
+          allowEmptyValue: true
+          schema: { type: string, maxLength: 200 }
+        - name: cursor
+          in: query
+          description: >
+            The next_cursor of the page before, of a request with the same q; without it, the first songs. One that the
+            server did not issue is 400 invalid_request.
+          schema: { type: string }
+        - name: limit
+          in: query
+          description: How many songs the page holds at most.
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: A page of songs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SongPage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/songs/recent:
+    get:
+      tags: [songs]
+      operationId: listRecentSongs
+      summary: List the songs that the user opened last
+      description: At most five, the last first. A song that was never opened is not among them.
+      responses:
+        "200":
+          description: The songs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecentSongs" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+  /api/v1/songs/{id}:
+    get:
+      tags: [songs]
+      operationId: getSong
+      summary: Open a song
+      description: >
+        The song with everything the user has for it. It is noted as opened now, for listRecentSongs. A song of another
+        user is 404 not_found, as one that was deleted or does not exist.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      responses:
+        "200":
+          description: The song
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Song" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "421": { $ref: "#/components/responses/MisdirectedRequest" }
+        default: { $ref: "#/components/responses/Problem" }
+
 components:
   securitySchemes:
     session:
@@ -1742,7 +1815,7 @@ components:
       name: id
       in: path
       required: true
-      description: The id of the user, invite, identity, provider, library, entry or file that the path names.
+      description: The id of the user, invite, identity, provider, library, entry, file or song that the path names.
       schema: { type: string, format: uuid }
     ProviderSlug:
       name: provider
@@ -2390,7 +2463,7 @@ components:
       type: object
       required: [results, has_libraries, unreachable_libraries]
       properties:
-        results: { type: array, items: { $ref: "#/components/schemas/LibraryResult" } }
+        results: { type: array, items: { $ref: "#/components/schemas/LibrarySearchResult" } }
         next_cursor: { type: string, nullable: true, description: Null on the last page }
         has_libraries:
           type: boolean
@@ -2444,6 +2517,19 @@ components:
           enum: [name, file, description]
         file: { $ref: "#/components/schemas/LibraryMatchedFile" }
         single_file: { $ref: "#/components/schemas/LibrarySingleFile" }
+    LibrarySearchResult:
+      description: A result, and the songs that have it.
+      allOf:
+        - { $ref: "#/components/schemas/LibraryResult" }
+        - type: object
+          required: [songs]
+          properties:
+            songs:
+              type: array
+              description: >
+                The songs of the signed-in user that have the entry, by artist and then title, those without an artist
+                last. They are as listSongs last made them of the files. Empty for a file without an entry.
+              items: { $ref: "#/components/schemas/SongName" }
     LibraryMatchedFile:
       type: object
       nullable: true
@@ -2724,3 +2810,91 @@ components:
             Whether the book can be read with it: an e-book, or a PDF directly in the folder of the book, but none that a
             decision joined to it. False in an entry that is no book.
         opens_as: { $ref: "#/components/schemas/LibraryOpensAs" }
+    SongPage:
+      type: object
+      required: [songs, next_cursor]
+      properties:
+        songs: { type: array, items: { $ref: "#/components/schemas/SongSummary" } }
+        next_cursor: { type: string, nullable: true, description: Null on the last page }
+    RecentSongs:
+      type: object
+      required: [songs]
+      properties:
+        songs: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/SongSummary" } }
+    SongName:
+      type: object
+      required: [id, title, artist]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        artist: { type: string, description: Empty when unknown }
+    SongSummary:
+      type: object
+      description: A song as a list shows it.
+      required: [id, title, artist, has]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        artist: { type: string, description: Empty when unknown }
+        has:
+          type: array
+          description: >
+            The kinds of what the song has, each once and in the order of the enum. An entry of which all files are
+            missing does not count. A link counts as its kind: tab, track or lesson, and link for one to a page.
+          items: { $ref: "#/components/schemas/SongHas" }
+    Song:
+      type: object
+      required: [id, title, artist, entries, links, missing, unreachable_libraries]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        artist: { type: string, description: Empty when unknown }
+        entries:
+          type: array
+          description: >
+            The entries of the library that it has, by kind: tab, track, video, document, book, course. Those of a kind
+            are ordered by the name of their file, books and courses by title; numbers in names count as numbers.
+          items: { $ref: "#/components/schemas/SongEntry" }
+        links:
+          type: array
+          description: "By kind: tab, track, lesson, page; those of a kind in the order in which they were added"
+          items: { $ref: "#/components/schemas/SongLink" }
+        missing:
+          type: array
+          description: >
+            What the song does not have, in the order of the enum. A video, a book and a course are lessons, a link
+            counts as its kind, and an entry of which all files are missing does not count.
+          items: { type: string, enum: [tab, track, lesson] }
+        unreachable_libraries:
+          type: array
+          description: Which of the libraries with files of the song could not be reached at the last reading, by name
+          items: { $ref: "#/components/schemas/LibraryUnreachable" }
+    SongEntry:
+      description: An entry as a search of the library without a text shows it, and how it belongs to the song.
+      allOf:
+        - { $ref: "#/components/schemas/LibraryResult" }
+        - type: object
+          required: [file_name, tuning, note, automatic]
+          properties:
+            file_name:
+              type: string
+              description: >
+                The name, with its ending and without a folder, of the file of a tab, track, video or document. Of
+                several equal files it is the first that is there, or else the first that is missing. Empty for a book,
+                a course and an entry without a file.
+            tuning:
+              type: string
+              description: What the file of a tab, track, video or document says; empty when it does not
+            note: { type: string, description: "What the user noted, such as a page; empty when there is nothing" }
+            automatic: { type: boolean, description: "The place of its file brought it to the song, not the user" }
+    SongLink:
+      type: object
+      required: [id, url, kind, name]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string }
+        kind: { type: string, enum: [tab, track, lesson, page] }
+        name: { type: string, description: Empty when the user gave none; then the host of the address is shown }
+    SongHas:
+      type: string
+      enum: [tab, track, video, document, book, course, lesson, link]

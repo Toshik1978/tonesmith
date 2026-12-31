@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { adminPassword } from './global-setup'
-import { controlsOf, expectNoViolations, expectToFit } from './helpers'
+import { colourOf, controlsOf, expectNoViolations, expectToFit, themes, useTheme } from './helpers'
 import { administrators } from './signUp'
 
 const publicURL = process.env.TONESMITH_PUBLIC_URL!
@@ -65,9 +65,16 @@ test.afterEach(async ({ context }) => {
 })
 
 const pages = [
-  { path: '/', heading: 'Library', controls: fieldsAndButtons, current: 'Library' },
+  { path: '/', heading: 'Songs', controls: fieldsAndButtons, current: 'Songs' },
+  { path: '/library', heading: 'Library', controls: fieldsAndButtons, current: 'Library' },
   { path: '/library/to-sort', heading: 'To sort', controls: fieldsAndButtons, current: 'To sort' },
-  // An address of an entry that there is not.
+  // Addresses of a song and of an entry that there are not.
+  {
+    path: '/songs/00000000-0000-4000-8000-000000000001',
+    heading: 'Song not found',
+    controls: fieldsAndButtons,
+    current: 'Songs',
+  },
   {
     path: '/library/entries/00000000-0000-4000-8000-000000000001',
     heading: 'Entry not found',
@@ -104,9 +111,9 @@ for (const { path, heading, controls = controlsOf, current = '' } of pages) {
       await page.setViewportSize({ width, height: 800 })
       await page.goto(path)
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
-      // Both sections are there on every page, and one is current on its own pages only.
+      // The sections are there on every page, and one is current on its own pages only.
       const sections = page.getByRole('navigation', { name: 'Main', exact: true })
-      await expect(sections.getByRole('link')).toHaveText(['Library', 'To sort'])
+      await expect(sections.getByRole('link')).toHaveText(['Songs', 'Library', 'To sort'])
       await expect(sections.locator('[aria-current="page"]')).toHaveText(current ? [current] : [])
       await expectToFit(page, width, controls(page))
       await expectNoViolations(page)
@@ -119,6 +126,188 @@ for (const { path, heading, controls = controlsOf, current = '' } of pages) {
     })
   }
 }
+
+// The start page with what takes the most room. The answers are made up, so that nothing is left in the database.
+for (const width of [360, 1280]) {
+  test(`the songs and what a search finds fit ${width} px and are accessible in both themes`, async ({
+    page,
+  }) => {
+    const long = {
+      id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
+      title: 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerk in the Morning',
+      artist: 'The Extraordinarilylongnamedplaceholderorchestra of Somewhere',
+    }
+    const other = { id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9ab', title: 'Untold', artist: '' }
+    const has = ['tab', 'track', 'video', 'document', 'book', 'course', 'lesson', 'link']
+    const songs = [
+      { ...long, has },
+      { ...other, has: ['link'] },
+    ]
+    const drill = {
+      entry_id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9ac',
+      kind: 'track',
+      title: 'Morning drill',
+      person: 'Jane Example',
+      guessed: true,
+      shared: true,
+      missing: false,
+      reason: 'name',
+      file: null,
+      single_file: {
+        id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9ad',
+        name: 'drill.mp3',
+        opens_as: 'audio',
+      },
+      songs: [{ ...long, id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9ae' }],
+    }
+    await page.route('**/api/v1/songs*', (route) =>
+      route.fulfill({ json: { songs, next_cursor: 'more' } }),
+    )
+    await page.route('**/api/v1/songs/recent', (route) => route.fulfill({ json: { songs } }))
+    await page.route('**/api/v1/library/entries*', (route) =>
+      route.fulfill({
+        json: {
+          results: [drill],
+          next_cursor: 'more',
+          has_libraries: true,
+          unreachable_libraries: [],
+        },
+      }),
+    )
+    await page.setViewportSize({ width, height: 800 })
+
+    await page.goto('/')
+    await expect(page.getByRole('list', { name: 'Opened last' })).toContainText(long.title)
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+
+    await page.getByRole('searchbox', { name: 'Search' }).fill('morning')
+    await expect(page.getByRole('list', { name: 'In the Library' })).toContainText(
+      `Song: ${long.title}`,
+    )
+    await expectToFit(page, width, fieldsAndButtons(page))
+    await expectNoViolations(page)
+  })
+}
+
+// openSong opens the page of a song that has something of every kind, with what more says in its place. The answers are
+// made up, so that nothing is left in the database.
+async function openSong(page: Page, more: object = {}) {
+  const long = 'copper_lantern_road_backing_track_without_rhythm_guitar_take_seven_final'
+  const entry = (number: number, kind: string, name: string, opens_as = 'download') => ({
+    entry_id: `5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9b${number}`,
+    kind,
+    title: 'Forty Roads for Six Strings',
+    person: 'Jane Example',
+    guessed: false,
+    shared: false,
+    missing: false,
+    reason: null,
+    file: null,
+    single_file: name
+      ? { id: `5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9c${number}`, name, opens_as }
+      : null,
+    file_name: name,
+    tuning: '',
+    note: '',
+    automatic: true,
+  })
+  const link = (number: number, kind: string, name: string) => ({
+    id: `5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9d${number}`,
+    kind,
+    name,
+    url: `https://${'long-road.'.repeat(6)}example.com/${number}`,
+  })
+  await page.route('**/api/v1/songs/*', (route) =>
+    route.fulfill({
+      json: {
+        id: '5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa',
+        title: 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerk in the Morning',
+        artist: 'The Extraordinarilylongnamedplaceholderorchestra of Somewhere',
+        entries: [
+          { ...entry(1, 'tab', `${long}.gp`), tuning: 'D A D G B E' },
+          { ...entry(2, 'tab', 'lost.gp'), single_file: null, missing: true },
+          entry(3, 'track', `${long}.mp3`, 'audio'),
+          entry(4, 'video', 'take.mp4', 'video'),
+          entry(5, 'document', 'sheet.pdf', 'pdf'),
+          { ...entry(6, 'book', ''), note: 'page 42' },
+          entry(7, 'course', ''),
+        ],
+        links: [link(1, 'tab', long), link(2, 'lesson', ''), link(3, 'page', 'About it')],
+        missing: ['tab', 'track', 'lesson'],
+        unreachable_libraries: [{ name: 'Guitar', last_read_at: '2026-01-02T03:04:05Z' }],
+        ...more,
+      },
+    }),
+  )
+  await page.goto('/songs/5c1c6a53-8a0e-4a3c-8b64-52f3f0f1d9aa')
+  await expect(page.getByRole('heading', { name: 'What is missing' })).toBeVisible()
+}
+
+for (const width of [360, 1280]) {
+  test(`the page of a song fits ${width} px and is accessible in both themes`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await openSong(page)
+    await expectToFit(page, width, fieldsAndButtons(page))
+    const lefts = await page
+      .locator('main [data-thing]')
+      .evaluateAll((all) => all.map((one) => one.getBoundingClientRect().left))
+    expect(new Set(lefts).size).toBe(width === 360 ? 1 : 3)
+    await expectNoViolations(page)
+
+    // The file is not there: the player says so, over a page that still fits.
+    await page.getByRole('button', { name: /^Play copper/ }).click()
+    await expect(page.getByRole('region', { name: 'Player' }).getByRole('alert')).toBeVisible()
+    await expect(page.locator('[data-thing]').nth(2)).toContainText('In the player')
+    // "Go to the player" shows only with the focus.
+    await expectToFit(page, width, page.locator('main a:visible'))
+    await expectNoViolations(page)
+  })
+}
+
+test('a song without anything is accessible in both themes', async ({ page }) => {
+  await openSong(page, { artist: '', entries: [], links: [], unreachable_libraries: [] })
+  await expect(page.getByRole('heading', { name: 'What you have' })).toHaveCount(0)
+  await expectNoViolations(page)
+})
+
+test('a song has a block in the colour of each kind, and a dashed outline for what is missing', async ({
+  page,
+}) => {
+  await openSong(page)
+  // The first control of each block, by keyboard: its focus outline has the colour of the text.
+  const colours = { Tab: 'tab', Track: 'track', Video: 'lesson', Document: 'note', Book: 'book' }
+  for (const theme of themes) {
+    await useTheme(page, theme)
+    for (const [name, token] of Object.entries(colours)) {
+      const block = page
+        .locator('[data-kind]')
+        .filter({ has: page.getByText(name, { exact: true }) })
+        .first()
+      await expect(block).toHaveCSS(
+        'background-color',
+        await colourOf(page, `--color-kind-${token}`),
+      )
+      const text = await colourOf(page, `--color-kind-${token}-foreground`)
+      const control = block.locator('a, button').first()
+      await control.focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      await expect(control).toBeFocused()
+      await expect(control).toHaveCSS('color', text)
+      await expect(control).toHaveCSS('outline-style', 'solid')
+      await expect(control).toHaveCSS('outline-color', text)
+    }
+    for (const [index, token] of ['tab', 'track', 'lesson'].entries()) {
+      const outline = page.locator('[data-missing]').nth(index)
+      await expect(outline).toHaveCSS('border-top-style', 'dashed')
+      await expect(outline).toHaveCSS(
+        'border-top-color',
+        await colourOf(page, `--color-kind-${token}-line`),
+      )
+    }
+  }
+})
 
 for (const width of [360, 1280]) {
   test(`the menu fits ${width} px with a long name and a failed sign-out, in both themes`, async ({

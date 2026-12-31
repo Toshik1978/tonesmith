@@ -8,8 +8,8 @@ The items carry no dates; the numbers give the order. An item that is picked up 
 intent, its size and its open questions are settled; [CONTRIBUTING](../CONTRIBUTING.md#starting-a-feature) says what
 follows from it. Every record of these items belongs to a user of the accounts that there are.
 
-The sections Library and To sort are built, and the app opens on the Library. Songs and Rigs join them in the navigation
-when they are built. The order is then Songs, which becomes the start page, Library, Rigs and To sort.
+The sections Songs, which is the start page, Library and To sort are there; what of Songs is left to build is below. Rigs
+joins them in the navigation when it is built, between Library and To sort.
 [DESIGN](DESIGN.md#rules-for-later-features-no-page-uses-them-yet) says how their pages show the kinds of material, what
 is missing and knobs.
 

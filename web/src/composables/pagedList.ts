@@ -1,15 +1,13 @@
 import { ref, shallowRef } from 'vue'
 
-import { focusAfterAction } from './focusAfterAction'
 import { latestLoad } from './latestLoad'
+import { useShowMore } from './useShowMore'
 
 interface Page<T> {
   items: T[]
   cursor: string
   commit?: () => void
 }
-
-type Focus = () => HTMLElement | null | undefined
 
 // pagedList is a list that the server gives page by page, with "Show more" (docs/DESIGN.md, "A search and its results").
 // fetchPage asks for the page at a cursor, without one for the first, and answers null when that failed; an empty cursor
@@ -25,8 +23,24 @@ export function pagedList<T>(
   const items = shallowRef<T[] | null>(null)
   const cursor = ref('')
   const loadError = ref('')
-  const loadingMore = ref(false)
-  const moreError = ref('')
+
+  const { loadingMore, moreError, showMore } = useShowMore({
+    async next() {
+      const page = await fetchPage(cursor.value)
+
+      return (
+        page &&
+        (() => {
+          page.commit?.()
+          items.value = [...items.value!, ...page.items]
+          cursor.value = page.cursor
+        })
+      )
+    },
+    loaded: () => items.value,
+    count: () => items.value?.length ?? 0,
+    failed: failed.more,
+  })
 
   const load = latestLoad(async () => {
     const shown = items.value?.length ?? 0
@@ -53,36 +67,6 @@ export function pagedList<T>(
       moreError.value = ''
     }
   })
-
-  // showMore adds the next page, unless the list was loaded again meanwhile. The button goes with the last items; the
-  // focus then goes to the first of the new ones in list, where to read on.
-  async function showMore(button: Focus, list: Focus, heading: Focus) {
-    const before = items.value
-    if (loadingMore.value || !before) {
-      return
-    }
-
-    loadingMore.value = true
-    moreError.value = ''
-    const page = await fetchPage(cursor.value)
-    loadingMore.value = false
-    if (items.value !== before) {
-      return
-    }
-
-    if (page) {
-      page.commit?.()
-      items.value = [...before, ...page.items]
-      cursor.value = page.cursor
-    } else {
-      moreError.value = failed.more
-    }
-    await focusAfterAction(
-      button,
-      () => list()?.children[before.length] as HTMLElement | undefined,
-      heading,
-    )
-  }
 
   return { items, cursor, loadError, loadingMore, moreError, load, showMore }
 }

@@ -5,14 +5,15 @@ import { RouterLink } from 'vue-router'
 import type { components } from '../../api/schema'
 import { useFilePlayer } from '../../composables/useFilePlayer'
 import { linkClass } from '../ui/link'
+import { rowClass } from '../ui/row'
 import FileControls from './FileControls.vue'
 import KindLabel from './KindLabel.vue'
 import SharedBadge from './SharedBadge.vue'
 
 // ResultRow is one result of the Library in the list of them: its kind, whether it is shared, its title, which leads to
 // the page of the entry, and its person, that its files are missing, why it matched where that cannot be seen, and
-// whether it is only guessed. One that is a single file is played, opened or downloaded here. The row can take the
-// focus, for when the button below the list goes.
+// whether it is only guessed. One that is a single file is played, opened or downloaded here. The slot takes what else a
+// page says of it. The row can take the focus, for when the button below the list goes.
 const { result } = defineProps<{ result: components['schemas']['LibraryResult'] }>()
 
 const { playing } = useFilePlayer()
@@ -25,7 +26,8 @@ const current = computed(
   <li
     tabindex="-1"
     :class="[
-      'flex flex-col items-start gap-1 border-b border-border p-4 last:border-b-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:flex-row sm:items-baseline sm:gap-4',
+      rowClass,
+      'flex flex-col items-start gap-1 sm:flex-row sm:items-baseline sm:gap-4',
       current && 'bg-accent',
     ]"
   >
@@ -50,6 +52,7 @@ const current = computed(
       </p>
       <p v-else-if="result.reason === 'description'" class="text-sm">Found in the description.</p>
       <p v-if="result.guessed" class="text-sm text-muted-foreground">Guessed from the name</p>
+      <slot />
       <div v-if="result.single_file" class="flex flex-wrap items-center gap-x-4">
         <FileControls :file="result.single_file" verb />
         <p v-if="current" class="text-sm font-semibold">In the player</p>

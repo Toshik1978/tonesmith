@@ -37,6 +37,18 @@ export async function useTheme(page: Page, theme: Theme) {
   }, theme)
 }
 
+// colourOf is the computed value of a token of style.css in the theme of the page.
+export function colourOf(page: Page, token: string) {
+  return page.evaluate((name) => {
+    const probe = document.body.appendChild(document.createElement('div'))
+    probe.style.color = `var(${name})`
+    const { color } = getComputedStyle(probe)
+    probe.remove()
+
+    return color
+  }, token)
+}
+
 // The rules a page is held to: levels A and AA of WCAG 2.0, 2.1 and 2.2, and what axe calls best practice.
 const rules = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
 

@@ -64,13 +64,13 @@ expected reason, then write the code (constitution, principle I).
 
 **Independent Test**: Connect a folder with made-up songs, type the title of one, download its tab and play its track.
 
-- [ ] T006 [US1] Finding songs in `internal/songs/search.go`, `internal/library/search.go`, `internal/store/queries/library.sql` and `api/openapi.yaml` with `internal/httpapi/songs.go`
+- [x] T006 [US1] Finding songs in `internal/songs/search.go`, `internal/library/search.go`, `internal/store/queries/library.sql` and `api/openapi.yaml` with `internal/httpapi/songs.go`
   - `GET /api/v1/songs`, with and without `q`, and `GET /api/v1/songs/recent` (FR-008, FR-009, FR-010). `songs.search` of data-model.md; the words are those of the Library, whose known words include songs (research.md, section 3).
-- [ ] T007 [US1] The song in `internal/songs/song.go`, `internal/library/search.go` and `internal/httpapi/songs.go`
+- [x] T007 [US1] The song in `internal/songs/song.go`, `internal/library/search.go` and `internal/httpapi/songs.go`
   - `GET /api/v1/songs/{id}` as contracts/README.md "A song" has it, without `add_to`; `songs.opened_at` of data-model.md. The Library describes entries by their IDs for it. Entries that are set aside or out of sight are in no answer.
-- [ ] T008 [US1] The start page in `web/src/pages/Songs.vue`, `web/src/components/songs/SongRow.vue` and `web/src/router.ts`
+- [x] T008 [US1] The start page in `web/src/pages/Songs.vue`, `web/src/components/songs/SongRow.vue` and `web/src/router.ts`
   - FR-007, FR-008 and the first two parts of FR-009: songs, then results of the Library without those of the songs shown. `GET /api/v1/library/entries` gets `songs`. Songs is the first section; a user without any song is led to the layout and to "Library".
-- [ ] T009 [US1] The page of a song in `web/src/pages/Song.vue`
+- [x] T009 [US1] The page of a song in `web/src/pages/Song.vue`
   - FR-011 and what is missing (FR-012), with the player, files and unreachable libraries of the Library. `docs/DESIGN.md` "The page of a song" follows, and the sample page goes where this one replaces it.
 
 **Checkpoint**: Story 1 works on a phone and a computer.

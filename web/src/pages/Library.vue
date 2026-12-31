@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
 import { useApi } from '../api/client'
@@ -13,17 +13,19 @@ import ResultRow from '../components/library/ResultRow.vue'
 import UnreachableLibrary from '../components/library/UnreachableLibrary.vue'
 import LoadFailure from '../components/LoadFailure.vue'
 import LoadingMessage from '../components/LoadingMessage.vue'
-import { alertVariants } from '../components/ui/alert'
+import SearchField from '../components/SearchField.vue'
+import ShowMore from '../components/ShowMore.vue'
 import { buttonVariants } from '../components/ui/button'
-import { inputClass, selectClass } from '../components/ui/field'
+import { selectClass } from '../components/ui/field'
 import { focusAfterAction } from '../composables/focusAfterAction'
 import { latestLoad } from '../composables/latestLoad'
 import { ask } from '../composables/pageRequest'
 import { provideFilePlayer } from '../composables/useFilePlayer'
 import { useRetryLoad } from '../composables/useRetryLoad'
+import { useSearchWords } from '../composables/useSearchWords'
 import { useSession } from '../composables/useSession'
 import { useSessionEnded } from '../composables/useSessionEnded'
-import { vUnavailable } from '../directives/unavailable'
+import { useShowMore } from '../composables/useShowMore'
 
 defineOptions({ name: 'LibraryPage' })
 
@@ -52,7 +54,6 @@ const heading = ref<HTMLElement | null>(null)
 const kindField = ref<HTMLSelectElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 const addButton = ref<HTMLElement | null>(null)
-const moreButton = ref<HTMLElement | null>(null)
 
 // What is played goes on while other words are searched.
 const { playing, play, close } = provideFilePlayer(() => heading.value)
@@ -63,8 +64,6 @@ const found = shallowRef<Found | null>(null)
 const failure = shallowRef<{ message: string } | null>(null)
 // Why the server refuses the words, which no other try can help.
 const wordsError = ref('')
-const loadingMore = ref(false)
-const moreError = ref('')
 
 async function fetchPage(q: string, kind: EntryKind | '', cursor?: string) {
   const answer = await ask(() =>
@@ -107,43 +106,20 @@ onMounted(load)
 
 const { retrying, retry } = useRetryLoad(load, () => heading.value)
 
-// words is what stands in the field, which is ahead of the address until the typing stops.
-const words = ref(props.q)
-// The words that the page itself has put into the address. They do not replace what is typed.
-let sent = props.q
-const pause = 300
-let timer: ReturnType<typeof setTimeout> | undefined
-
-onBeforeUnmount(() => clearTimeout(timer))
-
-watch([() => props.q, () => props.kind], ([q]) => {
-  if (q !== sent) {
-    clearTimeout(timer)
-    words.value = q
-    sent = q
-  }
-
-  return load()
-})
-
 // addressOf is the address of a search for the words in the field.
 function addressOf(kind: EntryKind | '') {
-  clearTimeout(timer)
-  sent = words.value.trim()
+  const q = take()
 
-  return { name: 'library', query: { ...(sent && { q: sent }), ...(kind && { kind }) } }
+  return { name: 'library', query: { ...(q && { q }), ...(kind && { kind }) } }
 }
 
 // Typing replaces the entry of the history, so that Back does not go through it letter by letter.
-const search = () => router.replace(addressOf(props.kind))
+const { words, take, typed, submit } = useSearchWords(() => props.q, {
+  search: () => router.replace(addressOf(props.kind)),
+  again: load,
+})
 
-function typed() {
-  clearTimeout(timer)
-  timer = setTimeout(search, pause)
-}
-
-// submit searches at once, also for the same words again.
-const submit = () => (words.value.trim() === props.q ? load() : search())
+watch([() => props.q, () => props.kind], load)
 
 const chosenKind = computed({
   get: () => props.kind,
@@ -156,37 +132,25 @@ function showAllKinds() {
   kindField.value?.focus()
 }
 
-// showMore adds the next results to those that are listed, unless others are listed by the time they come.
-async function showMore() {
-  const before = found.value
-  if (loadingMore.value || !before) {
-    return
-  }
+const { loadingMore, moreError, showMore } = useShowMore({
+  async next() {
+    const before = found.value!
+    const { data } = await fetchPage(before.q, before.kind, before.cursor)
 
-  loadingMore.value = true
-  moreError.value = ''
-  const { data } = await fetchPage(before.q, before.kind, before.cursor)
-  loadingMore.value = false
-  if (found.value !== before) {
-    return
-  }
-
-  if (data) {
-    found.value = {
-      ...before,
-      results: [...before.results, ...data.results],
-      cursor: data.next_cursor ?? '',
-    }
-  } else {
-    moreError.value = 'The next results could not be loaded. Try again.'
-  }
-  // The button goes with the last results; the first of the new ones is where to read on.
-  await focusAfterAction(
-    () => moreButton.value,
-    () => list.value?.children[before.results.length] as HTMLElement | undefined,
-    () => heading.value,
-  )
-}
+    return data
+      ? () => {
+          found.value = {
+            ...before,
+            results: [...before.results, ...data.results],
+            cursor: data.next_cursor ?? '',
+          }
+        }
+      : null
+  },
+  loaded: () => found.value,
+  count: () => found.value?.results.length ?? 0,
+  failed: 'The next results could not be loaded. Try again.',
+})
 
 // The form for a book that the user has on paper.
 const adding = ref(false)
@@ -274,23 +238,13 @@ const summary = computed(() => {
       novalidate
       @submit.prevent="submit"
     >
-      <div class="flex min-w-0 flex-1 flex-col gap-1">
-        <label :for="`${id}-words`" class="font-semibold">Search</label>
-        <p :id="`${id}-hint`" data-hint class="text-sm text-muted-foreground">
-          Titles, people, descriptions and names of files.
-        </p>
-        <input
-          :id="`${id}-words`"
-          v-model="words"
-          type="search"
-          autocomplete="off"
-          :class="inputClass"
-          :aria-invalid="wordsError ? 'true' : undefined"
-          :aria-describedby="wordsError ? `${id}-error ${id}-hint` : `${id}-hint`"
-          @input="typed"
-        />
-        <p v-if="wordsError" :id="`${id}-error`" class="text-destructive">{{ wordsError }}</p>
-      </div>
+      <SearchField
+        v-model="words"
+        class="flex-1"
+        hint="Titles, people, descriptions and names of files."
+        :error="wordsError"
+        @typed="typed"
+      />
       <!-- Beside the field, with the space that its hint takes above. -->
       <div class="flex flex-col gap-1 md:w-48 md:pt-6">
         <label :for="`${id}-kind`" class="font-semibold">Kind</label>
@@ -360,20 +314,19 @@ const summary = computed(() => {
         <!-- Results are only added at the end, and a file without an entry has no id. -->
         <ResultRow v-for="(result, index) in found.results" :key="index" :result="result" />
       </ul>
-      <p v-if="moreError" role="alert" :class="alertVariants({ variant: 'destructive' })">
-        {{ moreError }}
-      </p>
-      <div v-if="found.cursor">
-        <button
-          ref="moreButton"
-          v-unavailable="loadingMore"
-          type="button"
-          :class="buttonVariants({ variant: 'outline' })"
-          @click="showMore"
-        >
-          Show more
-        </button>
-      </div>
+      <ShowMore
+        :more="found.cursor !== ''"
+        :busy="loadingMore"
+        :error="moreError"
+        @show="
+          (button) =>
+            showMore(
+              () => button,
+              () => list,
+              () => heading,
+            )
+        "
+      />
     </template>
 
     <MediaPlayer v-if="playing" :file="playing" @play="play" @close="close" />

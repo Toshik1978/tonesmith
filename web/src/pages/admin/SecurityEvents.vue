@@ -78,6 +78,8 @@ const kindLabels: Record<string, string> = {
   library_shared: 'Library shared with everyone',
   library_unshared: 'Library no longer shared',
   library_disconnected: 'Library disconnected',
+  library_adding_allowed: 'Adding files to a library allowed',
+  library_adding_ended: 'Adding files to a library ended',
 }
 
 function kindLabel(kind: string): string {

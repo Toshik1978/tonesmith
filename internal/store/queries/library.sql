@@ -372,6 +372,13 @@ FROM files
     JOIN libraries ON libraries.id = files.library_id
 WHERE entries.id = @id AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL);
 
+-- name: ListFilesOfEntries :many
+-- ListFilesOfEntries returns the files of those of the given entries that are of the given user or shared, missing ones
+-- included, in no order.
+SELECT entries.id AS entry_id, files.library_id, files.path, files.tuning, files.missing_since
+FROM files JOIN entries ON entries.id = files.entry_id
+WHERE entries.id = ANY(@ids::uuid[]) AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL);
+
 -- name: ListOtherFilesBelow :many
 -- ListOtherFilesBelow returns the files, missing ones included, that lie below one of the given folders, each of the
 -- library at the same place in the other list, and belong to another entry than the given one. It looks only at
@@ -612,15 +619,15 @@ ORDER BY lower(name), id;
 
 -- name: SplitSearchText :many
 -- SplitSearchText returns the different words of what a user typed, in their order. It splits and writes them as the
--- search columns of entries and files do, so that they can be compared.
+-- search columns of entries, files and songs do, so that they can be compared.
 SELECT lexeme::text FROM unnest(to_tsvector('simple', translate(normalize(@query::text, NFC), '/\._-<>', '       ')))
 ORDER BY positions[1]
 LIMIT @max_words;
 
 -- name: ListUnmatchedSearchWords :many
 -- ListUnmatchedSearchWords returns those of the given words, each quoted as a tsquery has it, with which no word begins
--- in an entry or a file that the given user may see. A missing file is seen only with its entry,
--- and one that the user left out not at all.
+-- in an entry or a file that the given user may see, or in a song of theirs. A missing file is seen only with its entry,
+-- and one that the user left out not at all, like a song that they deleted.
 SELECT word::text FROM unnest(@words::text[]) AS word
 WHERE NOT EXISTS (
         SELECT 1 FROM entries
@@ -633,22 +640,29 @@ WHERE NOT EXISTS (
         WHERE files.search @@ (word || ':*')::tsquery
             AND (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL)
             AND (files.entry_id IS NOT NULL OR (files.missing_since IS NULL AND NOT files.left_out))
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM songs
+        WHERE songs.search @@ (word || ':*')::tsquery AND songs.user_id = @user_id::uuid AND NOT songs.deleted
     );
 
 -- name: ListSearchVocabulary :many
--- ListSearchVocabulary returns the words of the titles, persons and names of files that the given user may see, to
--- compare a word with them that matches nothing.
+-- ListSearchVocabulary returns the words of the titles, persons and names of files that the given user may see, and those
+-- of their own songs, to compare a word with them that matches nothing.
 SELECT words.lexeme::text FROM entries, unnest(entries.search) AS words
 WHERE 'A' = ANY(words.weights) AND (entries.owner_id = @user_id::uuid OR entries.owner_id IS NULL)
     AND entries.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
 UNION
 SELECT words.lexeme::text FROM files JOIN libraries ON libraries.id = files.library_id, unnest(files.search) AS words
 WHERE (libraries.owner_id = @user_id::uuid OR libraries.owner_id IS NULL)
-    AND (files.entry_id IS NOT NULL OR (files.missing_since IS NULL AND NOT files.left_out));
+    AND (files.entry_id IS NOT NULL OR (files.missing_since IS NULL AND NOT files.left_out))
+UNION
+SELECT words.lexeme::text FROM songs, unnest(songs.search) AS words
+WHERE songs.user_id = @user_id::uuid AND NOT songs.deleted;
 
 -- name: BrowseEntries :many
 -- BrowseEntries returns the entries that the given user may see, by title, after a position in that order; an empty
--- title and a zero ID are before the first.
+-- title and a zero ID are before the first. With only_ids it returns those of these entries.
 SELECT id, kind::text AS kind, title::text AS title, person::text AS person, guessed::boolean AS guessed,
     (owner_id IS NULL)::boolean AS shared, lower(title)::text AS sort_title
 FROM (
@@ -661,6 +675,7 @@ WHERE (owner_id = @user_id::uuid OR owner_id IS NULL)
     AND shown.id NOT IN (SELECT entries_set_aside.id FROM entries_set_aside)
     AND (sqlc.narg(only_kind)::text IS NULL OR kind = sqlc.narg(only_kind)::text)
     AND (sqlc.narg(only_shared)::boolean IS NULL OR (owner_id IS NULL) = sqlc.narg(only_shared)::boolean)
+    AND (sqlc.narg(only_ids)::uuid[] IS NULL OR id = ANY(sqlc.narg(only_ids)::uuid[]))
     AND (lower(title), id) > (@after_title::text, @after_id::uuid)
 ORDER BY lower(title), id
 LIMIT @page_size;

@@ -25,6 +25,7 @@ import (
 	"github.com/Toshik1978/tonesmith/internal/passkey"
 	"github.com/Toshik1978/tonesmith/internal/securitylog"
 	"github.com/Toshik1978/tonesmith/internal/settings"
+	"github.com/Toshik1978/tonesmith/internal/songs"
 	"github.com/Toshik1978/tonesmith/internal/store"
 	"github.com/Toshik1978/tonesmith/internal/store/dbq"
 	"github.com/Toshik1978/tonesmith/internal/testutil"
@@ -459,6 +460,7 @@ func (w *sessionWorld) handler(t *testing.T, dev bool) http.Handler {
 		Placements:      &library.Placements{},
 		Files:           &library.Files{},
 		Covers:          &library.Covers{},
+		Songs:           &songs.Songs{},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)

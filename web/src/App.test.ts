@@ -18,8 +18,8 @@ async function appFor(path: string, me = () => meResponse(), version = versionRe
   const { client } = stubApi({
     'GET /api/v1/me': () => server.me(),
     'GET /api/v1/version': version,
-    'GET /api/v1/library/entries': () =>
-      Response.json({ results: [], has_libraries: false, unreachable_libraries: [] }),
+    'GET /api/v1/songs': () => Response.json({ songs: [], next_cursor: null }),
+    'GET /api/v1/songs/recent': () => Response.json({ songs: [] }),
   })
   const toasts = createToasts()
   const session = createSession(client)
@@ -42,12 +42,16 @@ async function appFor(path: string, me = () => meResponse(), version = versionRe
 }
 
 describe('App', () => {
-  it('opens on the Library', async () => {
+  it('opens on Songs', async () => {
     const { wrapper } = await appFor('/')
 
     expect(wrapper.get('header h1').text()).toBe('ToneSmith')
-    expect(wrapper.get('main h2').text()).toBe('Library')
-    expect(wrapper.findAll('nav a').map((link) => link.text())).toEqual(['Library', 'To sort'])
+    expect(wrapper.get('main h2').text()).toBe('Songs')
+    expect(wrapper.findAll('nav a').map((link) => link.text())).toEqual([
+      'Songs',
+      'Library',
+      'To sort',
+    ])
   })
 
   // The page of a link tells a signed-in user to sign out first, which the menu is there for.
@@ -102,7 +106,7 @@ describe('App behind a login in front of the service', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain(message)
     expect(wrapper.get('[data-action="reload"]').text()).toBe('Reload the page')
-    expect(wrapper.get('main h2').text()).toBe('Library')
+    expect(wrapper.get('main h2').text()).toBe('Songs')
   })
 
   it('takes the message away once the user signed in again in another tab', async () => {

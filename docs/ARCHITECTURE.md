@@ -154,16 +154,21 @@ the login there is no sign-in page: a notice above the page says that the access
 the top bar shows whose account is signed in and signs out. It leads to the settings, where everybody has the pages of
 their account; the pages of administration the app opens to administrators only.
 
-The pages are in `web/src/pages`, and `web/src/router.ts` lists their routes. `/` leads to the Library, whose search is
-in the address of the page. `/library/entries/:id` is the page of one entry, which the results link to. Both play audio
-and video in one player (`composables/useFilePlayer.ts`) with the controls of the browser, which asks the server for the
-parts of a file that it needs; the server says of each file whether it plays, opens or is downloaded. `/library/to-sort`
-lists what could not be filed and what was decided about it; the same dialog (`components/library/SortDialog.vue`)
-decides on the page of an entry. A route that carries a `section` (a label and an icon) is a section of the app,
-together with its child routes, and one navigation, `SectionNav.vue`, lists the sections that the routes declare: in the
-top bar, or in a narrow window at the bottom. The look is made of the colour, font and shape tokens of
-`web/src/style.css` and of class recipes in `web/src/components/ui`, which go on native elements; the shared components
-are in `web/src/components`. [DESIGN](DESIGN.md) has the rules.
+The pages are in `web/src/pages`, and `web/src/router.ts` lists their routes. `/` is the page of the songs. Its search
+asks for songs and for entries of the Library side by side (`GET /api/v1/songs`, `GET /api/v1/library/entries`), and the
+page leaves out the entries that belong to a song that it shows, as the server names the songs of each entry.
+`/songs/:id` is the page of one song, with everything that the server lists for it; a link of the user becomes a link of
+the page only when its address is one of the web. `/library` is the Library; the words of both searches are in the
+address of the page. `/library/entries/:id` is the page of one entry, which the results link to. The start page, the
+page of a song, the Library and the page of an entry play audio and video in one player (`composables/useFilePlayer.ts`)
+with the controls of the browser, which asks the server for the parts of a file that it needs; the server says of each
+file whether it plays, opens or is downloaded. `/library/to-sort` lists what could not be filed and what was decided
+about it; the same dialog (`components/library/SortDialog.vue`) decides on the page of an entry. A route that carries a
+`section` (a label and an icon) is a section of the app, together with its child routes, and one navigation,
+`SectionNav.vue`, lists the sections that the routes declare: in the top bar, or in a narrow window at the bottom. The
+look is made of the colour, font and shape tokens of `web/src/style.css` and of class recipes in
+`web/src/components/ui`, which go on native elements; the shared components are in `web/src/components`.
+[DESIGN](DESIGN.md) has the rules.
 
 The token of a link is in the fragment of its address, which a browser sends to no server. The page takes it out of the
 address bar and the history entry as soon as it has read it, keeps it in memory and sends it only in the body of its
@@ -222,7 +227,7 @@ may use another name for an icon or a script.
 | `internal/secrets` | Encryption of secret values with the configured keys, and the check of the keys at start. |
 | `internal/securitylog` | Records the security events, in the transaction of the change they describe, and lists them page by page for administrators. |
 | `internal/settings` | Declares the settings of the instance and of users, checks their values, and stores them. |
-| `internal/songs` | The songs of the users: what each has for a song, in one place. Before songs are read, `Follow` makes them those of the files below the folder Songs that the user may see: it compares without a lock and writes only a difference, under a lock for that user. Below it, `follow` is that comparison, which reads and stores nothing. |
+| `internal/songs` | The songs of the users: what each has for a song, in one place. Before songs are read, `Follow` makes them those of the files below the folder Songs that the user may see: it compares without a lock and writes only a difference, under a lock for that user. The search takes words as the Library does, whose known words include those of the own songs, and the Library describes the entries of a song by their IDs. Below it, `follow` is that comparison, which reads and stores nothing. |
 | `internal/store` | Migrations, queries and transactions: the only place with SQL. |
 | `internal/testutil` | Helpers of the tests: databases, made-up e-books and Calibre libraries, the contract check, captured logs, an OpenID provider, a team of Cloudflare Access. |
 | `web` | The web app, and the Go file that embeds its build. |

@@ -143,7 +143,7 @@ async function saved() {
 // leaveForApp follows the name of the product instead of pressing Continue: whoever does that is signed in already.
 async function leaveForApp() {
   await page.getByRole('link', { name: 'ToneSmith' }).click()
-  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Songs', exact: true })).toBeVisible()
   await expect(account()).toBeVisible()
 }
 
@@ -610,7 +610,7 @@ test.describe('passkeys', () => {
     await expect(tab.getByRole('main').getByRole('listitem')).toContainText('Work laptop at home')
     await expectUsable(tab)
     await press('Continue')
-    await expect(tab.getByRole('heading', { name: 'Library', exact: true })).toBeVisible()
+    await expect(tab.getByRole('heading', { name: 'Songs', exact: true })).toBeVisible()
 
     // With a password again, the last passkey can go.
     await tab.goto('/settings/security')

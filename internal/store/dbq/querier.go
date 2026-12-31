@@ -16,7 +16,7 @@ type Querier interface {
 	// is recorded: every request of a sign-in outside the service names its time, and only the first of them is news.
 	AdvanceUserLastSignIn(ctx context.Context, arg AdvanceUserLastSignInParams) (int64, error)
 	// BrowseEntries returns the entries that the given user may see, by title, after a position in that order; an empty
-	// title and a zero ID are before the first.
+	// title and a zero ID are before the first. With only_ids it returns those of these entries.
 	BrowseEntries(ctx context.Context, arg BrowseEntriesParams) ([]BrowseEntriesRow, error)
 	// CanSignIn returns whether a user has a way to sign in: a password while @passwords_count is true, which the caller
 	// passes as whether password sign-in is on; a passkey; or an identity whose provider is enabled. It is the one
@@ -214,6 +214,11 @@ type Querier interface {
 	// EndOidcSignIn removes the sign-in in progress that a callback's state names, whichever provider it is at. It touches
 	// no flow that links an identity or completes an invite, and no expired one.
 	EndOidcSignIn(ctx context.Context, arg EndOidcSignInParams) (int64, error)
+	// FindSongs returns the songs of the given user, without deleted ones, by artist and title, those without an artist
+	// last. With beginnings, a tsquery, it returns those that match it, and first those that match whole, the same words
+	// as a whole; the others are partial. The songs begin after a position in that order; one with an empty list as the name
+	// is before the first.
+	FindSongs(ctx context.Context, arg FindSongsParams) ([]FindSongsRow, error)
 	// ForgetFilingOfLibrary takes all files of a library out of their entries, forgets the entries that are kept for them and
 	// takes back that they are left out. The caller has locked the row of the library, and files them anew in the same
 	// transaction.
@@ -297,6 +302,10 @@ type Querier interface {
 	// files in all libraries, missing ones included. own says that there is more to one than its files tell: corrections, a
 	// paper copy, or that it was made by hand or is a book of Calibre. Those two need no file, as in DeleteEmptyEntries.
 	ListEntriesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListEntriesForReadingRow, error)
+	// ListEntriesOfSongs returns the entries that those of the given songs have that belong to the given user, with their
+	// kinds and how they were attached: without what was detached, and only what the user may see now, as in GetEntry. Those
+	// whose files are missing are included.
+	ListEntriesOfSongs(ctx context.Context, arg ListEntriesOfSongsParams) ([]ListEntriesOfSongsRow, error)
 	// ListEntriesToExport returns the entries of the given user, no shared one, those that are set aside included, in the
 	// order in which they were made.
 	ListEntriesToExport(ctx context.Context, userID uuid.UUID) ([]ListEntriesToExportRow, error)
@@ -308,6 +317,9 @@ type Querier interface {
 	ListExternalIdentitiesForUser(ctx context.Context, userID uuid.UUID) ([]ListExternalIdentitiesForUserRow, error)
 	// ListFilesForReading returns the files of a library, missing ones included, to compare them with the folder.
 	ListFilesForReading(ctx context.Context, libraryID uuid.UUID) ([]ListFilesForReadingRow, error)
+	// ListFilesOfEntries returns the files of those of the given entries that are of the given user or shared, missing ones
+	// included, in no order.
+	ListFilesOfEntries(ctx context.Context, arg ListFilesOfEntriesParams) ([]ListFilesOfEntriesRow, error)
 	// ListFilesOfEntry returns the files of an entry of the given user or of a shared one, missing ones included, with
 	// their libraries, in no order; no row for an entry of another user.
 	ListFilesOfEntry(ctx context.Context, arg ListFilesOfEntryParams) ([]ListFilesOfEntryRow, error)
@@ -329,6 +341,9 @@ type Querier interface {
 	ListIdentityProviders(ctx context.Context) ([]IdentityProvider, error)
 	// ListKeyChecks returns every stored key check, in key ID order.
 	ListKeyChecks(ctx context.Context) ([]KeyCheck, error)
+	// ListKindsOfSongLinks returns the kinds of the links that those of the given songs have that belong to the given user,
+	// each once for a song. That of a link to a page is link.
+	ListKindsOfSongLinks(ctx context.Context, arg ListKindsOfSongLinksParams) ([]ListKindsOfSongLinksRow, error)
 	// ListLibrariesOfAnyOwner returns every library by name, for the administration, with the number of its files that are
 	// there and of what could not be read: those among them whose facts could not, and what the last complete reading had to
 	// skip. It tells no names of files.
@@ -339,6 +354,8 @@ type Querier interface {
 	ListLibraryIDsForReading(ctx context.Context) ([]uuid.UUID, error)
 	// ListLibraryPathsOfAnyOwner returns the folders of all libraries, for the administration.
 	ListLibraryPathsOfAnyOwner(ctx context.Context) ([]string, error)
+	// ListLinksOfSong returns the links of a song of the given user, by kind and then in the order in which they were added.
+	ListLinksOfSong(ctx context.Context, arg ListLinksOfSongParams) ([]ListLinksOfSongRow, error)
 	// ListMissingEntries returns those of the given entries that have files of which none is there, but no book that its user
 	// added by hand or owns on paper, as that one is there. It looks only at entries of the given user and shared ones.
 	ListMissingEntries(ctx context.Context, arg ListMissingEntriesParams) ([]uuid.UUID, error)
@@ -361,8 +378,8 @@ type Querier interface {
 	ListPlacementsAroundEntry(ctx context.Context, arg ListPlacementsAroundEntryParams) ([]ListPlacementsAroundEntryRow, error)
 	// ListPlacementsForReading returns what was decided about the folders and files of a library, by path.
 	ListPlacementsForReading(ctx context.Context, libraryID uuid.UUID) ([]ListPlacementsForReadingRow, error)
-	// ListSearchVocabulary returns the words of the titles, persons and names of files that the given user may see, to
-	// compare a word with them that matches nothing.
+	// ListSearchVocabulary returns the words of the titles, persons and names of files that the given user may see, and those
+	// of their own songs, to compare a word with them that matches nothing.
 	ListSearchVocabulary(ctx context.Context, userID uuid.UUID) ([]string, error)
 	// ListSecurityEvents returns the newest security events first, the first page of the list that administrators read.
 	// The actor and the target are the addresses of the users that still exist, and the IDs of deleted ones too; an event about somebody without an account
@@ -398,6 +415,11 @@ type Querier interface {
 	// ListSongEntriesToFollow returns the attachments of the songs that ListSongsToFollow has, detached ones included. The
 	// user may not see all of the entries any more, so they are for the comparison and not for an answer.
 	ListSongEntriesToFollow(ctx context.Context, userID uuid.UUID) ([]SongEntry, error)
+	// ListSongsOfEntries returns the songs of the given user that have one of the given entries, once for each entry, by
+	// artist and title, those without an artist last: without deleted songs and without what was detached.
+	ListSongsOfEntries(ctx context.Context, arg ListSongsOfEntriesParams) ([]ListSongsOfEntriesRow, error)
+	// ListSongsOpenedLast returns the songs of the given user that were opened, without deleted ones, the last first.
+	ListSongsOpenedLast(ctx context.Context, arg ListSongsOpenedLastParams) ([]ListSongsOpenedLastRow, error)
 	// ListSongsToFollow returns the songs of the given user, deleted ones included, in the order in which they were made, to
 	// compare them with the places of the files.
 	ListSongsToFollow(ctx context.Context, userID uuid.UUID) ([]ListSongsToFollowRow, error)
@@ -405,8 +427,8 @@ type Querier interface {
 	// about: their own, and for an administrator the shared ones.
 	ListUnfiledFiles(ctx context.Context, arg ListUnfiledFilesParams) ([]ListUnfiledFilesRow, error)
 	// ListUnmatchedSearchWords returns those of the given words, each quoted as a tsquery has it, with which no word begins
-	// in an entry or a file that the given user may see. A missing file is seen only with its entry,
-	// and one that the user left out not at all.
+	// in an entry or a file that the given user may see, or in a song of theirs. A missing file is seen only with its entry,
+	// and one that the user left out not at all, like a song that they deleted.
 	ListUnmatchedSearchWords(ctx context.Context, arg ListUnmatchedSearchWordsParams) ([]string, error)
 	// ListUnreachableLibraries returns the libraries that the given user may see and that could not be reached at the last
 	// reading, by name.
@@ -488,7 +510,7 @@ type Querier interface {
 	LockSessionAuthenticatedAt(ctx context.Context, arg LockSessionAuthenticatedAtParams) (LockSessionAuthenticatedAtRow, error)
 	// LockSongs is taken by each transaction that changes the songs of a user or what belongs to them, before it reads what
 	// it decides by, so that the changes of one user run one after another. No row is locked: whoever only refers to the
-	// user, or reads the songs, does not wait.
+	// user, or reads the songs, does not wait. OpenSong alone needs no lock.
 	LockSongs(ctx context.Context, userID uuid.UUID) error
 	// LockSource takes the transaction-scoped advisory lock (class, hash of source) that serialises the starts of one kind
 	// by one source, so that counting what it has open and storing one more happen as one step.
@@ -539,6 +561,9 @@ type Querier interface {
 	NameEntriesForReading(ctx context.Context, arg NameEntriesForReadingParams) error
 	// NameSongToFollow stores the names that a song of the given user has from its place, and the place.
 	NameSongToFollow(ctx context.Context, arg NameSongToFollowParams) error
+	// OpenSong notes when a song of the given user was opened and returns it; no row for one of another user or a deleted
+	// one. It needs no LockSongs: it changes one row, decides by nothing but that row, and nothing is decided by the time.
+	OpenSong(ctx context.Context, arg OpenSongParams) (OpenSongRow, error)
 	// Ping runs the cheapest round trip to the database; the readiness check uses it.
 	Ping(ctx context.Context) (int32, error)
 	// PutPlacement stores the decision about a folder or a file, in place of an earlier one, and returns how many rows it
@@ -663,7 +688,7 @@ type Querier interface {
 	// that the setting it reads afterwards cannot change before the account is stored.
 	SharePasswordSignInSwitch(ctx context.Context) error
 	// SplitSearchText returns the different words of what a user typed, in their order. It splits and writes them as the
-	// search columns of entries and files do, so that they can be compared.
+	// search columns of entries, files and songs do, so that they can be compared.
 	SplitSearchText(ctx context.Context, arg SplitSearchTextParams) ([]string, error)
 	// StartAuthenticator starts the setup of a user's authenticator, or starts a waiting one again, and returns how many
 	// rows it stored: 0 while the user has a confirmed one, which stays as it is.
